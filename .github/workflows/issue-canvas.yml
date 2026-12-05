@@ -1,0 +1,40 @@
+# Issue キャンバス（tools/issue-canvas/index.html）を GitHub Pages に置く。
+# 開く URL：https://p2hacks2026.github.io/pre-06/issue-canvas/
+# ページは開くたびに GitHub の Issue を読むので、Issue が増えても置き直さなくてよい。置き直すのはページを変えたときだけ。
+# 使うには Settings → Pages の Source を「GitHub Actions」にする（管理者だけができる）。
+# 作るものが Web で Pages を使うことになったら、このワークフローにまとめる（Pages は1リポジトリに1つ）。
+name: Issue キャンバスを公開
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - tools/issue-canvas/**
+      - .github/workflows/issue-canvas.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}issue-canvas/
+    steps:
+      - uses: actions/checkout@v7
+      - name: ページを集める
+        run: mkdir -p _site/issue-canvas && cp tools/issue-canvas/index.html _site/issue-canvas/index.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Issue キャンバス</title>
+<meta name="robots" content="noindex">
+<!-- チームの Issue を体験ごとに並べて、依存を矢印でつなぐページ。開くたびに GitHub の Issue を読む。設定はページ下の CONFIG。 -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&family=JetBrains+Mono:wght@600;700&display=swap">
+<style>
+/* Layout: 画面いっぱいのキャンバス（ドラッグで移動・ピンチ/ホイールでズーム）。上に帯、右（スマホは下）に詳細パネル */
+:root {
+  --paper: #f2f1ee;
+  --dot: #d3d0c8;
+  --surface: #ffffff;
+  --ink: #1d1f24;
+  --muted: #646873;
+  --line: #d8d6cf;
+  --edge: #8d919b;
+  --ready: #127a5b;
+  --ready-soft: #d4efe4;
+  --wip: #2f63c7;
+  --wip-soft: #dbe6fb;
+  --wait: #9ea2ab;
+  --done-bg: #e6e5e1;
+  --done-ink: #7d808a;
+  --decide: #b66a00;
+  --decide-soft: #fdebc8;
+  --lane-base: #ebeae6;
+  --lane-make: #e7f3ec;
+  --lane-share: #e6eef9;
+  --lane-react: #f8ebe2;
+  --lane-return: #efe9f7;
+  --lane-new: #f6f1dc;
+  --lane-decide: #faf0dc;
+  --focus: #2f63c7;
+  --font-body: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #17181b; --dot: #2c2e33; --surface: #202227; --ink: #e9eaee; --muted: #9a9ea8; --line: #34373e; --edge: #6d727d;
+    --ready: #43c79b; --ready-soft: #173a2f; --wip: #7ea4ff; --wip-soft: #1d2a47; --wait: #6b707a;
+    --done-bg: #26282d; --done-ink: #868a94; --decide: #f0a940; --decide-soft: #3a2c14;
+    --lane-base: #1d1f23; --lane-make: #18251f; --lane-share: #18202c; --lane-react: #2a1f1a; --lane-return: #221d2b; --lane-new: #29261a; --lane-decide: #2b2416;
+    --focus: #7ea4ff; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #17181b; --dot: #2c2e33; --surface: #202227; --ink: #e9eaee; --muted: #9a9ea8; --line: #34373e; --edge: #6d727d;
+  --ready: #43c79b; --ready-soft: #173a2f; --wip: #7ea4ff; --wip-soft: #1d2a47; --wait: #6b707a;
+  --done-bg: #26282d; --done-ink: #868a94; --decide: #f0a940; --decide-soft: #3a2c14;
+  --lane-base: #1d1f23; --lane-make: #18251f; --lane-share: #18202c; --lane-react: #2a1f1a; --lane-return: #221d2b; --lane-new: #29261a; --lane-decide: #2b2416;
+  --focus: #7ea4ff; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--font-body); overflow: hidden; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+#viewport {
+  position: fixed; inset: 0; overflow: hidden; touch-action: none; cursor: grab;
+  background-color: var(--paper);
+  background-image: radial-gradient(var(--dot) 1.2px, transparent 1.3px);
+}
+#viewport.dragging { cursor: grabbing; }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.edge { fill: none; stroke: var(--edge); stroke-width: 2; transition: opacity .15s; }
+.edge.dash { stroke: var(--decide); stroke-dasharray: 7 6; }
+.edge.hot { stroke: var(--ink); stroke-width: 3; }
+.arrow { fill: var(--edge); }
+.arrow-d { fill: var(--decide); }
+.arrow-h { fill: var(--ink); }
+
+.lane { position: absolute; border-radius: 22px; padding: 24px; }
+.lane h2 { margin: 0; font-size: 30px; font-weight: 900; letter-spacing: .01em; line-height: 1.25; }
+.lane p { margin: 6px 0 0; font-size: 16px; color: var(--muted); line-height: 1.6; max-width: 34em; }
+.lane .step { font-family: var(--font-mono); font-size: 14px; color: var(--muted); letter-spacing: .08em; }
+.lane-base { background: var(--lane-base); }
+.lane-make { background: var(--lane-make); }
+.lane-share { background: var(--lane-share); }
+.lane-react { background: var(--lane-react); }
+.lane-return { background: var(--lane-return); }
+.lane-new { background: var(--lane-new); border: 2px dashed var(--line); }
+.lane-decide { background: var(--lane-decide); }
+
+.card {
+  position: absolute; width: 236px; height: 96px; padding: 10px 12px; border-radius: 12px;
+  background: var(--surface); border: 1.5px solid var(--line); text-align: left; cursor: pointer;
+  display: flex; flex-direction: column; gap: 4px; transition: opacity .15s, transform .15s, box-shadow .15s;
+  box-shadow: 0 1px 0 rgba(0,0,0,.04);
+}
+.card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0,0,0,.10); }
+.card .top { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.card .num { font-family: var(--font-mono); font-weight: 700; font-size: 13px; }
+.card .pill { border-radius: 5px; padding: 0 6px; font-weight: 700; font-size: 11.5px; line-height: 1.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.card .t { font-size: 15px; font-weight: 700; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.st-ready { border-color: var(--ready); border-width: 2px; }
+.st-ready .pill { background: var(--ready); color: var(--surface); }
+.st-wip { border-color: var(--wip); border-width: 2px; }
+.st-wip .pill { background: var(--wip-soft); color: var(--wip); }
+.st-wait { border-style: dashed; border-color: var(--wait); }
+.st-wait .pill { color: var(--muted); border: 1px dashed var(--wait); }
+.st-done { background: var(--done-bg); border-color: transparent; }
+.st-done .t, .st-done .num { color: var(--done-ink); }
+.st-done .pill { color: var(--done-ink); }
+.st-decision { background: var(--decide-soft); border-color: var(--decide); border-width: 2px; }
+.st-decision .pill { background: var(--decide); color: var(--surface); }
+.card.sel { outline: 3px solid var(--focus); outline-offset: 3px; }
+#world.focusing .card:not(.lit), #world.focusing .edge:not(.hot) { opacity: .16; }
+#world.filtering .card.off { opacity: .16; }
+#world.filtering .edge { opacity: .25; }
+
+/* 上の帯 */
+.bar {
+  position: fixed; left: 0; right: 0; top: 0; z-index: 5; pointer-events: none;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-start;
+}
+.bar > * { pointer-events: auto; }
+.brand { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; box-shadow: 0 2px 10px rgba(0,0,0,.06); min-width: 0; }
+.brand h1 { margin: 0; font-size: 18px; font-weight: 900; }
+.src { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.src i { width: 8px; height: 8px; border-radius: 50%; background: var(--wait); display: inline-block; flex: none; }
+.reload { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
+.src.err i { background: var(--decide); }
+.src.live i { background: var(--ready); box-shadow: 0 0 0 3px var(--ready-soft); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+.chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 3px 11px; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.chip b { font-family: var(--font-mono); font-size: 12px; }
+.chip .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.sw-ready { background: var(--ready); } .sw-wip { background: var(--wip); } .sw-wait { border: 1.5px dashed var(--wait); } .sw-done { background: var(--done-bg); border: 1px solid var(--line); } .sw-decision { background: var(--decide); }
+
+.zoom { position: fixed; z-index: 5; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); display: flex; gap: 6px; }
+.zoom button { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 20px; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+.zoom button.wide { width: auto; padding: 0 14px; font-size: 14px; font-weight: 700; }
+.hint { position: fixed; z-index: 5; left: max(16px, env(safe-area-inset-left, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 22px); font-size: 12px; color: var(--muted); max-width: 46vw; }
+
+/* 詳細パネル */
+#panel {
+  position: fixed; z-index: 6; top: calc(env(safe-area-inset-top, 0px) + 12px); right: max(12px, env(safe-area-inset-right, 0px)); bottom: 12px; width: min(380px, calc(100vw - 24px));
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.18);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+#panel[hidden] { display: none; }
+#panel .ph { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+#panel .ph .num { font-family: var(--font-mono); font-weight: 700; }
+#panel .close { margin-left: auto; width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; font-size: 18px; }
+#panel .pb { padding: 14px 16px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+#panel h3 { margin: 0; font-size: 19px; line-height: 1.4; }
+#panel .k { font-size: 12px; color: var(--muted); font-weight: 700; letter-spacing: .04em; margin-bottom: 4px; }
+#panel ul { margin: 0; padding-left: 1.2em; font-size: 14px; line-height: 1.65; }
+#panel .links { display: flex; flex-wrap: wrap; gap: 6px; }
+#panel .lnk { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 3px 9px; font-size: 13px; cursor: pointer; text-align: left; }
+#panel .lnk.ready { border-color: var(--ready); }
+#panel .gh { display: inline-block; text-decoration: none; background: var(--ink); color: var(--paper); border-radius: 10px; padding: 9px 14px; font-weight: 700; font-size: 14px; }
+#panel .meta { font-size: 14px; line-height: 1.6; }
+@media (max-width: 640px) {
+  #panel { top: auto; left: 8px; right: 8px; width: auto; height: 58vh; bottom: calc(env(safe-area-inset-bottom, 0px) + 8px); }
+  .hint { display: none; }
+  .brand h1 { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .card, .edge { transition: none; } }
+</style>
+</head>
+<body>
+
+<div id="viewport" aria-label="Issue のキャンバス。ドラッグで移動、ピンチやホイールでズーム">
+  <div id="world"><svg id="edges"></svg></div>
+</div>
+
+<div class="bar">
+  <div class="brand">
+    <h1 id="title">Issue キャンバス</h1>
+    <span class="src" id="src"><i></i><span>GitHub から読み込み中…</span><button type="button" id="reload" class="reload" hidden>もう一度読む</button></span>
+  </div>
+  <div class="chips" id="chips" aria-label="状態で光らせる"></div>
+</div>
+<div class="hint">ドラッグで移動・ホイール/ピンチでズーム。カードに触れると、つながっている Issue だけが残る。</div>
+<div class="zoom">
+  <button type="button" id="zout" aria-label="縮小">−</button>
+  <button type="button" id="zin" aria-label="拡大">＋</button>
+  <button type="button" id="zfit" class="wide">全体</button>
+</div>
+<aside id="panel" hidden aria-live="polite"></aside>
+
+<script>
+/* ===== 設定：プロジェクトが変わったらここだけ直す =====
+   Issue の列は「体験:◯◯」ラベルで決まる。ラベルがない Issue は「まだ分けていない」列に出る。
+   「要相談」ラベルの Issue は上の「決めること」に出て、本文の「この決定を待っている作業」にある番号へ点線を引く。 */
+const CONFIG = {
+  title: "Issue キャンバス",
+  repo: "p2hacks2026/pre-06",
+  issueUrl: "https://github.com/p2hacks2026/pre-06/issues/",
+  fromIssue: 1,                       // これより小さい番号の Issue は出さない
+  featureLabels: ["機能", "不具合"],  // 体験ラベルがなくても出す Issue のラベル
+  decisionLabel: "要相談",
+  baseLane: "base",                   // この列から出る矢印は省略する（ほぼ全部の前提なので）
+  // 体験ラベルを決めたら、ここに列を足す。例：
+  // { key: "base", label: "体験:土台", step: "0", name: "土台", desc: "ほぼすべての Issue の前提。ここからの矢印は省略している。" },
+  // 列の色は CSS の --lane-<key>（base・make・share・react・return は用意してある）
+  lanes: [],
+};
+/* ===== 設定ここまで ===== */
+const LANES = [...CONFIG.lanes, { key: "new", step: "?", name: "まだ分けていない Issue", desc: "体験ラベルのない Issue。GitHub で「体験:◯◯」ラベルを付けると、その列に移る。" }];
+const LABEL_TO_LANE = Object.fromEntries(CONFIG.lanes.map(l => [l.label, l.key]));
+const STATUS = { ready: "着手できる", wip: "進行中", wait: "待ち", done: "完了", decision: "要相談" };
+
+/* ---------- データ ---------- */
+function section(body, head) {
+  const m = new RegExp("###\\s*" + head + "[^\\n]*\\n([\\s\\S]*?)(?=\\n###\\s|$)").exec(body || "");
+  return m ? m[1].trim() : "";
+}
+function normalize(raw) {
+  const all = raw.filter(i => !i.pull_request).map(i => ({
+    n: i.number, title: i.title, state: i.state, body: i.body || "",
+    labels: (i.labels || []).map(l => typeof l === "string" ? l : l.name),
+    who: (i.assignees || []).map(a => a.login),
+  }));
+  const byN = Object.fromEntries(all.map(i => [i.n, i]));
+  const items = all.filter(i => i.n >= CONFIG.fromIssue && (i.labels.some(l => LABEL_TO_LANE[l] || l === CONFIG.decisionLabel || CONFIG.featureLabels.includes(l))));
+  for (const i of items) {
+    i.deps = [...i.body.matchAll(/Depends on #(\d+)/g)].map(m => +m[1]).filter(d => byN[d]);
+    i.isDecision = i.labels.includes(CONFIG.decisionLabel);
+    i.waitsFor = i.isDecision ? [...section(i.body, "この決定を待っている作業").matchAll(/#(\d+)/g)].map(m => +m[1]) : [];
+    const lbl = i.labels.find(l => LABEL_TO_LANE[l]);
+    i.lane = i.isDecision ? "decide" : lbl ? LABEL_TO_LANE[lbl] : "new";
+    i.short = i.title.replace(/^【[^】]*】\s*/, "");
+    i.todo = section(i.body, "やること").split("\n").filter(l => /^\s*[-*]/.test(l)).map(l => l.replace(/^\s*[-*]\s*/, "").replace(/`/g, ""));
+    if (!i.todo.length && i.isDecision) i.todo = section(i.body, "背景").split("\n").filter(Boolean).slice(0, 3);
+    i.due = i.isDecision ? section(i.body, "返事がほしい期限").split("\n")[0] : "";
+  }
+  for (const i of items) {
+    const openDeps = i.deps.filter(d => byN[d].state === "open");
+    i.openDeps = openDeps;
+    i.status = i.isDecision ? (i.state === "closed" ? "done" : "decision")
+      : i.state === "closed" ? "done" : i.who.length ? "wip" : openDeps.length ? "wait" : "ready";
+    i.pill = i.status === "wait" ? openDeps.map(d => "#" + d).join("・") + " 待ち"
+      : i.status === "wip" ? "進行中・" + i.who.join(", ")
+      : i.status === "done" ? "完了" + (i.who.length ? "・" + i.who.join(", ") : "")
+      : i.status === "decision" ? "要相談" + (i.due ? "・" + i.due : "") : "着手できる";
+  }
+  const have = new Set(items.map(i => i.n));
+  for (const i of items) {
+    i.deps = i.deps.filter(d => have.has(d));
+    i.unblocks = items.filter(j => j.deps.includes(i.n)).map(j => j.n);
+  }
+  return items;
+}
+
+/* ---------- 配置 ---------- */
+const CW = 236, CH = 96, GX = 64, GY = 22, PAD = 28, HEAD = 168, LGAP = 72;
+let items = [], byN = {}, layout = {};
+function place() {
+  layout = {};
+  const lanesOut = [];
+  let x = 0;
+  const top = 360;
+  let maxRows = 0;
+  const laneRows = {};
+  for (const L of LANES) {
+    const list = items.filter(i => i.lane === L.key).sort((a, b) => a.n - b.n);
+    if (L.key === "new" && !list.length && items.length) continue;
+    const inLane = new Set(list.map(i => i.n));
+    const parents = i => L.key === CONFIG.baseLane ? [] : i.deps.filter(d => inLane.has(d));
+    const depth = {};
+    const dep = i => depth[i.n] ?? (depth[i.n] = parents(i).length ? 1 + Math.max(...parents(i).map(d => dep(byN[d]))) : 0);
+    list.forEach(dep);
+    const placed = new Set(); let row = 0; const pos = {};
+    const visit = (i, r) => {
+      if (placed.has(i.n)) return 0;
+      placed.add(i.n); pos[i.n] = [depth[i.n], r];
+      const kids = list.filter(j => parents(j)[0] === i.n);
+      let h = 0;
+      for (const k of kids) h += visit(k, r + h);
+      return Math.max(1, h);
+    };
+    for (const i of list.filter(i => depth[i.n] === 0)) row += visit(i, row);
+    for (const i of list) if (!placed.has(i.n)) { pos[i.n] = [depth[i.n], row++]; }
+    const cols = Math.max(1, ...Object.values(pos).map(p => p[0] + 1));
+    const rows = Math.max(1, ...Object.values(pos).map(p => p[1] + 1));
+    maxRows = Math.max(maxRows, rows);
+    const w = Math.max(340, PAD * 2 + cols * CW + (cols - 1) * GX);
+    lanesOut.push({ ...L, x, y: top, w });
+    for (const n in pos) layout[n] = { x: x + PAD + pos[n][0] * (CW + GX), y: top + HEAD + pos[n][1] * (CH + GY) };
+    laneRows[L.key] = rows;
+    x += w + LGAP;
+  }
+  const laneH = HEAD + maxRows * (CH + GY) - GY + PAD;
+  lanesOut.forEach(l => l.h = laneH);
+  // 決めること（上の帯）
+  const dec = items.filter(i => i.lane === "decide").sort((a, b) => a.n - b.n);
+  let decide = null;
+  if (dec.length) {
+    const targetsX = dec.map(d => { const xs = d.waitsFor.filter(t => layout[t]).map(t => layout[t].x); return xs.length ? Math.min(...xs) : 0; });
+    const startX = Math.max(0, Math.min(...targetsX) - PAD);
+    const w = PAD * 2 + dec.length * CW + (dec.length - 1) * GX;
+    decide = { key: "decide", step: "!", name: "決めること", desc: "人が決めると、つながっている Issue が進めやすくなる。", x: startX, y: 0, w: Math.max(w, 520), h: 96 + CH + PAD + 20 };
+    dec.forEach((d, k) => layout[d.n] = { x: startX + PAD + k * (CW + GX), y: 96 + 20 });
+  }
+  return { lanes: lanesOut, decide, width: x - LGAP, height: top + laneH };
+}
+
+/* ---------- 描画 ---------- */
+const world = document.getElementById("world"), svg = document.getElementById("edges"), viewport = document.getElementById("viewport");
+const NS = "http://www.w3.org/2000/svg";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let bounds = { w: 1000, h: 800 };
+function render() {
+  const g = place();
+  bounds = { w: g.width, h: g.height };
+  world.querySelectorAll(".lane, .card").forEach(e => e.remove());
+  svg.innerHTML = `<defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" class="arrow"/></marker>
+    <marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" class="arrow-d"/></marker>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" class="arrow-h"/></marker></defs>`;
+  svg.setAttribute("width", g.width); svg.setAttribute("height", g.height);
+  for (const L of [g.decide, ...g.lanes].filter(Boolean)) {
+    const d = document.createElement("section");
+    d.className = `lane lane-${L.key}`;
+    Object.assign(d.style, { left: L.x + "px", top: L.y + "px", width: L.w + "px", height: L.h + "px" });
+    d.innerHTML = `<span class="step">${L.key === "decide" ? "DECIDE" : L.key === "new" ? "INBOX" : "STEP " + L.step}</span><h2>${esc(L.name)}</h2><p>${esc(L.desc)}</p>`;
+    world.insertBefore(d, svg);
+  }
+  // 矢印
+  const baseSet = new Set(items.filter(i => i.lane === CONFIG.baseLane).map(i => i.n));
+  for (const i of items) {
+    for (const d of i.deps) {
+      if (baseSet.has(d) || !layout[d] || !layout[i.n]) continue;
+      addEdge(d, i.n, false);
+    }
+    for (const t of i.waitsFor) if (layout[t] && layout[i.n] && i.status === "decision") addEdge(i.n, t, true);
+  }
+  for (const i of items) {
+    const p = layout[i.n]; if (!p) continue;
+    const b = document.createElement("button");
+    b.type = "button"; b.className = `card st-${i.status}`; b.dataset.n = i.n;
+    b.style.left = p.x + "px"; b.style.top = p.y + "px";
+    b.innerHTML = `<span class="top"><span class="num">#${i.n}</span><span class="pill">${esc(i.pill)}</span></span><span class="t">${esc(i.short)}</span>`;
+    b.setAttribute("aria-label", `#${i.n} ${i.title}。${i.pill}`);
+    b.addEventListener("pointerenter", () => { if (!sel) light(i.n); });
+    b.addEventListener("pointerleave", () => { if (!sel) light(null); });
+    b.addEventListener("focus", () => { if (!sel) light(i.n); });
+    b.addEventListener("click", () => { if (!moved) open(i.n); });
+    world.appendChild(b);
+  }
+  drawChips();
+  applyFilter();
+}
+function addEdge(from, to, dash) {
+  const a = layout[from], b = layout[to];
+  let x1, y1, x2, y2, d;
+  if (dash) { x1 = a.x + CW / 2; y1 = a.y + CH; x2 = b.x + CW / 2; y2 = b.y - 4; const my = (y1 + y2) / 2; d = `M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`; }
+  else if (b.x > a.x) { x1 = a.x + CW; y1 = a.y + CH / 2; x2 = b.x - 4; y2 = b.y + CH / 2; const mx = Math.max(28, (x2 - x1) / 2); d = `M${x1},${y1} C${x1 + mx},${y1} ${x2 - mx},${y2} ${x2},${y2}`; }
+  else { x1 = a.x + CW / 2; y1 = a.y + CH; x2 = b.x + CW / 2; y2 = b.y - 4; d = `M${x1},${y1} C${x1},${y1 + 60} ${x2},${y2 - 60} ${x2},${y2}`; }
+  const p = document.createElementNS(NS, "path");
+  p.setAttribute("d", d); p.setAttribute("class", "edge" + (dash ? " dash" : ""));
+  p.setAttribute("marker-end", dash ? "url(#ad)" : "url(#a)");
+  p.dataset.from = from; p.dataset.to = to;
+  svg.appendChild(p);
+}
+
+/* つながりを光らせる */
+let sel = null;
+function chain(n) {
+  const up = new Set(), down = new Set();
+  const goUp = k => (byN[k]?.deps || []).forEach(d => { if (!up.has(d)) { up.add(d); goUp(d); } });
+  const goDown = k => (byN[k]?.unblocks || []).forEach(d => { if (!down.has(d)) { down.add(d); goDown(d); } });
+  goUp(n); goDown(n);
+  items.filter(i => i.waitsFor.includes(n)).forEach(i => up.add(i.n));
+  (byN[n]?.waitsFor || []).forEach(t => down.add(t));
+  return new Set([n, ...up, ...down]);
+}
+function light(n) {
+  if (n == null) { world.classList.remove("focusing"); world.querySelectorAll(".lit,.hot").forEach(e => e.classList.remove("lit", "hot")); svg.querySelectorAll(".edge").forEach(e => e.setAttribute("marker-end", e.classList.contains("dash") ? "url(#ad)" : "url(#a)")); return; }
+  const set = chain(n);
+  world.classList.add("focusing");
+  world.querySelectorAll(".card").forEach(c => c.classList.toggle("lit", set.has(+c.dataset.n)));
+  svg.querySelectorAll(".edge").forEach(e => {
+    const hot = set.has(+e.dataset.from) && set.has(+e.dataset.to);
+    e.classList.toggle("hot", hot);
+    e.setAttribute("marker-end", hot ? "url(#ah)" : e.classList.contains("dash") ? "url(#ad)" : "url(#a)");
+  });
+}
+
+/* 状態で光らせる */
+let filter = null;
+function drawChips() {
+  const box = document.getElementById("chips");
+  const count = s => items.filter(i => i.status === s).length;
+  box.innerHTML = ["ready", "wip", "wait", "decision", "done"].map(s =>
+    `<button type="button" class="chip" data-s="${s}" aria-pressed="${filter === s}"><span class="sw sw-${s}"></span>${STATUS[s]}<b>${count(s)}</b></button>`).join("");
+  box.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => { filter = filter === c.dataset.s ? null : c.dataset.s; drawChips(); applyFilter(); }));
+}
+function applyFilter() {
+  world.classList.toggle("filtering", !!filter);
+  world.querySelectorAll(".card").forEach(c => c.classList.toggle("off", !!filter && byN[+c.dataset.n].status !== filter));
+}
+
+/* 詳細パネル */
+const panel = document.getElementById("panel");
+function linkBtn(n) {
+  const i = byN[n]; if (!i) return `<span class="lnk">#${n}</span>`;
+  return `<button type="button" class="lnk ${i.status}" data-go="${n}">#${n} ${esc(i.short)}<br><small>${esc(i.pill)}</small></button>`;
+}
+function open(n) {
+  const i = byN[n]; if (!i) return;
+  sel = n; light(n);
+  world.querySelectorAll(".card").forEach(c => c.classList.toggle("sel", +c.dataset.n === n));
+  const lane = [...LANES, { key: "decide", name: "決めること" }].find(l => l.key === i.lane);
+  panel.innerHTML = `<div class="ph"><span class="num">#${i.n}</span><span class="card st-${i.status}" style="position:static;width:auto;height:auto;padding:0;border:0;background:none;box-shadow:none"><span class="top"><span class="pill">${esc(i.pill)}</span></span></span>
+      <button type="button" class="close" aria-label="閉じる">×</button></div>
+    <div class="pb">
+      <div><div class="k">${esc(lane ? lane.name : "")}</div><h3>${esc(i.title)}</h3></div>
+      ${i.todo.length ? `<div><div class="k">${i.isDecision ? "背景" : "やること"}</div><ul>${i.todo.map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
+      ${i.deps.length ? `<div><div class="k">先に終わっている必要がある</div><div class="links">${i.deps.map(linkBtn).join("")}</div></div>` : ""}
+      ${i.unblocks.length ? `<div><div class="k">これが終わると進めるもの</div><div class="links">${i.unblocks.map(linkBtn).join("")}</div></div>` : ""}
+      ${i.waitsFor.length ? `<div><div class="k">この決定を待っている作業</div><div class="links">${i.waitsFor.map(linkBtn).join("")}</div></div>` : ""}
+      ${items.some(j => j.waitsFor.includes(n) && j.status === "decision") ? `<div><div class="k">関わる相談</div><div class="links">${items.filter(j => j.waitsFor.includes(n) && j.status === "decision").map(j => linkBtn(j.n)).join("")}</div></div>` : ""}
+      <div class="meta">担当：${i.who.length ? esc(i.who.join(", ")) : "まだいない"}${i.status === "ready" ? "<br>着手するときは、GitHub で Assignees に自分を入れてね。" : ""}</div>
+      <div><a class="gh" href="${CONFIG.issueUrl}${i.n}" target="_blank" rel="noopener">GitHub で開く</a></div>
+    </div>`;
+  panel.hidden = false;
+  panel.querySelector(".close").addEventListener("click", close);
+  panel.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => { const k = +b.dataset.go; centerOn(k); open(k); }));
+}
+function close() { sel = null; panel.hidden = true; light(null); world.querySelectorAll(".card.sel").forEach(c => c.classList.remove("sel")); }
+document.addEventListener("keydown", e => { if (e.key === "Escape") close(); });
+
+/* ---------- 移動とズーム ---------- */
+let view = { x: 0, y: 0, s: 1 }, moved = false;
+function apply() {
+  world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
+  const g = 24 * view.s;
+  viewport.style.backgroundSize = `${g}px ${g}px`;
+  viewport.style.backgroundPosition = `${view.x}px ${view.y}px`;
+}
+function zoomAt(f, cx, cy) {
+  const s = Math.min(2.2, Math.max(0.12, view.s * f));
+  const k = s / view.s;
+  view.x = cx - (cx - view.x) * k; view.y = cy - (cy - view.y) * k; view.s = s; apply();
+}
+function fit() {
+  const vw = viewport.clientWidth, vh = viewport.clientHeight;
+  if (vw < 640 && !fit.full) { view.s = 0.42; view.x = 12; view.y = 150; fit.full = true; apply(); return; }
+  const topPad = 120, side = 24;
+  const s = Math.min((vw - side * 2) / bounds.w, (vh - topPad - 80) / bounds.h, 1);
+  view.s = Math.max(0.12, s);
+  view.x = (vw - bounds.w * view.s) / 2; view.y = topPad + Math.max(0, (vh - topPad - 80 - bounds.h * view.s) / 2);
+  apply();
+}
+function centerOn(n) {
+  const p = layout[n]; if (!p) return;
+  if (view.s < 0.6) view.s = 0.8;
+  const vw = viewport.clientWidth, vh = viewport.clientHeight;
+  const offsetX = vw > 640 ? -190 : 0, offsetY = vw > 640 ? 0 : -vh * 0.28;
+  view.x = vw / 2 + offsetX - (p.x + CW / 2) * view.s; view.y = vh / 2 + offsetY - (p.y + CH / 2) * view.s; apply();
+}
+const pts = new Map(); let last = null, pinch = null;
+viewport.addEventListener("pointerdown", e => {
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  moved = false;
+  if (pts.size === 1) { last = { x: e.clientX, y: e.clientY }; }
+  if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; }
+});
+viewport.addEventListener("pointermove", e => {
+  if (!pts.has(e.pointerId)) return;
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 2 && pinch) {
+    const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y);
+    zoomAt(d / pinch.d, (a.x + b.x) / 2, (a.y + b.y) / 2); pinch.d = d; moved = true; return;
+  }
+  if (last) {
+    const dx = e.clientX - last.x, dy = e.clientY - last.y;
+    if (!moved && Math.hypot(dx, dy) < 4) return;
+    if (!moved) { moved = true; viewport.classList.add("dragging"); try { viewport.setPointerCapture(e.pointerId); } catch (_) {} }
+    view.x += dx; view.y += dy; last = { x: e.clientX, y: e.clientY }; apply();
+  }
+});
+const end = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) { last = null; viewport.classList.remove("dragging"); setTimeout(() => moved = false, 0); } };
+viewport.addEventListener("pointerup", end); viewport.addEventListener("pointercancel", end);
+viewport.addEventListener("click", e => { if (!moved && !e.target.closest(".card") && sel) close(); });
+viewport.addEventListener("wheel", e => {
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey || e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY))) zoomAt(Math.exp(-e.deltaY * 0.0022), e.clientX, e.clientY);
+  else { view.x -= e.deltaX; view.y -= e.deltaY; apply(); }
+}, { passive: false });
+document.getElementById("zin").addEventListener("click", () => zoomAt(1.25, viewport.clientWidth / 2, viewport.clientHeight / 2));
+document.getElementById("zout").addEventListener("click", () => zoomAt(0.8, viewport.clientWidth / 2, viewport.clientHeight / 2));
+document.getElementById("zfit").addEventListener("click", fit);
+window.addEventListener("resize", fit);
+
+/* ---------- 読み込み ---------- */
+function setData(raw, when) {
+  items = normalize(raw); byN = Object.fromEntries(items.map(i => [i.n, i]));
+  const src = document.getElementById("src");
+  src.className = "src live";
+  src.querySelector("span").textContent = items.length
+    ? `GitHub から ${when} に読んだ最新の状態`
+    : `GitHub から ${when} に読んだ。まだ出せる Issue がない（「機能」「不具合」「要相談」か体験ラベルの付いた Issue が出る）`;
+  render();
+}
+async function loadLive() {
+  const all = [];
+  for (let page = 1; page <= 5; page++) {
+    const r = await fetch(`https://api.github.com/repos/${CONFIG.repo}/issues?state=all&per_page=100&page=${page}`, { headers: { Accept: "application/vnd.github+json" } });
+    if (!r.ok) throw new Error(r.status === 403 || r.status === 429 ? "GitHub の読み込み回数の上限（1時間に60回）に当たった" : "GitHub が " + r.status + " を返した");
+    const rows = await r.json(); all.push(...rows);
+    if (rows.length < 100) break;
+  }
+  return all;
+}
+const hm = t => `${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")}`;
+async function load(first) {
+  const src = document.getElementById("src"), btn = document.getElementById("reload");
+  btn.hidden = true;
+  try {
+    // 1分以内に読んだものがあれば使う（読み込み回数の上限に当たりにくくする）
+    let cached = null;
+    try { cached = JSON.parse(sessionStorage.getItem("issue-canvas") || "null"); } catch (_) {}
+    let raw, at;
+    if (first && cached && Date.now() - cached.at < 60000) { raw = cached.raw; at = new Date(cached.at); }
+    else { raw = await loadLive(); at = new Date(); try { sessionStorage.setItem("issue-canvas", JSON.stringify({ at: +at, raw })); } catch (_) {} }
+    setData(raw, hm(at));
+    if (first) fit();
+  } catch (e) {
+    src.className = "src err";
+    src.querySelector("span").textContent = `読み込めなかった：${e.message}。少し待ってもう一度読んでね`;
+    btn.hidden = false;
+  }
+}
+document.getElementById("title").textContent = CONFIG.title;
+document.title = CONFIG.title;
+document.getElementById("reload").addEventListener("click", () => load(false));
+load(true);
+</script>
+</body>
+</html>

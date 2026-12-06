@@ -219,7 +219,8 @@ function section(body, head) {
   return m ? m[1].trim() : "";
 }
 function normalize(raw) {
-  const all = raw.filter(i => !i.pull_request).map(i => ({
+  // 「対応しない（not planned）」で閉じた Issue は、やっていないのに「完了」に見えるので出さない
+  const all = raw.filter(i => !i.pull_request && i.state_reason !== "not_planned").map(i => ({
     n: i.number, title: i.title, state: i.state, body: i.body || "",
     labels: (i.labels || []).map(l => typeof l === "string" ? l : l.name),
     who: (i.assignees || []).map(a => a.login),

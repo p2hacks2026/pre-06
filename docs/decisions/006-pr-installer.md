@@ -6,7 +6,8 @@
 
 ## 決めたこと
 
-- `app/` が変わる PR と `main` への push のたびに、GitHub Actions（`.github/workflows/app-build.yml`）が `npm run tauri build` を実行し、Windows 用のインストーラーを実行のページの Artifacts に置く。レビューする人は、それをダウンロードして実行する。
+- `app/` が変わる PR と `main` への push のたびに、GitHub Actions（`.github/workflows/app-build.yml`）が `npm run tauri build` を実行し、Windows 用のインストーラーを Releases のプレリリースに置く（PR は `pr-<番号>`、`main` は `main-latest`。zip にしない）。レビューする人は、それをダウンロードして実行する。
+- PR のときは、NEMU（Discord のボット）が、その PR のスレッドにダウンロードのリンクを書く。PR が閉じたら、プレリリースとタグを消す。
 - インストーラーの形は NSIS（`NEMU_<版>_x64-setup.exe`）だけにする。`app/src-tauri/tauri.conf.json` の `bundle.targets` を `all` から `["nsis"]` に変えた。インストーラーの画面は日本語にした。
 - インストーラーに署名はしない。
 
@@ -22,15 +23,18 @@
 - `all` のまま（MSI と NSIS の両方を作る）：上の理由で選ばない。
 - インストーラーを作らず、`nemu.exe` だけを置く：zip を開いて実行するだけで試せて、入れる・消すが要らない。ただし、デモ機に入れるときと同じ形（インストーラー）を、ふだんから試せなくなる。インストーラーで困ることが出てきたら、こちらを足す。
 - インストーラーに署名する：Windows の警告（SmartScreen）が出なくなり、「スマート アプリ コントロール」がオンの PC でも動くようになる。証明書にお金と手続きが要るので、人が決める。ハッカソンのあいだは、警告の通り方を `docs/setup.md` に書いて済ませる。
-- PR のコメントにダウンロードのリンクを貼る：PR を開いてすぐ分かる。ただし、workflow に PR へ書き込む権限が要り、フォークから出した PR では動かない。実行のページの先頭に試し方を書くことで代えた。
+- Artifacts に置くだけにする：Artifacts は、GitHub にログインしていないとダウンロードできず、zip で落ちてくる。チームの外の人に試してもらうたびに、ファイルを渡し直す手間が出る。pre-06 は公開リポジトリなので、Releases に置けばログインなしで落とせる。フォークから出した PR だけは、Releases に置く権限が無いので Artifacts のまま。
+- PR のコメントにダウンロードのリンクを貼る：レビューの声かけは Discord に集まっているので、NEMU のスレッドに書くことにした（AGENTS.md のレビュー依頼と同じ場所）。
 
 ## 影響（変わること・注意すること）
 
-- レビューする人は、GitHub にログインしていないと Artifacts をダウンロードできない。チームの外の人に試してもらうときは、ダウンロードしたインストーラーを直接渡す。
+- Releases の一覧に、開いている PR の数だけプレリリースとタグ（`pr-<番号>`）が並ぶ。`main-latest` も1つある。どれも「プレリリース」で、「Latest」にはならない。
+- 同じ PR に push すると、プレリリースを消して作り直す（タグを新しいコミットに付け直すため）。作り直しの数秒は、リンクを押しても落ちてこない。
+- 公開リポジトリなので、Releases のインストーラーは誰でもダウンロードできる。
 - 署名していないので、ダウンロードしたインストーラーを実行すると「Windows によって PC が保護されました」と出る。「詳細情報」→「実行」で進める（`docs/setup.md`）。
 - 版はどの PR も同じ（`0.1.0`）で、入れておけるのは1つ。別の PR のインストーラーを実行すると、前のものに上書きされる。
-- Artifacts は 90 日で消える（GitHub の初期設定）。
-- `main` の最新版に固定の URL はまだない。Actions の一覧から、`main` のいちばん新しい実行を開く。
+- Artifacts（フォークの PR のとき使う）は 90 日で消える（GitHub の初期設定）。
+- `main` の最新版は、固定の URL https://github.com/p2hacks2026/pre-06/releases/download/main-latest/NEMU-main-setup.exe で落とせる。
 - 想定する PC は Windows 11。インストーラーの確認では、Windows 10 と Mac を想定に入れていない（2026-12-07、noriakiumei）。`bundle.targets` が `["nsis"]` なので、Mac で `npm run tauri build` を実行しても、アプリの形（`.app`・`.dmg`）にはならない。
 - **「スマート アプリ コントロール」がオンの PC では、NEMU. は動かない。** Windows は、安全だと判断できないアプリの署名を調べ、署名がなければ止める。アプリごとに通す方法はない（[Microsoft の FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)）。インストーラーにも、入った `nemu.exe` にも署名がないので、どちらも止められる。動かすには、その PC でスマート アプリ コントロールをオフにするか、アプリに署名する。**デモ機がオンになっていないかを、先に見ておく**（見方は `docs/setup.md`）。
 - WebView2 は、Windows 11 には最初から入っている（[Microsoft の資料](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)）。入っていない PC では、インストーラーが WebView2 をダウンロードして入れる（ネットにつながっている必要がある。失敗したら、エラーを出して止まる）。

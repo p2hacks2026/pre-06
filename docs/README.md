@@ -7,5 +7,6 @@
 | setup.md | 開発環境の作り方と起動方法 |
 | troubleshooting.md | ハマったことと解決方法 |
 | decisions/ | 技術的な決定。1件1ファイル |
+| glossary.md | 用語集。言葉の意味と、書くときの決まり |
 
 AI 向けの作業ルールはリポジトリ直下の `AGENTS.md`。企画・要件・議事録はここではなく Google ドライブ（P2HACKS2026 フォルダ）に置く。

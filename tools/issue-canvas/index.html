@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Issue キャンバス</title>
 <meta name="robots" content="noindex">
-<!-- チームの Issue を体験ごとに並べて、依存を矢印でつなぐページ。開くたびに GitHub の Issue を読む。設定はページ下の CONFIG。 -->
+<!-- チームの Issue を体験ごとに並べて、依存を矢印でつなぐページ。開くたびに GitHub の Issue を読む。設定はページ下の CONFIG。
+     URL に ?draft=<名前>&ref=<ブランチ名> を付けると、まだ GitHub に書いていない案を重ねて出す（README.md）。 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&family=JetBrains+Mono:wght@600;700&display=swap">
@@ -36,6 +37,7 @@
   --lane-new: #f6f1dc;
   --lane-decide: #faf0dc;
   --focus: #2f63c7;
+  --draft: #c2410c;
   --font-body: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
 }
@@ -45,7 +47,7 @@
     --ready: #43c79b; --ready-soft: #173a2f; --wip: #7ea4ff; --wip-soft: #1d2a47; --wait: #6b707a;
     --done-bg: #26282d; --done-ink: #868a94; --decide: #f0a940; --decide-soft: #3a2c14;
     --lane-base: #1d1f23; --lane-make: #18251f; --lane-share: #18202c; --lane-react: #2a1f1a; --lane-return: #221d2b; --lane-new: #29261a; --lane-decide: #2b2416;
-    --focus: #7ea4ff; color-scheme: dark;
+    --focus: #7ea4ff; --draft: #fb923c; color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
@@ -53,7 +55,7 @@
   --ready: #43c79b; --ready-soft: #173a2f; --wip: #7ea4ff; --wip-soft: #1d2a47; --wait: #6b707a;
   --done-bg: #26282d; --done-ink: #868a94; --decide: #f0a940; --decide-soft: #3a2c14;
   --lane-base: #1d1f23; --lane-make: #18251f; --lane-share: #18202c; --lane-react: #2a1f1a; --lane-return: #221d2b; --lane-new: #29261a; --lane-decide: #2b2416;
-  --focus: #7ea4ff; color-scheme: dark;
+  --focus: #7ea4ff; --draft: #fb923c; color-scheme: dark;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -97,7 +99,7 @@ button { font: inherit; color: inherit; }
 }
 .card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0,0,0,.10); }
 .card .top { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.card .num { font-family: var(--font-mono); font-weight: 700; font-size: 13px; }
+.card .num { font-family: var(--font-mono); font-weight: 700; font-size: 13px; white-space: nowrap; flex: none; }
 .card .pill { border-radius: 5px; padding: 0 6px; font-weight: 700; font-size: 11.5px; line-height: 1.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .card .t { font-size: 15px; font-weight: 700; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .st-ready { border-color: var(--ready); border-width: 2px; }
@@ -111,6 +113,9 @@ button { font: inherit; color: inherit; }
 .st-done .pill { color: var(--done-ink); }
 .st-decision { background: var(--decide-soft); border-color: var(--decide); border-width: 2px; }
 .st-decision .pill { background: var(--decide); color: var(--surface); }
+/* 仮の Issue（案）：?draft= で読んだときだけ付く */
+.card.df-new, .card.df-changed { box-shadow: 0 0 0 3px var(--draft); }
+.card .df, #panel .df { border-radius: 5px; padding: 0 6px; font-weight: 700; font-size: 11.5px; line-height: 1.75; white-space: nowrap; background: var(--draft); color: var(--surface); flex: none; }
 .card.sel { outline: 3px solid var(--focus); outline-offset: 3px; }
 #world.focusing .card:not(.lit), #world.focusing .edge:not(.hot) { opacity: .16; }
 #world.filtering .card.off { opacity: .16; }
@@ -128,7 +133,7 @@ button { font: inherit; color: inherit; }
 .brand h1 { margin: 0; font-size: 18px; font-weight: 900; }
 .src { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .src i { width: 8px; height: 8px; border-radius: 50%; background: var(--wait); display: inline-block; flex: none; }
-.reload { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
+.reload { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 1px 8px; font-size: 12px; cursor: pointer; color: inherit; text-decoration: none; white-space: nowrap; }
 .src.err i { background: var(--decide); }
 .src.live i { background: var(--ready); box-shadow: 0 0 0 3px var(--ready-soft); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
@@ -136,7 +141,7 @@ button { font: inherit; color: inherit; }
 .chip b { font-family: var(--font-mono); font-size: 12px; }
 .chip .sw { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 .chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-.sw-ready { background: var(--ready); } .sw-wip { background: var(--wip); } .sw-wait { border: 1.5px dashed var(--wait); } .sw-done { background: var(--done-bg); border: 1px solid var(--line); } .sw-decision { background: var(--decide); }
+.sw-ready { background: var(--ready); } .sw-wip { background: var(--wip); } .sw-wait { border: 1.5px dashed var(--wait); } .sw-done { background: var(--done-bg); border: 1px solid var(--line); } .sw-decision { background: var(--decide); } .sw-draft { background: var(--draft); }
 
 .zoom { position: fixed; z-index: 5; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); display: flex; gap: 6px; }
 .zoom button { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 20px; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.08); }
@@ -179,7 +184,7 @@ button { font: inherit; color: inherit; }
 <div class="bar">
   <div class="brand">
     <h1 id="title">Issue キャンバス</h1>
-    <span class="src" id="src"><i></i><span>GitHub から読み込み中…</span><button type="button" id="reload" class="reload" hidden>もう一度読む</button></span>
+    <span class="src" id="src"><i></i><span>GitHub から読み込み中…</span><button type="button" id="reload" class="reload" hidden>もう一度読む</button><a id="live" class="reload" hidden>いまの状態を見る</a></span>
   </div>
   <div class="chips" id="chips" aria-label="状態で光らせる"></div>
 </div>
@@ -207,6 +212,7 @@ const CONFIG = {
   // { key: "base", label: "体験:土台", step: "0", name: "土台", desc: "ほぼすべての Issue の前提。ここからの矢印は省略している。" },
   // 列の色は CSS の --lane-<key>（base・make・share・react・return は用意してある）
   lanes: [],
+  draftDir: "tools/issue-canvas/drafts",   // 仮の Issue（案）のファイルを置くフォルダ
 };
 /* ===== 設定ここまで ===== */
 const LANES = [...CONFIG.lanes, { key: "new", step: "?", name: "まだ分けていない Issue", desc: "体験ラベルのない Issue。GitHub で「体験:◯◯」ラベルを付けると、その列に移る。" }];
@@ -223,26 +229,40 @@ function normalize(raw) {
     n: i.number, title: i.title, state: i.state, body: i.body || "",
     labels: (i.labels || []).map(l => typeof l === "string" ? l : l.name),
     who: (i.assignees || []).map(a => a.login),
+    tag: i._tag || "#" + i.number, _d: i._d,   // _tag・_d は仮の Issue（案）を重ねたときだけ入る
   }));
   const byN = Object.fromEntries(all.map(i => [i.n, i]));
   const items = all.filter(i => i.n >= CONFIG.fromIssue && (i.labels.some(l => LABEL_TO_LANE[l] || l === CONFIG.decisionLabel || CONFIG.featureLabels.includes(l))));
   for (const i of items) {
-    i.deps = [...i.body.matchAll(/Depends on #(\d+)/g)].map(m => +m[1]).filter(d => byN[d]);
+    const bodyDeps = [...i.body.matchAll(/Depends on #(\d+)/g)].map(m => +m[1]).filter(d => byN[d]);
+    i.deps = i._d?.deps ? i._d.deps.filter(d => byN[d]) : bodyDeps;
     i.isDecision = i.labels.includes(CONFIG.decisionLabel);
     i.waitsFor = i.isDecision ? [...section(i.body, "この決定を待っている作業").matchAll(/#(\d+)/g)].map(m => +m[1]) : [];
     const lbl = i.labels.find(l => LABEL_TO_LANE[l]);
     i.lane = i.isDecision ? "decide" : lbl ? LABEL_TO_LANE[lbl] : "new";
     i.short = i.title.replace(/^【[^】]*】\s*/, "");
-    i.todo = section(i.body, "やること").split("\n").filter(l => /^\s*[-*]/.test(l)).map(l => l.replace(/^\s*[-*]\s*/, "").replace(/`/g, ""));
+    i.todo = i._d?.todo || section(i.body, "やること").split("\n").filter(l => /^\s*[-*]/.test(l)).map(l => l.replace(/^\s*[-*]\s*/, "").replace(/`/g, ""));
     if (!i.todo.length && i.isDecision) i.todo = section(i.body, "背景").split("\n").filter(Boolean).slice(0, 3);
     i.due = i.isDecision ? section(i.body, "返事がほしい期限").split("\n")[0] : "";
+    // 案で変わるところ。was に、いまの値を残す
+    if (i._d) {
+      const w = i._d.was, same = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+      i.was = {};
+      if (w) {
+        if (w.title !== i.title) i.was.title = w.title;
+        if (i._d.deps && !same(i.deps, bodyDeps)) i.was.deps = bodyDeps;
+        if (w.state !== i.state) i.was.state = w.state;
+        if (!same(w.labels, i.labels)) i.was.labels = w.labels;
+      }
+      i.draft = !w ? "new" : Object.keys(i.was).length ? "changed" : "";
+    }
   }
   for (const i of items) {
     const openDeps = i.deps.filter(d => byN[d].state === "open");
     i.openDeps = openDeps;
     i.status = i.isDecision ? (i.state === "closed" ? "done" : "decision")
       : i.state === "closed" ? "done" : i.who.length ? "wip" : openDeps.length ? "wait" : "ready";
-    i.pill = i.status === "wait" ? openDeps.map(d => "#" + d).join("・") + " 待ち"
+    i.pill = i.status === "wait" ? openDeps.map(d => byN[d].tag).join("・") + " 待ち"
       : i.status === "wip" ? "進行中・" + i.who.join(", ")
       : i.status === "done" ? "完了" + (i.who.length ? "・" + i.who.join(", ") : "")
       : i.status === "decision" ? "要相談" + (i.due ? "・" + i.due : "") : "着手できる";
@@ -341,10 +361,10 @@ function render() {
   for (const i of items) {
     const p = layout[i.n]; if (!p) continue;
     const b = document.createElement("button");
-    b.type = "button"; b.className = `card st-${i.status}`; b.dataset.n = i.n;
+    b.type = "button"; b.className = `card st-${i.status}` + (i.draft ? ` df-${i.draft}` : ""); b.dataset.n = i.n;
     b.style.left = p.x + "px"; b.style.top = p.y + "px";
-    b.innerHTML = `<span class="top"><span class="num">#${i.n}</span><span class="pill">${esc(i.pill)}</span></span><span class="t">${esc(i.short)}</span>`;
-    b.setAttribute("aria-label", `#${i.n} ${i.title}。${i.pill}`);
+    b.innerHTML = `<span class="top"><span class="num">${esc(i.tag)}</span>${dfBadge(i)}<span class="pill">${esc(i.pill)}</span></span><span class="t">${esc(i.short)}</span>`;
+    b.setAttribute("aria-label", `${i.tag} ${i.title}。${i.draft ? DF[i.draft] + "。" : ""}${i.pill}`);
     b.addEventListener("pointerenter", () => { if (!sel) light(i.n); });
     b.addEventListener("pointerleave", () => { if (!sel) light(null); });
     b.addEventListener("focus", () => { if (!sel) light(i.n); });
@@ -354,6 +374,8 @@ function render() {
   drawChips();
   applyFilter();
 }
+const DF = { new: "仮・新しい", changed: "仮・変わる" };
+const dfBadge = i => i.draft ? `<span class="df">${DF[i.draft]}</span>` : "";
 function addEdge(from, to, dash) {
   const a = layout[from], b = layout[to];
   let x1, y1, x2, y2, d;
@@ -396,36 +418,49 @@ function drawChips() {
   const box = document.getElementById("chips");
   const count = s => items.filter(i => i.status === s).length;
   box.innerHTML = ["ready", "wip", "wait", "decision", "done"].map(s =>
-    `<button type="button" class="chip" data-s="${s}" aria-pressed="${filter === s}"><span class="sw sw-${s}"></span>${STATUS[s]}<b>${count(s)}</b></button>`).join("");
+    `<button type="button" class="chip" data-s="${s}" aria-pressed="${filter === s}"><span class="sw sw-${s}"></span>${STATUS[s]}<b>${count(s)}</b></button>`).join("")
+    + (draft ? `<button type="button" class="chip" data-s="draft" aria-pressed="${filter === "draft"}"><span class="sw sw-draft"></span>仮で変わる<b>${items.filter(i => i.draft).length}</b></button>` : "");
   box.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => { filter = filter === c.dataset.s ? null : c.dataset.s; drawChips(); applyFilter(); }));
 }
 function applyFilter() {
   world.classList.toggle("filtering", !!filter);
-  world.querySelectorAll(".card").forEach(c => c.classList.toggle("off", !!filter && byN[+c.dataset.n].status !== filter));
+  const hit = i => filter === "draft" ? !!i.draft : i.status === filter;
+  world.querySelectorAll(".card").forEach(c => c.classList.toggle("off", !!filter && !hit(byN[+c.dataset.n])));
 }
 
 /* 詳細パネル */
 const panel = document.getElementById("panel");
 function linkBtn(n) {
   const i = byN[n]; if (!i) return `<span class="lnk">#${n}</span>`;
-  return `<button type="button" class="lnk ${i.status}" data-go="${n}">#${n} ${esc(i.short)}<br><small>${esc(i.pill)}</small></button>`;
+  return `<button type="button" class="lnk ${i.status}" data-go="${n}">${esc(i.tag)} ${esc(i.short)}<br><small>${esc(i.pill)}</small></button>`;
+}
+const tagOf = n => byN[n] ? byN[n].tag : "#" + n;
+function draftNotes(i) {
+  if (i.draft === "new") return ["新しく立てる Issue。まだ GitHub にない"];
+  const w = i.was, out = [];
+  if (w.title != null) out.push("いまのタイトル：" + w.title);
+  if (w.deps) out.push("いまの「先に終わっている必要がある」：" + (w.deps.length ? w.deps.map(tagOf).join("・") : "なし"));
+  if (w.state) out.push(i.state === "closed" ? "この案では閉じる" : "この案では開け直す");
+  if (w.labels) out.push("ラベル：" + (i.labels.join("・") || "なし") + "（いまは " + (w.labels.join("・") || "なし") + "）");
+  return out;
 }
 function open(n) {
   const i = byN[n]; if (!i) return;
   sel = n; light(n);
   world.querySelectorAll(".card").forEach(c => c.classList.toggle("sel", +c.dataset.n === n));
   const lane = [...LANES, { key: "decide", name: "決めること" }].find(l => l.key === i.lane);
-  panel.innerHTML = `<div class="ph"><span class="num">#${i.n}</span><span class="card st-${i.status}" style="position:static;width:auto;height:auto;padding:0;border:0;background:none;box-shadow:none"><span class="top"><span class="pill">${esc(i.pill)}</span></span></span>
+  panel.innerHTML = `<div class="ph"><span class="num">${esc(i.tag)}</span>${dfBadge(i)}<span class="card st-${i.status}" style="position:static;width:auto;height:auto;padding:0;border:0;background:none;box-shadow:none"><span class="top"><span class="pill">${esc(i.pill)}</span></span></span>
       <button type="button" class="close" aria-label="閉じる">×</button></div>
     <div class="pb">
       <div><div class="k">${esc(lane ? lane.name : "")}</div><h3>${esc(i.title)}</h3></div>
+      ${i.draft ? `<div><div class="k">仮（まだ GitHub に書いていない案）</div><ul>${draftNotes(i).map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
       ${i.todo.length ? `<div><div class="k">${i.isDecision ? "背景" : "やること"}</div><ul>${i.todo.map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
       ${i.deps.length ? `<div><div class="k">先に終わっている必要がある</div><div class="links">${i.deps.map(linkBtn).join("")}</div></div>` : ""}
       ${i.unblocks.length ? `<div><div class="k">これが終わると進めるもの</div><div class="links">${i.unblocks.map(linkBtn).join("")}</div></div>` : ""}
       ${i.waitsFor.length ? `<div><div class="k">この決定を待っている作業</div><div class="links">${i.waitsFor.map(linkBtn).join("")}</div></div>` : ""}
       ${items.some(j => j.waitsFor.includes(n) && j.status === "decision") ? `<div><div class="k">関わる相談</div><div class="links">${items.filter(j => j.waitsFor.includes(n) && j.status === "decision").map(j => linkBtn(j.n)).join("")}</div></div>` : ""}
       <div class="meta">担当：${i.who.length ? esc(i.who.join(", ")) : "まだいない"}${i.status === "ready" ? "<br>着手するときは、GitHub で Assignees に自分を入れてね。" : ""}</div>
-      <div><a class="gh" href="${CONFIG.issueUrl}${i.n}" target="_blank" rel="noopener">GitHub で開く</a></div>
+      ${i.draft === "new" ? "" : `<div><a class="gh" href="${CONFIG.issueUrl}${i.n}" target="_blank" rel="noopener">GitHub で開く</a></div>`}
     </div>`;
   panel.hidden = false;
   panel.querySelector(".close").addEventListener("click", close);
@@ -497,14 +532,59 @@ document.getElementById("zout").addEventListener("click", () => zoomAt(0.8, view
 document.getElementById("zfit").addEventListener("click", fit);
 window.addEventListener("resize", fit);
 
+/* ---------- 仮の Issue（案） ----------
+   URL に ?draft=<名前>&ref=<ブランチ名> を付けると、そのブランチの CONFIG.draftDir/<名前>.json を読み、いまの Issue に重ねて出す。
+   GitHub の Issue には何も書かない。案のファイルの書き方は tools/issue-canvas/README.md */
+const Q = new URLSearchParams(location.search);
+const DRAFT = Q.get("draft"), DRAFT_REF = Q.get("ref") || "main";
+let draft = null, draftErr = "", draftTried = false;
+async function loadDraft() {
+  // このリポジトリのブランチにあるファイルだけを読む（コミットの番号や、PR の ref での指定は受けない）
+  if (!/^[\w.-]+$/.test(DRAFT) || !/^[\w./-]+$/.test(DRAFT_REF) || DRAFT_REF.includes("..") || /^[0-9a-f]{7,40}$/i.test(DRAFT_REF) || /^refs\/(?!heads\/)/.test(DRAFT_REF)) throw new Error("案の名前かブランチ名が読めない形");
+  const r = await fetch(`https://raw.githubusercontent.com/${CONFIG.repo}/${DRAFT_REF}/${CONFIG.draftDir}/${DRAFT}.json`).catch(() => { throw new Error("案のファイルを読みに行けなかった"); });
+  if (!r.ok) throw new Error(r.status === 404 ? "案のファイルが見つからない" : "案の読み込みで " + r.status + " が返った");
+  const d = await r.json().catch(() => { throw new Error("案のファイルが JSON として読めない"); });
+  if (!d || !Array.isArray(d.issues)) throw new Error("案のファイルに issues がない");
+  return d;
+}
+// いまの Issue（GitHub の形）に案を重ねる。番号のない Issue には、仮の番号と「仮1」のような名前を付ける
+function withDraft(raw, d) {
+  const out = raw.map(i => ({ ...i }));
+  const live = Object.fromEntries(out.filter(i => !i.pull_request).map(i => [i.number, i]));
+  const fresh = d.issues.filter(e => e && e.number == null);
+  const key = e => String(e.id ?? "new" + fresh.indexOf(e));
+  const tmp = Object.fromEntries(fresh.map((e, k) => [key(e), 900000 + k]));
+  const ref = x => /^\d+$/.test(String(x)) ? +x : tmp[String(x)];
+  for (const e of d.issues) {
+    if (!e) continue;
+    let i = live[e.number];
+    if (e.number != null && !i) continue;   // いまの Issue にない番号は出さない
+    if (!i) { i = { number: tmp[key(e)], title: "", state: "open", body: "", labels: [CONFIG.featureLabels[0]], assignees: [], _tag: "仮" + (fresh.indexOf(e) + 1), _d: {} }; out.push(i); }
+    else if (!i._d) i._d = { was: { title: i.title, state: i.state, labels: (i.labels || []).map(l => typeof l === "string" ? l : l.name) } };
+    if (e.title != null) i.title = String(e.title);
+    if (e.state === "open" || e.state === "closed") i.state = e.state;
+    if (Array.isArray(e.labels)) i.labels = e.labels.map(String);
+    if (Array.isArray(e.deps)) i._d.deps = e.deps.map(ref).filter(n => n != null);
+    if (Array.isArray(e.todo)) i._d.todo = e.todo.map(String);
+  }
+  return out;
+}
+
 /* ---------- 読み込み ---------- */
 function setData(raw, when) {
-  items = normalize(raw); byN = Object.fromEntries(items.map(i => [i.n, i]));
-  const src = document.getElementById("src");
-  src.className = "src live";
-  src.querySelector("span").textContent = items.length
+  items = normalize(draft ? withDraft(raw, draft) : raw); byN = Object.fromEntries(items.map(i => [i.n, i]));
+  const src = document.getElementById("src"), n = k => items.filter(i => i.draft === k).length;
+  src.className = draftErr ? "src err" : "src live";
+  src.querySelector("span").textContent = draft
+    ? `まだ GitHub に書いていない案。新しい ${n("new")} 件・変わる ${n("changed")} 件（いまの Issue は ${when} に読んだ）`
+    : draftErr ? `仮の案を読めなかった（${draftErr}）。GitHub から ${when} に読んだ、いまの状態を出している`
+    : items.length
     ? `GitHub から ${when} に読んだ最新の状態`
     : `GitHub から ${when} に読んだ。まだ出せる Issue がない（「機能」「不具合」「要相談」か体験ラベルの付いた Issue が出る）`;
+  const title = draft ? "仮の Issue マップ：" + (draft.title || DRAFT) : CONFIG.title;
+  document.getElementById("title").textContent = title; document.title = title;
+  const back = document.getElementById("live");
+  back.hidden = !DRAFT; back.href = location.pathname;
   render();
 }
 async function loadLive() {
@@ -521,6 +601,7 @@ const hm = t => `${t.getHours()}:${String(t.getMinutes()).padStart(2, "0")}`;
 async function load(first) {
   const src = document.getElementById("src"), btn = document.getElementById("reload");
   btn.hidden = true;
+  if (DRAFT && !draftTried) { draftTried = true; try { draft = await loadDraft(); } catch (e) { draftErr = e.message; } }
   try {
     // 1分以内に読んだものがあれば使う（読み込み回数の上限に当たりにくくする）
     let cached = null;

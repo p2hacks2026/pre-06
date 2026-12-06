@@ -33,6 +33,8 @@ Claude Code は `CLAUDE.md` からこのファイルを読み込む。ほかの 
 
 Issue を作るときは、使う人の体験のどこに当たるかを「体験:◯◯」ラベルで付ける（例：「体験:作る」）。体験ラベルの種類は、作るものの体験が決まったら人が決める。Issue の全体は https://p2hacks2026.github.io/pre-06/issue-canvas/ で体験ごと・依存ごとに見られる（ラベルのない Issue は「まだ分けていない」列に出る）。体験ラベルを決めたら、`tools/issue-canvas/index.html` の `CONFIG.lanes` に列を足す。
 
+Issue をまとめて立てる・直すとき（3件以上を立てる、または3件以上のタイトル・依存・ラベル・親子を変える）は、GitHub に書きこむ前に、仮の Issue マップを人に見せる。案を `tools/issue-canvas/drafts/<名前>.json` に書いて push し、`https://p2hacks2026.github.io/pre-06/issue-canvas/?draft=<名前>&ref=<ブランチ名>` を送る（書き方は [`tools/issue-canvas/README.md`](tools/issue-canvas/README.md)）。人の OK をもらってから書きこむ。書きこんだら、または案をやめたら、案のファイルを消す。
+
 作業が止まったら（返事待ち、ドライブが読めない、依存が終わっていないなど）、推測で進めない。Issue に理由と再開できる条件をコメントして、別の Issue に進む。
 
 ## 人に聞くこと・自分で決めること

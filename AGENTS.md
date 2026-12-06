@@ -93,10 +93,11 @@ Issue を作るときは、使う人の体験のどこに当たるかを「体�
 
 ## 技術スタック
 
-未定（作るものの形もまだ決まっていない）。決まったら、決めた理由を `docs/decisions/` に1件書き、ここに次の5つを短く書く。
+決めた理由は [`docs/decisions/001-use-tauri.md`](docs/decisions/001-use-tauri.md)。
 
-- 形（Web・スマホアプリ・ゲーム・ハードウェアなど）と、コードを置くフォルダ
-- 言語・フレームワーク
-- 起動コマンドと確認コマンド（AI が PR の前に必ず回すもの。同じものを CI にも入れる）
-- レビューする人が PR を試す方法
-- `main` の最新版を触る方法（Discord にピン留め）
+- 形：Windows のデスクトップアプリ（デスクトップの上に NEMU. が出る）。コードを置くフォルダ：未定（試作は `prototypes/tauri-click-through/`）
+- 言語・フレームワーク：Tauri 2。フロントエンドは TypeScript＋Vite＋three.js（`@pixiv/three-vrm`）。バックエンドの言語（Rust か Node.js か）は未定
+- 起動コマンド：`npm run app`。確認コマンド：`npm run build`（型チェックとビルド）。CI はまだない
+- レビューする人が PR を試す方法：未定（PR ごとに Windows のインストーラーを CI で作るのがおすすめ）
+- `main` の最新版を触る方法：未定
+- 注意：デモ機（Windows 10 の場合）で透明な部分が黒くならないかは、まだ確かめていない

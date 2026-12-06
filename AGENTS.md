@@ -102,6 +102,6 @@ Issue を作るときは、使う人の体験のどこに当たるかを「体�
 - 形：Windows のデスクトップアプリ（デスクトップの上に NEMU. が出る）。コードを置くフォルダ：`app/`（フロントエンドは `app/src/`、バックエンドは `app/src-tauri/`。ファイルの場所と、足すときに気をつけることは [`app/README.md`](app/README.md)）。試作は `prototypes/tauri-click-through/`
 - 言語・フレームワーク：Tauri 2。フロントエンドは TypeScript＋Vite＋three.js（`@pixiv/three-vrm`）。バックエンドは Rust（`app/src-tauri/` の中）
 - 起動コマンド：`app/` で `npm run app`。Rust を入れていないときは `npm run dev`（フロントエンドだけ。http://localhost:1420 を Chrome で開く）。確認コマンド：`app/` で `npm run build`（フロントエンドの型チェックとビルド）と、`app/src-tauri/` で `cargo check`（Rust）。CI（`.github/workflows/app-build.yml`）は、`app/` が変わる PR と `main` への push で `npm run tauri build` を実行する（型チェック、Rust のビルド、インストーラー作り）
-- レビューする人が PR を試す方法：PR の「Checks」→「アプリのビルド」から、CI が作った Windows のインストーラー（`NEMU-pr<番号>`）をダウンロードして実行する。Rust も Node.js も要らない。手順と、Windows の警告（SmartScreen）の通り方は [`docs/setup.md`](docs/setup.md) の「PR のビルドを試す」。`app/` が変わる PR の「試し方」には、この方法を書く
-- `main` の最新版を触る方法：リポジトリの「Actions」→「アプリのビルド」で、`main` のいちばん新しい実行からインストーラー（`NEMU-main`）をダウンロードする。固定の URL はまだない
+- レビューする人が PR を試す方法：CI が作った Windows のインストーラーを、Releases のプレリリース（`https://github.com/p2hacks2026/pre-06/releases/download/pr-<番号>/NEMU-pr<番号>-setup.exe`）からダウンロードして実行する。ログインも Rust も Node.js も要らない。リンクは NEMU が PR の Discord スレッドに書く。PR が閉じると消える。手順と、Windows の警告（SmartScreen）の通り方は [`docs/setup.md`](docs/setup.md) の「PR のビルドを試す」。`app/` が変わる PR の「試し方」には、この方法を書く
+- `main` の最新版を触る方法：https://github.com/p2hacks2026/pre-06/releases/download/main-latest/NEMU-main-setup.exe（固定の URL。`main` に push するたびに作り直す）
 - 注意：デモ機（Windows 10 の場合）で透明な部分が黒くならないかは、まだ確かめていない

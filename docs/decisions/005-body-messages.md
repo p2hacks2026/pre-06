@@ -11,16 +11,16 @@
 | 向き | 通り道 | いまある種類 |
 | --- | --- | --- |
 | バックエンド → 体（NEMU. にしてほしいこと） | Tauri のイベント `body-command` | `walkTo`（x, y の真下まで移動する）、`say`（セリフと気持ち） |
-| 体 → バックエンド（体で起きたこと） | Tauri のコマンド `body_event` | `ready`（準備ができた）、`clicked`（NEMU. がクリックされた）、`done`（指示が終わった） |
+| 体 → バックエンド（体で起きたこと） | Tauri のコマンド `body_event` | `ready`（準備ができた）、`clicked`（NEMU. がクリックされた）、`done`（指示が終わった。途中で止められたかどうか付き） |
 
 ```json
 { "type": "walkTo", "id": 1, "x": 820, "y": 140 }
 { "type": "say", "text": "晴れだって！", "emotion": "happy" }
-{ "type": "done", "id": 1 }
+{ "type": "done", "id": 1, "interrupted": false }
 ```
 
 - `x`・`y` は、NEMU. のウィンドウの左上からの CSS ピクセル（`y` は下向き）。ウィンドウはモニター全体を覆うので（[004](004-window-shape.md)）、画面の位置と同じになる。
-- 指示に `id` を付けると、終わったときに体が `done` を返す。「押す前に NEMU. に場所を知らせ、着いてから押す」（ロードマップ 図R-2）は、`walkTo` に `id` を付けて `done` を待つ形で作れる。
+- 指示に `id` を付けると、終わったときに体が `done` を返す。「押す前に NEMU. に場所を知らせ、着いてから押す」（ロードマップ 図R-2）は、`walkTo` に `id` を付けて `done` を待ち、`interrupted` が `false`（着いた）のときだけ押す形で作れる。
 - `emotion` は VRM の表情の名前（`happy`・`angry`・`sad`・`relaxed`・`surprised`・`neutral`）。
 
 形の定義は `app/src/messages.ts`（TypeScript）と `app/src-tauri/src/messages.rs`（Rust）の2か所にある。
@@ -40,4 +40,4 @@
 - 種類を足すときは、`messages.ts` と `messages.rs` の両方に足し、受け取る側（`app/src/main.ts` の `handle`、`app/src-tauri/src/brain.rs`、`backend-mock.ts`）も直す。片方だけ直すと、もう片方で読めずに捨てられる。
 - 座標は CSS ピクセル。Windows の UI Automation などで取った座標は物理ピクセルなので、バックエンドが拡大率で割ってから送る。
 - `walkTo` は、いまは足もとを横にすべらせるだけで、`y` は使っていない。歩く動きと、`y` を使う動き（ジャンプ、手を伸ばす）は [#26](https://github.com/p2hacks2026/pre-06/issues/26) から作る。
-- 新しい指示が来たら、前の同じ種類の指示は、そこで終わったことにして `done` を返す（待っている側が止まらないようにするため）。
+- 新しい指示が来たら、前の同じ種類の指示は、そこで止めて `interrupted: true` の `done` を返す（待っている側が止まらないようにするため）。`walkTo` なら着いていないので、押す・触るなどの次の動きには進まない。

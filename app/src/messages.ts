@@ -8,7 +8,7 @@ export type Emotion = "neutral" | "happy" | "angry" | "sad" | "relaxed" | "surpr
 /**
  * バックエンド → 体：NEMU. にしてほしいこと。
  * x・y は、NEMU. のウィンドウの左上からの CSS ピクセル（y は下向き）。
- * id を付けると、終わったときに体が { type: "done", id } を返す。
+ * id を付けると、終わったときに体が { type: "done", id, interrupted } を返す。
  */
 export type BodyCommand =
   /** (x, y) の真下まで床の上を移動する。いまは横にすべるだけで、y は使っていない */
@@ -22,5 +22,5 @@ export type BodyEvent =
   | { type: "ready" }
   /** 使う人が NEMU. をクリックした */
   | { type: "clicked" }
-  /** id の付いた指示が終わった */
-  | { type: "done"; id: number };
+  /** id の付いた指示が終わった。interrupted が true なら、次の指示が来て途中で止められた（着いていない） */
+  | { type: "done"; id: number; interrupted: boolean };

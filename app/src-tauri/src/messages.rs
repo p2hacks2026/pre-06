@@ -20,7 +20,7 @@ pub enum Emotion {
 
 /// バックエンド → 体：NEMU. にしてほしいこと。
 /// `x`・`y` は、NEMU. のウィンドウの左上からの CSS ピクセル（`y` は下向き）。
-/// `id` を付けると、終わったときに体が `BodyEvent::Done` を返す。
+/// `id` を付けると、終わったときに体が `BodyEvent::Done` を返す（途中で止められたときも返す）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 #[allow(dead_code)] // WalkTo は、動きの Phase（#26 から）で使う
@@ -45,14 +45,15 @@ pub enum BodyCommand {
 /// 体 → バックエンド：体で起きたこと
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[allow(dead_code)] // Done の id は、指示が終わるのを待つ Phase（#14 など）で使う
+#[allow(dead_code)] // Done の中身は、指示が終わるのを待つ Phase（#14 など）で使う
 pub enum BodyEvent {
     /// 体の準備ができて、指示を受け取れるようになった
     Ready,
     /// 使う人が NEMU. をクリックした
     Clicked,
-    /// `id` の付いた指示が終わった
-    Done { id: u32 },
+    /// `id` の付いた指示が終わった。
+    /// `interrupted` が true なら、次の指示が来て途中で止められた（`WalkTo` なら着いていない）
+    Done { id: u32, interrupted: bool },
 }
 
 /// 体に指示を送る

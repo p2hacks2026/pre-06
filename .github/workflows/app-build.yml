@@ -1,0 +1,70 @@
+# PR ごとに、NEMU. の Windows 用インストーラーを作る。レビューする人は、Rust を入れずに PR を試せる。
+# - app/ が変わる PR と、main への push で動く（フロントエンドの型チェックと Rust のビルドも、この中で通る）
+# - できたインストーラーは、実行のページの Artifacts に置く（PR は NEMU-pr<番号>、main は NEMU-main）
+# - 試し方は docs/setup.md の「PR のビルドを試す」
+# インストーラーの形（NSIS だけ）は app/src-tauri/tauri.conf.json の bundle。決めた理由は docs/decisions/006。
+# PR のコードをそのままビルドするので、シークレットを足さないこと（pull_request_target にも変えない）。
+
+name: アプリのビルド
+
+on:
+  pull_request:
+    paths:
+      - app/**
+      - .github/workflows/app-build.yml
+  push:
+    branches: [main]
+    paths:
+      - app/**
+      - .github/workflows/app-build.yml
+
+permissions:
+  contents: read
+
+# 同じ PR に続けて push したら、前のビルドは止める
+concurrency:
+  group: app-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows のインストーラー
+    runs-on: windows-latest # Rust と C++ ビルドツールは、最初から入っている
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/* # docs/setup.md で入れるもの（OpenJS.NodeJS.LTS）と同じ
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      # Rust の依存のビルド結果を残す。2回目からは、アプリ本体のビルドだけになる
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: app/src-tauri
+      - run: npm ci
+      - run: npm run tauri build
+      - id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ github.event_name == 'pull_request' && format('NEMU-pr{0}', github.event.pull_request.number) || 'NEMU-main' }}
+          path: app/src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+      - name: 試し方を実行のページに書く
+        shell: bash
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          SETUP_URL: ${{ github.server_url }}/${{ github.repository }}/blob/main/docs/setup.md
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ### NEMU. を試す
+
+          1. [インストーラーをダウンロードする]($ARTIFACT_URL)（GitHub にログインしておく。zip で落ちてくる）
+          2. zip を開いて、中の \`NEMU_…_x64-setup.exe\` を実行する
+          3. 「Windows によって PC が保護されました」と出たら、「詳細情報」→「実行」を押す
+
+          くわしい手順と消し方は、[docs/setup.md]($SETUP_URL) の「PR のビルドを試す」。
+          EOF

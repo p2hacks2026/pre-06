@@ -16,4 +16,72 @@
 
 ## 技術スタック別
 
-作るものの技術が決まったら、ここに入れるものと起動の仕方を書く。
+アプリ本体は `app/` にある（Tauri 2。フロントエンドは TypeScript、バックエンドは Rust）。
+
+### PR のビルドを試す（何も入れなくてよい）
+
+`app/` が変わる PR には、GitHub Actions が Windows 用のインストーラーを作る。レビューするだけなら、Rust も Node.js も要らない。
+
+1. PR のページで「Checks」タブを開き、左の「アプリのビルド」を押す。緑のチェックが付くまで待つ。
+2. 「NEMU. を試す」の「インストーラーをダウンロードする」を押す（ページの下の「Artifacts」にある `NEMU-pr<番号>` と同じもの）。GitHub にログインしていないと、ダウンロードできない。
+3. 落ちてきた zip を開き、中の `NEMU_<版>_x64-setup.exe` を実行する。
+4. 「Windows によって PC が保護されました」という青い画面が出たら、「詳細情報」→「実行」を押す。インストーラーに署名（発行元の証明）を付けていないので、この警告が出る。
+5. インストーラーの画面で「次へ」→「インストール」と進め、最後に「完了」を押す。NEMU. が起動して、デスクトップの右下に立つ。
+
+- 管理者の確認は出ない。自分のユーザーにだけ入る（`%LOCALAPPDATA%\NEMU`）。2回目からは、スタートメニューの「NEMU」で起動できる。
+- 入れておけるのは1つ。別の PR のインストーラーを実行すると「既にインストールされています」と出るので、そのまま「次へ」を押す。前のものに上書きされる。
+- 終わるときは、タスクトレイの NEMU. のアイコン（水色の丸。「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。消すときは、Windows の「設定」→「アプリ」→「インストールされているアプリ」で「NEMU」をアンインストールする。
+- 確かめることの一覧は [`app/README.md`](../app/README.md)。
+- `main` の最新版を試すときは、リポジトリの「Actions」→「アプリのビルド」で、ブランチが `main` のいちばん新しい実行を開き、同じように `NEMU-main` をダウンロードする。
+- 「スマート アプリ コントロール」がオンの PC では、署名のないアプリは止められ、「詳細情報」→「実行」でも進めない。オンかどうかは、「Windows セキュリティ」→「アプリとブラウザー コントロール」→「スマート アプリ コントロール」で見られる。オンのときは、別の PC で試す（オフにすると、その PC を守るしくみが 1 つ減る。オフにするかは、PC の持ち主が決める）。
+- `app/` が変わらない PR には、インストーラーはできない。
+- チームの外の人が出した PR のインストーラーは、差分を読んでから実行する（PR のコードが、そのまま自分の PC で動くため）。
+
+### Windows：入れるもの（1回目だけ）
+
+PowerShell で、上から順に実行する。
+
+```powershell
+winget install --id Rustlang.Rustup --source winget --exact
+```
+
+```powershell
+winget install --id Microsoft.VisualStudio.2022.BuildTools --source winget --exact --override "--passive --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+```powershell
+winget install --id OpenJS.NodeJS.LTS --source winget --exact
+```
+
+- 1つ目は Rust、2つ目は Rust のビルドに要る C++ ビルドツール、3つ目は Node.js（22 以上。入っていれば要らない）。
+- C++ ビルドツールは数 GB あり、入れるのに 10〜20 分かかる。途中で管理者の確認が出たら「はい」を押す。
+- 入れ終わったら、ターミナル（VS Code も）を開き直す。開き直さないと `cargo` や `rustc` が見つからない。
+- 確かめ方：`rustc -V` と `node -v` で版が出る。
+
+### Mac：入れるもの（1回目だけ）
+
+`xcode-select --install`（Xcode のコマンドライン道具）と、[Rust](https://www.rust-lang.org/tools/install)、Node.js（22 以上）を入れる。Mac では、まだ動かして確かめていない。
+
+### 起動する
+
+```bash
+cd app
+npm install
+npm run app
+```
+
+- 最初の起動は Rust のビルドで数分かかる。2回目からは速い。
+- デスクトップの右下に NEMU. が出る。終わるときは、タスクトレイの NEMU. のアイコン（水色の丸。「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。
+- 確かめることの一覧は [`app/README.md`](../app/README.md)。
+
+### Rust を入れずに、フロントエンドだけ動かす
+
+3D や動きを作る人は、Node.js だけで作業できる。
+
+```bash
+cd app
+npm install
+npm run dev
+```
+
+http://localhost:1420 を Chrome で開く。バックエンドはダミーが代わりに返事をする（クリックを下のアプリに通すところだけは、Tauri で起動したときにしか確かめられない）。

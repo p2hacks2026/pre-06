@@ -1,0 +1,54 @@
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+
+/* ブラウザで開いたときは透明にできないので、NEMU. が見える色を敷く */
+body.in-browser {
+  background: #dfe6ee;
+}
+
+/* 3D を描くキャンバス。大きさと位置は stage.ts が決める（NEMU. についていく） */
+#stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+}
+
+/* 吹き出し。left・top は NEMU. の頭の上に合わせて main.ts が動かす */
+#bubble {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  max-width: 280px;
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: #fff;
+  color: #222;
+  font: bold 22px/1.4 sans-serif;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 25%);
+  pointer-events: none;
+}
+
+/* 確かめるときの表示（npm run app・npm run dev のときだけ出る） */
+#status {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 55%);
+  color: #fff;
+  font: 12px/1.6 sans-serif;
+  white-space: pre;
+  pointer-events: none;
+}
+
+#status:empty {
+  display: none;
+}

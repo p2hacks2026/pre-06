@@ -1,0 +1,24 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { Backend, StageInfo } from "./backend";
+import type { BodyCommand } from "./messages";
+
+/** Rust のバックエンド（src-tauri/）につなぐ */
+export function connect(): Backend {
+  const win = getCurrentWindow();
+  return {
+    name: "tauri",
+    stageInfo: () => invoke<StageInfo>("stage_info"),
+    async onCommand(handler) {
+      await listen<BodyCommand>("body-command", ({ payload }) => handler(payload));
+    },
+    send: (event) => invoke("body_event", { event }),
+    async onCursor(handler) {
+      await listen<{ x: number; y: number; inside: boolean }>("cursor", ({ payload }) =>
+        handler(payload.x, payload.y, payload.inside),
+      );
+    },
+    setClickThrough: (through) => win.setIgnoreCursorEvents(through),
+  };
+}

@@ -1,0 +1,120 @@
+import { connectBackend } from "./backend";
+import { Bubble } from "./bubble";
+import { ClickThrough } from "./click-through";
+import type { BodyCommand } from "./messages";
+import { Nemu } from "./nemu";
+import { PX_PER_METER, Stage } from "./stage";
+
+declare global {
+  interface Window {
+    /** 開発者ツールのコンソールから、体に指示を送って試す。例：nemu.send({ type: "say", text: "やあ" }) */
+    nemu: { send(command: BodyCommand): void };
+  }
+}
+
+const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
+const statusEl = document.querySelector<HTMLDivElement>("#status")!;
+
+const backend = await connectBackend();
+document.body.classList.toggle("in-browser", backend.name === "browser");
+
+const stage = new Stage(canvas);
+const nemu = new Nemu(stage);
+const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
+const clickThrough = new ClickThrough(stage, nemu, backend);
+
+// ---- 舞台：床の高さをバックエンドに聞く ----
+async function syncStage() {
+  stage.setFloor((await backend.stageInfo()).floorY);
+}
+window.addEventListener("resize", () => void syncStage());
+await syncStage();
+
+// ---- バックエンドからの指示 ----
+function handle(command: BodyCommand) {
+  const done = () => {
+    if (command.id != null) void backend.send({ type: "done", id: command.id });
+  };
+  switch (command.type) {
+    case "walkTo":
+      nemu.walkTo(command.x, done);
+      break;
+    case "say":
+      nemu.setEmotion(command.emotion ?? "neutral");
+      bubble.show(command.text, () => {
+        nemu.setEmotion("neutral");
+        done();
+      });
+      break;
+    default:
+      command satisfies never;
+  }
+}
+await backend.onCommand(handle);
+window.nemu = { send: handle };
+
+// ---- NEMU. をクリック ----
+let pressed = false;
+canvas.addEventListener("pointerdown", (e) => {
+  pressed = e.button === 0 && clickThrough.hit;
+});
+canvas.addEventListener("pointerup", () => {
+  if (!pressed) return;
+  pressed = false;
+  nemu.hop();
+  void backend.send({ type: "clicked" });
+});
+
+// 開発中は、右クリックのメニューから開発者ツールを開けるように残す
+if (!import.meta.env.DEV) {
+  window.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+
+// ---- VRM ファイルを NEMU. の上にドラッグ＆ドロップすると差し替える ----
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer?.files[0];
+  if (file) nemu.loadFile(file).catch(console.error);
+});
+
+// ---- 確かめるときの表示（npm run app・npm run dev のときだけ） ----
+let frames = 0;
+let fps = 0;
+let fpsSince = performance.now();
+function renderStatus(now: number) {
+  frames++;
+  if (now - fpsSince >= 1000) {
+    fps = Math.round((frames * 1000) / (now - fpsSince));
+    frames = 0;
+    fpsSince = now;
+  }
+  const text =
+    `${backend.name === "tauri" ? "Tauri" : "ブラウザで表示中（クリックを下に通すのは Tauri のときだけ）"}\n` +
+    `${clickThrough.hit ? "NEMU. の上：クリックを受け取る" : "NEMU. の外：クリックを下に通す"}\n` +
+    `切り替え ${clickThrough.toggles} 回 / 拡大率 ${Math.round(window.devicePixelRatio * 100)}% / ${fps} fps`;
+  if (statusEl.textContent !== text) statusEl.textContent = text;
+  // NEMU. の左下に置く。左に置く場所がない小さいウィンドウのときは、左上
+  const left = nemu.x - PX_PER_METER * 1.2 - 300;
+  statusEl.style.left = `${Math.max(8, left)}px`;
+  statusEl.style.top = `${left < 8 ? 8 : stage.floorY - 70}px`;
+}
+
+// ---- 毎フレーム ----
+let last = performance.now();
+function frame(now: number) {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  nemu.update(dt);
+  stage.follow(nemu.x);
+  bubble.place(nemu.x, nemu.headY - 12);
+  stage.render();
+  clickThrough.update();
+  if (import.meta.env.DEV) renderStatus(now);
+  requestAnimationFrame(frame);
+}
+
+await nemu.loadDefault();
+await clickThrough.start();
+requestAnimationFrame(frame);
+await backend.send({ type: "ready" });

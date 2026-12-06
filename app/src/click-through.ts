@@ -1,0 +1,55 @@
+import type { Backend } from "./backend";
+import type { Nemu } from "./nemu";
+import type { Stage } from "./stage";
+
+/**
+ * マウスが NEMU. の上にあるときだけ、NEMU. がクリックを受け取る。それ以外は下のアプリに通す。
+ *
+ * Tauri には Electron の setIgnoreMouseEvents(true, { forward: true }) にあたる機能がなく、
+ * クリックを下に通しているあいだは WebView にマウスの動きが届かない。
+ * そこで Rust（src-tauri/src/cursor.rs）がマウスの位置を送り、ここでその位置のピクセルが
+ * 透明かどうかを見て切り替える。
+ */
+export class ClickThrough {
+  /** いまマウスが NEMU. の上にあるか */
+  hit = false;
+  /** 切り替えた回数（確かめるときの表示用） */
+  toggles = 0;
+
+  private cursor: { x: number; y: number } | null = null;
+  private candidate = false;
+  private streak = 0;
+
+  constructor(
+    private readonly stage: Stage,
+    private readonly nemu: Nemu,
+    private readonly backend: Backend,
+  ) {}
+
+  async start() {
+    await this.backend.setClickThrough(true);
+    await this.backend.onCursor((x, y, inside) => {
+      this.cursor = inside ? { x, y } : null;
+    });
+  }
+
+  /** 毎フレーム、描いた直後に呼ぶ（描いた直後でないとピクセルを読めない） */
+  update() {
+    const c = this.cursor;
+    const hit = c !== null && this.nemu.isNear(c.x, c.y) && this.stage.isOpaqueAt(c.x, c.y);
+
+    // 切り替えすぎると Windows 10 で透明な部分が黒くなる報告（tauri#15947）があるので、
+    // 同じ判定が 2 回続いたときだけ切り替える
+    if (hit === this.candidate) {
+      this.streak++;
+    } else {
+      this.candidate = hit;
+      this.streak = 1;
+    }
+    if (this.streak < 2 || hit === this.hit) return;
+
+    this.hit = hit;
+    this.toggles++;
+    void this.backend.setClickThrough(!hit);
+  }
+}

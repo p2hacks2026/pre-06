@@ -1,0 +1,126 @@
+import * as THREE from "three";
+
+/** 1 メートルを何 CSS ピクセルで描くか。NEMU. の大きさはここで決まる */
+export const PX_PER_METER = 220;
+
+/** 3D を描く範囲の大きさ（CSS ピクセル）。ウィンドウのほうが小さいときは、ウィンドウの大きさ */
+const VIEW_WIDTH = 440;
+const VIEW_HEIGHT = 560;
+/** 描く範囲は、床のこれだけ下まで（CSS ピクセル） */
+const BELOW_FLOOR = 20;
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.min(Math.max(v, min), max);
+}
+
+/**
+ * NEMU. が動く舞台。舞台はウィンドウ全体で、3D を描くのは NEMU. のまわり（キャンバス）だけ。
+ * キャンバスは follow() で NEMU. についていく。ウィンドウ全体を毎フレーム描くと、GPU を約 3 倍使う
+ * （実測は docs/decisions/004-window-shape.md）。
+ *
+ * 画面の位置（CSS ピクセル。ウィンドウの左上が原点で y は下向き）と 3D の位置（メートル。ウィンドウの左下が原点で
+ * y は上向き）を、平行投影のカメラでまっすぐ対応させる。画面のどこにいても、NEMU. の見え方と大きさは変わらない。
+ */
+export class Stage {
+  readonly scene = new THREE.Scene();
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly camera = new THREE.OrthographicCamera(0, 1, 1, 0, 0.1, 100);
+  private readonly pixel = new Uint8Array(4);
+  private floor: number | null = null;
+  /** キャンバスがいまある場所（ウィンドウの左上からの CSS ピクセル） */
+  private readonly view = { left: 0, top: 0, width: 0, height: 0 };
+  /** キャンバスが追いかけている x（CSS ピクセル） */
+  private target = 0;
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+    this.renderer.setClearColor(0x000000, 0);
+    this.camera.position.z = 10;
+
+    this.scene.add(new THREE.AmbientLight(0xffffff, 1.2));
+    const light = new THREE.DirectionalLight(0xffffff, 1.6);
+    light.position.set(1, 2, 2);
+    this.scene.add(light);
+
+    window.addEventListener("resize", () => this.resize());
+    this.resize();
+  }
+
+  get width(): number {
+    return window.innerWidth;
+  }
+
+  get height(): number {
+    return window.innerHeight;
+  }
+
+  /** 床の高さ（ウィンドウの上からの CSS ピクセル）。NEMU. はここに立つ */
+  get floorY(): number {
+    return Math.min(this.floor ?? this.height, this.height);
+  }
+
+  /** 床の高さを決める。null ならウィンドウの下の端 */
+  setFloor(y: number | null) {
+    this.floor = y;
+    this.place();
+  }
+
+  /** 画面の位置（CSS ピクセル）を 3D の位置（メートル）にする */
+  toWorld(x: number, y: number): THREE.Vector3 {
+    return new THREE.Vector3(x / PX_PER_METER, (this.height - y) / PX_PER_METER, 0);
+  }
+
+  /** キャンバスを、x（CSS ピクセル）に立つ NEMU. のまわりに合わせる。毎フレーム、描く前に呼ぶ */
+  follow(x: number) {
+    if (x === this.target) return;
+    this.target = x;
+    this.place();
+  }
+
+  render() {
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * 画面の位置に何か描かれているか（透明でないか）。キャンバスの外は、いつも透明。
+   * 描いた絵はフレームが終わると消えるので、render() の直後に呼ぶ。
+   */
+  isOpaqueAt(x: number, y: number): boolean {
+    const gl = this.renderer.getContext();
+    const ratio = this.renderer.getPixelRatio();
+    const px = Math.floor((x - this.view.left) * ratio);
+    const py = gl.drawingBufferHeight - Math.floor((y - this.view.top) * ratio) - 1;
+    if (px < 0 || py < 0 || px >= gl.drawingBufferWidth || py >= gl.drawingBufferHeight) {
+      return false;
+    }
+    gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.pixel);
+    return this.pixel[3] > 10;
+  }
+
+  private resize() {
+    const v = this.view;
+    v.width = Math.min(VIEW_WIDTH, this.width);
+    v.height = Math.min(VIEW_HEIGHT, this.height);
+    // 拡大率が高い画面でも重くなりすぎないよう、2 倍で止める
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(v.width, v.height);
+    this.place();
+  }
+
+  /** キャンバスを置き、カメラが写す範囲をそこに合わせる */
+  private place() {
+    const v = this.view;
+    // 画面のピクセルの境目に合わせる（半端な位置に置くと、絵がぼやける）
+    const ratio = window.devicePixelRatio;
+    const snap = (n: number) => Math.round(n * ratio) / ratio;
+    v.left = snap(clamp(this.target - v.width / 2, 0, this.width - v.width));
+    v.top = snap(clamp(this.floorY + BELOW_FLOOR - v.height, 0, this.height - v.height));
+    this.canvas.style.transform = `translate(${v.left}px, ${v.top}px)`;
+
+    this.camera.left = v.left / PX_PER_METER;
+    this.camera.right = (v.left + v.width) / PX_PER_METER;
+    this.camera.top = (this.height - v.top) / PX_PER_METER;
+    this.camera.bottom = (this.height - v.top - v.height) / PX_PER_METER;
+    this.camera.updateProjectionMatrix();
+  }
+}

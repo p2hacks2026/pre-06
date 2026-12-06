@@ -13,10 +13,12 @@ body.in-browser {
   background: #dfe6ee;
 }
 
+/* 3D を描くキャンバス。大きさと位置は stage.ts が決める（NEMU. についていく） */
 #stage {
+  position: absolute;
+  left: 0;
+  top: 0;
   display: block;
-  width: 100%;
-  height: 100%;
 }
 
 /* 吹き出し。left・top は NEMU. の頭の上に合わせて main.ts が動かす */

@@ -1,14 +1,14 @@
 //! 舞台：NEMU. のウィンドウをどこにどの大きさで出すか。
 //! 決めた理由は `docs/decisions/004-window-shape.md`。
 
-use tauri::{PhysicalPosition, WebviewWindow};
+use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 
 /// 環境変数 `NEMU_WINDOW=small` で、試作と同じ小さいウィンドウにする（形を比べるための切り替え）
 fn small_window() -> bool {
     std::env::var("NEMU_WINDOW").is_ok_and(|v| v == "small")
 }
 
-/// ウィンドウを置く。ふだんはメインのモニター全体を覆い、その中で NEMU. を動かす
+/// ウィンドウを置く。ふだんはメインのモニターを（下の 1 ピクセルを除いて）覆い、その中で NEMU. を動かす
 pub fn place(window: &WebviewWindow) -> tauri::Result<()> {
     let Some(monitor) = window.primary_monitor()? else {
         return Ok(());
@@ -22,8 +22,14 @@ pub fn place(window: &WebviewWindow) -> tauri::Result<()> {
             area.position.y + area.size.height as i32 - size.height as i32,
         ))?;
     } else {
+        // モニターをぴったり覆うと、Windows が「全画面のアプリが動いている」と見なして、通知のバナーを出さなくなる。
+        // 下の 1 ピクセルだけ空けて、そう見なされないようにする（実測は docs/decisions/004-window-shape.md）
+        let size = monitor.size();
         window.set_position(*monitor.position())?;
-        window.set_size(*monitor.size())?;
+        window.set_size(PhysicalSize::new(
+            size.width,
+            size.height.saturating_sub(1),
+        ))?;
     }
     Ok(())
 }

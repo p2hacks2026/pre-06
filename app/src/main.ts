@@ -94,9 +94,10 @@ function renderStatus(now: number) {
     `${clickThrough.hit ? "NEMU. の上：クリックを受け取る" : "NEMU. の外：クリックを下に通す"}\n` +
     `切り替え ${clickThrough.toggles} 回 / 拡大率 ${Math.round(window.devicePixelRatio * 100)}% / ${fps} fps`;
   if (statusEl.textContent !== text) statusEl.textContent = text;
-  // NEMU. の左下に置く（小さいウィンドウのときは左の端）
-  statusEl.style.left = `${Math.max(8, nemu.x - PX_PER_METER * 1.2 - 300)}px`;
-  statusEl.style.top = `${stage.floorY - 70}px`;
+  // NEMU. の左下に置く。左に置く場所がない小さいウィンドウのときは、左上
+  const left = nemu.x - PX_PER_METER * 1.2 - 300;
+  statusEl.style.left = `${Math.max(8, left)}px`;
+  statusEl.style.top = `${left < 8 ? 8 : stage.floorY - 70}px`;
 }
 
 // ---- 毎フレーム ----
@@ -105,6 +106,7 @@ function frame(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   nemu.update(dt);
+  stage.follow(nemu.x);
   bubble.place(nemu.x, nemu.headY - 12);
   stage.render();
   clickThrough.update();

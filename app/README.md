@@ -1,0 +1,80 @@
+# NEMU. のアプリ本体
+
+デスクトップの上に NEMU. を出す、アプリの土台（#13）。ほかの機能は、この上に作る。
+入れるもの（Rust・C++ ビルドツール・Node.js）は [`docs/setup.md`](../docs/setup.md)。
+
+## 動かす
+
+このフォルダで実行する。
+
+```
+npm install
+npm run app
+```
+
+最初の起動は Rust のビルドで数分かかる。2回目からは速い。
+終わるときは、タスクトレイ（画面の右下）の NEMU. のアイコンから「NEMU. を終了」を選ぶ。
+
+VRM を出したいときは、`public/models/nemu.vrm` に置くか、起動中の NEMU. の上に VRM ファイルをドラッグ＆ドロップする。VRM がないときは、仮の体（青いカプセルと頭）が出る。VRM ファイルはリポジトリに入れない。
+
+## 確かめること
+
+| 試すこと | 期待すること |
+| --- | --- |
+| 起動する | デスクトップの右下、タスクバーの上に NEMU. が立つ |
+| NEMU. の外をクリックする | 下のアプリ（デスクトップやブラウザ）が反応する |
+| NEMU. をクリックする | NEMU. がはねて「！」が出る。使っていたアプリのフォーカスは外れない |
+| Windows の設定で拡大率を 100%・125%・150% にして、起動し直す | 上の3つがずれない（表示の「拡大率」が変わる） |
+| しばらく NEMU. の上と外をマウスで行き来する | 透明な部分が黒くならない |
+
+`npm run app` と `npm run dev` のときは、NEMU. の左下に「NEMU. の上／外」、切り替えた回数、拡大率、fps が出る。
+
+ウィンドウの形を比べたいときは、試作と同じ小さいウィンドウでも起動できる（PowerShell）。
+
+```
+$env:NEMU_WINDOW = "small"; npm run app
+```
+
+## Rust なしで、フロントエンドだけ見る
+
+```
+npm install
+npm run dev
+```
+
+http://localhost:1420 を Chrome で開く。3D・動き・吹き出しは確かめられる（クリックを下に通すのは Tauri のときだけ）。バックエンドは、ダミー（`src/backend-mock.ts`）が代わりに返事をする。
+
+## 体に指示を送って試す
+
+開発者ツールのコンソールから、体に指示を直接送れる（`npm run app` のときは、NEMU. を右クリック →「検証」で開く）。
+
+```js
+nemu.send({ type: "say", text: "やあ", emotion: "happy" });
+nemu.send({ type: "walkTo", x: 300, y: 200 });
+```
+
+## ファイルの場所
+
+| 場所 | 中身 |
+| --- | --- |
+| `src/main.ts` | 入口。部品をつなぎ、バックエンドからの指示を体に渡す |
+| `src/stage.ts` | 舞台。透明なキャンバス、カメラ、画面の位置と 3D の位置の対応 |
+| `src/nemu.ts` | NEMU. の体。モデルの読み込み、立つ場所、動き、表情 |
+| `src/bubble.ts` | 吹き出し |
+| `src/click-through.ts` | マウスが NEMU. の上にあるときだけ、クリックを受け取る |
+| `src/messages.ts` | 体とバックエンドのあいだのメッセージの形 |
+| `src/backend*.ts` | バックエンドとのつなぎ。Tauri のときは Rust、ブラウザのときはダミー |
+| `src-tauri/src/lib.rs` | Rust の入口 |
+| `src-tauri/src/stage.rs` | ウィンドウの置き方、床の高さ |
+| `src-tauri/src/cursor.rs` | マウスの位置をフロントエンドに送る |
+| `src-tauri/src/messages.rs` | メッセージの形（`src/messages.ts` と同じ） |
+| `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
+| `src-tauri/src/tray.rs` | タスクトレイのアイコンと終了 |
+
+決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）。
+
+## 足すときに気をつけること
+
+- メッセージの種類を足すときは、`src/messages.ts`・`src-tauri/src/messages.rs` と、受け取る側（`src/main.ts` の `handle`、`src-tauri/src/brain.rs`、`src/backend-mock.ts`）を一緒に直す。
+- フロントエンドから呼ぶ Rust のコマンドを足すときは、`src-tauri/src/lib.rs`・`src-tauri/build.rs`・`src-tauri/capabilities/default.json` の3か所に足す。足さないと、呼んだときに「許可されていない」のエラーになる。
+- 拡大率や解像度を変えたら、NEMU. を起動し直す（動いたまま追いかける処理は入れていない）。

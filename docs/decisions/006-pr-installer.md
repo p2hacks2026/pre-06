@@ -21,7 +21,7 @@
 
 - `all` のまま（MSI と NSIS の両方を作る）：上の理由で選ばない。
 - インストーラーを作らず、`nemu.exe` だけを置く：zip を開いて実行するだけで試せて、入れる・消すが要らない。ただし、デモ機に入れるときと同じ形（インストーラー）を、ふだんから試せなくなる。インストーラーで困ることが出てきたら、こちらを足す。
-- インストーラーに署名する：Windows の警告（SmartScreen）が出なくなる。証明書にお金と手続きが要るので、人が決める。ハッカソンのあいだは、警告の通り方を `docs/setup.md` に書いて済ませる。
+- インストーラーに署名する：Windows の警告（SmartScreen）が出なくなり、「スマート アプリ コントロール」がオンの PC でも動くようになる。証明書にお金と手続きが要るので、人が決める。ハッカソンのあいだは、警告の通り方を `docs/setup.md` に書いて済ませる。
 - PR のコメントにダウンロードのリンクを貼る：PR を開いてすぐ分かる。ただし、workflow に PR へ書き込む権限が要り、フォークから出した PR では動かない。実行のページの先頭に試し方を書くことで代えた。
 
 ## 影響（変わること・注意すること）
@@ -30,9 +30,11 @@
 - 署名していないので、ダウンロードしたインストーラーを実行すると「Windows によって PC が保護されました」と出る。「詳細情報」→「実行」で進める（`docs/setup.md`）。
 - 版はどの PR も同じ（`0.1.0`）で、入れておけるのは1つ。別の PR のインストーラーを実行すると、前のものに上書きされる。
 - Artifacts は 90 日で消える（GitHub の初期設定）。
-- Mac で `npm run tauri build` を実行しても、アプリの形（`.app`・`.dmg`）にはならない。要るときは `npm run tauri build -- --bundles app,dmg` と書く（Mac では、まだ確かめていない）。
 - `main` の最新版に固定の URL はまだない。Actions の一覧から、`main` のいちばん新しい実行を開く。
+- 想定する PC は Windows 11。インストーラーの確認では、Windows 10 と Mac を想定に入れていない（2026-12-07、noriakiumei）。`bundle.targets` が `["nsis"]` なので、Mac で `npm run tauri build` を実行しても、アプリの形（`.app`・`.dmg`）にはならない。
+- **「スマート アプリ コントロール」がオンの PC では、NEMU. は動かない。** Windows は、安全だと判断できないアプリの署名を調べ、署名がなければ止める。アプリごとに通す方法はない（[Microsoft の FAQ](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions)）。インストーラーにも、入った `nemu.exe` にも署名がないので、どちらも止められる。動かすには、その PC でスマート アプリ コントロールをオフにするか、アプリに署名する。**デモ機がオンになっていないかを、先に見ておく**（見方は `docs/setup.md`）。
+- WebView2 は、Windows 11 には最初から入っている（[Microsoft の資料](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)）。入っていない PC では、インストーラーが WebView2 をダウンロードして入れる（ネットにつながっている必要がある。失敗したら、エラーを出して止まる）。
 
 ## まだ確かめていないこと
 
-- **Windows の「スマート アプリ コントロール」がオンの PC。** 署名のないアプリは「詳細情報」が出ずに止められることがある。そういう PC が出てきたら、`docs/troubleshooting.md` に書く。
+- **スマート アプリ コントロールがオンの PC と、WebView2 が入っていない PC での実際の動き。** 上に書いたことは、Microsoft の資料と、Tauri が作ったインストーラーの定義（`installer.nsi`・`webview2.nsh`）を読んで確かめた。実機では試していない。開発に使っている PC はスマート アプリ コントロールがオフで（オンにすると、署名のない開発中のビルドも止められるおそれがある）、Windows 11 からは WebView2 を外せないため。

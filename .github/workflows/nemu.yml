@@ -1,8 +1,10 @@
 # Issue ごとの Discord スレッドを、レビュー依頼ボット NEMU（tools/review-bot）に立ててもらう。
 # - Issue が開く・タイトルが変わる・閉じる・開き直す → スレッドを合わせる（sync_issue）
+# - あわせて、スレッドに状態のタグ（着手できる・進行中・待ち・要相談）を付ける。決め方は Issue マップ（tools/issue-canvas）と同じ。
+#   Issue が閉じる・開き直す・本文が変わると、その Issue を Depends on で待っている Issue のタグも合わせる
 # - PR が開く・本文が変わる → 本文の Closes #番号 の Issue のスレッドに PR をつなぐ（link_pr）
 # - Issue に「分解」ラベルが付く → AI がサブタスクの案を作り（split_issue）、Issue にコメントしてラベルを外す
-# - 手動で動かす → 今開いている Issue のスレッドをまとめて立てる
+# - 手動で動かす → 今開いている Issue のスレッドをまとめて立て、状態のタグを合わせる
 # リポジトリのシークレット NEMU_URL（NEMU の URL、鍵入り）が要る。無ければ何もしない。
 # PR は pull_request で受ける（GitHub は公開リポジトリの pull_request_target を既定で止めるため。#82）。
 # フォークから出した PR にはシークレットが渡らないので、つながらない（何もせず終わる）。そのときは
@@ -13,7 +15,7 @@ name: NEMU（Issue のスレッド）
 
 on:
   issues:
-    types: [opened, edited, closed, reopened, labeled]
+    types: [opened, edited, closed, reopened, labeled, unlabeled, assigned, unassigned]
   pull_request:
     types: [opened, edited, reopened]
   workflow_dispatch:
@@ -74,13 +76,34 @@ jobs:
 
           issue_args='{url: .html_url, title: .title, state: .state, author: .user.login, body: ((.body // "")[0:2000])}'
 
+          # 状態のタグ：Issue マップ（tools/issue-canvas の normalize）と同じ決め方。変えるときは両方を変える
+          # 要相談ラベル → decision、担当がいる → wip、Depends on #番号 の Issue がまだ開いている → wait、それ以外 → ready
+          # 全 Issue（閉じたものも。待っている Issue が閉じたかを見る）をファイルに置く。引数で渡すと長すぎて jq が動かない
+          all_issues() {
+            all=$(mktemp)
+            gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" \
+              --jq '[.[] | select(.pull_request == null)]' | jq -s 'add // []' > "$all"
+          }
+          status_jq='def deps: [(.body // "") | scan("Depends on #([0-9]+)") | .[0] | tonumber];
+            def status($all): if ([.labels[].name] | index("要相談")) then "decision"
+              elif (.assignees | length) > 0 then "wip"
+              elif ([deps[] as $d | $all[] | select(.number == $d and .state == "open")] | length) > 0 then "wait"
+              else "ready" end;'
+
           case "$GITHUB_EVENT_NAME" in
             issues)
-              if [ "$(jq -r .action "$GITHUB_EVENT_PATH")" = labeled ]; then
-                if [ "$(jq -r .label.name "$GITHUB_EVENT_PATH")" = 分解 ]; then decompose; fi
+              if [ "$(jq -r .action "$GITHUB_EVENT_PATH")" = labeled ] && [ "$(jq -r .label.name "$GITHUB_EVENT_PATH")" = 分解 ]; then
+                decompose
                 exit 0
               fi
-              call sync_issue "$(jq --arg action "$(jq -r .action "$GITHUB_EVENT_PATH")" ".issue | $issue_args + {action: \$action}" "$GITHUB_EVENT_PATH")"
+              all_issues
+              n=$(jq -r .issue.number "$GITHUB_EVENT_PATH")
+              call sync_issue "$(jq --arg action "$(jq -r .action "$GITHUB_EVENT_PATH")" --slurpfile all "$all" \
+                "$status_jq .issue | $issue_args + {action: \$action, status: status(\$all[0])}" "$GITHUB_EVENT_PATH")"
+              # この Issue を待っている、開いている Issue のタグも合わせる
+              jq -c --argjson n "$n" "$status_jq . as \$all | .[] | select(.state == \"open\" and (deps | index(\$n)))
+                | $issue_args + {action: \"edited\", status: status(\$all)}" "$all" |
+                while IFS= read -r a; do call sync_issue "$a"; done
               ;;
             pull_request)
               args=$(jq '.pull_request | {url: .html_url, title: .title, author: .user.login,
@@ -92,8 +115,9 @@ jobs:
               call link_pr "$args"
               ;;
             workflow_dispatch)
-              gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
-                --jq ".[] | select(.pull_request == null) | $issue_args + {action: \"opened\"}" | jq -c . |
+              all_issues
+              jq -c "$status_jq . as \$all | .[] | select(.state == \"open\")
+                | $issue_args + {action: \"opened\", status: status(\$all)}" "$all" |
                 while IFS= read -r a; do call sync_issue "$a"; done
               ;;
           esac

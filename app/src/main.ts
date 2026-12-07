@@ -175,6 +175,25 @@ function handle(command: BodyCommand) {
       nemu.pressAt(at.x, at.y, () => ripple(at.x, at.y), done, command.style);
       break;
     }
+    case "pressLowSample": {
+      const press = () => {
+        const at = nemu.sampleLow(command.how);
+        // 押すふりだけなので、手が届いたら、すぐ戻してよいと伝える（クリックを送るバックエンドの代わり）
+        nemu.pressAt(
+          at.x,
+          at.y,
+          () => {
+            ripple(at.x, at.y);
+            nemu.release();
+          },
+          done,
+        );
+      };
+      const start = nemu.sampleLowStart(command.how);
+      if (start) nemu.moveTo(start.x, start.y, (interrupted) => (interrupted ? done(true) : press()));
+      else press();
+      break;
+    }
     case "release":
       nemu.release();
       break;
@@ -343,7 +362,8 @@ function frame(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   nemu.update(dt);
-  stage.follow(nemu.x, nemu.topY);
+  stage.follow(nemu.x, nemu.topY, nemu.bottomY);
+  stage.cut(nemu.footing);
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight);
   bubble.place(nemu.x, nemu.headY - 12);
   keyboard.place(nemu.x, nemu.handY);

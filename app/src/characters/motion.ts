@@ -218,6 +218,23 @@ export function plantFeet(pose: Pose, rig: Rig, half: number, front: number, yaw
 }
 
 /**
+ * 深くしゃがむ：ももを前へ thigh、すねを前へ shin だけ傾ける（ラジアン）。足の裏は床につけたままにする（かかとを上げない）。
+ * 腰は足首より後ろへ下がる。腰が下がる量（drop）と、後ろへ下がる量（back）を返す（メートル）。
+ * 足を動かさないよう、呼ぶ側が体を back だけ後ろへずらす
+ */
+export function squatLegs(pose: Pose, rig: Rig, thigh: number, shin: number): { drop: number; back: number } {
+  for (const side of ["left", "right"] as const) {
+    addRotation(pose, `${side}UpperLeg`, -thigh, 0, 0);
+    addRotation(pose, `${side}LowerLeg`, thigh + shin, 0, 0);
+    addRotation(pose, `${side}Foot`, -shin, 0, 0);
+  }
+  return {
+    drop: rig.thigh * (1 - Math.cos(thigh)) + rig.shin * (1 - Math.cos(shin)),
+    back: rig.thigh * Math.sin(thigh) - rig.shin * Math.sin(shin),
+  };
+}
+
+/**
  * 歩く動きを足す。phase は足の運びの進み（ラジアン。π で1歩）、weight は 0〜1 の歩いている度合い。
  * 腰が上下する量（メートル。下がる向き）を返す
  */

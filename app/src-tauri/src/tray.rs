@@ -13,7 +13,9 @@ use tauri::{
     App, AppHandle, Manager, Wry,
 };
 
-use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, FollowMode, PressStyle, ScrollDirection};
+use crate::messages::{
+    send_to_body, show_state, AgentState, BodyCommand, FollowMode, LowSample, PressStyle, ScrollDirection,
+};
 
 /// 「歩く」を選ぶたびに、左と右へ交互に歩く
 static WALK_LEFT: AtomicBool = AtomicBool::new(true);
@@ -127,6 +129,27 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                 None::<&str>,
             )?,
             &MenuItem::with_id(app, "motion-leap", "大ジャンプで押す", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                "motion-squat-press",
+                "しゃがんで押す",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "motion-prone-press",
+                "腹ばいで手をのばして押す",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "motion-drop-press",
+                "とびおりて落ちながら押す",
+                true,
+                None::<&str>,
+            )?,
             &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-type", "タイピング", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-panel", "透明なパネルを押す（もう一度でしまう）", true, None::<&str>)?,
@@ -298,6 +321,24 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
             app,
             BodyCommand::PressSample {
                 style: PressStyle::Leap,
+            },
+        ),
+        "motion-squat-press" => send_to_body(
+            app,
+            BodyCommand::PressLowSample {
+                how: LowSample::Squat,
+            },
+        ),
+        "motion-prone-press" => send_to_body(
+            app,
+            BodyCommand::PressLowSample {
+                how: LowSample::Prone,
+            },
+        ),
+        "motion-drop-press" => send_to_body(
+            app,
+            BodyCommand::PressLowSample {
+                how: LowSample::Drop,
             },
         ),
         "motion-scroll" => send_to_body(

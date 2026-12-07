@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import type { CharacterBody, Leap, Motion } from "./character";
-import type { AgentState, Emotion, PressStyle } from "./messages";
+import type { CharacterBody, Leap, Low, LowReach, Motion } from "./character";
+import type { AgentState, Emotion, LowSample, PressStyle } from "./messages";
 import { clamp, PX_PER_METER, Stage } from "./stage";
 
 // アプリ側の共通の口。指示（歩く・押す・しゃべる・表情など）を受け取り、いつ・どこへ・何をしているかを決める。
@@ -34,7 +34,52 @@ const LEAP_LAND = { stretch: 0.6, leap: 0.75 }; // 着地して、ひざを大�
 const LEAP_MIN = 0.15;
 /** 見本で押す場所の高さ：手を上げた高さより、これだけ上（背伸びは届きそうで届かない高さ、大ジャンプは 1 m 近く上） */
 const SAMPLE_ABOVE = { stretch: 0.21, leap: 0.85 };
+/** 見本で低いところを押す場所：いま立っているところから横へこれだけ（CSS ピクセル） */
+const SAMPLE_LOW_AWAY = 150;
+/** とびおりる見本で押す場所：腹ばいでいっぱいにのりだして届く深さより、これだけ下（メートル） */
+const SAMPLE_DROP_BELOW = 0.25;
 const GRAVITY = 9.8; // 跳ぶ・落ちる速さは重力に合わせる（メートル/秒²）
+/**
+ * 低いところを押す（押す場所が、手を下ろした高さより低いとき）。時間は秒、高さはメートル。
+ * しゃがんで押す：しゃがむ → 指先でつんと押す → 指を戻す → ぴょこんと立つ
+ */
+const SQUAT_DOWN = 0.4;
+const POKE_OUT = 0.16;
+const POKE_BACK = 0.18;
+const SQUAT_UP = 0.36;
+const SQUAT_POP = 0.04; // 立ち上がるはずみで、少し浮く高さ
+/**
+ * 腹ばいで手を伸ばす（押す場所が足もとより下）：しゃがんで手をつく → 足を後ろへ出して腹ばい → 手を下へ伸ばす →
+ * 届かなければ、ぐっとのりだすのを STRAIN_COUNT 回くり返す → 手を戻す → 起き上がる
+ */
+const EDGE_KNEEL = 0.38;
+const EDGE_FLOP = 0.32;
+const EDGE_REACH = 0.45;
+const EDGE_WAVE = 0.6; // 届きそうで届かず、指先をぱたぱたさせる
+const EDGE_LEAN = 0.28; // もうひとのりだしして届かせる
+const STRAIN_COUNT = 3;
+const STRAIN_TIME = 0.5;
+const EDGE_BACK = 0.35;
+const EDGE_GETUP = 0.32;
+/** 腹ばいで手を伸ばすとき、足場のふちは、押す場所のこれだけ手前（メートル） */
+const EDGE_LIP = 0.11;
+/** 下へ伸ばした手の先から、これだけ下まで写す（CSS ピクセル。そでが手より先まである） */
+const LOW_MARGIN = 40;
+/** のりだす量がこれより小さければ、ぱたぱたせずにそのまま押す */
+const LEAN_EASY = 0.12;
+/**
+ * とびおりる：ふちでかがむ → 小さく跳んで落ちる → 着地してひざで受けとめ、立つ。
+ * 落ちる速さは重力に合わせるが、コートが広がって空気を受けるので、DROP_SPEED（メートル/秒）より速くはならない
+ * （速すぎると、通りすぎるときに手でタッチするのが見えない）
+ */
+const DROP_READY = 0.24;
+const DROP_HOP = 0.12; // とびおりるとき、いったん跳び上がる高さ
+const DROP_SPEED = 3.2;
+const DROP_LAND = 0.62;
+/** とびおりるのは、床からこれ以上高いところに立っているときだけ */
+const DROP_MIN = 0.1;
+const DROP_TOUCH_BELOW = 0.04; // 落ちながら押すのは、押す場所が肩よりこれだけ下に来たとき（メートル）
+const DROP_DRIFT = 0.25; // 押したあと、横の速さがゆるむ時間（秒）
 /** release が来なくても、押したまま待つのはここまで（秒） */
 const PRESS_HOLD_MAX = 5;
 /** release が来てから、最低これだけは押したままにする（秒）。すぐ戻ると押したように見えない */
@@ -212,8 +257,10 @@ export class Actor {
     phase: "rise" | "hold" | "land";
     t: number;
     released: boolean;
-    /** style の動きで、もう onTouch を呼んだか */
+    /** style の動き・低いところを押す動きで、もう onTouch を呼んだか */
     touched?: boolean;
+    /** 低いところを押す動き（updateLow）。あれば phase は使わない */
+    low?: LowPress;
     onTouch?: () => void;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
@@ -230,6 +277,7 @@ export class Actor {
     stage.scene.add(this.root);
     this.root.add(body.object);
     castShadow(body.object);
+    stage.clipInside(body.object);
   }
 
   /** キャラの体を替える。前の体は捨てる。動きの途中でも、そのまま新しい体で続ける */
@@ -239,6 +287,7 @@ export class Actor {
     this.body = body;
     this.root.add(body.object);
     castShadow(body.object);
+    this.stage.clipInside(body.object);
     this.root.updateMatrixWorld(true);
     body.reset?.();
   }
@@ -267,6 +316,29 @@ export class Actor {
   /** 体の前の手より少し下の高さ（ウィンドウの上からの CSS ピクセル）。打った文字などを手もとに出すのに使う */
   get handY(): number {
     return this.groundY - (this.body.handHeight - this.body.drop + this.lift) * PX_PER_METER;
+  }
+
+  /**
+   * 足もとより下へ伸ばした手のいちばん下（ウィンドウの上からの CSS ピクセル）。キャンバスをここまで写す。
+   * 腹ばいで手を下へ伸ばしているあいだだけ。伸ばしていなければ -Infinity
+   */
+  get bottomY(): number {
+    const p = this.press;
+    return p?.low?.kind === "edge" ? p.y + LOW_MARGIN : -Infinity;
+  }
+
+  /**
+   * 見えない足場（Stage.cut に渡す）。しゃがむ・腹ばいになっているあいだだけ、足もとの高さに置く。
+   * 腹ばいで手を下へ伸ばすときは、押す場所の手前をふちにして、その先は足場がないことにする
+   */
+  get footing(): { floor: number; edge?: number; side?: 1 | -1 } | null {
+    const p = this.press;
+    const low = p?.low;
+    if (!p || !low) return null;
+    const step = low.steps[low.at]?.[0];
+    if (step === "air" || step === "land") return null;
+    if (low.kind === "squat") return { floor: this.groundY };
+    return { floor: this.groundY, edge: p.x - low.side * EDGE_LIP * PX_PER_METER, side: low.side };
   }
 
   /**
@@ -347,6 +419,12 @@ export class Actor {
     p?.onDone?.(true);
     // 跳んで押す動きは、いま立っているところから手が届かない高さのときだけ。届く高さなら、ふつうに押す
     if (style && this.leapNeed(y) < LEAP_MIN) style = undefined;
+    // 手を下ろした高さより低い場所は、しゃがむ・腹ばいになる・とびおりる（体がその動きを持っていれば）
+    const reach = this.body.low;
+    if (!style && reach && (this.groundY - y) / PX_PER_METER < reach.hand) {
+      this.pressLow(reach, x, y, onTouch, onDone);
+      return;
+    }
     const start = () => {
       this.press = { x, y, style, phase: "rise", t: 0, released: false, onTouch, onDone };
     };
@@ -636,7 +714,8 @@ export class Actor {
     this.updateCrouch(dt);
     const jump = this.updateJump(dt);
     const leap = this.press?.style ? this.updateLeap(dt) : null;
-    const press = this.press?.style ? null : this.updatePress(dt);
+    const low = this.press?.low ? this.updateLow(dt) : null;
+    const press = this.press?.style || this.press?.low ? null : this.updatePress(dt);
     const scroll = this.updateScroll(dt);
     this.updatePanel(dt);
     const tap = this.updateTap(dt);
@@ -651,8 +730,8 @@ export class Actor {
     const m: Motion = {
       dt,
       time: this.time,
-      // 浮いて動くとき・つかまれているときは、足を運ばない
-      stride: this.floating > 0.3 || this.drag ? 0 : moved,
+      // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
+      stride: this.floating > 0.3 || this.drag || low?.drop ? 0 : moved,
       moved,
       lift: this.lift,
       hop,
@@ -663,6 +742,7 @@ export class Actor {
       jump,
       press,
       leap,
+      low,
       tap,
       typing,
       scroll,
@@ -1051,6 +1131,304 @@ export class Actor {
     return { x: this.stage.width / 2, y: this.groundY - (reach + SAMPLE_ABOVE[style]) * PX_PER_METER };
   }
 
+  /**
+   * 見本で低いところを押す場所（CSS ピクセル）：いま立っているところの横（画面のまん中の側）の、how の動きになる高さ。
+   * 足もとから測る。腹ばいの見本は、足もとの下に画面がなければ（床にいて、タスクバーが低いとき）、画面の下の端まで
+   */
+  sampleLow(how: LowSample): { x: number; y: number } {
+    const reach = this.body.low;
+    const side = this.x < this.stage.width / 2 ? 1 : -1;
+    const x = this.x + side * SAMPLE_LOW_AWAY;
+    const [near, far] = reach?.edgeReach ?? [0.2, 0.3];
+    if (how === "squat") {
+      const [min, hand] = reach ? [reach.squatMin, reach.hand] : [0.2, 0.7];
+      return { x, y: this.groundY - (min + 0.16 * (hand - min)) * PX_PER_METER };
+    }
+    if (how === "prone") {
+      const room = this.stage.height - this.groundY - 8;
+      return { x, y: this.groundY + clamp(((near + far) / 2) * PX_PER_METER, 2, Math.max(2, room)) };
+    }
+    return { x, y: this.groundY + (far + SAMPLE_DROP_BELOW) * PX_PER_METER };
+  }
+
+  /**
+   * とびおりる見本の前に、先に移る場所（CSS ピクセル。moveTo に渡す）。いま立っているところから、落ちながら押せるなら null。
+   * 落ちながら押すには、押す場所（sampleLow）が、床から手の届く高さより上にあるだけの高さが要る
+   */
+  sampleLowStart(how: LowSample): { x: number; y: number } | null {
+    if (how !== "drop") return null;
+    const reach = this.body.low;
+    const need = ((reach?.edgeReach[1] ?? 0.3) + SAMPLE_DROP_BELOW + (reach?.dropMin ?? 0.9) + 0.2) * PX_PER_METER;
+    return this.stage.floorY - this.groundY >= need ? null : { x: this.x, y: this.stage.floorY - need - 40 };
+  }
+
+  /**
+   * 低いところを押す。押す場所の高さで、動きを選ぶ：
+   * - しゃがんで指先が届く高さ：押す場所の横にしゃがんで、指先で押す
+   * - それより低い（足もとより下など）：腹ばいになって、手を下へ伸ばす。届かなければ、とびおりて、落ちながら押す
+   *   （床に立っていて、とびおりる先がないときは、いっぱいにのりだして押す）
+   * 終わり方は pressAt と同じ：手が届いたら onTouch、release まで押したまま（落ちながら押すときは待たない）、立ったら onDone(false)
+   */
+  private pressLow(
+    reach: LowReach,
+    x: number,
+    y: number,
+    onTouch?: () => void,
+    onDone?: (interrupted: boolean) => void,
+  ) {
+    const above = (this.groundY - y) / PX_PER_METER;
+    const kind = above >= reach.squatMin ? "squat" : "edge";
+    const [near, far] = reach.edgeReach;
+    // 腹ばいで届くまでに、のりだす度合い。いっぱいにのりだしても届かなければ、とびおりる
+    const lean = clamp((-above - near) / Math.max(0.01, far - near), 0, 1);
+    const reachable = -above <= far;
+    const canDrop = (this.stage.floorY - this.groundY) / PX_PER_METER >= DROP_MIN;
+    const drops = kind === "edge" && !reachable && canDrop;
+    const away = (kind === "squat" ? reach.squatAt(above) : reach.edgeAt) * PX_PER_METER;
+    // 押す場所の、いまいる側に立つ。画面の端で立てなければ（とびおりる先がなければ）、反対側
+    const fits = (s: number) =>
+      this.clampX(x - s * away) === x - s * away &&
+      (!drops || this.clampX(x + s * (reach.dropAt * PX_PER_METER + 90)) === x + s * (reach.dropAt * PX_PER_METER + 90));
+    let side: 1 | -1 = this.x <= x ? 1 : -1;
+    if (!fits(side) && fits(-side)) side = -side as 1 | -1;
+
+    let steps: LowPress["steps"];
+    if (kind === "squat") {
+      steps = [
+        ["down", SQUAT_DOWN],
+        ["poke", POKE_OUT],
+        ["hold", null],
+        ["back", POKE_BACK],
+        ["up", SQUAT_UP],
+      ];
+    } else {
+      const press: LowPress["steps"] = [
+        ["hold", null],
+        ["unreach", EDGE_BACK],
+        ["getup", EDGE_GETUP],
+        ["up", SQUAT_UP],
+      ];
+      steps = [
+        ["kneel", EDGE_KNEEL],
+        ["flop", EDGE_FLOP],
+        ["reach", EDGE_REACH],
+        ...(reachable
+          ? lean <= LEAN_EASY
+            ? press
+            : ([["wave", EDGE_WAVE], ["lean", EDGE_LEAN], ...press] as LowPress["steps"])
+          : drops
+            ? ([
+                ["strain", STRAIN_COUNT * STRAIN_TIME],
+                ["unreach", EDGE_BACK],
+                ["getup", EDGE_GETUP],
+                ["ready", DROP_READY],
+                ["air", 0],
+                ["land", DROP_LAND],
+              ] as LowPress["steps"])
+            : ([["strain", STRAIN_COUNT * STRAIN_TIME], ["lean", EDGE_LEAN], ...press] as LowPress["steps"])),
+      ];
+    }
+    const start = () => {
+      this.press = {
+        x,
+        y,
+        phase: "rise",
+        t: 0,
+        released: false,
+        onTouch,
+        onDone,
+        low: { kind, side, steps, at: 0, t: 0, lean: reachable ? lean : 1 },
+      };
+    };
+    this.gaze = null;
+    const to = x - side * away;
+    if (Math.abs(this.clampX(to) - this.x) > 4) {
+      this.walkTo(to, (interrupted) => (interrupted ? onDone?.(true) : start()));
+    } else {
+      start();
+    }
+  }
+
+  /** 低いところを押す動きを進める。段（steps）ごとに、体へ渡す度合いを決める。届いたら onTouch */
+  private updateLow(dt: number): Motion["low"] {
+    const p = this.press!;
+    const lp = p.low!;
+    const reach = this.body.low;
+    if (!reach) {
+      // 動きの途中で、この動きを持たない体に替わった：押したことにして終える
+      if (!p.touched) p.onTouch?.();
+      this.press = null;
+      p.onDone?.(false);
+      return null;
+    }
+    const touch = () => {
+      if (p.touched) return;
+      p.touched = true;
+      p.onTouch?.();
+    };
+    lp.t += dt;
+    // 段を進める。押したまま待つ段（hold）は、release が来るまで
+    for (;;) {
+      const step = lp.steps[lp.at];
+      if (!step) break;
+      const [name, time] = step;
+      const done =
+        time === null
+          ? (p.released && lp.t >= PRESS_HOLD_MIN) || lp.t >= PRESS_HOLD_MAX
+          : lp.t >= (name === "air" ? (lp.fall?.air ?? 0) : time);
+      if (name === "air" && !lp.fall) break; // 落ちる時間は、跳ぶときに決める（下）
+      if (!done) break;
+      // 手が届く段の終わりで押す
+      const next = lp.steps[lp.at + 1]?.[0];
+      if (next === "hold") touch();
+      if (time !== null) lp.t -= name === "air" ? (lp.fall?.air ?? 0) : time;
+      else lp.t = 0;
+      lp.at++;
+    }
+    const step = lp.steps[lp.at];
+    if (!step) {
+      this.press = null;
+      if (!p.touched) {
+        // とびおりたが、落ちながらは届かなかった：着地したところから、もう一度押す
+        this.pressAt(p.x, p.y, p.onTouch, p.onDone);
+        return null;
+      }
+      p.onDone?.(false);
+      return null;
+    }
+    const [name, time] = step;
+    const k = time ? Math.min(1, lp.t / time) : 0;
+    const low: Low = {
+      kind: lp.kind,
+      side: lp.side,
+      dx: 0,
+      above: 0,
+      squat: 1,
+      prone: lp.kind === "edge" ? 1 : 0,
+      reach: 0,
+      lean: 0,
+      flutter: 0,
+      drop: null,
+    };
+    switch (name) {
+      case "down":
+      case "kneel":
+        low.squat = smooth(k);
+        low.prone = 0;
+        break;
+      case "flop":
+        low.prone = smooth(k);
+        break;
+      case "poke":
+        low.reach = 1 - (1 - k) ** 2;
+        break;
+      case "reach":
+        low.reach = smooth(k);
+        // 少しのりだせば届くときは、手を伸ばしながらのりだす
+        if (lp.steps[lp.at + 1]?.[0] === "hold") low.lean = lp.lean * smooth(k);
+        break;
+      case "wave":
+        low.reach = 1;
+        low.flutter = Math.min(1, k * 5, (1 - k) * 5);
+        break;
+      case "lean":
+        low.reach = 1;
+        low.lean = lp.lean * (1 - (1 - k) ** 2);
+        break;
+      case "hold":
+        low.reach = 1;
+        low.lean = lp.kind === "edge" ? lp.lean : 0;
+        break;
+      case "strain": {
+        // ぐっとのりだす：はじめの 2 割ですばやく伸び、少しこらえてから戻って、ひと息つく（背伸びのつま先立ちと同じ間）
+        const u = (lp.t % STRAIN_TIME) / STRAIN_TIME;
+        low.reach = 1;
+        low.flutter = 1;
+        low.lean =
+          u < 0.2
+            ? Math.sin((u / 0.2) * (Math.PI / 2))
+            : u < 0.5
+              ? 1
+              : u < 0.8
+                ? Math.cos(((u - 0.5) / 0.3) * (Math.PI / 2))
+                : 0;
+        break;
+      }
+      case "back":
+        low.reach = 1 - smooth(k);
+        break;
+      case "unreach":
+        low.reach = 1 - smooth(k);
+        low.lean = p.touched ? lp.lean * (1 - smooth(k)) : 0;
+        break;
+      case "getup":
+        low.prone = 1 - smooth(k);
+        break;
+      case "up":
+        // ぴょこんと立つ：立ち上がるはずみで、少し浮く
+        low.squat = 1 - smooth(k);
+        low.prone = 0;
+        this.lift += SQUAT_POP * Math.sin(Math.PI * clamp((k - 0.5) / 0.5, 0, 1));
+        break;
+      case "ready":
+        // ふちでかがむ：しゃがんだところから少し腰を上げて、跳ぶかまえ
+        lp.kind = low.kind = "drop";
+        low.prone = 0;
+        low.squat = 1 - 0.5 * smooth(k);
+        low.drop = { phase: "crouch", k, fall: 0 };
+        break;
+      case "air": {
+        low.kind = "drop";
+        low.prone = 0;
+        low.squat = 0;
+        const target = (this.stage.floorY - p.y) / PX_PER_METER; // 押す場所の、床からの高さ
+        const within = reach.dropHand - reach.dropMin; // 押す場所が、肩から上下にこれだけの幅にあれば、手が届く
+        // 腕がほぼ真横になったところ（押す場所が、肩のすぐ下）で押す。そこまで落ちる前に着地する高さなら、着地のすぐ前に押す
+        const touchAt = Math.min(-DROP_TOUCH_BELOW, target - reach.dropHand - 0.02);
+        if (!lp.fall) {
+          // 跳ぶ瞬間に決める：床まで落ちる。押すときに、押す場所の向こう側の横（dropAt）にいるよう、横の速さを合わせる
+          const height = (this.stage.floorY - this.groundY) / PX_PER_METER;
+          const curve = fallCurve(height);
+          const beside = p.x + lp.side * reach.dropAt * PX_PER_METER;
+          let pass = 0;
+          while (pass < curve.air && target - curve.lift(pass) - reach.dropHand < touchAt) pass += 0.005;
+          lp.fall = { fromX: this.x, toX: beside, pass: Math.max(0.05, pass), height, ...curve };
+          lp.t = 0;
+          this.ground = null;
+        }
+        const f = lp.fall;
+        const t = Math.min(lp.t, f.air);
+        const airLift = f.lift(t);
+        this.lift += airLift;
+        // 横へは、押すところまで同じ速さで進み、そのあとは空気を受けて、ゆるむ
+        const speed = (f.toX - f.fromX) / f.pass;
+        this.x = this.clampX(
+          t <= f.pass
+            ? f.fromX + speed * t
+            : f.toX + speed * DROP_DRIFT * (1 - Math.exp(-(t - f.pass) / DROP_DRIFT)),
+        );
+        // 落ちながら、近づく押す場所へ腕を向けていき、腕が真横になったところで押す。通りすぎたら、腕を戻す
+        const over = target - airLift - reach.dropHand; // 押す場所が、肩よりどれだけ上か
+        if (target >= reach.dropMin) {
+          if (over >= touchAt) touch();
+          low.reach = smooth(clamp(over < 0 ? 1 - (-over - within) / 0.5 : 1 - (over - within * 0.6) / 0.2, 0, 1));
+        }
+        low.drop = { phase: "air", k: f.air > 0 ? t / f.air : 1, fall: f.height };
+        break;
+      }
+      case "land":
+        low.kind = "drop";
+        low.prone = 0;
+        low.squat = 0;
+        low.drop = { phase: "land", k, fall: lp.fall?.height ?? 0 };
+        break;
+    }
+    low.dx = (p.x - this.x) / PX_PER_METER;
+    // 足場からの高さ（落ちているあいだの足場は床。体は lift のぶん、その上にいる）
+    low.above = (this.groundY - p.y) / PX_PER_METER;
+    return low;
+  }
+
   /** ポチの動きを進める。手がいちばん出たときに onTouch を呼ぶ */
   private updateTap(dt: number): Motion["tap"] {
     const p = this.tapping;
@@ -1144,6 +1522,68 @@ export class Actor {
     const w = this.stage.width;
     return clamp(x, Math.min(EDGE, w / 2), Math.max(w - EDGE, w / 2));
   }
+}
+
+/**
+ * 低いところを押す動きの進み。steps を順に進める（時間が null の段は、release が来るまで）。
+ * kind は、いま見せている動き（腹ばいで届かなければ、途中で edge から drop に替わる）
+ */
+interface LowPress {
+  kind: Low["kind"];
+  side: 1 | -1;
+  steps: [LowStep, number | null][];
+  /** いまの段と、その段に入ってからの時間（秒） */
+  at: number;
+  t: number;
+  /** 腹ばいで、届くまでにのりだす度合い（0〜1） */
+  lean: number;
+  /** とびおりるとき：跳ぶ前の足もと（CSS ピクセル）と着地する場所、落ちる高さ（メートル）、宙にいる時間（秒）、床からの高さの移り変わり */
+  /** とびおりるときに決める。toX は押すときにいる場所、pass は押すまでの時間（秒） */
+  fall?: { fromX: number; toX: number; pass: number; height: number; air: number; lift: (t: number) => number };
+}
+type LowStep =
+  | "down"
+  | "poke"
+  | "hold"
+  | "back"
+  | "up"
+  | "kneel"
+  | "flop"
+  | "reach"
+  | "wave"
+  | "lean"
+  | "strain"
+  | "unreach"
+  | "getup"
+  | "ready"
+  | "air"
+  | "land";
+
+/**
+ * height（メートル）の高さからとびおりるときの、床からの高さの移り変わり（lift。t は跳んでからの秒）と、着地するまでの時間（air）。
+ * 小さく跳び上がってから、重力で落ちる。落ちる速さは、空気を受けて DROP_SPEED に近づく
+ */
+function fallCurve(height: number): { air: number; lift: (t: number) => number } {
+  const step = 1 / 240;
+  const drag = GRAVITY / (DROP_SPEED * DROP_SPEED);
+  const samples = [height];
+  let h = height;
+  let v = Math.sqrt(2 * GRAVITY * DROP_HOP); // 上向きがプラス
+  while (h > 0 && samples.length < 240 * 20) {
+    v += (-GRAVITY + (v < 0 ? drag * v * v : 0)) * step;
+    h += v * step;
+    samples.push(Math.max(0, h));
+  }
+  const air = (samples.length - 1) * step;
+  return {
+    air,
+    lift: (t) => {
+      const i = clamp(t / step, 0, samples.length - 1);
+      const n = Math.floor(i);
+      const a = samples[n]!;
+      return a + ((samples[Math.min(n + 1, samples.length - 1)]! - a) * (i - n));
+    },
+  };
 }
 
 /** 0〜1 を、動き始めと止まる前がゆっくりになるように曲げる */

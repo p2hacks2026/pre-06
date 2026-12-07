@@ -61,7 +61,10 @@ function handle(command: BodyCommand) {
         command.x,
         command.y,
         () => {
-          if (command.x !== undefined && command.y !== undefined) ripple(command.x, command.y);
+          // 場所の指定がなければ（体の前を押すだけのとき）、指先に出す
+          const at =
+            command.x !== undefined && command.y !== undefined ? { x: command.x, y: command.y } : nemu.fingertip;
+          if (at) ripple(at.x, at.y);
           if (command.id != null) void backend.send({ type: "touched", id: command.id });
         },
         done,

@@ -4,8 +4,11 @@
 //!
 //! 操作は、本物のマウスカーソルとキーボードを使わないやり方を先に試す（#187。使う人が PC を使い続けられるように）：
 //! - 専用の Chrome のページの中：DevTools Protocol（`cdp.rs`）で押す・打つ・Enter・スクロール。アドレスバーは `Page.navigate`
-//! - ほかのアプリ・Chrome 自身のボタン：UI Automation の Invoke・Toggle・Select・Expand・既定の操作、文字は SetValue、
+//! - ほかのアプリ・Chrome 自身のボタン：UI Automation の Invoke・Toggle・Select・Expand・既定の操作、文字は SetValue
+//!   （空か短い1行のときだけ。長い文・複数行の文は消さずに、カーソルの位置に WM_CHAR で足す）、
 //!   Enter はウィンドウに WM_KEYDOWN を送る、スクロールは ScrollPattern
+//! - メディアキー：選んでいるアプリに Windows の再生コントロール（SMTC）で頼み、だめなら拡張キーの印つきのメディアキーを送る
+//! - 最小化したウィンドウも一覧に出し、選んだら前に出さずに元の大きさに戻す
 //!
 //! どれも効かないときだけ `Done::NeedsMouse` を返し、呼んだ側（`ai.rs`）が本物のマウス・キーボードで行うかを決める。
 //! UI Automation は `uiautomation`、本物のマウスとキーボードは `enigo`（#36 の試作 `prototypes/ai-action/` と同じ）。
@@ -42,6 +45,8 @@ pub struct Window {
     pub title: String,
     /// NEMU. が開いた専用の Chrome か
     pub nemu_chrome: bool,
+    /// 最小化されているか（選ぶと、前に出さずに元の大きさに戻す）
+    pub minimized: bool,
 }
 
 /// 操作のやり方の結果
@@ -52,6 +57,8 @@ pub enum Done {
     Quietly,
     /// 本物のマウス・キーボードを使わないとできない（まだ何もしていない）
     NeedsMouse,
+    /// 文字を、入っていた文を消さずにカーソルの位置に足した（長い文・複数行の文は、消すと戻せないので置きかえない）
+    Added,
 }
 
 /// スクロールの向き
@@ -444,7 +451,9 @@ mod windows_impl {
                     .get_bounding_rectangle()
                     .is_ok_and(|r| r.get_width() > 0 && r.get_height() > 0)
                     && !element.is_offscreen().unwrap_or(true);
-                if title.is_empty() || !visible {
+                // 最小化したウィンドウも一覧に出す（選んだときに元の大きさに戻して読む）
+                let minimized = !visible && is_minimized(&element);
+                if title.is_empty() || !(visible || minimized) {
                     continue;
                 }
                 let app = process_name(pid);
@@ -456,6 +465,7 @@ mod windows_impl {
                     app,
                     title: clip(&title, 80),
                     nemu_chrome: false,
+                    minimized,
                 };
                 listed.push((element, window));
             }
@@ -471,6 +481,7 @@ mod windows_impl {
                     "（まだ開いていない。Web のページを見る・操作するときに選ぶと開く）".into()
                 },
                 nemu_chrome: true,
+                minimized: false,
             };
             let mut windows = vec![chrome];
             windows.extend(listed.iter().map(|(_, w)| w.clone()));
@@ -489,15 +500,32 @@ mod windows_impl {
                 return Err("そのアプリは、使う人が「触らせない」にしている".into());
             }
             let pid = element.get_process_id().map_err(err)?;
-            self.window = element.clone();
+            let element = element.clone();
+            // 最小化していたら、前に出さずに元の大きさに戻す（最小化したままでは中を読めない）
+            if is_minimized(&element) {
+                restore(&element);
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+            self.window = element;
             self.pid = pid;
             self.chosen = true;
             self.last.clear();
             Ok(())
         }
 
-        /// 画面に見えている、押せるもの・入れられるものを読む
+        /// 画面に見えている、押せるもの・入れられるものを読む。
+        /// 1つも読めなければ、少し待ってもう一度読む（Chrome・Discord などの Chromium のアプリは、
+        /// UI Automation で最初に聞かれてから中身を出しはじめる）
         pub fn read(&mut self) -> Result<Vec<Item>, String> {
+            let items = self.read_once()?;
+            if !items.is_empty() {
+                return Ok(items);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(700));
+            self.read_once()
+        }
+
+        fn read_once(&mut self) -> Result<Vec<Item>, String> {
             if !self.chosen {
                 return Err("まだウィンドウを選んでいない。list_windows で一覧を見て、read_screen の window に番号を入れる".into());
             }
@@ -623,14 +651,17 @@ mod windows_impl {
                 }
             }
             let (element, _) = self.element(id)?;
-            let set = element
-                .get_pattern::<UIValuePattern>()
-                .and_then(|p| {
-                    p.set_value(text)?;
-                    p.get_value()
-                })
-                .is_ok_and(|v| v == text);
-            Ok(if set { Done::Quietly } else { Done::NeedsMouse })
+            let Ok(pattern) = element.get_pattern::<UIValuePattern>() else {
+                return Ok(Done::NeedsMouse);
+            };
+            // SetValue は入っている文をまるごと置きかえる。空か、短い1行（検索欄・宛先など）のときだけ使う。
+            // メモ帳の本文のような長い文・複数行の文は、消すと戻せないので、カーソルの位置に文字の知らせで足す
+            let current = pattern.get_value().unwrap_or_default();
+            if replaceable(&current) {
+                let set = pattern.set_value(text).and_then(|_| pattern.get_value()).is_ok_and(|v| v == text);
+                return Ok(if set { Done::Quietly } else { Done::NeedsMouse });
+            }
+            Ok(if post_text(&self.automation, element, text) { Done::Added } else { Done::NeedsMouse })
         }
 
         /// 本物のキーボードで、`id` のものに文字を打つ（ウィンドウを前に出して、クリックしてから）
@@ -675,7 +706,13 @@ mod windows_impl {
             use super::BaseKey;
             let input = || Enigo::new(&Settings::default()).map_err(err);
             if let BaseKey::Media(vk) = spec.key {
-                return input()?.key(Key::Other(u32::from(vk)), Direction::Click).map(|_| Done::Quietly).map_err(err);
+                // まず、選んでいるアプリ（選んでいなければ、いま再生しているアプリ）に、Windows の再生コントロール（SMTC）で頼む。
+                // 対応していないアプリと音量のキーは、本物のメディアキーと同じ知らせを送る（キーボードのキーを押したのと同じ）
+                let app = if self.chosen { process_name(self.pid) } else { String::new() };
+                if smtc_command(vk, &app).unwrap_or(false) {
+                    return Ok(Done::Quietly);
+                }
+                return send_media_key(vk).map(|_| Done::Quietly);
             }
             if !self.chosen {
                 return Err("まだウィンドウを選んでいない。list_windows で選んでから押す".into());
@@ -894,12 +931,23 @@ mod windows_impl {
     fn shell_open(target: &std::ffi::OsStr) -> bool {
         use std::os::windows::ffi::OsStrExt;
         use windows::core::{w, PCWSTR};
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE;
         let wide: Vec<u16> = target.encode_wide().chain(Some(0)).collect();
-        let done = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), None, None, SW_SHOWNOACTIVATE) };
-        // 32 より大きければ開けた（ShellExecute の決まり）
-        done.0 as isize > 32
+        // ShellExecute は STA のスレッドで呼ぶ決まり。UI Automation のスレッド（MTA）で呼ぶと、実機で 20 秒ほど止まった
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+            let done = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), None, None, SW_SHOWNOACTIVATE) };
+            // 32 より大きければ開けた（ShellExecute の決まり）
+            let _ = tx.send(done.0 as isize > 32);
+            if com.is_ok() {
+                unsafe { CoUninitialize() };
+            }
+        });
+        // 返事が遅いときは、開いたものとしてウィンドウを探しはじめる
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap_or(true)
     }
 
     /// ウィンドウのフォーカスのあるところ（なければウィンドウ）に、キーの知らせを送る。送れたら true
@@ -944,8 +992,111 @@ mod windows_impl {
         }
     }
 
+    /// SetValue で置きかえてよい中身か（空か、改行のない短い文）
+    fn replaceable(current: &str) -> bool {
+        current.is_empty() || (!current.contains(['\n', '\r']) && current.chars().count() <= 100)
+    }
+
+    /// そのもの（なければ、いちばん近い親）のウィンドウに、文字の知らせ（WM_CHAR）を1文字ずつ送る。
+    /// カーソルの位置に入る。送れたら true
+    fn post_text(automation: &UIAutomation, element: &UIElement, text: &str) -> bool {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CHAR};
+        let Some(hwnd) = nearest_hwnd(automation, element) else { return false };
+        let mut buf = [0u16; 2];
+        text.replace("\r\n", "\r").replace('\n', "\r").chars().all(|c| {
+            c.encode_utf16(&mut buf)
+                .iter()
+                .all(|unit| unsafe { PostMessageW(Some(hwnd), WM_CHAR, WPARAM(usize::from(*unit)), LPARAM(1)).is_ok() })
+        })
+    }
+
+    /// そのものか、いちばん近い親の、ウィンドウのハンドル
+    fn nearest_hwnd(automation: &UIAutomation, element: &UIElement) -> Option<windows::Win32::Foundation::HWND> {
+        let walker = automation.get_control_view_walker().ok()?;
+        let mut current = element.clone();
+        for _ in 0..10 {
+            if let Ok(handle) = current.get_native_window_handle() {
+                if !handle.is_invalid() {
+                    return Some(handle.into());
+                }
+            }
+            current = walker.get_parent(&current).ok()?;
+        }
+        None
+    }
+
+    /// 最小化されているウィンドウか
+    fn is_minimized(window: &UIElement) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::IsIconic;
+        window
+            .get_native_window_handle()
+            .is_ok_and(|h| !h.is_invalid() && unsafe { IsIconic(h.into()) }.as_bool())
+    }
+
+    /// 最小化したウィンドウを、前に出さずに（フォーカスを取らずに）元の大きさに戻す
+    fn restore(window: &UIElement) {
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+        if let Ok(h) = window.get_native_window_handle() {
+            if !h.is_invalid() {
+                let _ = unsafe { ShowWindow(h.into(), SW_SHOWNOACTIVATE) };
+            }
+        }
+    }
+
+    /// Windows の再生コントロール（SMTC。音楽・動画のアプリが Windows に「いま再生中」を知らせるしくみ）で、
+    /// 再生・一時停止・次・前・停止を頼む。`app`（実行ファイルの名前）が空なら、いま再生しているアプリに頼む。
+    /// そのアプリが SMTC に出ていない・音量のキーなら false
+    pub(super) fn smtc_command(vk: u16, app: &str) -> windows::core::Result<bool> {
+        use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager;
+        if !matches!(vk, 0xB0..=0xB3) {
+            return Ok(false);
+        }
+        let manager = Manager::RequestAsync()?.join()?;
+        let session = if app.is_empty() {
+            manager.GetCurrentSession().ok()
+        } else {
+            let stem = app.to_lowercase().trim_end_matches(".exe").to_string();
+            let sessions = manager.GetSessions()?;
+            (0..sessions.Size()?).filter_map(|i| sessions.GetAt(i).ok()).find(|s| {
+                s.SourceAppUserModelId()
+                    .is_ok_and(|id| id.to_string().to_lowercase().contains(&stem))
+            })
+        };
+        let Some(session) = session else { return Ok(false) };
+        let asked = match vk {
+            0xB3 => session.TryTogglePlayPauseAsync()?,
+            0xB0 => session.TrySkipNextAsync()?,
+            0xB1 => session.TrySkipPreviousAsync()?,
+            _ => session.TryStopAsync()?,
+        };
+        asked.join()
+    }
+
+    /// 本物のメディアキーと同じ知らせを送る（拡張キーの印をつける。印がないと受け取らないアプリがある）
+    pub(super) fn send_media_key(vk: u16) -> Result<(), String> {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS,
+            KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY,
+        };
+        let scan = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC) } as u16;
+        let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 },
+            },
+        };
+        let inputs = [key(KEYEVENTF_EXTENDEDKEY), key(KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP)];
+        let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+        if sent == 2 {
+            Ok(())
+        } else {
+            Err("メディアキーを送れなかった".into())
+        }
+    }
+
     /// プロセスの実行ファイルの名前（chrome.exe など）。読めなければ空
-    fn process_name(pid: u32) -> String {
+    pub(super) fn process_name(pid: u32) -> String {
         use windows::core::PWSTR;
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Threading::{
@@ -1152,19 +1303,22 @@ mod tests {
 
 /// 実機で、裏操作でどのアプリをどこまで扱えるかを確かめる（#187）。Windows で
 /// `cargo test probe -- --ignored --nocapture --test-threads=1` を実行する。
-/// 開いているウィンドウを読むだけでなく、メモ帳と電卓を開いて文字を入れる・ボタンを押す。
-/// MusicBee が開いていれば、再生・一時停止を2回押す（元に戻る）。保存・送信のような取り消せない操作はしない。
+/// 開いているウィンドウを読むだけでなく、%TEMP% に作ったテスト用のファイルをメモ帳で開いて文字を入れ、電卓を開いて最小化する。
+/// MusicBee が開いていれば、再生・一時停止をやり方ごとに試し、音が変わったらすぐ同じやり方で元に戻す。保存・送信のような取り消せない操作はしない。
 /// 使う人の作業をじゃましていないか（前のウィンドウとマウスの位置が変わらないか）も、操作ごとに見る。
-/// 出すのは数と種類だけ（ほかのアプリのボタンの名前など、中身は出さない）。電卓とメモ帳だけは名前も出す
+/// 出すのは数・種類・はい/いいえだけ（ほかのアプリのボタンの名前・ウィンドウのタイトル・入っている文字は出さない）
 #[cfg(all(test, windows))]
 mod probe {
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
 
-    use windows::Win32::Foundation::POINT;
+    use uiautomation::types::TreeScope;
+    use uiautomation::{UIAutomation, UIElement};
+    use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow};
 
-    use super::{parse_key, Done, Item, Screen, Wheel};
+    use super::windows_impl::{process_name, send_media_key, smtc_command};
+    use super::{Done, Item, Screen};
 
     /// 使う人から見た状態（前にあるウィンドウとマウスの位置）
     fn user_state() -> (isize, (i32, i32)) {
@@ -1176,8 +1330,8 @@ mod probe {
         }
     }
 
-    /// 操作を1つして、結果と、使う人の作業をじゃましたかを出す
-    fn step<T: std::fmt::Debug>(label: &str, f: impl FnOnce() -> Result<T, String>) -> Option<T> {
+    /// 操作を1つして、できたか・かかった時間・使う人の作業をじゃましたかを出す（結果の中身は出さない）
+    fn step<T>(label: &str, f: impl FnOnce() -> Result<T, String>) -> Option<T> {
         let before = user_state();
         let since = Instant::now();
         let result = f();
@@ -1186,8 +1340,8 @@ mod probe {
         let front = if before.0 == after.0 { "前のウィンドウそのまま" } else { "前のウィンドウが変わった" };
         let mouse = if before.1 == after.1 { "マウスそのまま" } else { "マウスが動いた" };
         match &result {
-            Ok(v) => println!("  [{label}] OK {v:?}（{took} ms、{front}、{mouse}）"),
-            Err(e) => println!("  [{label}] だめ：{e}（{took} ms、{front}、{mouse}）"),
+            Ok(_) => println!("  [{label}] OK（{took} ms、{front}、{mouse}）"),
+            Err(_) => println!("  [{label}] だめ（{took} ms、{front}、{mouse}）"),
         }
         result.ok()
     }
@@ -1200,8 +1354,116 @@ mod probe {
         count.iter().map(|(k, n)| format!("{k} {n}")).collect::<Vec<_>>().join("、")
     }
 
-    fn find<'a>(items: &'a [Item], names: &[&str]) -> Option<&'a Item> {
-        items.iter().find(|i| names.iter().any(|n| i.name == *n))
+    /// いちばん上のウィンドウのうち、`pick` に合うもの
+    fn top_window(pick: impl Fn(&str, &str) -> bool) -> Option<UIElement> {
+        let automation = UIAutomation::new().ok()?;
+        let root = automation.get_root_element().ok()?;
+        let all = root.find_all(TreeScope::Children, &automation.create_true_condition().ok()?).ok()?;
+        all.into_iter().find(|w| {
+            let app = w.get_process_id().map(process_name).unwrap_or_default().to_lowercase();
+            let title = w.get_name().unwrap_or_default().to_lowercase();
+            pick(&app, &title)
+        })
+    }
+
+    fn hwnd(window: &UIElement) -> Option<HWND> {
+        window.get_native_window_handle().ok().filter(|h| !h.is_invalid()).map(Into::into)
+    }
+
+    /// そのプロセスの音の大きさ（0〜1）の、1.5 秒のあいだのいちばん大きい値。音のセッションがなければ None
+    fn loudness(pid: u32) -> Option<f32> {
+        use windows::core::Interface;
+        use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+        use windows::Win32::Media::Audio::{
+            eMultimedia, eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator,
+        };
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+        let meters: Vec<IAudioMeterInformation> = unsafe {
+            let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+            let device = devices.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?;
+            let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None).ok()?;
+            let sessions = manager.GetSessionEnumerator().ok()?;
+            (0..sessions.GetCount().ok()?)
+                .filter_map(|i| sessions.GetSession(i).ok())
+                .filter(|c| c.cast::<IAudioSessionControl2>().is_ok_and(|c2| c2.GetProcessId().ok() == Some(pid)))
+                .filter_map(|c| c.cast::<IAudioMeterInformation>().ok())
+                .collect()
+        };
+        if meters.is_empty() {
+            return None;
+        }
+        let mut loudest = 0.0f32;
+        for _ in 0..15 {
+            for m in &meters {
+                loudest = loudest.max(unsafe { m.GetPeakValue() }.unwrap_or(0.0));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Some(loudest)
+    }
+
+    fn sound(pid: u32) -> &'static str {
+        match loudness(pid) {
+            None => "音のセッションなし",
+            Some(v) if v > 0.001 => "鳴っている",
+            Some(_) => "鳴っていない",
+        }
+    }
+
+    /// Windows の再生コントロール（SMTC）に出ているアプリと状態（4=再生中、5=一時停止、3=停止）
+    fn smtc_sessions() -> Vec<(String, i32)> {
+        use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager;
+        let Ok(manager) = Manager::RequestAsync().and_then(|a| a.join()) else { return Vec::new() };
+        let Ok(sessions) = manager.GetSessions() else { return Vec::new() };
+        (0..sessions.Size().unwrap_or(0))
+            .filter_map(|i| sessions.GetAt(i).ok())
+            .map(|s| {
+                let id = s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
+                let status = s.GetPlaybackInfo().and_then(|p| p.PlaybackStatus()).map(|p| p.0).unwrap_or(-1);
+                (id, status)
+            })
+            .collect()
+    }
+
+    /// ウィンドウに WM_APPCOMMAND（再生・一時停止）を送る。アプリが受け取ったと答えたら true
+    fn app_command(window: HWND) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_APPCOMMAND};
+        const APPCOMMAND_MEDIA_PLAY_PAUSE: isize = 14;
+        let mut answer = 0usize;
+        unsafe {
+            SendMessageTimeoutW(
+                window,
+                WM_APPCOMMAND,
+                WPARAM(window.0 as usize),
+                LPARAM(APPCOMMAND_MEDIA_PLAY_PAUSE << 16),
+                SMTO_ABORTIFHUNG,
+                1000,
+                Some(&mut answer),
+            );
+        }
+        answer != 0
+    }
+
+    /// テスト用のファイルを %TEMP% に作り、メモ帳で開いて、そのウィンドウを選ぶ
+    fn open_test_file(screen: &mut Screen, name: &str, text: &str) -> Option<()> {
+        let path = std::env::temp_dir().join(name);
+        std::fs::write(&path, text).ok()?;
+        std::process::Command::new("notepad.exe").arg(&path).spawn().ok()?;
+        let stem = name.trim_end_matches(".txt").to_lowercase();
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(500));
+            let windows = screen.windows(&[]).ok()?;
+            if let Some(w) = windows.iter().find(|w| w.title.to_lowercase().contains(&stem)) {
+                return screen.switch(w.id, &[]).ok();
+            }
+        }
+        None
+    }
+
+    /// 選んでいるメモ帳の本文（検索欄でない、入れられるもの）
+    fn notepad_text(screen: &mut Screen) -> Option<Item> {
+        let items = screen.read().ok()?;
+        items.into_iter().find(|i| i.kind == "textbox" && i.name != "検索" && i.name != "Search")
     }
 
     #[test]
@@ -1209,107 +1471,118 @@ mod probe {
     fn probe_apps() {
         let mut screen = Screen::new().expect("UI Automation を使えない");
 
-        println!("== 1. いま開いているウィンドウを読む（読むだけ）");
+        println!("== 1. いま開いているウィンドウを読む（読むだけ。0 個なら少し待って読み直すようにした）");
         let windows = screen.windows(&[]).expect("ウィンドウの一覧を読めない");
-        for w in windows.iter().filter(|w| w.id != 0) {
+        println!("  最小化しているウィンドウ：{} 個（一覧に出るようにした）", windows.iter().filter(|w| w.minimized).count());
+        for w in windows.iter().filter(|w| w.id != 0 && !w.minimized) {
             if screen.switch(w.id, &[]).is_err() {
                 continue;
             }
             let since = Instant::now();
             match screen.read() {
-                Ok(items) => println!(
-                    "  {}：{} 個（{}）{} ms",
-                    w.app,
-                    items.len(),
-                    kinds(&items),
-                    since.elapsed().as_millis()
-                ),
-                Err(e) => println!("  {}：読めない（{e}）", w.app),
+                Ok(items) => {
+                    println!("  {}：{} 個（{}）{} ms", w.app, items.len(), kinds(&items), since.elapsed().as_millis())
+                }
+                Err(_) => println!("  {}：読めない", w.app),
             }
         }
 
-        println!("== 2. メモ帳：開く → 文字を入れる → Enter → もう1行");
-        if step("開く", || screen.open_app("メモ帳", &[]).or_else(|_| screen.open_app("notepad", &[]))).is_some() {
-            std::thread::sleep(Duration::from_secs(2));
-            let items = step("読む", || screen.read()).unwrap_or_default();
-            println!("  {} 個（{}）", items.len(), kinds(&items));
-            for i in items.iter().filter(|i| i.kind == "textbox") {
-                println!("  textbox：「{}」", i.name);
-            }
-            if let Some(text) = items.iter().find(|i| i.kind == "textbox" && i.name != "検索" && i.name != "Search") {
-                let id = text.id;
-                step("文字を入れる（ValuePattern）", || screen.type_into(id, "NEMU のテスト"));
-                step("Enter（キーの知らせ）", || screen.press_key(&parse_key("enter").unwrap(), false));
-                step("1文字（キーの知らせ）", || screen.press_key(&parse_key("a").unwrap(), false));
-                let after = step("読み直す", || screen.read()).unwrap_or_default();
-                if let Some(t) = after.iter().find(|i| i.id == id) {
-                    println!("  入っている文字：{:?}", t.value);
+        println!("== 2. メモ帳：複数行の文が入ったテスト用ファイルに文字を入れる（消さずに足すはず）");
+        if step("テスト用ファイルを開く", || open_test_file(&mut screen, "nemu-probe-long.txt", "1行目\r\n2行目\r\n3行目").ok_or(String::new())).is_some() {
+            std::thread::sleep(Duration::from_secs(1));
+            match notepad_text(&mut screen) {
+                Some(text) if text.value.as_deref().unwrap_or("").contains("1行目") => {
+                    let id = text.id;
+                    if let Some(done) = step("文字を入れる", || screen.type_into(id, "追加")) {
+                        println!("  やり方：{done:?}（Added なら、消さずに足した）");
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                    let after = notepad_text(&mut screen).and_then(|t| t.value).unwrap_or_default();
+                    println!("  もとの文が残っている：{}", after.contains("1行目") && after.contains("3行目"));
+                    println!("  足した文字が入った：{}", after.contains("追加"));
                 }
+                Some(_) => println!("  本文がテスト用ファイルの中身ではなかったので、入れなかった"),
+                None => println!("  本文が見つからない"),
             }
-            step("Ctrl+A（裏からは送れないはず）", || screen.press_key(&parse_key("ctrl+a").unwrap(), false));
+        }
+        println!("== 3. メモ帳：空のテスト用ファイルに文字を入れる（置きかえで入るはず）");
+        if step("テスト用ファイルを開く", || open_test_file(&mut screen, "nemu-probe-empty.txt", "").ok_or(String::new())).is_some() {
+            std::thread::sleep(Duration::from_secs(1));
+            match notepad_text(&mut screen) {
+                Some(text) if text.value.as_deref().unwrap_or("").is_empty() => {
+                    let id = text.id;
+                    if let Some(done) = step("文字を入れる", || screen.type_into(id, "NEMU のテスト")) {
+                        println!("  やり方：{done:?}");
+                    }
+                    let after = notepad_text(&mut screen).and_then(|t| t.value).unwrap_or_default();
+                    println!("  入った：{}", after == "NEMU のテスト");
+                }
+                Some(_) => println!("  本文が空ではなかったので、入れなかった"),
+                None => println!("  本文が見つからない"),
+            }
             println!("  （メモ帳は保存せずに開いたままにする）");
         }
 
-        println!("== 3. 電卓：開く → 1 + 2 = を押す");
-        if step("開く", || screen.open_app("電卓", &[]).or_else(|_| screen.open_app("calculator", &[]))).is_some() {
-            std::thread::sleep(Duration::from_secs(2));
-            let items = step("読む", || screen.read()).unwrap_or_default();
+        println!("== 4. 電卓：open_app の速さ → 最小化して一覧から選び直す");
+        if step("電卓を開く（open_app）", || screen.open_app("電卓", &[]).or_else(|_| screen.open_app("calculator", &[]))).is_some() {
+            let items = screen.read().unwrap_or_default();
             println!("  {} 個（{}）", items.len(), kinds(&items));
-            let names: Vec<&str> = items.iter().take(40).map(|i| i.name.as_str()).collect();
-            println!("  名前（最初の 40）：{names:?}");
-            for keys in [
-                &["1", "One", "１"][..],
-                &["プラス", "Plus", "+"][..],
-                &["2", "Two", "２"][..],
-                &["等号", "Equals", "="][..],
-            ] {
-                let items = screen.read().unwrap_or_default();
-                match find(&items, keys) {
-                    Some(item) => {
-                        let id = item.id;
-                        step(&format!("「{}」を押す", item.name), || screen.press(id));
+            let calc = top_window(|_, title| title.contains("電卓") || title.contains("calculator"));
+            if let Some(h) = calc.as_ref().and_then(hwnd) {
+                use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWMINNOACTIVE};
+                let _ = unsafe { ShowWindow(h, SW_SHOWMINNOACTIVE) };
+                std::thread::sleep(Duration::from_secs(1));
+                let windows = screen.windows(&[]).unwrap_or_default();
+                match windows.iter().find(|w| w.title.contains("電卓") || w.title.to_lowercase().contains("calculator")) {
+                    Some(w) => {
+                        println!("  最小化した電卓が一覧に出た（最小化の印：{}）", w.minimized);
+                        let id = w.id;
+                        step("選ぶ（元の大きさに戻す）", || screen.switch(id, &[]));
+                        let items = screen.read().unwrap_or_default();
+                        println!("  戻して読めた：{} 個", items.len());
                     }
-                    None => println!("  {keys:?} のボタンが見つからない"),
+                    None => println!("  最小化した電卓が一覧に出ない"),
                 }
             }
-            let items = screen.read().unwrap_or_default();
-            let shown: Vec<&str> = items
-                .iter()
-                .filter(|i| i.name.contains("表示") || i.name.contains("Display"))
-                .map(|i| i.name.as_str())
-                .collect();
-            println!("  表示：{shown:?}");
-            step("Esc（キーの知らせ）", || screen.press_key(&parse_key("escape").unwrap(), false));
         }
 
-        println!("== 4. エクスプローラー：開く → 読む → スクロール");
-        if step("開く", || screen.open_app("エクスプローラー", &[]).or_else(|_| screen.open_app("explorer", &[]))).is_some() {
-            std::thread::sleep(Duration::from_secs(2));
-            let items = step("読む", || screen.read()).unwrap_or_default();
-            println!("  {} 個（{}）", items.len(), kinds(&items));
-            step("スクロール（ScrollPattern）", || screen.scroll(Wheel::Down));
+        println!("== 5. MusicBee（開いていれば）：再生・一時停止をやり方ごとに試す。音が変わったら同じやり方で戻す");
+        let sessions = smtc_sessions();
+        println!("  Windows の再生コントロールに出ているアプリ：{sessions:?}（4=再生中、5=一時停止、3=停止）");
+        let Some(bee) = top_window(|app, _| app.contains("musicbee")) else {
+            println!("  MusicBee は開いていない");
+            return;
+        };
+        let pid = bee.get_process_id().unwrap_or(0);
+        let window = hwnd(&bee);
+        let try_way = |label: &str, press: &mut dyn FnMut() -> Result<String, String>| {
+            let before = sound(pid);
+            let said = step(label, &mut *press).unwrap_or_default();
+            std::thread::sleep(Duration::from_millis(800));
+            let after = sound(pid);
+            println!("    答え：{said}／音：{before} → {after}");
+            if before != after {
+                let _ = press();
+                std::thread::sleep(Duration::from_millis(800));
+                println!("    同じやり方でもう一度押した → {}", sound(pid));
+            }
+        };
+        try_way("再生コントロール（SMTC）", &mut || {
+            smtc_command(0xB3, "MusicBee.exe").map(|ok| format!("受けた={ok}")).map_err(|e| e.to_string())
+        });
+        if let Some(h) = window {
+            try_way("WM_APPCOMMAND をウィンドウに送る", &mut || Ok(format!("受けた={}", app_command(h))));
         }
-
-        println!("== 5. MusicBee（開いていれば）：読む → 再生・一時停止を2回");
+        try_way("メディアキー（拡張キーの印つき）", &mut || send_media_key(0xB3).map(|_| String::new()));
         let windows = screen.windows(&[]).unwrap_or_default();
         if let Some(w) = windows.iter().find(|w| w.app.to_lowercase().contains("musicbee")) {
             let id = w.id;
-            step("切りかえる", || screen.switch(id, &[]));
-            let items = step("読む", || screen.read()).unwrap_or_default();
-            println!("  {} 個（{}）", items.len(), kinds(&items));
-            println!("  タイトル：{}", screen.title());
-            step("play_pause（メディアキー）", || screen.press_key(&parse_key("play_pause").unwrap(), false));
-            std::thread::sleep(Duration::from_secs(2));
-            println!("  タイトル：{}", screen.title());
-            step("play_pause（メディアキー）", || screen.press_key(&parse_key("play_pause").unwrap(), false));
-            std::thread::sleep(Duration::from_secs(1));
-            println!("  タイトル：{}", screen.title());
-            let button = items.iter().find(|i| i.kind == "button").map(|i| i.id);
-            if let Some(id) = button {
-                println!("  （ボタンはあるが、何が起きるか分からないので押さない）{id}");
-            }
-        } else {
-            println!("  MusicBee は開いていない");
+            let _ = screen.switch(id, &[]);
+            try_way("NEMU. の press_key（実際に使うやり方）", &mut || {
+                screen
+                    .press_key(&super::parse_key("play_pause").unwrap(), false)
+                    .map(|d| format!("{d:?}"))
+            });
         }
         let _ = Done::Quietly;
     }

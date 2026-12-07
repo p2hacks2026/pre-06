@@ -249,7 +249,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                             return Ok(());
                         }
                         match screen.press(id)? {
-                            Done::Quietly => Ok(()),
+                            Done::Quietly | Done::Added => Ok(()),
                             Done::NeedsMouse => Err(format!("「{}」を押せなかった（ほかのウィンドウが重なっている）", item.name)),
                         }
                     })?;
@@ -270,13 +270,22 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 speak(performer, say);
                 // 文字は本物のキーボードを使わずに入れる（日本語入力の状態に左右されないため。決定 007）。
                 // 全身で動くときは、打つ動きのあいだに入れ、Enter は打ち終わってから押す（先にページが変わらないように）
+                // 長い文・複数行の文が入っていたら、消さずにカーソルの位置に足す（Done::Added）
+                let added = std::cell::Cell::new(false);
                 if behind {
-                    if let Done::NeedsMouse = screen.type_into(id, &text)? {
-                        return Ok(format!("{} 「{}」に文字を入れるのは{NO_MOUSE}\n{}", item.kind, item.name, look(screen)?));
+                    match screen.type_into(id, &text)? {
+                        Done::NeedsMouse => {
+                            return Ok(format!("{} 「{}」に文字を入れるのは{NO_MOUSE}\n{}", item.kind, item.name, look(screen)?));
+                        }
+                        done => added.set(done == Done::Added),
                     }
                 } else {
                     performer.type_text(&text, item.at, || match screen.type_into(id, &text)? {
                         Done::Quietly => Ok(()),
+                        Done::Added => {
+                            added.set(true);
+                            Ok(())
+                        }
                         Done::NeedsMouse => screen.type_with_keyboard(id, &text),
                     })?;
                 }
@@ -293,7 +302,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 let after = if submit {
                     let before = screen.title();
                     match screen.submit(id, &text)? {
-                        Done::Quietly => {}
+                        Done::Quietly | Done::Added => {}
                         Done::NeedsMouse if !behind => screen.press_enter_with_keyboard()?,
                         Done::NeedsMouse => {
                             return Ok(format!("「{text}」を入れたが、Enter を押すのは{NO_MOUSE}\n{}", look(screen)?));
@@ -305,7 +314,8 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                     look(screen)?
                 };
                 Ok(format!(
-                    "「{text}」を入れた{}。\n{after}",
+                    "「{text}」を入れた{}{}。\n{after}",
+                    if added.get() { "（長い文が入っていたので、消さずにカーソルの位置に足した）" } else { "" },
                     if submit { "（Enter も押した）" } else { "" },
                 ))
             }),
@@ -328,7 +338,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                             return Ok(());
                         }
                         match screen.scroll(wheel)? {
-                            Done::Quietly => Ok(()),
+                            Done::Quietly | Done::Added => Ok(()),
                             Done::NeedsMouse => Err("スクロールできなかった（ほかのウィンドウが重なっている）".into()),
                         }
                     })
@@ -389,7 +399,13 @@ fn list_windows(performer: &Performer, screen: &mut Screen) -> Result<String, St
             w.id,
             w.app,
             w.title,
-            if w.nemu_chrome { "（NEMU. の Chrome）" } else { "" }
+            if w.nemu_chrome {
+                "（NEMU. の Chrome）"
+            } else if w.minimized {
+                "（最小化。選ぶと元の大きさに戻る）"
+            } else {
+                ""
+            }
         ));
     }
     text.push_str("頼まれたアプリが一覧になければ、open_app で開く。\n");

@@ -190,25 +190,6 @@ h2 { font-size: 17px; font-weight: 650; }
   height: 100vh;
 }
 
-.chat-heading {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px 12px 18px;
-  border-bottom: 1px solid var(--edge);
-  background: linear-gradient(180deg, #232433, #1d1e2a);
-}
-.chat-heading .brand-mark { width: 26px; height: 26px; }
-.chat-title { display: grid; flex: 1; min-width: 0; }
-.chat-title h1 { font-size: 18px; }
-.chat-title small {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 11px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .icon-button {
   display: grid;
   flex: 0 0 34px;
@@ -265,11 +246,13 @@ h2 { font-size: 17px; font-weight: 650; }
 }
 .message.failed p { color: #ffc9d3; border-color: #7a3a4d; background: #3a2230; }
 
+/* NEMU. の発言の横のアイコン（public/nemu-avatar.png） */
 .avatar {
-  flex: 0 0 28px;
-  height: 28px;
+  flex: 0 0 30px;
+  height: 30px;
+  border: 1px solid var(--edge);
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 28%, #f5edff, #c2a2ff 52%, #8153ea);
+  background: #262738 url("/nemu-avatar.png") center / cover no-repeat;
 }
 
 .thinking p { display: flex; gap: 5px; padding-block: 14px; }
@@ -287,37 +270,128 @@ h2 { font-size: 17px; font-weight: 650; }
   30% { opacity: 1; translate: 0 -4px; }
 }
 
-/* 右下の大きさを変えるつまみと重ならないよう、右を空ける */
+/* 入力欄と、その下の頭脳・モデル・エフォートを選ぶところ。右下の大きさを変えるつまみと重ならないよう、右を空ける */
 .composer {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 10px 30px 12px 14px;
-  border-top: 1px solid var(--edge);
-  background: #1d1e2a;
+  position: relative;
+  margin: 0 20px 10px 10px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: #262738;
 }
+.composer:focus-within { border-color: #9674ce; }
 .composer textarea {
-  flex: 1;
-  min-height: 40px;
+  display: block;
+  width: 100%;
+  min-height: 24px;
   max-height: 120px;
-  padding: 9px 14px;
+  padding: 2px 2px;
   color: inherit;
   font: inherit;
   font-size: 14px;
   line-height: 1.5;
-  border: 1px solid var(--edge);
-  border-radius: 20px;
-  background: #262738;
+  border: none;
+  background: transparent;
   resize: none;
   overflow-y: hidden;
 }
-.composer textarea:focus { outline: none; border-color: #9674ce; }
+.composer textarea:focus { outline: none; }
+.composer-bar { display: flex; align-items: center; gap: 2px; margin-top: 2px; }
+.composer-bar .icon-button { flex-basis: 26px; height: 26px; margin-left: -6px; font-size: 14px; }
+
+/* モデルを選ぶボタンと、押すと上に開くメニュー（頭脳・モデル・エフォート） */
+.model-picker { min-width: 0; margin-left: auto; }
+.model-button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 8px 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+  border: none;
+  border-radius: 13px;
+  background: transparent;
+  cursor: pointer;
+}
+.model-button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.model-button::after {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-top: -3px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  rotate: 45deg;
+  content: "";
+}
+.model-button:hover, .model-button[aria-expanded="true"] { color: #f4f1fb; background: #34354a; }
+.model-button:focus-visible { outline: 2px solid var(--violet); outline-offset: 1px; }
+.model-menu {
+  /* 入力欄の右上に開く（狭いウィンドウでもはみ出さないよう、入力欄の幅に収める） */
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 10;
+  width: min(250px, 100%);
+  max-height: calc(100vh - 90px);
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #262738;
+  box-shadow: 0 12px 32px #05060cb0;
+}
+.menu-brains { display: flex; gap: 2px; padding: 2px; margin-bottom: 4px; border-radius: 9px; background: #1d1e2a; }
+.menu-brain {
+  flex: 1;
+  padding: 3px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  cursor: pointer;
+}
+.menu-brain:hover:not(:disabled) { color: #f4f1fb; }
+.menu-brain[aria-checked="true"] { color: #f4f1fb; background: #3a3b52; }
+.menu-brain:disabled { opacity: 0.4; cursor: default; }
+.menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 5px 8px;
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  cursor: pointer;
+}
+.menu-item:hover, .menu-item:focus-visible { outline: none; background: #34354a; }
+.menu-item[aria-checked="true"]::after { margin-left: auto; color: var(--violet); font-size: 12px; content: "✓"; }
+.menu-note { padding: 5px 8px; color: var(--muted); font-size: 12px; }
+.efforts { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 2px 2px; margin-top: 4px; border-top: 1px solid var(--edge); }
+.effort {
+  flex: 1 0 auto;
+  padding: 3px 3px;
+  color: var(--muted);
+  font-size: 11px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+.effort:hover { color: #f4f1fb; background: #34354a; }
+.effort[aria-checked="true"] { color: #1b1530; background: #c5a7ff; }
 .send {
-  flex: 0 0 40px;
-  height: 40px;
+  flex: 0 0 28px;
+  height: 28px;
   padding: 0;
   color: #1b1530;
-  font-size: 16px;
+  font-size: 12px;
   border: none;
   border-radius: 50%;
   background: linear-gradient(155deg, #d9c6ff, #a982ff);
@@ -356,3 +430,24 @@ h2 { font-size: 17px; font-weight: 650; }
 .send.stop { color: #f4f1fb; background: linear-gradient(155deg, #5a4a86, #43376a); }
 .stopped-note { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
 .memory-note { margin-bottom: 4px; color: var(--muted); font-size: 12px; }
+
+/* 設定の画面の「アプリのアイコン」 */
+.app-icon-heading { display: grid; gap: 2px; margin: 14px 0 8px; font-size: 14px; }
+.app-icon-heading small { color: var(--muted); font-size: 12px; }
+.app-icons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.app-icon {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  font-size: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: linear-gradient(155deg, #303145, #242534);
+  cursor: pointer;
+}
+.app-icon:has(input:checked) { border-color: var(--violet); }
+.app-icon:has(input:disabled) { opacity: 0.55; cursor: default; }
+.app-icon:has(input:focus-visible) { outline: 2px solid var(--violet); outline-offset: 2px; }
+.app-icon input { position: absolute; opacity: 0; pointer-events: none; }
+.app-icon img { width: 48px; height: 48px; }

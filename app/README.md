@@ -51,6 +51,8 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 
 NEMU. はマウスでドラッグして、好きな場所に置ける（はなした高さに立つ。床の近くなら床に下りる）。動かさずに離すとクリック。
 
+Ctrl を押しながら NEMU. を左右にドラッグすると、3D のソフトでモデルを回すように NEMU. を回せる（#170。右へ動かすと正面が右へ回る。300 ピクセルで 1 周）。回した向きはそのまま残り、Ctrl＋クリックか、NEMU. が自分で動き出したとき（歩く・押す・跳ぶ・よけるなど）に正面へ戻る。つかんで動かすだけなら回したまま。
+
 マウスとのかかわり方（#15）も、同じメニューの「マウスを追いかける」（カーソルの下へ歩き、カーソルを見る）と「マウスカーソルになる」（カーソルのところへ浮かび、指先をカーソルにつけていっしょに動く。そのあいだ NEMU. の上でもクリックは下に通る）で試せる。「マウスとあそぶのをやめる」で戻る。
 
 `npm run dev`（ブラウザ）では、右上のボタンか、キー（W：歩く、G：画面の中を移動する、J：ジャンプ、C：しゃがむ、P：ポチ、S：スクロール、T：タイピング、F：追いかける、M：カーソルになる。もう一度押すとやめる）で出せる。
@@ -63,6 +65,7 @@ NEMU. はマウスでドラッグして、好きな場所に置ける（はな�
 | NEMU. の外をクリックする | 下のアプリ（デスクトップやブラウザ）が反応する |
 | NEMU. をクリックする | NEMU. がはねて「！」が出る。使っていたアプリのフォーカスは外れない |
 | NEMU. をドラッグして離す | つかまれて腕を上げ、離した場所に立つ。ドラッグ中に NEMU. からマウスが外れても、ついてくる |
+| Ctrl を押しながら NEMU. を左右にドラッグする | NEMU. がその場で左右に回る。NEMU. からマウスが外れても回し続けられる。Ctrl＋クリックで正面に戻る |
 | Windows の設定で拡大率を 100%・125%・150% にして、起動し直す | 上の3つがずれない（表示の「拡大率」が変わる） |
 | しばらく NEMU. の上と外をマウスで行き来する | 透明な部分が黒くならない |
 | NEMU. を出したまま、ほかのアプリの通知を受ける | 通知のバナーが出る |
@@ -81,12 +84,12 @@ $env:NEMU_WINDOW = "small"; npm run app
 タスクトレイの NEMU. のアイコン →「AI に任せる」→「Claude Code：…」か「Codex：…」を選ぶ。Chrome と、選んだ AI の CLI（`claude` か `codex`）が要る。CLI は自分のアカウントでログインしておく（`claude` を一度起動してログイン、`codex login`）。
 
 1. NEMU. が別のプロフィールで Chrome を開き、AI（`claude -p` か `codex exec`）を起動する
-2. AI が Chrome の画面を読み（UI Automation の一覧）、次に押すもの・入れる文字を決めて、手の道具を呼ぶ
+2. AI が Chrome の画面を読み（UI Automation の一覧）、次に押すもの・入れる文字を決めて、NEMU.の手のパーツの道具を呼ぶ
 3. 呼ばれるたびに、NEMU. が押す場所の真下まで歩き、手を伸ばして（届かなければジャンプして）押す。文字はタイピングの動きをしながら入れる。押す前に使う人には聞かない
 4. AI は押したあとに画面を読み直して、次を決める。終わったら、AI の答えを NEMU. が言う
 
 止めたいときは、NEMU. をクリックするか、メニューの「AI を止める」。5 分たつと自分でやめる。
-道具の呼び出しとかかった時間、AI に返した画面の一覧は `%TEMP%\nemu-ai-<時刻>.log` に残る（AI の CLI のエラーも、終わったあとにここに足す）。手のつくりは [`docs/decisions/011-ai-hand-mcp.md`](../docs/decisions/011-ai-hand-mcp.md)。
+道具の呼び出しとかかった時間、AI に返した画面の一覧は `%TEMP%\nemu-ai-<時刻>.log` に残る（AI の CLI のエラーも、終わったあとにここに足す）。NEMU.の手のパーツのつくりは [`docs/decisions/011-ai-hand-mcp.md`](../docs/decisions/011-ai-hand-mcp.md)。
 
 ## 操作のデモ（#96）
 
@@ -122,7 +125,8 @@ nemu.send({ type: "scroll", direction: "down", seconds: 2 });
 nemu.send({ type: "followCursor", mode: "chase" }); // "become"・"off"
 nemu.send({ type: "typeText", text: "明日の天気", x: 500 }); // x の真下まで歩いてから打つ。手もとに打った文字が出る
 nemu.send({ type: "pressAt", id: 1, x: 300, y: 40 }); // (300, 40) まで歩いて、ジャンプして押す（本当にはクリックしない）
-nemu.send({ type: "pressAt", x: 300, y: 40, style: "stretch" }); // 後ろを向いて背伸びし、届かないのでジャンプして押す（"leap" なら最初から大ジャンプ）
+nemu.send({ type: "pressAt", x: 300, y: 40, style: "stretch" }); // 後ろを向いて背伸びし、届かないのでジャンプして押す（"leap" なら最初から大ジャンプ）。跳ばなくても届く高さなら、ふつうに押す
+nemu.send({ type: "pressSample", style: "stretch" }); // 見本：いま立っているところから手が届かない高さを、style の動きで押す（トレイの「動きを見る」と同じ）
 nemu.send({ type: "setCharacter", character: "slime" }); // キャラを替える（"nemu"・"dummy"・"slime"）
 nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける）
 ```
@@ -156,8 +160,8 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/messages.rs` | メッセージの形（`src/messages.ts` と同じ） |
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
 | `src-tauri/src/ai.rs` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す |
-| `src-tauri/src/hand.rs` | 手の MCP サーバー（AI が呼ぶ道具：画面を読む・押す・文字を入れる・スクロール。操作のあとの画面と、NEMU. が言うセリフもいっしょに） |
-| `src-tauri/src/screen.rs` | 手の Windows 部分。専用の Chrome の画面を UI Automation で読み、マウスとキーボードで操作する |
+| `src-tauri/src/hand.rs` | NEMU.の手のパーツの MCP サーバー（AI が呼ぶ道具：画面を読む・押す・文字を入れる・スクロール。操作のあとの画面と、NEMU. が言うセリフもいっしょに） |
+| `src-tauri/src/screen.rs` | NEMU.の手のパーツの Windows 部分。専用の Chrome の画面を UI Automation で読み、マウスとキーボードで操作する |
 | `src-tauri/src/perform.rs` | 操作を体で演じる（真下まで歩く → 手を伸ばして押す、打つ、スクロール）。AI とデモが使う |
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |
@@ -165,7 +169,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/memory.rs` | NEMU. の記憶。CLI によらない記憶を、MCP サーバー（`remember`・`recall`）として出す |
 | `src-tauri/src/tray.rs` | タスクトレイのアイコン、AI に任せる、デモの開始、動きを1つずつ出す、キャラを替える、影をつける、終了 |
 
-決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）・007（押す場所の取り方と押し方）・010（キャラの差し替え）・011（AI の手）。
+決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）・007（押す場所の取り方と押し方）・010（キャラの差し替え）・011（NEMU.の手のパーツ）。
 
 ## 足すときに気をつけること
 

@@ -8,18 +8,19 @@
   </head>
   <body>
     <main id="chat" class="chat">
-      <header class="chat-heading">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <div class="chat-title">
-          <h1>NEMU.</h1>
-          <small id="brain-label"></small>
-        </div>
-        <button id="open-settings" class="icon-button" type="button" title="設定" aria-label="設定を開く">⚙</button>
-      </header>
       <ol id="messages" class="messages" aria-live="polite"></ol>
       <form id="composer" class="composer">
         <textarea id="input" rows="1" placeholder="NEMU. に話しかける" aria-label="NEMU. に話しかける"></textarea>
-        <button id="send" class="send" type="submit" aria-label="送る">➤</button>
+        <div class="composer-bar">
+          <button id="open-settings" class="icon-button" type="button" title="設定" aria-label="設定を開く">⚙</button>
+          <div class="model-picker">
+            <button id="model-button" class="model-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="model-menu">
+              <span id="model-name">モデル</span>
+            </button>
+            <div id="model-menu" class="model-menu" role="menu" aria-label="頭脳・モデル・エフォート" hidden></div>
+          </div>
+          <button id="send" class="send" type="submit" aria-label="送る">➤</button>
+        </div>
       </form>
     </main>
 
@@ -62,6 +63,11 @@
           </span>
           <input id="shadow" type="checkbox" role="switch" />
         </label>
+        <div class="app-icon-heading">
+          <span id="app-icon-title">アプリのアイコン</span>
+          <small>タスクトレイと、この設定のウィンドウのアイコンが変わります。</small>
+        </div>
+        <div id="app-icons" class="app-icons" role="radiogroup" aria-labelledby="app-icon-title"></div>
       </section>
 
       <footer class="settings-footer">

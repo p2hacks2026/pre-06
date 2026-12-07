@@ -12,7 +12,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
+tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # 手（AI が操作する道具）を MCP サーバーとしてアプリの中に置く（#14）
@@ -23,6 +23,8 @@ tokio = { version = "1", features = ["net", "sync", "time"] }
 # 手が画面を読む（UI Automation）・マウスとキーボードを動かす（#36 の試作と同じ）
 [target.'cfg(windows)'.dependencies]
 uiautomation = "0.25"
+# ショートカットとタスクバーのボタンのアイコンを、選んだアイコンにそろえる（#176。uiautomation と同じ版）
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 enigo = "0.6"
 
 [profile.release]

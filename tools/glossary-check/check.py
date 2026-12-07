@@ -3,6 +3,7 @@
 「定義済み」「使わない」に足したり変えたりした行に出どころ（リンク）がなければ落とす。
 「定義済み」の意味を変えた行は、出どころの列に「変更：」（前の定義）がなければ落とす。
 「定義済み」「使わない」から行を消したときも落とす（人が決めたものを AI がまちがえて消さないように）。
+ただし、意味の列が同じで用語名だけ変わった行（用語名の変更）は、消したことにしない。新しい用語名の行に出どころがあればよい。
 「未定義」への追加・変更・削除は何も確かめない。
 
 使い方: python3 check.py <変更前の glossary.md> <変更後の glossary.md>
@@ -59,8 +60,10 @@ def check(before, after):
                 errors.append(f"「{sec}」の「{term}」に出どころ（誰が・いつ・リンク）がない: {line}")
             if sec == "定義済み" and term in o and o[term][1][1:-1] != cells[1:-1] and "変更：" not in source:
                 errors.append(f"「定義済み」の「{term}」の意味が変わったのに、出どころに「変更：日付、誰が、前の定義」がない")
+        renamed = {t for t in o if t not in n and any(
+            c[1:-1] == o[t][1][1:-1] for nt, (_, c) in n.items() if nt not in o)}
         for term in o:
-            if term not in n:
+            if term not in n and term not in renamed:
                 errors.append(f"「{sec}」から「{term}」が消えている。人が決めたものなので、消すなら人がこのチェックを通さずにマージする")
     return errors
 

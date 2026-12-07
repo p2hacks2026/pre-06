@@ -44,7 +44,7 @@ pub struct StageInfo {
 }
 
 /// 床（タスクバーの上の端）の高さ。ウィンドウの上からの CSS ピクセル
-pub fn floor_y(window: &WebviewWindow) -> tauri::Result<Option<f64>> {
+fn floor_y(window: &WebviewWindow) -> tauri::Result<Option<f64>> {
     let Some(monitor) = window.current_monitor()? else {
         return Ok(None);
     };

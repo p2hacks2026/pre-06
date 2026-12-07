@@ -46,6 +46,9 @@ const ELBOW_BACK = -0.3;
 const ELBOW_OUT = 0.15;
 /** 跳んで押すいちばん上で、指先を中心に体全体を左へ傾ける角度（ラジアン）。右手の指先がいちばん上、左足がいちばん下になる */
 const LEAN = 0.1;
+// 空中で押す腕を伸ばす時間割（空中の時間に対する割合。0.5 がいちばん上）：ARM_UP までに真上へ伸ばしきり、ARM_HELD まで伸ばしたまま保つ
+const ARM_UP = 0.3;
+const ARM_HELD = 0.72;
 /**
  * 跳んで押すあいだの左腕（女の子らしく）：わきをしめてひじを曲げ（GIRL_ELBOW）、前腕を体の左前へ向ける（GIRL_OUT：真正面から外へ向ける角度）。
  * 手首は、ほんの少し左前へ向ける（GIRL_WRIST）
@@ -527,7 +530,7 @@ export class HumanoidBody implements CharacterBody {
    * 後ろを向いてジャンプで押す（Motion.leap）。人の動きをまねる：
    * - stretch：右腕（後ろを向くと画面の右の肩）を、地面に対してまっすぐ上へ伸ばす。右肩が上がり、上半身は反対の左へ曲がる（poseSide）。
    *   その形でこらえながら、つま先立ちを 2〜3 回すばやくくり返す。届かないので、体をまっすぐに戻して腕を引っ込める →
-   *   ひざを曲げてかがむ → 床をける → 空中で腕を伸ばしていき、上半身も左へ傾けていって、頂点で押す → ひざを大きめに曲げて受けとめる
+   *   ひざを曲げてかがむ → 床をける → 跳び上がりながら腕を真上へ伸ばしきり、上半身も左へ傾けていって、伸びきった腕で頂点で押す → ひざを大きめに曲げて受けとめる
    * - leap：最初から腕を引っ込めて深くかがみ、大きく跳ぶ（かがんでからは stretch と同じ流れ）
    * 跳ぶあいだ、左腕はひじを曲げて前腕を左前へ向け（手首もほんの少し左前）、脚は内またにする（女の子らしく）。
    * 腕は、腕を真下に下ろしてから x で前へ振り上げる角度（θ。0 が真下、π が真上）で動かす（スクロールと同じ）。
@@ -543,9 +546,6 @@ export class HumanoidBody implements CharacterBody {
     const L = this.armLength;
     // 腕は、体が後ろを向ききってから上げる（スクロールと同じ）
     const arms = clamp((this.yaw / SCROLL_TURN - 0.8) / 0.15, 0, 1);
-    // いちばん上で指先が押す場所に届く、押す腕の角度（跳ぶ高さが足りすぎるときは、腕を少し前に倒して合わせる）
-    const over = this.leapReach + l.height - l.above; // 腕を伸ばしきると、指先が押す場所を越える高さ
-    const aim = Math.acos(clamp(over / L - 1, -1, 1));
     const ease = (t: number) => t * t * (3 - 2 * t);
     let press = 0; // 押す腕（右腕）の角度 θ
     let other = 0; // もう片方の腕（左腕）の角度 θ
@@ -659,14 +659,15 @@ export class HumanoidBody implements CharacterBody {
         knee = 1;
         this.lean = -LEAN * top * arms;
         this.leanPivot.copy(this.leapTip);
-        if (u < 0.5) {
-          // 押す腕：引っ込めた形から、頂点に近づくほど伸ばしていき、頂点で伸びきって押す
-          coil(1 - u / 0.5, aim);
+        // 押す腕：跳び上がりながら、引っ込めた形から一気に伸ばす。いちばん上の手前で真上へ伸びきり、押す前後は伸びきったまま保つ。
+        // 落ちはじめてから下ろし、また少し曲げる。押す場所の高さは跳ぶ高さで合わせるので、腕はいつも真上へ伸ばす
+        if (u < ARM_HELD) {
+          coil(clamp(1 - u / ARM_UP, 0, 1), Math.PI);
         } else {
-          // 落ちながら少し下ろし、また少し曲げる
-          press = u < 0.6 ? aim : aim + (2.2 - aim) * ease((u - 0.6) / 0.4);
+          const d = ease((u - ARM_HELD) / (1 - ARM_HELD));
+          press = Math.PI + (2.2 - Math.PI) * d;
           curl = 0;
-          fold = u < 0.62 ? 0 : 0.5 * ease((u - 0.62) / 0.38);
+          fold = 0.5 * d;
           out = 0.6 * (fold / ELBOW_BENT);
         }
         // 左腕：ひじを曲げたまま、頂点へ向けて横へ開いていく（バランスをとる）。前腕は少し外へ
@@ -815,7 +816,7 @@ export class HumanoidBody implements CharacterBody {
     if (c.screen) {
       // 画面の中の場所は、体の後ろ側（画面の奥）にあるとして、そちらへ顔を向ける。
       // 体が正面を向いていて首だけでは向けないあいだは、見上げるだけにする
-      const want = Math.atan2(dx, -GAZE_DEPTH) - this.yaw;
+      const want = Math.atan2(dx, -GAZE_DEPTH) - this.yaw - m.spin;
       const yaw = Math.atan2(Math.sin(want), Math.cos(want)); // -π〜π
       const reachable = clamp((2.4 - Math.abs(yaw)) / 0.6, 0, 1);
       addRotation(
@@ -827,8 +828,8 @@ export class HumanoidBody implements CharacterBody {
       );
       return;
     }
-    // 体が回っている分は差し引く
-    const yaw = clamp(Math.atan2(dx, 1.2), -0.9, 0.9) - this.yaw;
+    // 体が回っている分（使う人が回した分も）は差し引く
+    const yaw = clamp(Math.atan2(dx, 1.2), -0.9, 0.9) - this.yaw - m.spin;
     addRotation(this.pose_, "head", -clamp(Math.atan2(dy, 1.5), -0.5, 0.6), clamp(yaw, -0.9, 0.9), 0);
   }
 

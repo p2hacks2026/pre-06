@@ -2,6 +2,7 @@
 //! NEMU. のウィンドウはタスクバーに出ないので、終わるときはここのメニューから終了する。
 //! AI に任せる（`ai.rs`）、操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
 //! キャラの切り替えと、影をつける・消すのも、ここのメニューから。
+//! アイコンは設定の画面で選んだもの（`app_icon.rs`）。
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -166,7 +167,10 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &quit,
         ],
     )?;
-    let mut tray = TrayIconBuilder::new()
+    let tray = TrayIconBuilder::with_id(crate::app_icon::TRAY_ID)
+        .icon(crate::app_icon::image(&crate::app_icon::current(
+            app.handle(),
+        ))?)
         .tooltip("NEMU.")
         .menu(&menu)
         .show_menu_on_left_click(true)
@@ -195,9 +199,6 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                 }
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
     tray.build(app)?;
     Ok(())
 }
@@ -250,8 +251,18 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 y: None,
             },
         ),
-        "motion-stretch" => press_high(app, PressStyle::Stretch),
-        "motion-leap" => press_high(app, PressStyle::Leap),
+        "motion-stretch" => send_to_body(
+            app,
+            BodyCommand::PressSample {
+                style: PressStyle::Stretch,
+            },
+        ),
+        "motion-leap" => send_to_body(
+            app,
+            BodyCommand::PressSample {
+                style: PressStyle::Leap,
+            },
+        ),
         "motion-scroll" => send_to_body(
             app,
             BodyCommand::Scroll {
@@ -303,32 +314,6 @@ fn move_around(app: &AppHandle) {
             id: None,
             x: width * fx,
             y: height * fy,
-        },
-    );
-}
-
-/// 画面のまん中の、手が届かない高さを跳んで押す（押すふりだけ。クリックは送らない）。
-/// 高さは NEMU.（背 1.6 m、手を上げて 1.57 m。1 m が 220 px）に合わせた床からの高さ：
-/// 背伸びは手より少し上（届きそうで届かない）、大ジャンプは 1 m ほど上
-fn press_high(app: &AppHandle, style: PressStyle) {
-    let Some((width, height)) = css_size(app) else {
-        return;
-    };
-    let floor = app
-        .get_webview_window("main")
-        .and_then(|w| crate::stage::floor_y(&w).ok().flatten())
-        .unwrap_or(height);
-    let above = match style {
-        PressStyle::Stretch => 400.0,
-        PressStyle::Leap => 540.0,
-    };
-    send_to_body(
-        app,
-        BodyCommand::PressAt {
-            id: None,
-            x: width * 0.5,
-            y: (floor - above).max(0.0),
-            style: Some(style),
         },
     );
 }

@@ -22,12 +22,12 @@ NEMU. のバックエンド（画面の裏で動く部分）は Rust で書き�
 部品ごとの候補（要件定義 7 章の表から、Rust にしたときのもの）：
 
 - 頭（AI）：Claude Code・Codex の CLI を Rust から子プロセスとして呼ぶ
-- 手（PC の操作）：マウスとキーは `enigo`、ボタンの位置は Windows の UI Automation（`windows` クレート）
+- NEMU.の手のパーツ（PC の操作）：マウスとキーは `enigo`、ボタンの位置は Windows の UI Automation（`windows` クレート）
 - Discord（段階2）：`serenity`
 - 記憶（段階2）：最初は JSON ファイル（`serde_json`）、増えたら SQLite（`rusqlite`）
 
 気をつけること：
 
 - Node.js より例や情報が少なく、ビルドにも時間がかかる。詰まったら早めに `docs/troubleshooting.md` に書き、チームに共有する。
-- 手（MCP サーバー）を Rust で書く例は少ない。「AI が押す前に、押す場所を受け取れるか」は、早めに小さく試す。
+- NEMU.の手のパーツ（MCP サーバー）を Rust で書く例は少ない。「AI が押す前に、押す場所を受け取れるか」は、早めに小さく試す。
 - 開発する人は全員 Rust のビルド環境が要る（手順は試作の README と `docs/setup.md`）。

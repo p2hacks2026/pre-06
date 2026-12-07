@@ -111,7 +111,8 @@ function vrmModel(loaded: VRM): HumanoidModel {
     shoulderX: shoulder && hips ? Math.abs(shoulder.x - hips.x) : height * 0.1,
     settle(m, dx, dy) {
       updateFace(m);
-      coat?.update(m.dt);
+      // しゃがむ・腹ばいになるあいだは、コートを腕に合わせない（形は立った姿勢で作ってある）
+      coat?.update(m.dt, m.low ? 1 - m.low.squat : 1);
       // 体が動いた分のうち、ゆれに伝えない分だけ、ゆれの基準も動かす
       const dt = m.dt;
       swayCenter.position.x += dx - clamp(dx * SWAY, -SWAY_MAX_X * dt, SWAY_MAX_X * dt);

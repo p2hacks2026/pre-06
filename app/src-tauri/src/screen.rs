@@ -845,7 +845,36 @@ mod windows_impl {
         pub fn click_quietly(&mut self, at: Point, kind: super::ClickKind) -> Result<Done, String> {
             let hwnd = self.hwnd()?;
             self.last.clear();
+            // その点にボタンなどの部品があれば、UI Automation のパターンで押す。
+            // ストアのアプリ（電卓など）は、クリックの知らせを送っても受け取らないため（実機で確かめた）
+            if kind == super::ClickKind::Left && self.press_part_at(hwnd, at) {
+                return Ok(Done::Quietly);
+            }
             Ok(if post_click(hwnd, at, kind) { Done::Quietly } else { Done::NeedsMouse })
+        }
+
+        /// 画面の `at` にある、`hwnd` のウィンドウの中のボタン・リンク・項目などを、パターンで押す。押せたら true
+        fn press_part_at(&self, hwnd: windows::Win32::Foundation::HWND, at: Point) -> bool {
+            use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOT};
+            const PRESSABLE: [ControlType; 10] = [
+                ControlType::Button,
+                ControlType::SplitButton,
+                ControlType::Hyperlink,
+                ControlType::TabItem,
+                ControlType::MenuItem,
+                ControlType::ListItem,
+                ControlType::TreeItem,
+                ControlType::DataItem,
+                ControlType::CheckBox,
+                ControlType::RadioButton,
+            ];
+            let Ok(element) = in_pixels(|| self.automation.element_from_point(uiautomation::types::Point::new(at.x, at.y)))
+            else {
+                return false;
+            };
+            // ほかのウィンドウの部品は押さない（ストアのアプリの中身は、別のプロセスの子ウィンドウになっている）
+            let inside = nearest_hwnd(&self.automation, &element).is_some_and(|h| unsafe { GetAncestor(h, GA_ROOT) } == hwnd);
+            inside && element.get_control_type().is_ok_and(|c| PRESSABLE.contains(&c)) && invoke(&element)
         }
 
         /// 画面の `at` を本物のマウスで押す（ダブルクリック・右クリックも）。押す前に、その点がいまのウィンドウの上かを確かめる

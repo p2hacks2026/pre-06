@@ -72,9 +72,6 @@ export interface Leap {
   pop: number;
   /** 跳ぶ高さ（メートル。足もとが床からいちばん高く上がる高さ）。アプリが lift に入れている */
   height: number;
-  /** 押す場所が足もとの真ん中からどれだけ上（above）・右（dx）か（メートル） */
-  above: number;
-  dx: number;
 }
 
 /** キャラの体。アプリは object を足もとの位置に置き、毎フレーム pose → （置く）→ settle の順に呼ぶ */

@@ -168,6 +168,11 @@ function handle(command: BodyCommand) {
         command.style,
       );
       break;
+    case "pressSample": {
+      const at = nemu.samplePress(command.style);
+      nemu.pressAt(at.x, at.y, () => ripple(at.x, at.y), done, command.style);
+      break;
+    }
     case "release":
       nemu.release();
       break;

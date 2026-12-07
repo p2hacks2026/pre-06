@@ -23,7 +23,6 @@ pub enum Emotion {
 /// `id` を付けると、終わったときに体が `BodyEvent::Done` を返す（途中で止められたときも返す）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[allow(dead_code)] // WalkTo は、動きの Phase（#26 から）で使う
 pub enum BodyCommand {
     /// (x, y) の真下まで床の上を移動する
     WalkTo {
@@ -32,6 +31,17 @@ pub enum BodyCommand {
         x: f64,
         y: f64,
     },
+    /// (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。
+    /// 手が届いたら `BodyEvent::Touched` を返し、`Release` が来るまで押したまま待つ（5 秒たったら自分で戻る）。
+    /// 戻って着地したら `Done` を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
+    PressAt {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        x: f64,
+        y: f64,
+    },
+    /// `PressAt` で押したまま待っている体を、着地させる（クリックを送り終えたとき）
+    Release { id: u32 },
     /// 吹き出しにセリフを出し、そのあいだ表情を変える
     Say {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -45,7 +55,6 @@ pub enum BodyCommand {
 /// 体 → バックエンド：体で起きたこと
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
-#[allow(dead_code)] // Done の中身は、指示が終わるのを待つ Phase（#14 など）で使う
 pub enum BodyEvent {
     /// 体の準備ができて、指示を受け取れるようになった
     Ready,
@@ -54,6 +63,8 @@ pub enum BodyEvent {
     /// `id` の付いた指示が終わった。
     /// `interrupted` が true なら、次の指示が来て途中で止められた（`WalkTo` なら着いていない）
     Done { id: u32, interrupted: bool },
+    /// `PressAt` で、手が押す場所に届いた。バックエンドはここでクリックを送る
+    Touched { id: u32 },
 }
 
 /// 体に指示を送る

@@ -8,6 +8,8 @@ const VIEW_WIDTH = 440;
 const VIEW_HEIGHT = 560;
 /** 描く範囲は、床のこれだけ下まで（CSS ピクセル） */
 const BELOW_FLOOR = 20;
+/** 高く跳んだとき、NEMU. のいちばん上からこれだけ上まで写す（CSS ピクセル） */
+const TOP_MARGIN = 20;
 
 export function clamp(v: number, min: number, max: number): number {
   return Math.min(Math.max(v, min), max);
@@ -29,8 +31,9 @@ export class Stage {
   private floor: number | null = null;
   /** キャンバスがいまある場所（ウィンドウの左上からの CSS ピクセル） */
   private readonly view = { left: 0, top: 0, width: 0, height: 0 };
-  /** キャンバスが追いかけている x（CSS ピクセル） */
+  /** キャンバスが追いかけている x と、写す上の端（CSS ピクセル） */
   private target = 0;
+  private targetTop = Infinity;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
@@ -70,10 +73,14 @@ export class Stage {
     return new THREE.Vector3(x / PX_PER_METER, (this.height - y) / PX_PER_METER, 0);
   }
 
-  /** キャンバスを、x（CSS ピクセル）に立つ NEMU. のまわりに合わせる。毎フレーム、描く前に呼ぶ */
-  follow(x: number) {
-    if (x === this.target) return;
+  /**
+   * キャンバスを、x（CSS ピクセル）に立つ NEMU. のまわりに合わせる。毎フレーム、描く前に呼ぶ。
+   * top は NEMU. のいちばん上（ジャンプや伸ばした手を含む）。床の近くでは床に合わせ、高く跳んだときだけ上へついていく
+   */
+  follow(x: number, top = Infinity) {
+    if (x === this.target && top === this.targetTop) return;
     this.target = x;
+    this.targetTop = top;
     this.place();
   }
 
@@ -114,7 +121,8 @@ export class Stage {
     const ratio = window.devicePixelRatio;
     const snap = (n: number) => Math.round(n * ratio) / ratio;
     v.left = snap(clamp(this.target - v.width / 2, 0, this.width - v.width));
-    v.top = snap(clamp(this.floorY + BELOW_FLOOR - v.height, 0, this.height - v.height));
+    const top = Math.min(this.floorY + BELOW_FLOOR - v.height, this.targetTop - TOP_MARGIN);
+    v.top = snap(clamp(top, 0, this.height - v.height));
     this.canvas.style.transform = `translate(${v.left}px, ${v.top}px)`;
 
     this.camera.left = v.left / PX_PER_METER;

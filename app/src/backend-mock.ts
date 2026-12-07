@@ -18,6 +18,10 @@ export function connect(): Backend {
       if (event.type === "clicked") {
         toBody({ type: "say", text: "！", emotion: "surprised" });
       }
+      // 押す動き：ブラウザでは本当にはクリックしないので、手が届いたらすぐ戻す
+      if (event.type === "touched") {
+        toBody({ type: "release", id: event.id });
+      }
     },
     async onCursor(handler) {
       window.addEventListener("pointermove", (e) => handler(e.clientX, e.clientY, true));

@@ -37,6 +37,17 @@ VRM を出したいときは、`public/models/nemu.vrm` に置くか、起動中
 $env:NEMU_WINDOW = "small"; npm run app
 ```
 
+## 操作のデモ（#96）
+
+タスクトレイの NEMU. のアイコン →「デモ：Chrome で「明日の天気」を調べる」を選ぶ。Chrome（インストール済みのもの）が要る。
+
+1. NEMU. が別のプロフィールで Chrome を開き、「新しいタブ」ボタンの場所を先に取って、その真下まで歩く
+2. 「押していい？」と聞くので、NEMU. をクリックして承認する（60 秒たつとやめる）
+3. NEMU. が手を伸ばし、届かない高さならジャンプして押す。押すあいだ、クリックは Chrome に通る
+4. 次はアドレスバーで同じことをして、「明日の天気」を入れて検索する。検索の結果が出たかまで確かめる
+
+押す場所の取り方と押し方は [`docs/decisions/007-press-with-ui-automation.md`](../docs/decisions/007-press-with-ui-automation.md)。
+
 ## Rust なしで、フロントエンドだけ見る
 
 ```
@@ -53,6 +64,7 @@ http://localhost:1420 を Chrome で開く。3D・動き・吹き出しは確か
 ```js
 nemu.send({ type: "say", text: "やあ", emotion: "happy" });
 nemu.send({ type: "walkTo", x: 300, y: 200 });
+nemu.send({ type: "pressAt", id: 1, x: 300, y: 40 }); // (300, 40) まで歩いて、ジャンプして押す（本当にはクリックしない）
 ```
 
 ## ファイルの場所
@@ -71,9 +83,11 @@ nemu.send({ type: "walkTo", x: 300, y: 200 });
 | `src-tauri/src/cursor.rs` | マウスの位置をフロントエンドに送る |
 | `src-tauri/src/messages.rs` | メッセージの形（`src/messages.ts` と同じ） |
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
-| `src-tauri/src/tray.rs` | タスクトレイのアイコンと終了 |
+| `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 承認を待つ → 押す |
+| `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 手。専用の Chrome を開き、押す場所を UI Automation で探して押す |
+| `src-tauri/src/tray.rs` | タスクトレイのアイコン、デモの開始、終了 |
 
-決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）。
+決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）・007（押す場所の取り方と押し方）。
 
 ## 足すときに気をつけること
 

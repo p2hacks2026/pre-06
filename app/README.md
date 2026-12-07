@@ -15,7 +15,11 @@ npm run app
 最初の起動は Rust のビルドで数分かかる。2回目からは速い。
 終わるときは、タスクトレイ（画面の右下）の NEMU. のアイコン（水色の丸。「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。
 
-VRM を出したいときは、`public/models/nemu.vrm` に置くか、起動中の NEMU. の上に VRM ファイルをドラッグ＆ドロップする。VRM がないときは、仮の体（関節のある青い体と頭）が出て、VRM と同じ動きをする。VRM ファイルはリポジトリに入れない。
+NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリに入っている（[`docs/decisions/009-model-in-lfs.md`](../docs/decisions/009-model-in-lfs.md)）。青い仮の体が出たら、LFS から取れていない。`git lfs install` と `git lfs pull` を実行する。
+
+- 別の VRM を試すだけなら、起動中の NEMU. の上に VRM ファイルをドラッグ＆ドロップする（次に起動すると元に戻る）。
+- モデルを替えるときは、`public/models/nemu.vrm` を上書きしてコミットする（`.gitattributes` があるので、自動で LFS に入る）。
+- どの VRM も、同じ背の高さにそろえて出る。コートの形（`coat_` で始まるモーフ）が入っていれば、腕に合わせて動く。顔が 2D の絵の切り替えなら、まばたきは絵を順に替える（半目の表情の名前は `sleepy`）。
 
 ## 動きを1つずつ見る（#26）
 
@@ -92,6 +96,7 @@ nemu.send({ type: "pressAt", id: 1, x: 300, y: 40 }); // (300, 40) まで歩い�
 | `src/main.ts` | 入口。部品をつなぎ、バックエンドからの指示を体に渡す |
 | `src/stage.ts` | 舞台。NEMU. についていく透明なキャンバス、カメラ、画面の位置と 3D の位置の対応 |
 | `src/nemu.ts` | NEMU. の体。モデルの読み込み、立つ場所、動きを重ねてポーズを作る、表情 |
+| `src/coat.ts` | NEMU. のコートの形を、腕の上げ方に合わせて変える |
 | `src/motion.ts` | 動きの部品（骨の名前と決まり、ひざを曲げる、歩く）。作り方は [`docs/decisions/008-motion-by-code.md`](../docs/decisions/008-motion-by-code.md) |
 | `src/placeholder.ts` | VRM がないときの仮の体（VRM と同じ骨を持つ） |
 | `src/motion-demo.ts` | 動きを1つずつ出すデモのボタンとキー（ブラウザのとき） |

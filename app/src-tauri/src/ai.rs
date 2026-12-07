@@ -142,49 +142,68 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     }
 }
 
-/// 道具の呼び出し1つを行う。返すのは、ログに書く名前と、AI への返事
+/// 道具の呼び出し1つを行う。返すのは、ログに書く名前と、AI への返事（操作のあとの画面の一覧）
 fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, Result<String, String>) {
     match job {
-        Job::Read => ("read_screen", screen.read().map(|items| describe(&screen.title(), &items))),
-        Job::Click { id } => (
+        Job::Read => ("read_screen", look(screen)),
+        Job::Click { id, say } => (
             "click",
             screen.locate(id).and_then(|item| {
+                speak(performer, say);
                 performer.press(item.at, || screen.click(item.at))?;
                 settle(600);
-                Ok(format!(
-                    "{} 「{}」を押した。read_screen で画面を読み直して、次を決めて",
-                    item.kind, item.name
-                ))
+                Ok(format!("{} 「{}」を押した。\n{}", item.kind, item.name, look(screen)?))
             }),
         ),
-        Job::Type { id, text, submit } => (
+        Job::Type {
+            id,
+            text,
+            submit,
+            say,
+        } => (
             "type_text",
             screen.locate(id).and_then(|item| {
-                performer.type_text(&text, item.at, || screen.type_into(id, &text, submit))?;
-                settle(if submit { 1200 } else { 200 });
+                speak(performer, say);
+                // 文字は打つ動きのあいだに入れ、Enter は打ち終わってから押す（先にページが変わらないように）
+                performer.type_text(&text, item.at, || screen.type_into(id, &text))?;
+                if submit {
+                    screen.press_enter()?;
+                    settle(1200);
+                }
                 Ok(format!(
-                    "「{text}」を入れた{}。read_screen で画面を読み直して、次を決めて",
-                    if submit { "（Enter も押した）" } else { "" }
+                    "「{text}」を入れた{}。\n{}",
+                    if submit { "（Enter も押した）" } else { "" },
+                    look(screen)?
                 ))
             }),
         ),
-        Job::Scroll { down } => {
+        Job::Scroll { down, say } => {
             let (direction, wheel) = if down {
                 (ScrollDirection::Down, Wheel::Down)
             } else {
                 (ScrollDirection::Up, Wheel::Up)
             };
+            speak(performer, say);
             (
                 "scroll",
                 performer
                     .scroll(direction, || screen.scroll(wheel))
-                    .map(|_| "スクロールした。read_screen で画面を読み直して、次を決めて".into()),
+                    .and_then(|_| Ok(format!("スクロールした。\n{}", look(screen)?))),
             )
         }
-        Job::Say { text } => {
-            performer.say(&text, Emotion::Happy);
-            ("say", Ok("言った".into()))
-        }
+    }
+}
+
+/// 画面を読んで、AI に返す一覧にする
+fn look(screen: &mut Screen) -> Result<String, String> {
+    let items = screen.read()?;
+    Ok(describe(&screen.title(), &items))
+}
+
+/// AI が操作といっしょに頼んだセリフを言う
+fn speak(performer: &Performer, say: Option<String>) {
+    if let Some(text) = say.filter(|t| !t.trim().is_empty()) {
+        performer.say(&clip(&text, 30), Emotion::Happy);
     }
 }
 
@@ -204,7 +223,7 @@ fn describe(title: &str, items: &[Item]) -> String {
         text.push('\n');
     }
     if items.is_empty() {
-        text.push_str("（押せるものが見つからない。少し待ってから読み直して）\n");
+        text.push_str("（押せるものが見つからない。読み込み中かもしれないので、read_screen で読み直して）\n");
     }
     text
 }
@@ -213,15 +232,15 @@ fn describe(title: &str, items: &[Item]) -> String {
 fn prompt(task: &str) -> String {
     format!(
         "あなたは NEMU.。使う人のデスクトップに住んでいるキャラクターで、使う人のかわりに Chrome を操作する。\n\
-         操作には nemu の道具（read_screen・click・type_text・scroll・say）だけを使う。シェルやファイルは使わない。\n\
+         操作には nemu の道具（read_screen・click・type_text・scroll）だけを使う。シェルやファイルは使わない。\n\
          \n\
          やること：{task}\n\
          \n\
          進め方：\n\
-         - まず read_screen で画面を読む。番号を選んで click・type_text・scroll で1つずつ操作する。\n\
-         - 操作のあとは、毎回 read_screen で読み直してから次を決める。\n\
+         - 最初に1回だけ read_screen で画面を読む。番号を選んで click・type_text・scroll で1つずつ操作する。\n\
+         - click・type_text・scroll は、操作のあとの画面の一覧を返す。それを見て次を決める（読み直さなくてよい。一覧が空のときだけ read_screen）。\n\
          - 検索するときは、アドレスバー（textbox）に type_text で言葉を入れて submit を true にする。\n\
-         - 操作の前に、ときどき say でいまやることを短く（20 文字くらいで）話す。\n\
+         - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
          - 消す・送る・買う・ログインする・設定を変える操作はしない。\n\
          - 終わったら、結果をひとことで答える（40 文字以内、やわらかい話し言葉で）。"
     )
@@ -248,7 +267,7 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path, log_path: &Path) -> 
             command.args([
                 "--tools=",
                 "--allowedTools",
-                "mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__scroll,mcp__nemu__say",
+                "mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__scroll",
             ]);
             command
         }
@@ -290,7 +309,7 @@ fn answer(brain: Brain, work: &Path, log_path: &Path, success: bool) -> Result<S
         Brain::Codex => work.join("answer.txt"),
     };
     let text = std::fs::read_to_string(file).unwrap_or_default();
-    let last = text.lines().map(str::trim).filter(|l| !l.is_empty()).next_back();
+    let last = text.lines().map(str::trim).rfind(|l| !l.is_empty());
     if let (true, Some(line)) = (success, last) {
         return Ok(clip(line, 60));
     }

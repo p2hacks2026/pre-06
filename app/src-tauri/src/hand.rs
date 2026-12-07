@@ -1,5 +1,7 @@
 //! 手：AI（Claude Code・Codex）が呼ぶ道具を、MCP サーバーとしてアプリの中に置く（#14）。
-//! 道具は「画面を読む・押す・文字を入れる・スクロールする・話す」。押す・入れる・スクロールは、NEMU. が体で演じてから本当に操作する。
+//! 道具は「画面を読む・押す・文字を入れる・スクロールする」。押す・入れる・スクロールは、NEMU. が体で演じてから本当に操作し、
+//! 操作のあとの画面の一覧を返す（AI が読み直すための往復を減らすため。実機で、往復が遅さの大きな部分だった）。
+//! NEMU. に話させたいことは、操作の `say` に入れる（話すだけの往復をなくすため）。
 //! サーバーは `127.0.0.1` だけで待ち、URL に毎回ちがう文字を入れて、ほかのアプリから呼ばれにくくする。
 //! 道具の呼び出しは、AI に任せているあいだだけ受け付け、`ai.rs` の手のスレッドに渡す（UI Automation の要素はスレッドをまたげないため）。
 
@@ -16,10 +18,9 @@ use tokio::sync::oneshot;
 /// 手のスレッドにしてほしいこと
 pub enum Job {
     Read,
-    Click { id: usize },
-    Type { id: usize, text: String, submit: bool },
-    Scroll { down: bool },
-    Say { text: String },
+    Click { id: usize, say: Option<String> },
+    Type { id: usize, text: String, submit: bool, say: Option<String> },
+    Scroll { down: bool, say: Option<String> },
 }
 
 /// 手のスレッドへの頼みと、返事の受け口
@@ -85,72 +86,75 @@ struct Hand;
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct ClickArgs {
-    /// read_screen で読んだ番号
+    /// 画面の一覧の番号
     id: usize,
+    /// 押す前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
+    say: Option<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct TypeArgs {
-    /// read_screen で読んだ、入れられるもの（textbox・combobox）の番号
+    /// 画面の一覧の、入れられるもの（textbox・combobox）の番号
     id: usize,
     /// 入れる文字
     text: String,
     /// true なら、入れたあとに Enter を押す（検索するとき）
     #[serde(default)]
     submit: bool,
+    /// 入れる前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
+    say: Option<String>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct ScrollArgs {
     /// "down"（下へ）か "up"（上へ）
     direction: String,
-}
-
-#[derive(Deserialize, schemars::JsonSchema)]
-struct SayArgs {
-    /// NEMU. の吹き出しに出す言葉（20 文字くらいまで）
-    text: String,
+    /// スクロールする前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
+    say: Option<String>,
 }
 
 #[tool_router(server_handler)]
 impl Hand {
     #[tool(
-        description = "NEMU. の Chrome の画面を読む。ページのタイトルと、見えている押せるもの・入れられるものの一覧（番号・種類・名前・入っている文字）を返す。操作のあとは毎回これで読み直してから、次の操作を決める。"
+        description = "NEMU. の Chrome の画面を読む。ページのタイトルと、見えている押せるもの・入れられるものの一覧（番号・種類・名前・入っている文字）を返す。最初に1回だけ使う（click・type_text・scroll は、操作のあとの一覧を返す）。"
     )]
     async fn read_screen(&self) -> Result<String, ErrorData> {
         ask(Job::Read).await
     }
 
     #[tool(
-        description = "read_screen で読んだ番号のもの（ボタン・リンク・タブなど）を押す。NEMU. が歩いていって、手を伸ばして押す。"
+        description = "画面の一覧の番号のもの（ボタン・リンク・タブなど）を押す。NEMU. が歩いていって、手を伸ばして押す。押したあとの画面の一覧を返す。"
     )]
     async fn click(&self, Parameters(args): Parameters<ClickArgs>) -> Result<String, ErrorData> {
-        ask(Job::Click { id: args.id }).await
+        ask(Job::Click {
+            id: args.id,
+            say: args.say,
+        })
+        .await
     }
 
     #[tool(
-        description = "read_screen で読んだ番号の入れられるもの（textbox など）に文字を入れる。submit が true なら Enter も押す。前に入っていた文字は消える。"
+        description = "画面の一覧の番号の入れられるもの（textbox など）に文字を入れる。submit が true なら Enter も押す。前に入っていた文字は消える。入れたあとの画面の一覧を返す。"
     )]
     async fn type_text(&self, Parameters(args): Parameters<TypeArgs>) -> Result<String, ErrorData> {
         ask(Job::Type {
             id: args.id,
             text: args.text,
             submit: args.submit,
+            say: args.say,
         })
         .await
     }
 
-    #[tool(description = "ページをスクロールする。direction は \"down\" か \"up\"。")]
+    #[tool(
+        description = "ページをスクロールする。direction は \"down\" か \"up\"。スクロールしたあとの画面の一覧を返す。"
+    )]
     async fn scroll(&self, Parameters(args): Parameters<ScrollArgs>) -> Result<String, ErrorData> {
         ask(Job::Scroll {
             down: args.direction != "up",
+            say: args.say,
         })
         .await
-    }
-
-    #[tool(description = "NEMU. が使う人に話す（吹き出しに出る）。いまからやることを短く伝えるときに使う。")]
-    async fn say(&self, Parameters(args): Parameters<SayArgs>) -> Result<String, ErrorData> {
-        ask(Job::Say { text: args.text }).await
     }
 }
 

@@ -36,7 +36,6 @@ pub use stub::Screen;
 
 #[cfg(windows)]
 mod windows_impl {
-    use std::time::Duration;
 
     use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
     use uiautomation::core::UICondition;
@@ -198,10 +197,10 @@ mod windows_impl {
             clicked
         }
 
-        /// `id` のもの（入れられるもの）に文字を入れる。`submit` なら Enter も押す。
+        /// `id` のもの（入れられるもの）に文字を入れる（Enter は押さない。押すのは `press_enter`）。
         /// 入れられるなら UI Automation で値を入れる（日本語入力の状態に左右されず、クリップボードも使わない。決定 007）。
         /// 入れられないときは、クリックしてキーを送る
-        pub fn type_into(&self, id: usize, text: &str, submit: bool) -> Result<(), String> {
+        pub fn type_into(&self, id: usize, text: &str) -> Result<(), String> {
             let (element, _) = self
                 .last
                 .iter()
@@ -216,15 +215,18 @@ mod windows_impl {
                     p.get_value()
                 })
                 .is_ok_and(|v| v == text);
-            let mut input = Enigo::new(&Settings::default()).map_err(err)?;
             if !set {
+                let mut input = Enigo::new(&Settings::default()).map_err(err)?;
                 input.text(text).map_err(err)?;
             }
-            if submit {
-                std::thread::sleep(Duration::from_millis(150));
-                input.key(Key::Return, Direction::Click).map_err(err)?;
-            }
             Ok(())
+        }
+
+        /// Chrome に Enter を押す（入れた文字で検索するとき）
+        pub fn press_enter(&self) -> Result<(), String> {
+            self.front()?;
+            let mut input = Enigo::new(&Settings::default()).map_err(err)?;
+            input.key(Key::Return, Direction::Click).map_err(err)
         }
 
         /// Chrome の真ん中でホイールを回す。マウスは元の場所に戻す
@@ -339,7 +341,10 @@ mod stub {
         pub fn click(&self, _at: Point) -> Result<(), String> {
             Err(ONLY_WINDOWS.into())
         }
-        pub fn type_into(&self, _id: usize, _text: &str, _submit: bool) -> Result<(), String> {
+        pub fn type_into(&self, _id: usize, _text: &str) -> Result<(), String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn press_enter(&self) -> Result<(), String> {
             Err(ONLY_WINDOWS.into())
         }
         pub fn scroll(&self, _wheel: Wheel) -> Result<(), String> {

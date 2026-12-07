@@ -147,7 +147,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/messages.rs` | メッセージの形（`src/messages.ts` と同じ） |
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
 | `src-tauri/src/ai.rs` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す |
-| `src-tauri/src/hand.rs` | 手の MCP サーバー（AI が呼ぶ道具：画面を読む・押す・文字を入れる・スクロール・話す） |
+| `src-tauri/src/hand.rs` | 手の MCP サーバー（AI が呼ぶ道具：画面を読む・押す・文字を入れる・スクロール。操作のあとの画面と、NEMU. が言うセリフもいっしょに） |
 | `src-tauri/src/screen.rs` | 手の Windows 部分。専用の Chrome の画面を UI Automation で読み、マウスとキーボードで操作する |
 | `src-tauri/src/perform.rs` | 操作を体で演じる（真下まで歩く → 手を伸ばして押す、打つ、スクロール）。AI とデモが使う |
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 押す |

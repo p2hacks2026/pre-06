@@ -43,8 +43,9 @@ impl Brain {
 /// トレイから頼める、決まった頼みごと
 pub const TASK: &str = "明日の天気を調べて、いちばん上に出た天気予報のサイトを開いて";
 
-/// AI に任せる長さの上限
-const TIME_LIMIT: Duration = Duration::from_secs(300);
+/// AI がこの長さのあいだ道具を1つも呼ばなかったら、固まったとみなして止める。
+/// 全体の長さでは切らない（長い頼みごとでも、手を動かしているあいだは続ける）
+const QUIET_LIMIT: Duration = Duration::from_secs(300);
 
 /// 任せているあいだ true
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -141,6 +142,8 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     performer.say("考えるね…", Emotion::Relaxed);
 
     let since = Instant::now();
+    // AI が最後に道具を呼んだとき（道具を使い終わったときから数える。使う人への確認を待つあいだは数えない）
+    let mut heard = Instant::now();
     loop {
         if STOP.load(Ordering::Relaxed) {
             let _ = child.kill();
@@ -148,11 +151,11 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
             log.append_file("ai_stderr", &work.join("stderr.txt"));
             return Ok("止めたよ".into());
         }
-        if since.elapsed() > TIME_LIMIT {
+        if heard.elapsed() > QUIET_LIMIT {
             let _ = child.kill();
             log.write("timeout", "");
             log.append_file("ai_stderr", &work.join("stderr.txt"));
-            return Err("時間がかかりすぎたので、やめた".into());
+            return Err("AI がしばらく何もしなくなったので、やめた".into());
         }
         match inbox.recv_timeout(Duration::from_millis(200)) {
             Ok((job, reply)) => {
@@ -173,6 +176,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
                     log.detail(text);
                 }
                 let _ = reply.send(result);
+                heard = Instant::now();
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Err("NEMU.の手のパーツがつながらなくなった".into()),

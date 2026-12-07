@@ -28,8 +28,9 @@ use crate::chrome::hidden;
 use crate::memory;
 use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
 
-/// 1回の返事を待つ長さの上限
-const TIME_LIMIT: Duration = Duration::from_secs(120);
+/// CLI がこの長さのあいだ何も出さなかったら、固まったとみなして止める。
+/// 全体の長さでは切らない（考える・調べるのに何分かかっても、何か出ているあいだは待つ）
+const QUIET_LIMIT: Duration = Duration::from_secs(120);
 /// CLI を起動して、話しかけられるようになるまでの上限
 const START_LIMIT: Duration = Duration::from_secs(60);
 /// 吹き出しに出す長さ（長い返事は、続きをチャットの画面で読む）
@@ -682,30 +683,30 @@ impl Agent {
 
     fn claude_turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
         self.write(&json!({ "type": "user", "message": { "role": "user", "content": text } }))?;
-        // 使う人に確認しているあいだは、時間切れに数えない（そのぶん後ろにずらす）
-        let mut since = Instant::now();
+        // CLI が最後に何か出したとき（使う人に確認しているあいだも数えない）
+        let mut heard = Instant::now();
         let mut sent_interrupt = false;
         let mut streamed = String::new();
         loop {
-            if !sent_interrupt && (STOP.load(Ordering::SeqCst) || since.elapsed() > TIME_LIMIT) {
+            if !sent_interrupt && (STOP.load(Ordering::SeqCst) || heard.elapsed() > QUIET_LIMIT) {
                 sent_interrupt = true;
-                let id = format!("i{}", since.elapsed().as_millis());
+                let id = format!("i{}", heard.elapsed().as_millis());
                 self.write(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": "interrupt" } }))?;
             }
-            if since.elapsed() > TIME_LIMIT + Duration::from_secs(10) {
-                return Err(format!("{} の返事に時間がかかりすぎたので、やめたよ", self.brain.label()));
+            if heard.elapsed() > QUIET_LIMIT + Duration::from_secs(10) {
+                return Err(format!("{} から返事が来なくなったので、やめたよ", self.brain.label()));
             }
             let Some(j) = self.next(Duration::from_millis(100))? else { continue };
+            heard = Instant::now();
             match j["type"].as_str() {
                 // 道具を使っていいか（コネクタ #183）
                 Some("control_request") if j["request"]["subtype"] == "can_use_tool" => {
-                    let asked = Instant::now();
                     let answer = if tool_allowed(app, &j["request"]) {
                         json!({ "behavior": "allow", "updatedInput": j["request"]["input"] })
                     } else {
                         json!({ "behavior": "deny", "message": "使う人が許さなかったので、この道具は使えない" })
                     };
-                    since += asked.elapsed();
+                    heard = Instant::now();
                     self.write(&json!({
                         "type": "control_response",
                         "response": { "subtype": "success", "request_id": j["request_id"], "response": answer },
@@ -733,7 +734,7 @@ impl Agent {
                         return Ok(Reply { text: streamed.trim().to_string(), stopped: true });
                     }
                     if sent_interrupt {
-                        return Err(format!("{} の返事に時間がかかりすぎたので、やめたよ", self.brain.label()));
+                        return Err(format!("{} から返事が来なくなったので、やめたよ", self.brain.label()));
                     }
                     if ok {
                         let text = if result.is_empty() { streamed.trim().to_string() } else { result };
@@ -839,23 +840,25 @@ impl Agent {
                 "effort": self.setup.effort,
             }),
         )?;
-        let since = Instant::now();
+        // CLI が最後に何か出したとき
+        let mut heard = Instant::now();
         let mut turn_id: Option<String> = None;
         let mut sent_interrupt = false;
         let mut streamed = String::new();
         let mut answer: Option<String> = None;
         loop {
-            if !sent_interrupt && (STOP.load(Ordering::SeqCst) || since.elapsed() > TIME_LIMIT) {
+            if !sent_interrupt && (STOP.load(Ordering::SeqCst) || heard.elapsed() > QUIET_LIMIT) {
                 if let Some(turn) = &turn_id {
                     sent_interrupt = true;
                     let params = json!({ "threadId": thread_id, "turnId": turn });
                     self.codex_send("turn/interrupt", params)?;
                 }
             }
-            if since.elapsed() > TIME_LIMIT + Duration::from_secs(10) {
-                return Err("Codex の返事に時間がかかりすぎたので、やめたよ".into());
+            if heard.elapsed() > QUIET_LIMIT + Duration::from_secs(10) {
+                return Err("Codex から返事が来なくなったので、やめたよ".into());
             }
             let Some(j) = self.next(Duration::from_millis(100))? else { continue };
+            heard = Instant::now();
             if self.codex_answer_server(&j)? {
                 continue;
             }
@@ -884,7 +887,7 @@ impl Agent {
                     let status = p["turn"]["status"].as_str().unwrap_or("");
                     if status == "interrupted" || (sent_interrupt && STOP.load(Ordering::SeqCst)) {
                         if !STOP.load(Ordering::SeqCst) {
-                            return Err("Codex の返事に時間がかかりすぎたので、やめたよ".into());
+                            return Err("Codex から返事が来なくなったので、やめたよ".into());
                         }
                         return Ok(Reply { text: streamed.trim().to_string(), stopped: true });
                     }

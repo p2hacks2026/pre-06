@@ -27,6 +27,7 @@ pub fn run() {
             settings::set_shadow,
             chat::chat_brains,
             chat::chat_send,
+            chat::chat_status,
             chat::chat_stop,
             chat::chat_forget
         ])

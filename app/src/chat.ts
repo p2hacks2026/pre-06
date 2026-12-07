@@ -2,6 +2,7 @@
 // 返事を作るのはバックエンドの src-tauri/src/chat.rs（#138・#142）。返事は少しずつ届き（chat-delta）、途中で止められる。
 // ブラウザで開いたとき（npm run dev）は chat-mock.ts が返事をする。
 // やりとりは localStorage に残し、次に開いたときも続きから見られる（頭脳の CLI は起動しっぱなしで、会話を覚えている）。
+// 返事の途中で画面を閉じても、バックエンドは返事を作り続ける。開いたときに chat_status で途中と届いた返事を受け取る（#148）。
 
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -10,8 +11,10 @@ import { mockBrains, mockReply, mockStop } from "./chat-mock";
 /** 頭脳にできる AI の CLI（chat.rs の Brain と同じ） */
 export type BrainInfo = { id: string; label: string; installed: boolean };
 type Turn = { from: "user" | "nemu"; text: string; failed?: boolean; stopped?: boolean };
-/** chat.rs の Reply と同じ */
-type Reply = { text: string; stopped: boolean };
+/** chat.rs の Answer と同じ */
+type Answer = { text: string; stopped: boolean; failed: boolean };
+/** chat.rs の ChatStatus と同じ */
+type ChatStatus = { busy: boolean; partial: string; done: Answer[] };
 
 const HISTORY_KEY = "nemu.chat.history";
 const BRAIN_KEY = "nemu.chat.brain";
@@ -133,27 +136,51 @@ async function send(text: string) {
   showWaiting(true);
   render();
   try {
-    const reply = desktop
-      ? await invoke<Reply>("chat_send", { brain: chosenBrain()?.id ?? null, text })
-      : await mockReply(text, (delta) => onDelta(delta));
-    if (reply.text || !reply.stopped) {
-      history.push({ from: "nemu", text: reply.text, stopped: reply.stopped });
+    if (desktop) {
+      // 返事は chat-done のあとに chat_status で受け取る（画面を閉じても届くように）
+      await invoke("chat_send", { brain: chosenBrain()?.id ?? null, text });
+    } else {
+      let sent = "";
+      const reply = await mockReply(text, (delta) => onDelta((sent += delta)));
+      if (reply.text || !reply.stopped) {
+        history.push({ from: "nemu", text: reply.text, stopped: reply.stopped });
+      }
     }
   } catch (error) {
     console.error(error);
     history.push({ from: "nemu", text: error instanceof Error ? error.message : String(error), failed: true });
   } finally {
-    partial = "";
-    showWaiting(false);
-    save();
-    render();
+    if (desktop) {
+      await collect();
+    } else {
+      partial = "";
+      showWaiting(false);
+      save();
+      render();
+    }
     input.focus();
   }
 }
 
-function onDelta(text: string) {
+/** バックエンドから、届いた返事と、いま考えているかを受け取って出す */
+async function collect() {
+  const status = await invoke<ChatStatus>("chat_status").catch((error) => {
+    console.error(error);
+    return { busy: false, partial: "", done: [] } as ChatStatus;
+  });
+  for (const answer of status.done) {
+    history.push({ from: "nemu", text: answer.text, stopped: answer.stopped, failed: answer.failed });
+  }
+  partial = status.busy ? status.partial : "";
+  showWaiting(status.busy);
+  save();
+  render();
+}
+
+/** 返事の途中。all はそこまでに届いた全部 */
+function onDelta(all: string) {
   if (!waiting) return;
-  partial += text;
+  partial = all;
   render();
 }
 
@@ -202,8 +229,14 @@ export async function clearChat() {
 }
 
 export async function setupChat() {
-  if (desktop) await listen<{ text: string }>("chat-delta", (event) => onDelta(event.payload.text));
-  render();
+  if (desktop) {
+    await listen<{ all: string }>("chat-delta", (event) => onDelta(event.payload.all));
+    await listen("chat-done", () => void collect());
+    // 閉じているあいだに届いた返事と、考えている途中なら、その続き
+    await collect();
+  } else {
+    render();
+  }
   input.focus();
   brains = desktop ? await invoke<BrainInfo[]>("chat_brains").catch(() => []) : mockBrains();
   showBrains();

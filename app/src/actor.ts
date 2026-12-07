@@ -22,11 +22,11 @@ const PRESS_LAND = 0.49;
  * stretch：背伸び（つま先立ちを POP_COUNT 回すばやくくり返す）→ 届かない → かがんでジャンプ。leap：最初から深くかがんで大きく跳ぶ
  */
 const LEAP_TURN = 0.4; // 後ろを向く・向き直る
-const LEAP_REACH = 0.35; // 手を上へ伸ばす
+const LEAP_REACH = 0.7; // 手を前へ出してから、押す場所へ向けて斜め上へ伸ばす
 const POP_COUNT = 3; // つま先立ちの回数
-const POP_TIME = 0.3; // つま先立ち 1 回（すばやく上がり、少しゆっくり下りる）
-const POP_RISE = 0.08; // つま先立ちで上がる高さ
-const LEAP_GIVEUP = 0.35; // 届かず、手を少し下ろして見上げる
+const POP_TIME = 0.5; // つま先立ち 1 回（すばやく上がり、少しこらえて下り、ひと息つく）
+const POP_RISE = 0.07; // つま先立ちで上がる高さ
+const LEAP_GIVEUP = 0.5; // 届かず、手を少し下ろして見上げる
 const LEAP_CROUCH = { stretch: 0.28, leap: 0.45 }; // かがむ（はずみをつける）
 const LEAP_PUSH = { stretch: 0.12, leap: 0.16 }; // 曲げたひざを伸ばして床をける（まだ足は床についている）
 const LEAP_LAND = { stretch: 0.38, leap: 0.5 }; // 着地してひざで受けとめ、立つ
@@ -288,8 +288,10 @@ export class Actor {
       this.press = { x, y, style, phase: "rise", t: 0, released: false, onTouch, onDone };
     };
     this.gaze = style ? { x, y } : null;
-    // 押す部分（人型なら左腕。画面の右の肩）が押す場所の真下に来るところまで歩く
-    const to = x - this.body.pressOffset * PX_PER_METER;
+    // 押す部分（人型なら左腕。画面の右の肩）が押す場所の真下に来るところまで歩く。
+    // 後ろを向いて跳んで押すときは、斜めに伸ばした指先が押す場所に来るところまで
+    const offset = style ? (this.body.leapOffset ?? this.body.pressOffset) : this.body.pressOffset;
+    const to = x - offset * PX_PER_METER;
     if (Math.abs(this.clampX(to) - this.x) > 4) {
       this.walkTo(to, (interrupted) => {
         if (!interrupted) return start();
@@ -723,7 +725,7 @@ export class Actor {
     const style = p.style!;
     p.t += dt;
     const above = (this.groundY - p.y) / PX_PER_METER;
-    const height = Math.max(LEAP_MIN[style], above - this.body.reach);
+    const height = Math.max(LEAP_MIN[style], above - (this.body.leapReach ?? this.body.reach));
     const rise = Math.sqrt((2 * height) / GRAVITY); // 跳び上がってから、いちばん上までの時間
     // 時間割：後ろを向く → （背伸び）→ かがむ → 床をける → 跳ぶ（上がって落ちる）→ 着地 → 向き直る
     const plan: [Leap["phase"], number][] = [
@@ -747,9 +749,16 @@ export class Actor {
         const k = t / time;
         let pop = 0;
         if (phase === "tiptoe") {
-          // 1 回のつま先立ち：はじめの 3 割ですばやく上がり、残りで下りる
+          // 1 回のつま先立ち：はじめの 2 割ですばやく上がり、少しこらえてから下りて、ひと息つく
           const u = (t % POP_TIME) / POP_TIME;
-          pop = u < 0.3 ? Math.sin((u / 0.3) * (Math.PI / 2)) : Math.cos(((u - 0.3) / 0.7) * (Math.PI / 2));
+          pop =
+            u < 0.2
+              ? Math.sin((u / 0.2) * (Math.PI / 2))
+              : u < 0.5
+                ? 1
+                : u < 0.8
+                  ? Math.cos(((u - 0.5) / 0.3) * (Math.PI / 2))
+                  : 0;
           this.lift += POP_RISE * pop;
         }
         if (phase === "air") {

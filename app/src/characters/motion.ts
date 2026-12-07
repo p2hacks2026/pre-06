@@ -7,7 +7,9 @@ import * as THREE from "three";
 export const BONES = [
   "hips",
   "spine",
+  "chest",
   "head",
+  "leftShoulder",
   "rightShoulder",
   "leftUpperArm",
   "leftLowerArm",

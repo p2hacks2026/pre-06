@@ -82,6 +82,12 @@ export interface CharacterBody {
   readonly reach: number;
   /** 押す部分（人型なら押す腕の肩）が、体の真ん中から右にずれている長さ。押す場所の真下へ歩くとき、この分ずらす */
   readonly pressOffset: number;
+  /**
+   * 後ろを向いて跳んで押すとき（pressAt の style）の、伸ばした指先の場所（足もとの真ん中から画面の右へ leapOffset、上へ leapReach）。
+   * 人型は腕を斜めに伸ばすので、押す場所の真下ではなく、この分だけ左に立つ。なければ pressOffset と reach を使う
+   */
+  readonly leapOffset?: number;
+  readonly leapReach?: number;
   /** 「マウスカーソルになる」で、カーソルにつける点（足もとの真ん中から右・上） */
   readonly pointer: { x: number; y: number };
   /** 手もとの高さ（足もとから）。打った文字を出す場所 */

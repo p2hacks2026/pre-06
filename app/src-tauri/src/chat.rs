@@ -47,6 +47,19 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
 /// 起動しっぱなしの頭脳
 static AGENT: Mutex<Option<Agent>> = Mutex::new(None);
+/// 返事の途中と、チャットの画面がまだ受け取っていない返事（#148）。
+/// 画面を閉じても返事は作り続けるので、ここに置いておき、開いたときに `chat_status` で渡す
+static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
+    partial: String::new(),
+    done: Vec::new(),
+});
+
+struct Inbox {
+    /// 返事の途中まで届いた文字
+    partial: String,
+    /// 終わったが、まだチャットの画面に渡していない返事
+    done: Vec<Answer>,
+}
 
 /// 頭脳にできる AI の CLI
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,7 +104,7 @@ pub struct BrainInfo {
     installed: bool,
 }
 
-/// チャットの画面に返す、1回の返事
+/// 頭脳からの、1回の返事
 #[derive(Debug, Serialize)]
 pub struct Reply {
     text: String,
@@ -99,10 +112,29 @@ pub struct Reply {
     stopped: bool,
 }
 
-/// 返事の途中の文字（チャットの画面の `chat-delta` イベント）
+/// チャットの記録に足す、1回の返事（失敗したときは、その理由）
+#[derive(Debug, Clone, Serialize)]
+pub struct Answer {
+    text: String,
+    stopped: bool,
+    failed: bool,
+}
+
+/// いまのチャットの状態（`chat_status` の答え）
+#[derive(Debug, Serialize)]
+pub struct ChatStatus {
+    /// 返事を作っているところ
+    busy: bool,
+    /// 返事の途中まで届いた文字
+    partial: String,
+    /// まだチャットの画面に渡していない返事（渡したら消す）
+    done: Vec<Answer>,
+}
+
+/// 返事の途中（チャットの画面の `chat-delta` イベント）。`all` はそこまでの全部
 #[derive(Debug, Clone, Serialize)]
 struct Delta {
-    text: String,
+    all: String,
 }
 
 /// 頭脳の候補と、入っているかどうか
@@ -122,9 +154,10 @@ pub async fn chat_brains() -> Vec<BrainInfo> {
     .unwrap_or_default()
 }
 
-/// 使う人のことばに、NEMU. として返事をする。返事の途中は `chat-delta` で流し、終わったら NEMU. の吹き出しにも出す
+/// 使う人のことばに、NEMU. として返事をする。返事の途中は `chat-delta` で流し、終わったら NEMU. の吹き出しにも出す。
+/// 返事は答えとして返さず、`INBOX` に置いて `chat-done` で知らせる（チャットの画面を閉じても、次に開いたときに受け取れるように。#148）
 #[tauri::command]
-pub async fn chat_send(app: AppHandle, brain: Option<Brain>, text: String) -> Result<Reply, String> {
+pub async fn chat_send(app: AppHandle, brain: Option<Brain>, text: String) -> Result<(), String> {
     let text = text.trim().to_string();
     if text.is_empty() {
         return Err("ことばが空っぽだよ".into());
@@ -133,12 +166,36 @@ pub async fn chat_send(app: AppHandle, brain: Option<Brain>, text: String) -> Re
         return Err("いま考えているところだよ。ちょっと待ってね".into());
     }
     STOP.store(false, Ordering::SeqCst);
+    if let Ok(mut inbox) = INBOX.lock() {
+        inbox.partial.clear();
+    }
     let worker = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || reply(&worker, brain, &text))
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r);
+
+    let answer = match &result {
+        Ok(r) => Answer {
+            text: r.text.clone(),
+            stopped: r.stopped,
+            failed: false,
+        },
+        Err(e) => Answer {
+            text: e.clone(),
+            stopped: false,
+            failed: true,
+        },
+    };
+    if let Ok(mut inbox) = INBOX.lock() {
+        inbox.partial.clear();
+        // 何も言わないうちに止めたときは、記録に残さない
+        if !(answer.stopped && answer.text.is_empty()) {
+            inbox.done.push(answer);
+        }
+    }
     BUSY.store(false, Ordering::SeqCst);
+    let _ = app.emit_to("settings", "chat-done", ());
 
     if !crate::tray::is_quitting() {
         let said = match &result {
@@ -157,7 +214,25 @@ pub async fn chat_send(app: AppHandle, brain: Option<Brain>, text: String) -> Re
             );
         }
     }
-    result
+    Ok(())
+}
+
+/// いまのチャットの状態と、まだ渡していない返事（チャットの画面を開いたときと、`chat-done` のあとに呼ぶ）
+#[tauri::command]
+pub fn chat_status() -> ChatStatus {
+    let busy = BUSY.load(Ordering::SeqCst);
+    let Ok(mut inbox) = INBOX.lock() else {
+        return ChatStatus {
+            busy,
+            partial: String::new(),
+            done: Vec::new(),
+        };
+    };
+    ChatStatus {
+        busy,
+        partial: if busy { inbox.partial.clone() } else { String::new() },
+        done: std::mem::take(&mut inbox.done),
+    }
 }
 
 /// 返事の途中で止める（チャットの画面の止めるボタン）
@@ -175,6 +250,10 @@ pub fn chat_forget(app: AppHandle) -> Result<(), String> {
         return Err("いま考えているところだよ。終わってからにしてね".into());
     }
     shutdown();
+    if let Ok(mut inbox) = INBOX.lock() {
+        inbox.partial.clear();
+        inbox.done.clear();
+    }
     memory::forget(memory_file(&app)?);
     Ok(())
 }
@@ -556,8 +635,13 @@ impl Agent {
 }
 
 /// 返事の途中の文字を、チャットの画面に流す
+/// 閉じていても途中を覚えておき、開き直したときに続きから出せるようにする
 fn emit_delta(app: &AppHandle, text: &str) {
-    let _ = app.emit_to("settings", "chat-delta", Delta { text: text.to_string() });
+    let Ok(mut inbox) = INBOX.lock() else { return };
+    inbox.partial.push_str(text);
+    let all = inbox.partial.clone();
+    drop(inbox);
+    let _ = app.emit_to("settings", "chat-delta", Delta { all });
 }
 
 /// CLI のエラーを、使う人に分かることばにする

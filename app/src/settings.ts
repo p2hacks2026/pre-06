@@ -1,5 +1,21 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
+import { clearChat, setupChat } from "./chat";
+
+// ---- チャットの画面と設定の画面の切り替え。右上の設定マークで設定へ、左上の「‹」でチャットに戻る ----
+const chatView = document.querySelector<HTMLElement>("#chat")!;
+const settingsView = document.querySelector<HTMLElement>("#settings")!;
+function showView(view: "chat" | "settings") {
+  chatView.hidden = view !== "chat";
+  settingsView.hidden = view !== "settings";
+  if (view === "chat") document.querySelector<HTMLTextAreaElement>("#input")!.focus();
+}
+document.querySelector("#open-settings")!.addEventListener("click", () => showView("settings"));
+document.querySelector("#back-to-chat")!.addEventListener("click", () => showView("chat"));
+document.querySelector("#clear-chat")!.addEventListener("click", () => {
+  clearChat();
+  status.textContent = "チャットの記録を消しました";
+});
 
 type Motion = { id: string; label: string; symbol: string };
 
@@ -75,6 +91,7 @@ shadowSwitch.addEventListener("change", async () => {
   }
 });
 
+void setupChat();
 showActions(document.querySelector<HTMLElement>("#motions")!, motions);
 showActions(document.querySelector<HTMLElement>("#pointer-actions")!, pointerActions);
 if (desktop) {

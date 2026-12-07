@@ -1,4 +1,5 @@
 mod brain;
+mod chat;
 mod chrome;
 mod cursor;
 mod demo;
@@ -18,7 +19,9 @@ pub fn run() {
             stage::stage_info,
             settings::open_settings,
             settings::play_motion,
-            settings::set_shadow
+            settings::set_shadow,
+            chat::chat_brains,
+            chat::chat_send
         ])
         .setup(|app| {
             let window = app

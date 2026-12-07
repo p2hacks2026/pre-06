@@ -133,7 +133,7 @@ fn find_chrome() -> Option<PathBuf> {
 }
 
 /// 黒いコンソールの窓を出さずに動かす
-fn hidden(mut command: Command) -> Command {
+pub fn hidden(mut command: Command) -> Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

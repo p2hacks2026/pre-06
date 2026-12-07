@@ -8,6 +8,8 @@ fn main() {
             "open_settings",
             "play_motion",
             "set_shadow",
+            "chat_brains",
+            "chat_send",
         ]),
     ))
     .expect("tauri-build に失敗した");

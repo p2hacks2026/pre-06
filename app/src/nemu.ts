@@ -34,6 +34,8 @@ const JUMP_HEIGHT = 0.45;
 const CROUCH_DOWN = 0.28;
 const CROUCH_UP = 0.32;
 const CROUCH_HOLD = 1.5;
+/** タブ・ウィンドウを手前で折りたたみ、ポケットへしまう動き（秒） */
+const POCKET_DURATION = 2.25;
 /** しゃがむとき、横を向く角度（ラジアン） */
 const CROUCH_TURN = 0.6;
 /** ポチ（クリック）：手を出す時間、止める時間、戻す時間（秒） */
@@ -170,6 +172,8 @@ export class Nemu {
     onKey?: (typed: string) => void;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
+  /** タブやウィンドウを折りたたんでポケットへしまう動き */
+  private pocketing: { t: number; onDone?: (interrupted: boolean) => void } | null = null;
   /** マウスカーソルとのかかわり方。chase は追いかける、become はカーソルになる（指先がカーソルにつく） */
   private follow: "chase" | "become" | null = null;
   /** マウスカーソルの位置（ウィンドウの左上からの CSS ピクセル）。ウィンドウの外なら null */
@@ -483,6 +487,37 @@ export class Nemu {
     c?.onDone?.(true);
   }
 
+  /** タブやウィンドウを折りたたんでポケットへしまう。終わったら onDone(false) を呼ぶ */
+  pocket(onDone?: (interrupted: boolean) => void) {
+    const w = this.walk;
+    this.walk = null;
+    w?.onArrive?.(true);
+    this.setFollow(null);
+
+    const j = this.jumping;
+    this.jumping = null;
+    j?.onDone?.(true);
+    const c = this.crouching;
+    this.crouching = null;
+    c?.onDone?.(true);
+    const p = this.press;
+    this.press = null;
+    p?.onDone?.(true);
+    const t = this.tapping;
+    this.tapping = null;
+    t?.onDone?.(true);
+    const s = this.scrolling;
+    this.scrolling = null;
+    s?.onDone?.(true);
+    const typing = this.typing;
+    this.typing = null;
+    typing?.onDone?.(true);
+
+    const previous = this.pocketing;
+    this.pocketing = { t: 0, onDone };
+    previous?.onDone?.(true);
+  }
+
   setEmotion(emotion: Emotion) {
     this.emotion = emotion;
   }
@@ -524,7 +559,7 @@ export class Nemu {
     this.updateJump(dt);
     this.pointArm(this.updatePress(dt), this.reach, "left", this.pressReach);
     const screen = this.updateScroll(dt);
-    const front = Math.max(this.updateTap(dt), this.updateTyping(dt));
+    const front = Math.max(this.updateTap(dt), this.updateTyping(dt), this.updatePocket(dt));
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
     // 後ろを向くのは、くるりと回るので、手を出すより少しゆっくり
     this.facingScreen += (screen - this.facingScreen) * Math.min(1, dt * 6);
@@ -982,6 +1017,38 @@ export class Nemu {
     addRotation(this.pose, "head", 0.3 * k, 0, 0);
     addRotation(this.pose, "spine", 0.05 * k, 0, 0);
     return k;
+  }
+
+  /**
+   * 窓を手前で受け取り、両手で折って片手をポケットへ入れてから立ち直る。
+   * 動きの素材は使わず、既存の VRM・仮の体で同じ骨ポーズを作る。
+   */
+  private updatePocket(dt: number): number {
+    const p = this.pocketing;
+    if (!p) return 0;
+    p.t += dt;
+    const reach = smooth(clamp(p.t / 0.32, 0, 1)) * (1 - smooth(clamp((p.t - 1.35) / 0.35, 0, 1)));
+    const fold = smooth(clamp((p.t - 0.2) / 0.45, 0, 1)) * (1 - smooth(clamp((p.t - 1.48) / 0.35, 0, 1)));
+    const tuck = smooth(clamp((p.t - 0.78) / 0.32, 0, 1)) * (1 - smooth(clamp((p.t - 1.55) / 0.55, 0, 1)));
+    const recover = smooth(clamp((p.t - 1.7) / 0.5, 0, 1));
+
+    // まず両手を前へ出し、肘を曲げて窓を二つ折りにする。
+    addRotation(this.pose, "spine", 0.13 * reach + 0.09 * tuck - 0.05 * recover, 0, 0);
+    addRotation(this.pose, "head", 0.12 * fold + 0.18 * tuck - 0.08 * recover, 0, 0);
+    addRotation(this.pose, "leftUpperArm", -1.05 * reach - 0.2 * fold, 0, -0.2 * reach);
+    addRotation(this.pose, "rightUpperArm", -1.05 * reach - 0.2 * fold - 0.25 * tuck, 0, 0.2 * reach + 0.28 * tuck);
+    addRotation(this.pose, "leftLowerArm", 0, -0.95 * fold, 0);
+    addRotation(this.pose, "rightLowerArm", 0, 0.95 * fold + 0.35 * tuck, 0);
+
+    // 片手で折った窓を支え、もう片方の手をポケットへ。ひざも少し曲げて視線を落とす。
+    const bend = 0.12 * reach * (1 - tuck) + 0.48 * tuck * (1 - recover);
+    this.drop += bendLegs(this.pose, this.rig, bend);
+    if (p.t >= POCKET_DURATION) {
+      this.pocketing = null;
+      p.onDone?.(false);
+      return 0;
+    }
+    return reach * (1 - recover);
   }
 
   /**

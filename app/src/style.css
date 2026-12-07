@@ -150,3 +150,96 @@ body.in-browser #motion-demo {
   cursor: pointer;
   box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
 }
+
+/* タブを閉じてしまうモーションをブラウザで試すための仮ウィンドウ */
+#pocket-demo {
+  position: absolute;
+  left: 14%;
+  top: 22%;
+  z-index: 2;
+}
+
+.pocket-preview {
+  width: 280px;
+  overflow: hidden;
+  border: 1px solid #aab4c1;
+  border-radius: 10px;
+  background: #fff;
+  color: #273142;
+  box-shadow: 0 8px 30px rgb(25 35 50 / 24%);
+  transform-origin: 50% 50%;
+}
+
+.pocket-preview__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 38px;
+  padding: 0 8px 0 12px;
+  background: #e9edf3;
+}
+
+.pocket-preview__tab {
+  padding: 6px 12px;
+  border-radius: 8px 8px 0 0;
+  background: #fff;
+  font: 13px/1.4 sans-serif;
+}
+
+.pocket-preview__close {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #455064;
+  font: 22px/1 sans-serif;
+  cursor: pointer;
+}
+
+.pocket-preview__close:hover {
+  background: #d9e0e9;
+}
+
+.pocket-preview__body {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+  font: 14px/1.5 sans-serif;
+}
+
+.pocket-preview__body span {
+  color: #596579;
+}
+
+.pocket-preview.folding {
+  pointer-events: none;
+  animation: fold-into-pocket 2.2s cubic-bezier(0.2, 0.75, 0.3, 1) forwards;
+}
+
+@keyframes fold-into-pocket {
+  0% {
+    transform: translate(0, 0) rotate(0) scale(1);
+    opacity: 1;
+  }
+  24% {
+    transform: translate(0, 0) rotate(-2deg) scaleX(0.72) scaleY(0.9);
+    opacity: 1;
+  }
+  58% {
+    transform: translate(var(--middle-x), var(--middle-y)) rotate(25deg) scaleX(0.38) scaleY(0.72);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(var(--pocket-x), var(--pocket-y)) rotate(75deg) scale(0.04);
+    opacity: 0;
+  }
+}
+
+.pocket-preview__reopen {
+  margin-top: 8px;
+}
+
+body:not(.in-browser) #pocket-demo {
+  display: none;
+}

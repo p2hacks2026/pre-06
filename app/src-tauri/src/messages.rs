@@ -91,6 +91,11 @@ pub enum BodyCommand {
         x: f64,
         y: f64,
     },
+    /// 閉じるタブやウィンドウを折りたたみ、ポケットにしまうように見せる
+    Pocket {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+    },
     /// `PressAt` で押したまま待っている体を、着地させる（クリックを送り終えたとき）
     Release { id: u32 },
     /// 吹き出しにセリフを出し、そのあいだ表情を変える

@@ -25,6 +25,15 @@ const APPROVAL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// デモを始める（タスクトレイのメニューから呼ぶ）。動いている途中なら何もしない
 pub fn start(app: &AppHandle) {
+    start_task(app, run);
+}
+
+/// Chrome を開き、使う人が閉じたらポケットにしまう動きをするデモ
+pub fn start_close(app: &AppHandle) {
+    start_task(app, run_close);
+}
+
+fn start_task(app: &AppHandle, task: fn(&AppHandle, &Receiver<BodyEvent>) -> Result<(), String>) {
     let (tx, rx) = channel();
     {
         let mut inbox = INBOX.lock().unwrap();
@@ -36,11 +45,31 @@ pub fn start(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(e) = run(&app, &rx) {
+        if let Err(e) = task(&app, &rx) {
             say(&app, &format!("うまくいかなかった…（{e}）"), Emotion::Sad);
         }
         *INBOX.lock().unwrap() = None;
     });
+}
+
+fn run_close(app: &AppHandle, _rx: &Receiver<BodyEvent>) -> Result<(), String> {
+    say(app, "専用の Chrome を開くね", Emotion::Happy);
+    let chrome = Chrome::open()?;
+    say(
+        app,
+        "Chrome を自分で閉じてみてね。閉じたらポケットにしまうよ",
+        Emotion::Relaxed,
+    );
+    chrome.wait_closed(Duration::from_secs(300))?;
+    say(app, "閉じたのを見つけたよ。ポケットにしまうね", Emotion::Happy);
+    let id = next_id();
+    send_to_body(app, BodyCommand::Pocket { id: Some(id) });
+    wait(_rx, Duration::from_secs(10), |event| match event {
+        BodyEvent::Done { id: done, interrupted } if *done == id => Some(!interrupted),
+        _ => None,
+    })?;
+    say(app, "しまえたよ！", Emotion::Happy);
+    Ok(())
 }
 
 /// 体で起きたことを、動いているデモに渡す。デモが動いていて受け取ったら true

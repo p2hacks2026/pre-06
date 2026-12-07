@@ -118,6 +118,9 @@ function handle(command: BodyCommand) {
         done,
       );
       break;
+    case "pocket":
+      nemu.pocket(done);
+      break;
     case "release":
       nemu.release();
       break;
@@ -145,7 +148,13 @@ function handle(command: BodyCommand) {
 }
 await backend.onCommand(handle);
 window.nemu = { send: handle };
-setupMotionDemo(document.querySelector<HTMLDivElement>("#motion-demo")!, handle, () => nemu.x, stage);
+setupMotionDemo(
+  document.querySelector<HTMLDivElement>("#motion-demo")!,
+  document.querySelector<HTMLDivElement>("#pocket-demo")!,
+  handle,
+  () => nemu.x,
+  stage,
+);
 
 // ---- NEMU. をクリック・ドラッグ ----
 // 押して動かさずに離したらクリック、動かしたらドラッグ（離した場所に置く）

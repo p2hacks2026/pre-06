@@ -49,6 +49,13 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+    let close_demo = MenuItem::with_id(
+        app,
+        "demo-close-chrome",
+        "デモ：Chrome を閉じてポケットにしまう",
+        true,
+        None::<&str>,
+    )?;
     let motions = Submenu::with_items(
         app,
         "動きを見る",
@@ -61,6 +68,13 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(app, "motion-tap", "ポチ（クリック）", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-type", "タイピング", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                "motion-pocket",
+                "タブをポケットにしまう",
+                true,
+                None::<&str>,
+            )?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(
                 app,
@@ -87,7 +101,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     )?;
     let menu = Menu::with_items(
         app,
-        &[&motions, &demo, &PredefinedMenuItem::separator(app)?, &quit],
+        &[&motions, &demo, &close_demo, &PredefinedMenuItem::separator(app)?, &quit],
     )?;
     let mut tray = TrayIconBuilder::new()
         .tooltip("NEMU.")
@@ -97,6 +111,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             "quit" => request_quit(app),
             _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
+            "demo-close-chrome" => crate::demo::start_close(app),
             "motion-walk" => walk(app),
             "motion-move" => move_around(app),
             "motion-jump" => send_to_body(app, BodyCommand::Jump { id: None }),
@@ -132,6 +147,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                     y: None,
                 },
             ),
+            "motion-pocket" => send_to_body(app, BodyCommand::Pocket { id: None }),
             "follow-chase" => follow(app, FollowMode::Chase),
             "follow-become" => follow(app, FollowMode::Become),
             "follow-off" => follow(app, FollowMode::Off),

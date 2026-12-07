@@ -47,6 +47,8 @@ export type BodyCommand =
    * 戻って着地したら done を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
    */
   | { type: "pressAt"; id?: number; x: number; y: number }
+  /** 閉じるタブやウィンドウを折りたたみ、ポケットにしまうように見せる */
+  | { type: "pocket"; id?: number }
   /** pressAt で押したまま待っている体を、着地させる（バックエンドがクリックを送り終えたとき） */
   | { type: "release"; id: number }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */

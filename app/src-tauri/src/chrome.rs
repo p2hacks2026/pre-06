@@ -77,6 +77,25 @@ impl Chrome {
         }
     }
 
+    /// 専用の Chrome ウィンドウが閉じられるまで待つ。
+    /// Chrome のプロセス自体がバックグラウンドに残っても、メインウィンドウがなくなれば閉じたとみなす。
+    pub fn wait_closed(&self, timeout: Duration) -> Result<(), String> {
+        let pid = self.pid.to_string();
+        let seconds = timeout.as_secs().to_string();
+        let script = format!(
+            "$deadline = (Get-Date).AddSeconds({seconds}); while ($true) {{ $p = Get-Process -Id {pid} -ErrorAction SilentlyContinue; if (!$p -or $p.MainWindowHandle -eq [IntPtr]::Zero) {{ exit 0 }}; if ((Get-Date) -ge $deadline) {{ exit 2 }}; Start-Sleep -Milliseconds 250 }}"
+        );
+        let output = hidden(Command::new("powershell.exe"))
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .output()
+            .map_err(|e| format!("Chrome の終了を待てなかった: {e}"))?;
+        match output.status.code() {
+            Some(0) => Ok(()),
+            Some(2) => Err("Chrome が閉じられるのを待つ時間が終わった".into()),
+            _ => Err("Chrome の終了を確認できなかった".into()),
+        }
+    }
+
     /// 押す場所を探す（まだ押さない）
     pub fn locate(&self, step: Step) -> Result<Target, String> {
         self.run(&["-Mode", "inspect", "-Step", step.arg()])

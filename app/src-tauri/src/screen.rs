@@ -152,6 +152,39 @@ pub fn parse_key(text: &str) -> Result<KeySpec, String> {
     Ok(spec)
 }
 
+/// アプリの名前 `candidate` が、探している名前 `want`（小文字）にどれだけ近いか。
+/// 0：同じ、1：で始まる、2：をふくむ。合わなければ None（アンインストールの案内なども選ばない）
+fn name_rank(candidate: &str, want: &str) -> Option<u8> {
+    let candidate = candidate.to_lowercase();
+    if candidate.contains("uninstall") || candidate.contains("アンインストール") {
+        return None;
+    }
+    if candidate == want {
+        Some(0)
+    } else if candidate.starts_with(want) {
+        Some(1)
+    } else if candidate.contains(want) {
+        Some(2)
+    } else {
+        None
+    }
+}
+
+/// `names` のうち、`name` にいちばん近いものの番号（`find_shortcut` と同じ決め方）
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn best_name(names: &[String], name: &str) -> Option<usize> {
+    let want = name.trim().to_lowercase();
+    if want.is_empty() {
+        return None;
+    }
+    names
+        .iter()
+        .enumerate()
+        .filter_map(|(i, n)| name_rank(n, &want).map(|rank| (rank, n.chars().count(), i)))
+        .min()
+        .map(|(_, _, i)| i)
+}
+
 #[cfg_attr(not(windows), allow(dead_code))]
 /// スタートメニューとデスクトップのショートカット（.lnk）から、`name` のアプリを探す。
 /// 名前がいちばん近いもの（同じ名前 → 名前で始まる → 名前をふくむ、の順。同じなら短いほう）を返す
@@ -179,20 +212,9 @@ pub fn find_shortcut(dirs: &[std::path::PathBuf], name: &str) -> Option<std::pat
                 continue;
             }
             let stem = path.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
-            // アンインストールの案内などは選ばない
-            if stem.contains("uninstall") || stem.contains("アンインストール") {
-                continue;
+            if let Some(rank) = name_rank(&stem, &want) {
+                found.push((rank, stem.chars().count(), path));
             }
-            let rank = if stem == want {
-                0
-            } else if stem.starts_with(&want) {
-                1
-            } else if stem.contains(&want) {
-                2
-            } else {
-                continue;
-            };
-            found.push((rank, stem.chars().count(), path));
         }
     }
     found.into_iter().min_by_key(|(rank, len, _)| (*rank, *len)).map(|(_, _, path)| path)
@@ -337,14 +359,25 @@ mod windows_impl {
         /// `name` のアプリを、スタートメニューかデスクトップのショートカットから開き、そのウィンドウをこれから読む・操作する。
         /// 開いたアプリの名前とウィンドウのタイトルを返す
         pub fn open_app(&mut self, name: &str, blocked: &[String]) -> Result<String, String> {
-            let shortcut = super::find_shortcut(&super::shortcut_dirs(), name)
-                .ok_or_else(|| format!("「{name}」のアプリが、スタートメニューにもデスクトップにも見つからない"))?;
-            let stem = shortcut.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
             self.windows(blocked)?;
             let before: Vec<u32> = self.listed.iter().filter_map(|(e, _)| e.get_process_id().ok()).collect();
-            if !shell_open(&shortcut) {
-                return Err(format!("「{stem}」を開けなかった"));
-            }
+            // 開き方は3つ：スタートメニュー・デスクトップのショートカット → スタートメニューのアプリ一覧（ストアのアプリもふくむ）
+            // → 名前のまま（notepad・calc のように、Windows が名前で見つけられるもの）
+            let stem = if let Some(shortcut) = super::find_shortcut(&super::shortcut_dirs(), name) {
+                if !shell_open(shortcut.as_os_str()) {
+                    return Err(format!("「{}」を開けなかった", shortcut.display()));
+                }
+                shortcut.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
+            } else if let Some((app_name, app_id)) = start_app(name) {
+                if !shell_open(std::ffi::OsStr::new(&format!("shell:AppsFolder\\{app_id}"))) {
+                    return Err(format!("「{app_name}」を開けなかった"));
+                }
+                app_name.to_lowercase()
+            } else if shell_open(std::ffi::OsStr::new(name.trim())) {
+                name.trim().to_lowercase()
+            } else {
+                return Err(format!("「{name}」のアプリが、スタートメニューにもデスクトップにも見つからない"));
+            };
             // ウィンドウが出るまで待つ。名前が合うウィンドウか、新しく出たウィンドウを選ぶ
             let want = name.trim().to_lowercase();
             let since = std::time::Instant::now();
@@ -835,14 +868,36 @@ mod windows_impl {
         false
     }
 
-    /// ファイル（ショートカット）を、エクスプローラーでダブルクリックしたときと同じように開く。開けたら true
-    fn shell_open(path: &std::path::Path) -> bool {
+    /// スタートメニューのアプリ一覧（PowerShell の Get-StartApps。ストアのアプリもふくむ）から、`name` に近いアプリの名前と ID
+    fn start_app(name: &str) -> Option<(String, String)> {
+        #[derive(serde::Deserialize)]
+        struct App {
+            #[serde(rename = "Name")]
+            name: String,
+            #[serde(rename = "AppID")]
+            id: String,
+        }
+        let script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress";
+        let out = crate::chrome::hidden(std::process::Command::new("powershell"))
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let apps: Vec<App> = serde_json::from_str(text.trim()).ok()?;
+        let names: Vec<String> = apps.iter().map(|a| a.name.clone()).collect();
+        let i = super::best_name(&names, name)?;
+        Some((apps[i].name.clone(), apps[i].id.clone()))
+    }
+
+    /// ファイル（ショートカット）やアプリを、エクスプローラーでダブルクリックしたときと同じように開く。開けたら true。
+    /// 使う人の作業のじゃまをしないよう、なるべくフォーカスを取らずに出す（アプリによっては前に出る）
+    fn shell_open(target: &std::ffi::OsStr) -> bool {
         use std::os::windows::ffi::OsStrExt;
         use windows::core::{w, PCWSTR};
         use windows::Win32::UI::Shell::ShellExecuteW;
-        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-        let done = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), None, None, SW_SHOWNORMAL) };
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE;
+        let wide: Vec<u16> = target.encode_wide().chain(Some(0)).collect();
+        let done = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), None, None, SW_SHOWNOACTIVATE) };
         // 32 より大きければ開けた（ShellExecute の決まり）
         done.0 as isize > 32
     }
@@ -1045,7 +1100,7 @@ mod stub {
 
 #[cfg(test)]
 mod tests {
-    use super::{find_shortcut, parse_key, BaseKey};
+    use super::{best_name, find_shortcut, parse_key, BaseKey};
 
     #[test]
     fn reads_keys() {
@@ -1061,6 +1116,18 @@ mod tests {
         assert!(parse_key("hyper+a").is_err());
         assert!(parse_key("f13").is_err());
         assert!(parse_key("").is_err());
+    }
+
+    #[test]
+    fn picks_names() {
+        let names: Vec<String> = ["電卓", "メモ帳", "MusicBee", "MusicBee のアンインストール", "Microsoft Store"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(best_name(&names, "メモ帳"), Some(1));
+        assert_eq!(best_name(&names, "musicbee"), Some(2));
+        assert_eq!(best_name(&names, "store"), Some(4));
+        assert_eq!(best_name(&names, "spotify"), None);
     }
 
     #[test]
@@ -1080,5 +1147,170 @@ mod tests {
         assert_eq!(found("spotify"), None);
         assert_eq!(found(" "), None);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// 実機で、裏操作でどのアプリをどこまで扱えるかを確かめる（#187）。Windows で
+/// `cargo test probe -- --ignored --nocapture --test-threads=1` を実行する。
+/// 開いているウィンドウを読むだけでなく、メモ帳と電卓を開いて文字を入れる・ボタンを押す。
+/// MusicBee が開いていれば、再生・一時停止を2回押す（元に戻る）。保存・送信のような取り消せない操作はしない。
+/// 使う人の作業をじゃましていないか（前のウィンドウとマウスの位置が変わらないか）も、操作ごとに見る。
+/// 出すのは数と種類だけ（ほかのアプリのボタンの名前など、中身は出さない）。電卓とメモ帳だけは名前も出す
+#[cfg(all(test, windows))]
+mod probe {
+    use std::collections::BTreeMap;
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow};
+
+    use super::{parse_key, Done, Item, Screen, Wheel};
+
+    /// 使う人から見た状態（前にあるウィンドウとマウスの位置）
+    fn user_state() -> (isize, (i32, i32)) {
+        unsafe {
+            let front = GetForegroundWindow().0 as isize;
+            let mut p = POINT::default();
+            let _ = GetCursorPos(&mut p);
+            (front, (p.x, p.y))
+        }
+    }
+
+    /// 操作を1つして、結果と、使う人の作業をじゃましたかを出す
+    fn step<T: std::fmt::Debug>(label: &str, f: impl FnOnce() -> Result<T, String>) -> Option<T> {
+        let before = user_state();
+        let since = Instant::now();
+        let result = f();
+        let after = user_state();
+        let took = since.elapsed().as_millis();
+        let front = if before.0 == after.0 { "前のウィンドウそのまま" } else { "前のウィンドウが変わった" };
+        let mouse = if before.1 == after.1 { "マウスそのまま" } else { "マウスが動いた" };
+        match &result {
+            Ok(v) => println!("  [{label}] OK {v:?}（{took} ms、{front}、{mouse}）"),
+            Err(e) => println!("  [{label}] だめ：{e}（{took} ms、{front}、{mouse}）"),
+        }
+        result.ok()
+    }
+
+    fn kinds(items: &[Item]) -> String {
+        let mut count: BTreeMap<&str, usize> = BTreeMap::new();
+        for i in items {
+            *count.entry(i.kind).or_default() += 1;
+        }
+        count.iter().map(|(k, n)| format!("{k} {n}")).collect::<Vec<_>>().join("、")
+    }
+
+    fn find<'a>(items: &'a [Item], names: &[&str]) -> Option<&'a Item> {
+        items.iter().find(|i| names.iter().any(|n| i.name == *n))
+    }
+
+    #[test]
+    #[ignore]
+    fn probe_apps() {
+        let mut screen = Screen::new().expect("UI Automation を使えない");
+
+        println!("== 1. いま開いているウィンドウを読む（読むだけ）");
+        let windows = screen.windows(&[]).expect("ウィンドウの一覧を読めない");
+        for w in windows.iter().filter(|w| w.id != 0) {
+            if screen.switch(w.id, &[]).is_err() {
+                continue;
+            }
+            let since = Instant::now();
+            match screen.read() {
+                Ok(items) => println!(
+                    "  {}：{} 個（{}）{} ms",
+                    w.app,
+                    items.len(),
+                    kinds(&items),
+                    since.elapsed().as_millis()
+                ),
+                Err(e) => println!("  {}：読めない（{e}）", w.app),
+            }
+        }
+
+        println!("== 2. メモ帳：開く → 文字を入れる → Enter → もう1行");
+        if step("開く", || screen.open_app("メモ帳", &[]).or_else(|_| screen.open_app("notepad", &[]))).is_some() {
+            std::thread::sleep(Duration::from_secs(2));
+            let items = step("読む", || screen.read()).unwrap_or_default();
+            println!("  {} 個（{}）", items.len(), kinds(&items));
+            for i in items.iter().filter(|i| i.kind == "textbox") {
+                println!("  textbox：「{}」", i.name);
+            }
+            if let Some(text) = items.iter().find(|i| i.kind == "textbox" && i.name != "検索" && i.name != "Search") {
+                let id = text.id;
+                step("文字を入れる（ValuePattern）", || screen.type_into(id, "NEMU のテスト"));
+                step("Enter（キーの知らせ）", || screen.press_key(&parse_key("enter").unwrap(), false));
+                step("1文字（キーの知らせ）", || screen.press_key(&parse_key("a").unwrap(), false));
+                let after = step("読み直す", || screen.read()).unwrap_or_default();
+                if let Some(t) = after.iter().find(|i| i.id == id) {
+                    println!("  入っている文字：{:?}", t.value);
+                }
+            }
+            step("Ctrl+A（裏からは送れないはず）", || screen.press_key(&parse_key("ctrl+a").unwrap(), false));
+            println!("  （メモ帳は保存せずに開いたままにする）");
+        }
+
+        println!("== 3. 電卓：開く → 1 + 2 = を押す");
+        if step("開く", || screen.open_app("電卓", &[]).or_else(|_| screen.open_app("calculator", &[]))).is_some() {
+            std::thread::sleep(Duration::from_secs(2));
+            let items = step("読む", || screen.read()).unwrap_or_default();
+            println!("  {} 個（{}）", items.len(), kinds(&items));
+            let names: Vec<&str> = items.iter().take(40).map(|i| i.name.as_str()).collect();
+            println!("  名前（最初の 40）：{names:?}");
+            for keys in [
+                &["1", "One", "１"][..],
+                &["プラス", "Plus", "+"][..],
+                &["2", "Two", "２"][..],
+                &["等号", "Equals", "="][..],
+            ] {
+                let items = screen.read().unwrap_or_default();
+                match find(&items, keys) {
+                    Some(item) => {
+                        let id = item.id;
+                        step(&format!("「{}」を押す", item.name), || screen.press(id));
+                    }
+                    None => println!("  {keys:?} のボタンが見つからない"),
+                }
+            }
+            let items = screen.read().unwrap_or_default();
+            let shown: Vec<&str> = items
+                .iter()
+                .filter(|i| i.name.contains("表示") || i.name.contains("Display"))
+                .map(|i| i.name.as_str())
+                .collect();
+            println!("  表示：{shown:?}");
+            step("Esc（キーの知らせ）", || screen.press_key(&parse_key("escape").unwrap(), false));
+        }
+
+        println!("== 4. エクスプローラー：開く → 読む → スクロール");
+        if step("開く", || screen.open_app("エクスプローラー", &[]).or_else(|_| screen.open_app("explorer", &[]))).is_some() {
+            std::thread::sleep(Duration::from_secs(2));
+            let items = step("読む", || screen.read()).unwrap_or_default();
+            println!("  {} 個（{}）", items.len(), kinds(&items));
+            step("スクロール（ScrollPattern）", || screen.scroll(Wheel::Down));
+        }
+
+        println!("== 5. MusicBee（開いていれば）：読む → 再生・一時停止を2回");
+        let windows = screen.windows(&[]).unwrap_or_default();
+        if let Some(w) = windows.iter().find(|w| w.app.to_lowercase().contains("musicbee")) {
+            let id = w.id;
+            step("切りかえる", || screen.switch(id, &[]));
+            let items = step("読む", || screen.read()).unwrap_or_default();
+            println!("  {} 個（{}）", items.len(), kinds(&items));
+            println!("  タイトル：{}", screen.title());
+            step("play_pause（メディアキー）", || screen.press_key(&parse_key("play_pause").unwrap(), false));
+            std::thread::sleep(Duration::from_secs(2));
+            println!("  タイトル：{}", screen.title());
+            step("play_pause（メディアキー）", || screen.press_key(&parse_key("play_pause").unwrap(), false));
+            std::thread::sleep(Duration::from_secs(1));
+            println!("  タイトル：{}", screen.title());
+            let button = items.iter().find(|i| i.kind == "button").map(|i| i.id);
+            if let Some(id) = button {
+                println!("  （ボタンはあるが、何が起きるか分からないので押さない）{id}");
+            }
+        } else {
+            println!("  MusicBee は開いていない");
+        }
+        let _ = Done::Quietly;
     }
 }

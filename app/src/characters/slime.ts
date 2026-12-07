@@ -1,0 +1,306 @@
+import * as THREE from "three";
+import type { CharacterBody, Motion } from "../character";
+import type { Emotion } from "../messages";
+import { clamp, PX_PER_METER } from "../stage";
+
+// スライム：人型の骨も手足もないキャラの例。three.js の簡単な形だけでできている。
+// 同じ Motion を受け取り、手足を使う動きは、体を伸ばす・つぶす・傾ける・跳ねるで見せる。
+// - 歩く → ぴょこぴょこ跳ねて進む
+// - 押す（pressAt）→ 押す場所に跳び乗って、つぶれる（reach が 0 なので、アプリが押す場所まで跳ばせる）
+// - ポチ → 押す場所へ体を傾けて、ぷにっと伸びる。場所がなければ、その場でぺたんとつぶれる
+// - タイピング → キーを打つたびに、左右にぷるっとゆれる
+// - スクロール → 後ろを向いて、手の高さに合わせて伸び縮みする
+// - つかまれる → 下に垂れて伸びる。カーソルになる → 左上へ伸びて、体の左上の端をカーソルにつける
+// - 表情 → 目と口の形、体の色
+
+/** 背の高さと、いちばん太いところの半径（メートル） */
+const HEIGHT = 0.62;
+const RADIUS = 0.36;
+/** 跳ねて進むときの、1回の跳ねで進む長さと跳ねる高さ（メートル） */
+const HOP_STRIDE = 0.32;
+const HOP_HEIGHT = 0.07;
+/** 跳ねて進むとき・体の前で何かするとき、進む向きへ回す角度（ラジアン） */
+const WALK_TURN = 0.6;
+const FRONT_TURN = 0.45;
+/** まばたき：1回の長さ（秒） */
+const BLINK_TIME = 0.14;
+
+/** 気持ちごとの体の色 */
+const COLORS: Record<Emotion, number> = {
+  neutral: 0x6fd8c0,
+  happy: 0x7fe0b0,
+  angry: 0xf28c8c,
+  sad: 0x86b4e8,
+  relaxed: 0x9fdcc8,
+  surprised: 0xf0d878,
+};
+
+export function createSlimeBody(): CharacterBody {
+  return new SlimeBody();
+}
+
+class SlimeBody implements CharacterBody {
+  readonly object = new THREE.Group();
+  readonly height = HEIGHT;
+  /** 手がないので、跳ばずに押せる高さは 0：押す場所まで跳び乗る */
+  readonly reach = 0;
+  readonly pressOffset = 0;
+  /** カーソルになるとき、体の左上の端をカーソルにつける */
+  readonly pointer = { x: -RADIUS * 0.75, y: HEIGHT * 0.95 };
+  readonly handHeight = HEIGHT * 0.08;
+  readonly drop = 0;
+  rise = 0;
+  top = HEIGHT;
+
+  /** 伸び縮みと傾き。足もと（底の真ん中）を中心に変形する */
+  private readonly squash = new THREE.Group();
+  private readonly face = new THREE.Group();
+  private readonly material: THREE.MeshStandardMaterial;
+  private readonly eyes: { dot: THREE.Mesh; arc: THREE.Mesh }[] = [];
+  private readonly mouth: THREE.Mesh;
+  private readonly disposables: { dispose(): void }[] = [];
+
+  private walkWeight = 0;
+  private hopPhase = 0;
+  private walkDir = 0;
+  private front = 0;
+  private facingScreen = 0;
+  private yaw = 0;
+  /** 横に動いたときのぷるぷる（傾きと、その速さ） */
+  private wobble = 0;
+  private wobbleV = 0;
+  private lastVx = 0;
+  private nextBlink = 2;
+  private readonly color = new THREE.Color(COLORS.neutral);
+
+  constructor() {
+    this.material = new THREE.MeshStandardMaterial({ color: COLORS.neutral, roughness: 0.25, metalness: 0 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x23323a, roughness: 0.5 });
+    const white = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const pink = new THREE.MeshBasicMaterial({ color: 0xff9fb0, transparent: true, opacity: 0.7 });
+    this.disposables.push(this.material, dark, white, pink);
+
+    // 体：おもちのような形を、横から見た輪郭を回して作る
+    const outline = new THREE.SplineCurve(
+      [
+        [0, 0],
+        [RADIUS * 0.8, 0],
+        [RADIUS * 0.98, 0.06],
+        [RADIUS, 0.17],
+        [RADIUS * 0.92, 0.32],
+        [RADIUS * 0.72, 0.47],
+        [RADIUS * 0.4, 0.58],
+        [0, HEIGHT],
+      ].map(([x, y]) => new THREE.Vector2(x, y)),
+    ).getPoints(40);
+    /** 体の表面の前の面の z（顔のパーツを、表面から少しだけ浮かせて貼るのに使う） */
+    const surfaceZ = (x: number, y: number) => {
+      const i = outline.findIndex((p) => p.y >= y);
+      const a = outline[Math.max(0, i - 1)];
+      const b = outline[Math.max(0, i)];
+      const r = b.y > a.y ? a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y) : b.x;
+      return Math.sqrt(Math.max(0, r * r - x * x));
+    };
+    const blob = new THREE.Mesh(this.track(new THREE.LatheGeometry(outline, 48)), this.material);
+    this.squash.add(blob);
+    // つや
+    const shine = new THREE.Mesh(this.track(new THREE.SphereGeometry(0.05, 16, 8)), white);
+    shine.scale.set(1.3, 0.8, 0.4);
+    shine.position.set(-0.15, 0.46, 0.22);
+    shine.rotation.z = 0.5;
+    this.squash.add(shine);
+
+    // 顔：目（ふつうの丸い目と、笑ったときの「^」）、口、ほっぺ
+    const eyeGeo = this.track(new THREE.SphereGeometry(0.032, 16, 12));
+    const arcGeo = this.track(new THREE.TorusGeometry(0.03, 0.009, 8, 16, Math.PI));
+    const glintGeo = this.track(new THREE.SphereGeometry(0.01, 8, 6));
+    for (const x of [-0.09, 0.09]) {
+      const dot = new THREE.Mesh(eyeGeo, dark);
+      dot.scale.set(1, 1.35, 0.5);
+      dot.position.set(x, 0.3, surfaceZ(x, 0.3) - 0.004);
+      const glint = new THREE.Mesh(glintGeo, white);
+      glint.position.set(0.012, 0.012, 0.03);
+      dot.add(glint);
+      const arc = new THREE.Mesh(arcGeo, dark);
+      arc.position.set(x, 0.29, surfaceZ(x, 0.29) + 0.002);
+      arc.visible = false;
+      this.face.add(dot, arc);
+      this.eyes.push({ dot, arc });
+    }
+    this.mouth = new THREE.Mesh(this.track(new THREE.SphereGeometry(0.022, 12, 8)), dark);
+    this.mouth.scale.set(1.2, 0.6, 0.4);
+    this.mouth.position.set(0, 0.22, surfaceZ(0, 0.22) - 0.002);
+    this.face.add(this.mouth);
+    for (const x of [-0.17, 0.17]) {
+      const cheek = new THREE.Mesh(this.track(new THREE.CircleGeometry(0.035, 16)), pink);
+      cheek.scale.y = 0.6;
+      cheek.position.set(x, 0.24, surfaceZ(x, 0.24) + 0.003);
+      cheek.rotation.y = Math.asin(x / RADIUS);
+      this.face.add(cheek);
+    }
+    this.squash.add(this.face);
+    this.object.add(this.squash);
+  }
+
+  pose(m: Motion) {
+    const dt = m.dt;
+    let sy = 1 + Math.sin(m.time * 2) * 0.03; // 呼吸
+    let lean = 0; // 傾き（ラジアン。プラスで画面の左へ傾く）
+    this.rise = 0;
+
+    // 歩く → 跳ねて進む。1回跳ねるごとに HOP_STRIDE 進む
+    const speed = dt > 0 ? Math.abs(m.stride) / dt / PX_PER_METER : 0;
+    const walking = speed > 0.15 ? 1 : 0;
+    this.walkWeight += (walking - this.walkWeight) * Math.min(1, dt * 8);
+    if (Math.abs(m.stride) > 0.01) this.walkDir = Math.sign(m.stride);
+    if (walking) {
+      this.hopPhase += (Math.PI * speed * dt) / HOP_STRIDE;
+    } else {
+      this.hopPhase += (Math.round(this.hopPhase / Math.PI) * Math.PI - this.hopPhase) * Math.min(1, dt * 10);
+    }
+    const w = this.walkWeight;
+    const air = Math.abs(Math.sin(this.hopPhase));
+    this.rise += HOP_HEIGHT * air * w;
+    sy *= 1 + w * (0.14 * air - 0.1 * (1 - air)); // 跳んでいるあいだは伸び、着くときつぶれる
+    lean -= this.walkDir * 0.15 * w;
+
+    // カーソルになる：左上へ伸びる
+    if (m.floating > 0) {
+      sy *= 1 + 0.15 * m.floating;
+      lean += 0.45 * m.floating;
+    }
+    // つかまれる：下に垂れて伸び、動かした向きと逆にゆれる
+    if (m.held > 0.01) {
+      sy *= 1 + 0.3 * m.held;
+      const v = dt > 0 ? m.moved / dt / PX_PER_METER : 0;
+      lean += clamp(v * 0.08, -0.5, 0.5) * m.held;
+    }
+    // しゃがむ：つぶれる
+    sy *= 1 - 0.35 * m.crouch;
+    // ジャンプ：かがむときつぶれ、跳んでいるあいだ伸び、着地でつぶれる
+    const j = m.jump;
+    if (j?.phase === "crouch") sy *= 1 - 0.3 * j.k;
+    if (j?.phase === "air") sy *= 1 + 0.25 * Math.sin(j.k * Math.PI);
+    if (j?.phase === "land") sy *= 1 - 0.3 * Math.sin((1 - j.k) * Math.PI * 0.5);
+    // 押す：押す場所に跳び乗り、乗ったらつぶれる
+    const p = m.press;
+    if (p) {
+      sy *= 1 - 0.25 * p.k * p.k;
+      lean -= clamp(p.dx * 0.5, -0.3, 0.3) * p.k;
+    }
+    // ポチ：押す場所へ傾いて伸びる。場所がなければ、その場でぺたんとつぶれる
+    let front = 0;
+    const t = m.tap;
+    if (t && !p) {
+      if (t.target) {
+        const angle = Math.atan2(t.target.above - HEIGHT * 0.5, t.target.dx);
+        lean -= Math.cos(angle) * 0.4 * t.k;
+        sy *= 1 + 0.15 * t.k * Math.max(0, Math.sin(angle));
+      } else {
+        sy *= 1 - 0.2 * t.k;
+        front = 1;
+      }
+    }
+    // タイピング：キーを打つたびに、左右にぷるっとゆれる
+    const ty = m.typing;
+    if (ty) {
+      const bounce = ty.sinceKey < 0.1 ? Math.sin((ty.sinceKey / 0.1) * Math.PI) * ty.k : 0;
+      lean += (ty.hand ? -1 : 1) * 0.1 * bounce;
+      sy *= 1 - 0.06 * bounce;
+      front = Math.max(front, ty.k);
+    }
+    // スクロール：後ろを向いてから、手の高さ（high）に合わせて伸び縮みする
+    const s = m.scroll;
+    if (s) {
+      const turned = clamp((this.yaw / Math.PI - 0.8) / 0.15, 0, 1) * s.k;
+      const h = s.high * s.k + (1 - s.k) * 0.5;
+      sy *= 1 + (h - 0.5) * 0.5 * turned;
+    }
+
+    this.front += (front - this.front) * Math.min(1, dt * 8);
+    this.facingScreen += ((s ? s.k : 0) - this.facingScreen) * Math.min(1, dt * 6);
+    const still = 1 - w;
+    const turn = p ? 0 : this.walkDir * WALK_TURN * w + (FRONT_TURN * this.front + Math.PI * this.facingScreen) * still;
+    this.yaw += (turn - this.yaw) * Math.min(1, dt * 10);
+    this.object.rotation.y = this.yaw;
+
+    // 体積を保つように、縦に伸びたら横は細く
+    const sx = 1 / Math.sqrt(sy);
+    this.squash.scale.set(sx, sy, sx);
+    this.squash.rotation.z = lean;
+    this.top = HEIGHT * Math.max(1, sy);
+
+    // 追いかけているときは、目をカーソルのほうへ寄せる
+    const c = m.look;
+    if (c) {
+      const dx = clamp((c.x - c.feetX) / PX_PER_METER, -1, 1);
+      const dy = clamp((c.groundY - c.y) / PX_PER_METER - HEIGHT * 0.5, -1, 1);
+      this.face.position.x = dx * 0.06;
+      this.face.position.y = dy * 0.04;
+    } else {
+      this.face.position.x *= 1 - Math.min(1, dt * 6);
+      this.face.position.y *= 1 - Math.min(1, dt * 6);
+    }
+  }
+
+  settle(m: Motion, dx: number) {
+    const dt = m.dt;
+    // 横に動く速さが変わったら、ぷるぷるゆれる（ばねで戻る）
+    if (dt > 0) {
+      const vx = dx / dt;
+      this.wobbleV += clamp((vx - this.lastVx) * 0.6, -3, 3);
+      this.lastVx = vx;
+      this.wobbleV += (-80 * this.wobble - 6 * this.wobbleV) * dt;
+      this.wobble = clamp(this.wobble + this.wobbleV * dt, -0.35, 0.35);
+    }
+    this.squash.rotation.z += this.wobble;
+    this.updateFace(m);
+  }
+
+  fingertip(): THREE.Vector3 | null {
+    // 押すところは、体の前の面の下のほう
+    this.squash.updateWorldMatrix(true, false);
+    return this.squash.localToWorld(new THREE.Vector3(0, HEIGHT * 0.15, RADIUS));
+  }
+
+  dispose() {
+    for (const d of this.disposables) d.dispose();
+  }
+
+  private track<T extends { dispose(): void }>(x: T): T {
+    this.disposables.push(x);
+    return x;
+  }
+
+  /** 表情とまばたき：目と口の形、体の色 */
+  private updateFace(m: Motion) {
+    const e = m.emotion;
+    const t = m.time - this.nextBlink;
+    const blink = t > 0 && t < BLINK_TIME;
+    if (t > BLINK_TIME) this.nextBlink = m.time + 2 + Math.random() * 3;
+
+    // 笑う・ゆるむときは、目を「^」と「‿」に
+    const arc = e === "happy" || e === "relaxed";
+    for (const [i, eye] of this.eyes.entries()) {
+      eye.arc.visible = arc;
+      eye.dot.visible = !arc;
+      eye.arc.rotation.z = e === "relaxed" ? Math.PI : 0;
+      const big = e === "surprised" ? 1.35 : e === "sad" ? 0.85 : 1;
+      eye.dot.scale.set(big, (blink ? 0.12 : 1.35) * big, 0.5);
+      // 怒ると目じりが上がり、悲しいと下がる
+      const tilt = e === "angry" ? 0.5 : e === "sad" ? -0.4 : 0;
+      eye.dot.rotation.z = (i === 0 ? -1 : 1) * tilt;
+    }
+    const mouth: Record<Emotion, [number, number]> = {
+      neutral: [1.2, 0.6],
+      happy: [1.8, 1.2],
+      angry: [1.4, 0.4],
+      sad: [1, 0.5],
+      relaxed: [1.3, 0.5],
+      surprised: [1.1, 1.6],
+    };
+    this.mouth.scale.set(mouth[e][0], mouth[e][1], 0.4);
+    this.color.lerp(new THREE.Color(COLORS[e]), Math.min(1, m.dt * 6));
+    this.material.color.copy(this.color);
+  }
+}

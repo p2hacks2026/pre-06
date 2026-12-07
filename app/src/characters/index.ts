@@ -1,5 +1,6 @@
 import type { CharacterDef } from "../character";
 import { createPlaceholderBody } from "./placeholder";
+import { createSlimeBody } from "./slime";
 import { loadVrmBody } from "./vrm";
 
 // キャラの一覧。ここに足すと、切り替えのメニュー（ブラウザのボタン）に出る。
@@ -14,6 +15,7 @@ export const CHARACTERS: CharacterDef[] = [
     create: () => loadVrmBody("/models/nemu.vrm").catch(() => createPlaceholderBody()),
   },
   { id: "dummy", name: "仮の体", create: async () => createPlaceholderBody() },
+  { id: "slime", name: "スライム", create: async () => createSlimeBody() },
 ];
 
 /** 最初に出すキャラ */

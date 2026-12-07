@@ -22,7 +22,11 @@ static NEXT_SPOT: AtomicUsize = AtomicUsize::new(0);
 const SPOTS: [(f64, f64); 4] = [(0.3, 0.45), (0.55, 0.25), (0.75, 0.6), (0.6, 2.0)];
 
 /// 「キャラを替える」に出すキャラ（id と名前）。id は `app/src/characters/index.ts` の一覧と同じにする
-const CHARACTERS: [(&str, &str); 2] = [("nemu", "NEMU."), ("dummy", "仮の体")];
+const CHARACTERS: [(&str, &str); 3] = [
+    ("nemu", "NEMU."),
+    ("dummy", "仮の体"),
+    ("slime", "スライム"),
+];
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 

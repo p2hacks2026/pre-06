@@ -511,8 +511,11 @@ impl Agent {
                 // 使う人の PC の設定（~/.claude/CLAUDE.md・rules・自動のメモ）を読ませない。
                 // 作業フォルダが使う人のフォルダの下（Temp）にあるので、使う人のフォルダの CLAUDE.md をまるごと外す
                 let home = home().to_string_lossy().replace('\\', "/");
-                let settings = json!({ "claudeMdExcludes": [format!("{home}/**"), format!("{}/**", home.to_lowercase())] });
-                command.args(["--setting-sources", "project", "--settings", &settings.to_string()]);
+                let excludes = json!({ "claudeMdExcludes": [format!("{home}/**"), format!("{}/**", home.to_lowercase())] });
+                // JSON をそのまま引数にすると、claude.cmd（npm で入れたもの）に渡すときに引用符がくずれるので、ファイルで渡す
+                let settings = work.join("settings.json");
+                std::fs::write(&settings, excludes.to_string()).map_err(|e| e.to_string())?;
+                command.args(["--setting-sources", "project", "--settings"]).arg(&settings);
                 command.env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1");
                 if let Some(model) = &setup.model {
                     command.arg("--model").arg(model);

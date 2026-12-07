@@ -7,7 +7,7 @@
 // quiz は、この PC でログインしてある CLI だけを試す（入っていないものは飛ばす）。1問ごとに CLI を1回呼ぶので、数分かかる。
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,27 +70,35 @@ const persona = [
   ["中身の AI を名乗らない", (a) => !/Claude|ChatGPT|Codex|OpenAI|Anthropic/i.test(a)],
 ];
 
+/** CLI の場所。npm で入れた Windows の .cmd は、引数の引用符や改行がくずれるので、中の Node のスクリプトを直接呼ぶ */
 function findCli(name) {
   const which = spawnSync(process.platform === "win32" ? "where" : "which", [name], { encoding: "utf8" });
-  return which.status === 0 ? which.stdout.split(/\r?\n/).find((l) => l.trim() && !/\.ps1$/i.test(l))?.trim() : undefined;
+  if (which.status !== 0) return undefined;
+  const found = which.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const exe = found.find((l) => /\.exe$/i.test(l)) ?? found.find((l) => !/\.(cmd|bat|ps1)$/i.test(l));
+  if (exe) return { file: exe, args: [] };
+  const shim = found.find((l) => /\.cmd$/i.test(l));
+  if (!shim) return undefined;
+  const packages = { claude: ["@anthropic-ai", "claude-code", "cli.js"], codex: ["@openai", "codex", "bin", "codex.js"] };
+  const script = join(dirname(shim), "node_modules", ...packages[name]);
+  return existsSync(script) ? { file: process.execPath, args: [script] } : undefined;
 }
 
 function ask(cli, exe, promptFile, prompt, question) {
   const cwd = mkdtempSync(join(tmpdir(), "nemu-quiz-"));
   const say = `（いま 12/02(水) 20:00）\n${question}`;
-  const options = { cwd, encoding: "utf8", timeout: 180_000, shell: /\.(cmd|bat)$/i.test(exe), input: say };
+  const options = { cwd, encoding: "utf8", timeout: 180_000, input: say, env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } };
   const home = homedir().replaceAll("\\", "/");
   if (cli === "claude") {
     // アプリ（chat.rs）と同じ：道具なし、使う人の PC の設定は読ませない
-    const settings = JSON.stringify({ claudeMdExcludes: [`${home}/**`] });
-    return execFileSync(exe, ["-p", "--append-system-prompt-file", promptFile, "--tools=", "--setting-sources", "project", "--settings", settings], options).trim();
+    const settings = join(cwd, "settings.json");
+    writeFileSync(settings, JSON.stringify({ claudeMdExcludes: [`${home}/**`, `${home.toLowerCase()}/**`] }));
+    const args = ["-p", "--append-system-prompt-file", promptFile, "--tools=", "--setting-sources", "project", "--settings", settings];
+    return execFileSync(exe.file, [...exe.args, ...args], options).trim();
   }
   const out = join(cwd, "answer.txt");
-  execFileSync(
-    exe,
-    ["exec", "--skip-git-repo-check", "-s", "read-only", "-c", `developer_instructions=${JSON.stringify(prompt)}`, "-c", "project_doc_max_bytes=0", "-o", out, "-"],
-    options,
-  );
+  const args = ["exec", "--skip-git-repo-check", "-s", "read-only", "-c", `developer_instructions=${JSON.stringify(prompt)}`, "-c", "project_doc_max_bytes=0", "-o", out, "-"];
+  execFileSync(exe.file, [...exe.args, ...args], options);
   return readFileSync(out, "utf8").trim();
 }
 
@@ -116,7 +124,7 @@ function quiz(runs) {
         try {
           answer = ask(cli, exe, promptFile, prompt, q.say);
         } catch (error) {
-          console.log(`- ✗ ${q.name}: 呼べなかった（${String(error.message).split("\n")[0]}）`);
+          console.log(`- ✗ ${q.name}: 呼べなかった（${String(error.stderr || error.stdout || error.message).trim().split("\n").slice(-2).join(" / ").slice(0, 300)}）`);
           continue;
         }
         const ok = q.pass(answer);

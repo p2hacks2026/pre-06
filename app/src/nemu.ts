@@ -41,6 +41,8 @@ const TAP_HOLD = 0.08;
 const TAP_BACK = 0.22;
 /** スクロール：シャッターを1回動かす時間（秒）と、長さを指定しなかったときの長さ（秒） */
 const SCROLL_STROKE = 0.9;
+/** 後ろを向くのにかかる時間（秒）。このあいだは、シャッターを動かし始めない */
+const SCROLL_TURN_TIME = 0.35;
 const SCROLL_TIME = 1.8;
 /** タイピング：1文字を打つ間隔（秒。少しばらつかせる）と、手を出す・戻す時間（秒） */
 const KEY_INTERVAL = 0.13;
@@ -879,24 +881,26 @@ export class Nemu {
     // 始めと終わりは、構える・戻る
     const k = Math.min(1, s.t / 0.25, (s.time - s.t) / 0.3);
     // 1回のあいだ：はじめの 6 割で力をこめて動かし（だんだん速く、最後はゆっくり）、残りでつかみ直しに戻る
-    const u = (s.t % SCROLL_STROKE) / SCROLL_STROKE;
+    // 後ろを向くあいだ（SCROLL_TURN_TIME）は、つかむ前の構えのまま
+    const u = (Math.max(0, s.t - SCROLL_TURN_TIME) % SCROLL_STROKE) / SCROLL_STROKE;
     const move = u < 0.6 ? smooth(u / 0.6) : 1 - smooth((u - 0.6) / 0.4);
     // 手の高さ（0 = ひざの前、1 = 頭の上）。下へは高いところから、上へは低いところから動かす
     const high = s.down ? 1 - move : move;
     const h = high * k + (1 - k) * 0.5;
-    // 両腕：低いときは前に下ろしてつかみ、高いときは頭の上へまっすぐ伸ばす
-    const up = 2.55 * h; // 腕を下ろした形から振り上げる角度
-    addRotation(this.pose, "rightUpperArm", -0.7 * (1 - h) * k, 0, -up * k);
-    addRotation(this.pose, "leftUpperArm", -0.7 * (1 - h) * k, 0, up * k);
-    // ひじは、低いときに少し曲げて手を前に出す
-    addRotation(this.pose, "rightLowerArm", 0, 0.5 * (1 - h) * k, 0);
-    addRotation(this.pose, "leftLowerArm", 0, -0.5 * (1 - h) * k, 0);
-    // 手が低いほど、ひざを曲げてしゃがむ。高いときは背伸びして、少しそる
-    this.drop += bendLegs(this.pose, this.rig, 0.75 * (1 - h) * k);
-    this.lift += 0.03 * Math.max(0, h - 0.85) * k;
-    addRotation(this.pose, "spine", -0.12 * h * k, 0, 0);
+    // 腕は、後ろを向ききってから上げる（回っているあいだに腕を広げない）
+    const arms = k * clamp((this.facingScreen - 0.4) / 0.4, 0, 1);
+    // 両腕：手の間を肩幅のまま、体の前（画面のほう）をまっすぐ上下に動かす。
+    // 腕を真下に下ろしてから、x で前へ振り上げる（低いときは腰の前、高いときは頭の上）
+    const swing = -(0.75 + 2.35 * h);
+    const down = Math.PI / 2 - ARM_DOWN;
+    addRotation(this.pose, "rightUpperArm", swing * arms, 0, down * arms);
+    addRotation(this.pose, "leftUpperArm", swing * arms, 0, -down * arms);
+    // 手の高さに合わせて、ひざを曲げてしゃがむ（毎回同じ深さ）。高いときは背伸びして、少しそる
+    this.drop += bendLegs(this.pose, this.rig, 0.85 * (1 - h) * arms);
+    this.lift += 0.03 * Math.max(0, h - 0.85) * arms;
+    addRotation(this.pose, "spine", -0.12 * h * arms, 0, 0);
     // 手もと（シャッター）を見る：高いときは見上げる
-    addRotation(this.pose, "head", (0.15 - 0.45 * h) * k, 0, 0);
+    addRotation(this.pose, "head", (0.15 - 0.45 * h) * arms, 0, 0);
     return k;
   }
 

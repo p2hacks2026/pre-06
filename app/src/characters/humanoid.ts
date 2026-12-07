@@ -68,6 +68,10 @@ const KEY_BOUNCE = 0.1;
 const POINT_ANGLE = (Math.PI * 3) / 4;
 /** 腕を下ろした形（z の角度。右腕はプラス、左腕はマイナス） */
 const ARM_DOWN = 1.2;
+/** スマホ：出し始める度合い（0〜1。両手が体の前でそろうころ）、傾ける角度（ラジアン）、指先より上にずらす長さ（メートル） */
+const PHONE_SHOW = 0.75;
+const PHONE_TILT = 0.7;
+const PHONE_UP = 0.045;
 
 /** 人型のモデル。VRM（vrm.ts）か仮の体（placeholder.ts）から作る */
 export interface HumanoidModel {
@@ -140,6 +144,8 @@ export class HumanoidBody implements CharacterBody {
   readonly leapReach: number;
   /** 待機の動きで持つスマホ。右の前腕の先につける */
   private readonly phone: THREE.Mesh;
+  /** スマホを出している度合い（0〜1） */
+  private phoneShow = 0;
 
   constructor(private readonly model: HumanoidModel) {
     this.object.add(model.object);
@@ -181,19 +187,25 @@ export class HumanoidBody implements CharacterBody {
     return phone;
   }
 
-  /** スマホを両手の指先のあいだに置き、画面を顔のほうへ傾ける */
+  /**
+   * スマホを両手の指先のあいだに置き、画面を顔のほうへ傾ける。両手がスマホの下半分を持つように、指先より少し上に置く。
+   * 両手が体の前でそろってから、手の中に出す
+   */
   private placePhone() {
-    if (!this.phone.visible) return;
     const right = this.handTip("right");
     const left = this.handTip("left");
-    if (!right || !left) {
-      this.phone.visible = false;
-      return;
-    }
+    const size = THREE.MathUtils.smoothstep(this.phoneShow, PHONE_SHOW, 1);
+    this.phone.visible = size > 0 && !!right && !!left;
+    if (!this.phone.visible || !right || !left) return;
     this.object.updateWorldMatrix(true, false);
     const at = this.object.worldToLocal(right.add(left).multiplyScalar(0.5));
-    this.phone.position.set(0, at.y + 0.02, at.z + 0.02);
-    this.phone.rotation.set(-0.7, 0, 0);
+    this.phone.position.set(
+      at.x,
+      at.y + 0.02 + PHONE_UP * Math.cos(PHONE_TILT),
+      at.z + 0.02 - PHONE_UP * Math.sin(PHONE_TILT),
+    );
+    this.phone.rotation.set(-PHONE_TILT, 0, 0);
+    this.phone.scale.setScalar(size);
   }
 
   private measureHipHalf(): number {
@@ -328,7 +340,7 @@ export class HumanoidBody implements CharacterBody {
     const idle = poseIdle(pose, this.rig, m, ARM_DOWN);
     this.drop += idle.drop;
     this.rise += idle.rise;
-    this.phone.visible = idle.phone > 0.4;
+    this.phoneShow = idle.phone;
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
     // 後ろを向くのは、くるりと回るので、手を出すより少しゆっくり
     this.facingScreen += (screen - this.facingScreen) * Math.min(1, dt * 6);

@@ -66,25 +66,74 @@ export function applyPose(rig: Rig, pose: Pose) {
 
 /**
  * ひざを曲げる。amount は 0（立っている）〜 1（いちばん深くしゃがむ）。
- * 足が腰の真下に残るように、もも・すねの角度を決める。腰が下がる量（メートル）を返す
+ * 足が腰の真下に残るように、もも・すねの角度を決める。腰が下がる量（メートル）を返す。
+ * flat にすると、足の裏を床と平行のままにする（つま先が床に沈まない）。
+ * そのときは、足首が前後にずれないよう、すねのもとの傾き（shinBack）も入れて計算する
  */
-export function bendLegs(pose: Pose, rig: Rig, amount: number): number {
+export function bendLegs(pose: Pose, rig: Rig, amount: number, flat = false): number {
   if (amount <= 0) return 0;
   const a = amount * 1.15; // ももを前に上げる角度
-  const b = Math.asin(Math.min(1, (rig.thigh * Math.sin(a)) / rig.shin)); // すねを後ろに傾ける角度
+  const back = flat ? (rig.shinBack ?? 0) : 0;
+  // すねを後ろに傾ける角度
+  const b = Math.asin(Math.min(1, Math.sin(back) + (rig.thigh * Math.sin(a)) / rig.shin)) - back;
   for (const side of ["left", "right"] as const) {
     addRotation(pose, `${side}UpperLeg`, -a, 0, 0);
     addRotation(pose, `${side}LowerLeg`, a + b, 0, 0);
+    if (flat) addRotation(pose, `${side}Foot`, -b, 0, 0);
   }
   // 前にかがんでバランスをとり、顔は前に向けたまま
   addRotation(pose, "spine", amount * 0.45, 0, 0);
   addRotation(pose, "head", -amount * 0.3, 0, 0);
-  return rig.thigh * (1 - Math.cos(a)) + rig.shin * (1 - Math.cos(b));
+  return rig.thigh * (1 - Math.cos(a)) + rig.shin * (Math.cos(back) - Math.cos(back + b));
 }
 
-/** 足首からつま先の先までの長さと、靴の底の長さ（つま先からかかとまで）の目安（脚の長さとの比） */
+/** 靴の形の目安（脚の長さとの比）：足首からつま先の先までの長さ、靴の底の長さ（つま先からかかとまで）、足首の高さ */
 const TOE_PER_LEG = 0.28;
 const SOLE_PER_LEG = 0.41;
+const ANKLE_PER_LEG = 0.21;
+
+/**
+ * 片方の足首を、立っているときの場所から前へ forward・上へ up メートル動かし、足の裏を pitch ラジアン傾ける
+ * （プラスでつま先が下がる。0 なら床と平行）。もも・すねの角度は、足首がその場所に来るように決める
+ */
+export function moveFoot(pose: Pose, rig: Rig, side: "left" | "right", forward: number, up: number, pitch: number) {
+  const back = rig.shinBack ?? 0;
+  // 脚のつけ根から見た足首の場所（z は前、y は下がプラス）
+  const z = forward - rig.shin * Math.sin(back);
+  const y = rig.thigh + rig.shin * Math.cos(back) - up;
+  const d = Math.min(Math.hypot(z, y), rig.thigh + rig.shin);
+  const cos = (rig.thigh * rig.thigh + d * d - rig.shin * rig.shin) / (2 * rig.thigh * d);
+  // a：ももを前へ上げる角度。b：すねが、立っているときより後ろへ傾く角度
+  const a = Math.atan2(z, y) + Math.acos(Math.min(1, Math.max(-1, cos)));
+  const b = Math.atan2(rig.thigh * Math.sin(a) - z, y - rig.thigh * Math.cos(a)) - back;
+  addRotation(pose, `${side}UpperLeg`, -a, 0, 0);
+  addRotation(pose, `${side}LowerLeg`, a + b, 0, 0);
+  // すねが後ろへ傾いた分（b）を戻してから、足の裏を傾ける
+  addRotation(pose, `${side}Foot`, pitch - b, 0, 0);
+}
+
+/**
+ * かかとを床につけたまま、つま先を lift ラジアン上げる（つま先でトントンするとき）。
+ * 足は、立っているときより forward メートル前に置く。かかとが床の上で動かないよう、足首の場所を合わせる
+ */
+export function liftToe(pose: Pose, rig: Rig, side: "left" | "right", forward: number, lift: number) {
+  const leg = rig.thigh + rig.shin;
+  const heel = leg * (SOLE_PER_LEG - TOE_PER_LEG);
+  const ankle = leg * ANKLE_PER_LEG;
+  const c = Math.cos(lift);
+  const s = Math.sin(lift);
+  moveFoot(pose, rig, side, forward + heel * (c - 1) - ankle * s, heel * s + ankle * (c - 1), -lift);
+}
+
+/**
+ * 両足でつま先立ちになる：つま先の先を床につけたまま、かかとを angle ラジアン上げる。体が浮く量（メートル）を返す
+ */
+export function tiptoe(pose: Pose, rig: Rig, angle: number): number {
+  const leg = rig.thigh + rig.shin;
+  addRotation(pose, "leftFoot", angle, 0, 0);
+  addRotation(pose, "rightFoot", angle, 0, 0);
+  return leg * (TOE_PER_LEG * Math.sin(angle) - ANKLE_PER_LEG * (1 - Math.cos(angle)));
+}
 
 /**
  * 体重を片足に乗せかえる：両足を床に置いたまま、腰を横へ x メートル動かす（プラスで体の左へ）。
@@ -101,30 +150,9 @@ export function shiftWeight(pose: Pose, rig: Rig, x: number, heel: number): numb
     addRotation(pose, `${side}Foot`, 0, 0, tilt);
   }
   if (heel > 0 && x !== 0) {
-    const side = x > 0 ? "right" : "left";
-    const back = rig.shinBack ?? 0;
-    // ももを前へ a だけ上げたとき、足首が腰の真下に残るように、すねを後ろへ傾ける角度（b）と、足首が上がる高さ（up）
-    const bend = (a: number) => {
-      const b = Math.asin(Math.min(1, Math.sin(back) + (rig.thigh * Math.sin(a)) / rig.shin)) - back;
-      return { b, up: rig.thigh * (1 - Math.cos(a)) + rig.shin * (Math.cos(back) - Math.cos(back + b)) };
-    };
-    // つま先を中心に、かかとを heel だけ浮かす足の角度（toe）と、そのときに足首が上がる高さ
+    // つま先を中心に、かかとを heel だけ浮かす足の角度（toe）。足首は、その分だけ真上に上げる（ひざがゆるむ）
     const toe = Math.asin(Math.min(1, heel / (leg * SOLE_PER_LEG)));
-    const up = leg * TOE_PER_LEG * Math.sin(toe);
-    // 足首がその高さになる a を、はさみうちで探す
-    let lo = 0;
-    let hi = 1;
-    for (let n = 0; n < 16; n++) {
-      const mid = (lo + hi) / 2;
-      if (bend(mid).up < up) lo = mid;
-      else hi = mid;
-    }
-    const a = (lo + hi) / 2;
-    const { b } = bend(a);
-    addRotation(pose, `${side}UpperLeg`, -a, 0, 0);
-    addRotation(pose, `${side}LowerLeg`, a + b, 0, 0);
-    // すねが後ろへ傾いた分（b）を戻してから、つま先を下げる
-    addRotation(pose, `${side}Foot`, toe - b, 0, 0);
+    moveFoot(pose, rig, x > 0 ? "right" : "left", 0, leg * TOE_PER_LEG * Math.sin(toe), toe);
   }
   return leg * (1 - Math.cos(tilt));
 }

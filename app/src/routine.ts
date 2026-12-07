@@ -5,7 +5,10 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 /** routine.rs の When と同じ */
-type When = { kind: "daily"; time: string } | { kind: "quiet"; minutes: number };
+type When =
+  | { kind: "daily"; time: string }
+  | { kind: "quiet"; minutes: number }
+  | { kind: "every"; minutes: number };
 /** routine.rs の Routine と同じ */
 type Routine = { id: string; on: boolean; when: When; ask: string };
 
@@ -18,6 +21,18 @@ const mockDefaults: Routine[] = [
     on: true,
     when: { kind: "quiet", minutes: 60 },
     ask: "前に話したことや、使う人の好きなことを思い出して、ちょっとした話題をふる",
+  },
+  {
+    id: "before-event",
+    on: false,
+    when: { kind: "every", minutes: 10 },
+    ask: "カレンダーを見て、これから30分以内に始まる予定があれば、何がいつ始まるかを知らせる",
+  },
+  {
+    id: "new-mail",
+    on: false,
+    when: { kind: "every", minutes: 15 },
+    ask: "Gmail を見て、新しく届いたメールのうち、使う人が早く知りたそうなものがあれば、だれから何のメールかを知らせる",
   },
 ];
 
@@ -75,7 +90,11 @@ export async function setupRoutines(status: HTMLElement, brain: () => string | n
     when.className = "routine-row routine-when grow";
     const kind = document.createElement("select");
     kind.setAttribute("aria-label", "いつ話しかけるか");
-    kind.append(new Option("毎日", "daily"), new Option("話していないとき", "quiet"));
+    kind.append(
+      new Option("毎日", "daily"),
+      new Option("話していないとき", "quiet"),
+      new Option("ときどき見回る", "every"),
+    );
     kind.value = routine.when.kind;
     const detail = document.createElement("span");
     detail.className = "routine-row";
@@ -103,16 +122,22 @@ export async function setupRoutines(status: HTMLElement, brain: () => string | n
         minutes.addEventListener("change", () => {
           const value = Math.max(1, Math.min(1440, Math.round(Number(minutes.value) || 60)));
           minutes.value = String(value);
-          if (routine.when.kind === "quiet") {
+          if (routine.when.kind !== "daily") {
             routine.when.minutes = value;
             saveSoon(0);
           }
         });
-        detail.append(minutes, "分話していないとき");
+        // 見回り（#183）は、使う人がつないだコネクタで調べて、知らせることがあるときだけ「！」を出す
+        detail.append(minutes, routine.when.kind === "quiet" ? "分話していないとき" : "分ごとに見て、あれば");
       }
     }
     kind.addEventListener("change", () => {
-      routine.when = kind.value === "daily" ? { kind: "daily", time: "09:00" } : { kind: "quiet", minutes: 60 };
+      routine.when =
+        kind.value === "daily"
+          ? { kind: "daily", time: "09:00" }
+          : kind.value === "every"
+            ? { kind: "every", minutes: 10 }
+            : { kind: "quiet", minutes: 60 };
       showDetail();
       saveSoon(0);
     });
@@ -144,8 +169,11 @@ export async function setupRoutines(status: HTMLElement, brain: () => string | n
       status.textContent = "NEMU. が話題を考えています…";
       try {
         if (desktop) {
-          await invoke<string>("routine_try", { brain: brain(), routine });
-          status.textContent = "NEMU. の頭に「！」が出ました。NEMU. をクリックしてみてください";
+          const line = await invoke<string | null>("routine_try", { brain: brain(), routine });
+          status.textContent =
+            line === null
+              ? "いまは知らせることがありませんでした（あるときだけ「！」が出ます）"
+              : "NEMU. の頭に「！」が出ました。NEMU. をクリックしてみてください";
         } else {
           status.textContent = "（ブラウザのダミー）デスクトップ版では、ここで NEMU. の頭に「！」が出ます";
         }

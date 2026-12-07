@@ -6,6 +6,9 @@
 //! 聞くときは、NEMU. が「？」の状態になってひとこと言い、チャットのウィンドウを開いて OK／やめる のカードを出す。
 //! 待っているあいだに NEMU. をクリックしたり、トレイの「AI を止める」を選んだりしたら、やめる。
 //!
+//! チャットの頭脳がコネクタ（Gmail・カレンダー・GitHub など #183）の道具を使うときも、ここで聞く。
+//! 名前が「読むだけ」の動詞（get・list・search など）で始まる道具は聞かずに使わせ、それ以外は聞く。
+//!
 //! 「全部任せる（フルアクセスモード）」をオンにすると、聞かずに進む（はじめはオフ）。
 //! オンオフはアプリのデータのフォルダの `ai-settings.json` に残す。
 
@@ -32,6 +35,12 @@ const EN_WORDS: [&str; 12] = [
     "send", "buy", "purchase", "order", "delete", "remove", "post", "submit", "pay", "checkout", "publish", "tweet",
 ];
 
+/// 道具の名前がこの動詞で始まっていたら、読むだけの道具とみなす（コネクタの道具 #183）
+const READ_VERBS: [&str; 14] = [
+    "get", "list", "search", "read", "find", "fetch", "query", "view", "show", "lookup", "describe", "count",
+    "retrieve", "browse",
+];
+
 /// 待っている確認（質問と、答えを送る先）
 static PENDING: Mutex<Option<(String, Sender<bool>)>> = Mutex::new(None);
 /// フルアクセスモード
@@ -56,14 +65,32 @@ pub fn looks_irreversible(name: &str) -> bool {
         .any(|word| EN_WORDS.contains(&word))
 }
 
+/// 道具の名前（MCP の `mcp__サーバー__道具`）から見て、読むだけの道具か。
+/// 最初の単語だけを見る（`list_events`・`searchThreads` は読むだけ、`mark_read`・`send_message` は違う）
+pub fn looks_read_only(tool: &str) -> bool {
+    let name = tool.rsplit("__").next().unwrap_or(tool);
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else { return false };
+    let mut verb = first.to_ascii_lowercase().to_string();
+    verb.extend(chars.take_while(|c| c.is_ascii_lowercase()));
+    READ_VERBS.contains(&verb.as_str())
+}
+
+/// フルアクセスモードか（聞かずに進むか）
+pub fn full_access(app: &AppHandle) -> bool {
+    load(app);
+    FULL_ACCESS.load(Ordering::Relaxed)
+}
+
 /// 確認が要るか（フルアクセスモードなら要らない）
 pub fn needed(app: &AppHandle, name: &str, declared: bool) -> bool {
     load(app);
     !FULL_ACCESS.load(Ordering::Relaxed) && (declared || looks_irreversible(name))
 }
 
-/// 使う人に聞いて、答えを待つ。OK なら true。`stopped` が true を返したら（AI を止めたら）false
-pub fn ask(app: &AppHandle, question: &str, stopped: impl Fn() -> bool) -> bool {
+/// 使う人に聞いて、答えを待つ。OK なら true。`stopped` が true を返したら（AI を止めたら）false。
+/// 答えが出たら、NEMU. の状態を `after` にもどす
+pub fn ask(app: &AppHandle, question: &str, after: AgentState, stopped: impl Fn() -> bool) -> bool {
     let (tx, rx) = channel();
     if let Ok(mut pending) = PENDING.lock() {
         *pending = Some((question.to_string(), tx));
@@ -94,7 +121,7 @@ pub fn ask(app: &AppHandle, question: &str, stopped: impl Fn() -> bool) -> bool 
         *pending = None;
     }
     let _ = app.emit_to("settings", "ai-confirm", ());
-    show_state(app, AgentState::Working, None);
+    show_state(app, after, None);
     ok
 }
 
@@ -154,7 +181,7 @@ pub fn set_full_access(app: AppHandle, on: bool) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::looks_irreversible;
+    use super::{looks_irreversible, looks_read_only};
 
     #[test]
     fn finds_irreversible_names() {
@@ -163,6 +190,29 @@ mod tests {
         }
         for name in ["Google 検索", "次へ", "天気予報", "Postal code", "Ordered list", "検索"] {
             assert!(!looks_irreversible(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn finds_read_only_tools() {
+        for name in [
+            "mcp__claude_ai_Google_Calendar__list_events",
+            "mcp__claude_ai_Gmail__search_threads",
+            "mcp__github__get_pull_request",
+            "mcp__x__searchThreads",
+            "ReadFile",
+        ] {
+            assert!(looks_read_only(name), "{name}");
+        }
+        for name in [
+            "mcp__claude_ai_Gmail__send_message",
+            "mcp__claude_ai_Gmail__create_draft",
+            "mcp__claude_ai_Gmail__mark_read",
+            "mcp__github__merge_pull_request",
+            "mcp__x__listen",
+            "mcp__x__",
+        ] {
+            assert!(!looks_read_only(name), "{name}");
         }
     }
 }

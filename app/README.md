@@ -58,6 +58,13 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 送信・購入・削除・投稿のような取り消せない操作の前は、NEMU. が「？」になって「押していい？」と聞き、チャットのウィンドウに OK／やめる のカードが出る。OK が出るまで押さない（3 分たつか、NEMU. をクリックしたら、やめる）。取り消せないかは、AI の申告（道具の `irreversible`）と、押す先の名前（`confirm.rs` のことば）で見る。
 設定画面の「AI に任せる」→「全部任せる（フルアクセスモード）」をオンにすると、聞かずに進む。ブラウザ（`npm run dev`）では、🖐 で確認のカードの見た目を試せる。
 
+## サブスクにつないだコネクタを使う（#183）
+
+チャットの頭脳（Claude Code）は、使う人がサブスクにつないだコネクタ（claude.ai で足した Gmail・Google カレンダー・GitHub など）と、`claude mcp add` で足した MCP サーバーをそのまま使う（`--strict-mcp-config` を付けずに起動する）。
+道具を使う前に Claude Code が NEMU. に許可を聞いてくる（`--permission-prompt-tool stdio` の `can_use_tool`）。名前が get・list・search などで始まる読むだけの道具は許し、それ以外は #164 の確認カードで聞く。ルーティンの中では読むだけの道具しか許さない（`chat.rs` の `tool_allowed`、`confirm.rs` の `looks_read_only`）。
+ルーティンの「ときどき見回る」は、決めた分ごとにコネクタで調べ、知らせることがあるときだけ「！」を出す（頭脳が `NONE` と答えたら出さない。前に知らせたことは頭脳に渡して繰り返させない）。はじめは「予定の前」（10 分ごと）と「新着メール」（15 分ごと）があり、どちらもオフ。
+Codex（app-server）がコネクタを使えるかは、まだ確かめていない。
+
 ## 動きを1つずつ見る（#26）
 
 チャットの画面の右上の設定マーク（⚙）を押すと設定画面になる。「NEMU. の動き」「マウスとあそぶ」のボタンからデスクトップ上の NEMU. を動かせる。左上の「‹」でチャットに戻る。
@@ -174,7 +181,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/messages.rs` | メッセージの形（`src/messages.ts` と同じ） |
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
 | `src-tauri/src/ai.rs` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す |
-| `src-tauri/src/confirm.rs` | 取り消せない操作の前の確認（#164）と、フルアクセスモード |
+| `src-tauri/src/confirm.rs` | 取り消せない操作の前の確認（#164）と、フルアクセスモード。コネクタの道具が読むだけかの見分け（#183） |
 | `src-tauri/src/hand.rs` | NEMU.の手のパーツの MCP サーバー（AI が呼ぶ道具：画面を読む・押す・文字を入れる・スクロール。操作のあとの画面と、NEMU. が言うセリフもいっしょに） |
 | `src-tauri/src/screen.rs` | NEMU.の手のパーツの Windows 部分。専用の Chrome の画面を UI Automation で読み、マウスとキーボードで操作する |
 | `src-tauri/src/perform.rs` | 操作を体で演じる（真下まで歩く → 手を伸ばして押す、打つ、スクロール）。AI とデモが使う |

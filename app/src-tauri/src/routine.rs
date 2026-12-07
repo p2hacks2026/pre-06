@@ -3,7 +3,11 @@
 //! 時刻になると、チャットの頭脳（`chat.rs` の起動しっぱなしの CLI）に「NEMU. から話しかけるひとこと」を作らせ、
 //! できたら NEMU. の頭に「！」を出す。「！」をクリックすると、ひとことを吹き出しに出し、チャットの記録にも足す。
 //! 頭脳はチャットと同じ会話を使うので、使う人がチャットで返事をすると、そのまま話の続きになる。
-//! 頭脳に渡す道具はチャットと同じ（記憶の `remember`・`recall` だけ）。ルーティンでは覚えずに思い出すだけにさせる。
+//! 頭脳に渡す道具はチャットと同じ（記憶の `remember`・`recall` と、使う人がつないだコネクタ #183）。
+//! ルーティンでは覚えずに思い出すだけにさせ、コネクタも読むだけの道具しか使わせない（`chat.rs` の `tool_allowed`）。
+//!
+//! 「◯分ごとに見る」ルーティン（#183）は、コネクタで予定やメールを見て、知らせることがあるときだけ「！」を出す。
+//! なければ頭脳に `NONE` とだけ答えさせ、何も出さない。同じことを2回知らせないよう、前に知らせたことを頭脳に渡す。
 //!
 //! ルーティンの一覧は、アプリのデータのフォルダの `routines.json` に残す（設定画面で足す・消す・オンオフする）。
 //! 形を変えるときは、設定画面（`app/src/routine.ts`）とブラウザ用のダミーも合わせる。
@@ -23,6 +27,10 @@ use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion
 
 /// 時刻になったかを見る間隔
 const CHECK_EVERY: Duration = Duration::from_secs(15);
+/// 「◯分ごとに見る」ルーティンで、知らせることがないときの頭脳の答え
+const NOTHING: &str = "NONE";
+/// 「◯分ごとに見る」ルーティンで、前に知らせたことをいくつまで頭脳に渡すか
+const TOLD_KEEP: usize = 10;
 /// 毎日の時刻を過ぎてから、これより遅れたら出さない（朝 9 時の分を、昼に起動したときに出さない）
 const DAILY_LATE: Duration = Duration::from_secs(30 * 60);
 
@@ -46,6 +54,8 @@ pub enum When {
     Daily { time: String },
     /// 使う人と最後に話してから `minutes` 分たったとき。そのあとも、`minutes` 分ごとに話しかける
     Quiet { minutes: u32 },
+    /// `minutes` 分ごとに見て、知らせることがあるときだけ話しかける（予定の前・新着メールなど #183）
+    Every { minutes: u32 },
 }
 
 impl When {
@@ -54,6 +64,7 @@ impl When {
         match self {
             When::Daily { time } => format!("毎日 {time} になった"),
             When::Quiet { minutes } => format!("使う人と {minutes} 分くらい話していない"),
+            When::Every { minutes } => format!("{minutes} 分ごとの見回り"),
         }
     }
 }
@@ -73,6 +84,19 @@ fn defaults() -> Vec<Routine> {
             when: When::Quiet { minutes: 60 },
             ask: "前に話したことや、使う人の好きなことを思い出して、ちょっとした話題をふる".into(),
         },
+        // コネクタ（#183）を使う見回り。使う量が増えるので、はじめはオフ
+        Routine {
+            id: "before-event".into(),
+            on: false,
+            when: When::Every { minutes: 10 },
+            ask: "カレンダーを見て、これから30分以内に始まる予定があれば、何がいつ始まるかを知らせる".into(),
+        },
+        Routine {
+            id: "new-mail".into(),
+            on: false,
+            when: When::Every { minutes: 15 },
+            ask: "Gmail を見て、新しく届いたメールのうち、使う人が早く知りたそうなものがあれば、だれから何のメールかを知らせる".into(),
+        },
     ]
 }
 
@@ -84,6 +108,10 @@ struct State {
     last_talk: Instant,
     /// 「！」を出して、クリックを待っているひとこと
     pending: Option<String>,
+    /// 「◯分ごとに見る」ルーティンを最後に見たとき（id ごと）
+    checked: HashMap<String, Instant>,
+    /// 「◯分ごとに見る」ルーティンが前に知らせたこと（id ごと、新しいものが後ろ）
+    told: HashMap<String, Vec<String>>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -105,6 +133,8 @@ pub fn start(app: AppHandle) {
             fired: HashMap::new(),
             last_talk: Instant::now(),
             pending: None,
+            checked: HashMap::new(),
+            told: HashMap::new(),
         });
     }
     std::thread::spawn(move || loop {
@@ -168,30 +198,47 @@ fn due() -> Option<Routine> {
                     return Some(routine.clone());
                 }
             }
+            When::Every { minutes } => {
+                let wait = Duration::from_secs(u64::from((*minutes).max(1)) * 60);
+                // 起動して最初の1回は、すぐ見る
+                if state.checked.get(&routine.id).is_none_or(|at| at.elapsed() >= wait) {
+                    state.checked.insert(routine.id.clone(), Instant::now());
+                    return Some(routine.clone());
+                }
+            }
         }
     }
     None
 }
 
-/// ルーティンを1つ出す：頭脳にひとことを作らせ、できたら「！」を出す。できたひとことを返す
-fn run(app: &AppHandle, routine: &Routine, brain: Option<Brain>) -> Result<String, String> {
+/// ルーティンを1つ出す：頭脳にひとことを作らせ、できたら「！」を出す。できたひとことを返す。
+/// 「◯分ごとに見る」ルーティンで知らせることがなければ、何も出さずに None を返す
+fn run(app: &AppHandle, routine: &Routine, brain: Option<Brain>) -> Result<Option<String>, String> {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return Err("いま、ほかのルーティンを考えているところだよ".into());
     }
     let result = (|| {
         let brain = brain.or_else(|| LAST_BRAIN.lock().ok().and_then(|b| *b));
-        show_state(app, AgentState::Thinking, Some("話しかけることを考えているよ"));
-        let line = chat::ask_quietly(app, brain, &prompt(routine));
+        let checking = matches!(routine.when, When::Every { .. });
+        let doing = if checking { "見回っているよ" } else { "話しかけることを考えているよ" };
+        show_state(app, AgentState::Thinking, Some(doing));
+        let line = chat::ask_quietly(app, brain, &prompt(routine, &told(&routine.id)));
         show_state(app, AgentState::Idle, None);
         let line = line?;
+        if checking && is_nothing(&line) {
+            return Ok(None);
+        }
         if line.trim().is_empty() {
             return Err("頭脳が何も言わなかった".into());
         }
+        if checking {
+            remember_told(&routine.id, &line);
+        }
         if crate::tray::is_quitting() {
-            return Ok(line);
+            return Ok(Some(line));
         }
         set_pending(app, &line);
-        Ok(line)
+        Ok(Some(line))
     })();
     RUNNING.store(false, Ordering::SeqCst);
     result
@@ -207,25 +254,65 @@ pub fn set_pending(app: &AppHandle, line: &str) {
     send_to_body(app, BodyCommand::Notice { on: true });
 }
 
-/// 頭脳に渡す頼み。使う人のことばではないことと、いまの時刻を伝える
-fn prompt(routine: &Routine) -> String {
+/// 頭脳の答えが「知らせることはない」か
+fn is_nothing(line: &str) -> bool {
+    let line = line.trim().trim_matches(|c: char| c == '`' || c == '。' || c == '.');
+    line.is_empty() || line.eq_ignore_ascii_case(NOTHING)
+}
+
+/// 「◯分ごとに見る」ルーティンが前に知らせたこと
+fn told(id: &str) -> Vec<String> {
+    STATE
+        .lock()
+        .ok()
+        .and_then(|state| state.as_ref().and_then(|s| s.told.get(id).cloned()))
+        .unwrap_or_default()
+}
+
+fn remember_told(id: &str, line: &str) {
+    if let Ok(mut state) = STATE.lock() {
+        if let Some(state) = state.as_mut() {
+            let told = state.told.entry(id.to_string()).or_default();
+            told.push(line.trim().to_string());
+            let extra = told.len().saturating_sub(TOLD_KEEP);
+            told.drain(..extra);
+        }
+    }
+}
+
+/// 頭脳に渡す頼み。使う人のことばではないことと、いまの時刻を伝える。
+/// 「◯分ごとに見る」ルーティンでは、コネクタで調べさせ、知らせることがなければ NONE と答えさせる
+fn prompt(routine: &Routine, told: &[String]) -> String {
     const WEEK: [&str; 7] = ["月", "火", "水", "木", "金", "土", "日"];
     let now = Local::now();
     let weekday = WEEK[now.weekday().num_days_from_monday() as usize];
-    format!(
+    let mut text = format!(
         "（これは使う人のことばではなく、NEMU. のアプリからの知らせ。使う人はいま話しかけていない）\n\
          NEMU. のほうから使う人に話しかける、最初のひとことを作って。\n\
          - いまは {}月{}日（{weekday}）{}:{:02}。きっかけ：{}。\n\
          - してほしいこと：{}\n\
-         - 使う人のことを思い出したほうがよければ recall で思い出す。remember はしない。\n\
-         - ひとことの本文だけを、ふだんの返事と同じ口調と長さで出す。",
+         - 使う人のことを思い出したほうがよければ recall で思い出す。remember はしない。\n",
         now.month(),
         now.day(),
         now.hour(),
         now.minute(),
         routine.when.describe(),
         routine.ask.trim(),
-    )
+    );
+    if matches!(routine.when, When::Every { .. }) {
+        text.push_str(&format!(
+            "- 使う人がつないだコネクタの道具で調べる。調べる・読むだけにして、送る・作る・消すはしない。\n\
+             - 知らせることがないとき、調べる道具がないとき、前に知らせたことと同じ件のときは、{NOTHING} とだけ出す。\n"
+        ));
+        if !told.is_empty() {
+            text.push_str("- 前に知らせたこと：\n");
+            for line in told {
+                text.push_str(&format!("  - {}\n", line.replace('\n', " ")));
+            }
+        }
+    }
+    text.push_str("- ひとことの本文だけを、ふだんの返事と同じ口調と長さで出す。");
+    text
 }
 
 /// NEMU. がクリックされたとき：「！」を出していれば、ひとことを話して true を返す
@@ -291,9 +378,9 @@ pub fn routine_save(app: AppHandle, routines: Vec<Routine>) -> Result<(), String
     Ok(())
 }
 
-/// ルーティンを、時刻を待たずに出してみる（設定画面の「試す」）。できたひとことを返す
+/// ルーティンを、時刻を待たずに出してみる（設定画面の「試す」）。できたひとことを返す（知らせることがなければ None）
 #[tauri::command]
-pub async fn routine_try(app: AppHandle, brain: Option<Brain>, routine: Routine) -> Result<String, String> {
+pub async fn routine_try(app: AppHandle, brain: Option<Brain>, routine: Routine) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || try_now(&app, brain, &routine))
         .await
         .map_err(|e| e.to_string())?
@@ -306,20 +393,23 @@ pub fn try_first(app: &AppHandle) {
     };
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Err(e) = try_now(&app, None, &routine) {
-            send_to_body(
-                &app,
-                BodyCommand::Say {
-                    id: None,
-                    text: chat::bubble_text(&e),
-                    emotion: Some(Emotion::Sad),
-                },
-            );
-        }
+        let (text, emotion) = match try_now(&app, None, &routine) {
+            Ok(Some(_)) => return,
+            Ok(None) => ("いまは知らせることがなかったよ".to_string(), Emotion::Neutral),
+            Err(e) => (e, Emotion::Sad),
+        };
+        send_to_body(
+            &app,
+            BodyCommand::Say {
+                id: None,
+                text: chat::bubble_text(&text),
+                emotion: Some(emotion),
+            },
+        );
     });
 }
 
-fn try_now(app: &AppHandle, brain: Option<Brain>, routine: &Routine) -> Result<String, String> {
+fn try_now(app: &AppHandle, brain: Option<Brain>, routine: &Routine) -> Result<Option<String>, String> {
     // まだ読んでいない「！」があれば、新しいものに置きかえる
     if let Ok(mut state) = STATE.lock() {
         if let Some(state) = state.as_mut() {

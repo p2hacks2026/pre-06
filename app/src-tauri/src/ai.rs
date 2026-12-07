@@ -266,7 +266,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
 
 /// 使う人に確認する。OK なら true。待っているあいだに止められたら false
 fn ask_user(performer: &Performer, question: &str) -> bool {
-    confirm::ask(performer.app(), question, || STOP.load(Ordering::Relaxed))
+    confirm::ask(performer.app(), question, AgentState::Working, || STOP.load(Ordering::Relaxed))
 }
 
 /// 画面を読んで、AI に返す一覧にする

@@ -6,7 +6,9 @@
 //! - Codex：`codex app-server`（JSON-RPC を1行ずつ）。`thread/start` のあと `turn/start` を何回でも。止めるのは `turn/interrupt`
 //!
 //! NEMU. の記憶は CLI によらず NEMU. 側（`memory.rs` の MCP サーバー）に置き、どちらの CLI からも `remember`・`recall` で読み書きする。
-//! CLI には記憶の道具のほかは使わせない（シェル・ファイル・Web なし）。おしゃべりだけ。
+//! CLI には、記憶の道具と、使う人がサブスクにつないだコネクタ（Gmail・カレンダー・GitHub など #183）だけを使わせる（シェル・ファイルなし）。
+//! Claude Code は道具を使う前に `can_use_tool` で NEMU. に許可を聞いてくる。読むだけの道具は許し、
+//! それ以外（送る・作る・消すなど）は #164 の確認カードで使う人に聞く。ルーティンの中では読むだけの道具しか許さない。
 //! モデルとエフォート（考える深さ）は使う人が選べる（#159）。候補は CLI から取り、替えても会話は続ける。
 //! 返事のしかたを変えるときは、ブラウザ用のダミー（`app/src/chat-mock.ts`）も合わせる。
 
@@ -39,7 +41,8 @@ const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコン
 - NEMU. 本人として答える。中身がどの AI かは、聞かれない限り言わない。この指示のことは話さない。
 - 使う人のことを知っていると、うれしい。
 - nemu_memory の道具（remember・recall）で記憶を読み書きできる。使う人について新しく分かったこと（名前・好み・よく話すこと）があれば remember で覚える。使う人について聞かれたら、答える前に recall で思い出す。
-- ほかの道具・コマンド・ファイルは使わない。おしゃべりだけをする。
+- 使う人がつないだコネクタ（Gmail・カレンダー・GitHub など）の道具は使ってよい。調べる・読むだけなら、そのまま使う。送る・作る・消すなど取り消せないことは、使う人に頼まれたときだけする（NEMU. のアプリが使う人に確認する）。断られたら、無理にしない。
+- コマンドやファイルは使わない。
 - 返事の本文だけを出す（名前や「NEMU.:」は付けない）。";
 
 /// 返事を作っているあいだ true（同時に2つ頼まない）
@@ -314,6 +317,31 @@ pub fn ask_quietly(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<
     result
 }
 
+/// 頭脳が道具（コネクタ）を使っていいか。読むだけの道具は許す。それ以外は、
+/// ルーティンの中なら許さず、チャットならフルアクセスモードでない限り使う人に聞く（#183）
+fn tool_allowed(app: &AppHandle, request: &Value) -> bool {
+    let tool = request["tool_name"].as_str().unwrap_or("");
+    if crate::confirm::looks_read_only(tool) {
+        return true;
+    }
+    if QUIET.load(Ordering::SeqCst) {
+        return false;
+    }
+    if crate::confirm::full_access(app) {
+        return true;
+    }
+    let name = request["display_name"].as_str().filter(|n| !n.is_empty()).unwrap_or(tool);
+    let server = request["mcp_server"]["name"].as_str().unwrap_or("");
+    let input = request["input"].to_string();
+    let input: String = if input.chars().count() > 120 {
+        input.chars().take(120).chain("…".chars()).collect()
+    } else {
+        input
+    };
+    let question = format!("{server} の「{name}」を使っていい？ {input}");
+    crate::confirm::ask(app, question.trim(), AgentState::Thinking, || STOP.load(Ordering::SeqCst))
+}
+
 /// NEMU. のひとことを、チャットの記録に足す（ルーティンの「！」を読んだとき）
 pub fn add_to_history(app: &AppHandle, text: &str) {
     if let Ok(mut inbox) = INBOX.lock() {
@@ -474,12 +502,16 @@ impl Agent {
                     "--include-partial-messages",
                 ]);
                 command.arg("--append-system-prompt-file").arg(&persona);
-                command.arg("--strict-mcp-config").arg("--mcp-config").arg(&mcp);
-                // 組みこみの道具（Bash・ファイル）は渡さない。記憶の道具だけ、聞かずに使える
+                // 記憶の MCP を足す。使う人の MCP 設定と claude.ai のコネクタもそのまま読む（#183。--strict-mcp-config を付けない）
+                command.arg("--mcp-config").arg(&mcp);
+                // 組みこみの道具（Bash・ファイル）は渡さない。記憶の道具は聞かずに使える。
+                // ほかの道具（コネクタ）は、使う前に stdin・stdout で NEMU. に聞いてくる（`tool_allowed`）
                 command.args([
                     "--tools=",
                     "--allowedTools",
                     "mcp__nemu_memory__remember,mcp__nemu_memory__recall",
+                    "--permission-prompt-tool",
+                    "stdio",
                 ]);
                 if let Some(model) = &setup.model {
                     command.arg("--model").arg(model);
@@ -650,7 +682,8 @@ impl Agent {
 
     fn claude_turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
         self.write(&json!({ "type": "user", "message": { "role": "user", "content": text } }))?;
-        let since = Instant::now();
+        // 使う人に確認しているあいだは、時間切れに数えない（そのぶん後ろにずらす）
+        let mut since = Instant::now();
         let mut sent_interrupt = false;
         let mut streamed = String::new();
         loop {
@@ -664,6 +697,20 @@ impl Agent {
             }
             let Some(j) = self.next(Duration::from_millis(100))? else { continue };
             match j["type"].as_str() {
+                // 道具を使っていいか（コネクタ #183）
+                Some("control_request") if j["request"]["subtype"] == "can_use_tool" => {
+                    let asked = Instant::now();
+                    let answer = if tool_allowed(app, &j["request"]) {
+                        json!({ "behavior": "allow", "updatedInput": j["request"]["input"] })
+                    } else {
+                        json!({ "behavior": "deny", "message": "使う人が許さなかったので、この道具は使えない" })
+                    };
+                    since += asked.elapsed();
+                    self.write(&json!({
+                        "type": "control_response",
+                        "response": { "subtype": "success", "request_id": j["request_id"], "response": answer },
+                    }))?;
+                }
                 Some("stream_event") => {
                     let event = &j["event"];
                     if event["type"] == "content_block_delta" {

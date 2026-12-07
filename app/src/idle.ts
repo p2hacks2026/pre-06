@@ -1,0 +1,169 @@
+import type { IdleAct, IdleMotion } from "./character";
+
+// 待機の動き（何も指示がないあいだ）の時間割。何をするか・いつするかだけを決め、見せ方はキャラの体に任せる。
+// 待つ時間が長くなるほど、大きな動きにしていく：小さなゆれ・きょろきょろ → あくび・のび → スマホ → 居眠り。
+// ほかの動きが来たら、すぐやめる（重ねない。#146）。
+
+/** 動きの長さ（秒）。doze（居眠り）は起こされるまで続く */
+const TIMES: Record<IdleAct, number> = {
+  look: 4.2,
+  shift: 3.4,
+  yawn: 3.6,
+  stretch: 3.8,
+  neck: 3.2,
+  toeTap: 3.2,
+  scratch: 2.6,
+  phone: 11,
+  doze: Infinity,
+  startle: 0.9,
+};
+/**
+ * 段階が上がる待ち時間（秒）。1：あくび・のびなど、2：スマホ、3：居眠り。
+ * 眠い時間帯（sleepy が 1）は、SLEEPY_SHORTEN の割合だけ早く上がる
+ */
+const STAGES = [20, 90, 180];
+const SLEEPY_SHORTEN = 0.4;
+/** ほかの動きが来たとき、待機の動きを消すまでの時間（秒） */
+const FADE_OUT = 0.25;
+/** 動きと動きのあいだに、ただ立っている時間（秒。この範囲でばらつかせる） */
+const GAP_MIN = 1.5;
+const GAP_MAX = 4.5;
+
+/** 段階ごとに選ぶ動きと、選ばれやすさ。眠いほど、あくびが増える */
+function choices(stage: number, sleepy: number): [IdleAct, number][] {
+  const list: [IdleAct, number][] = [
+    ["look", 3],
+    ["shift", 2],
+  ];
+  if (stage >= 1) {
+    list.push(["yawn", 1 + 3 * sleepy], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2 - sleepy * 0.8], ["scratch", 1]);
+  }
+  if (stage >= 2) list.push(["phone", 4]);
+  return list;
+}
+
+/**
+ * 時間帯の眠さ（0〜1）。キャラ設定：夜は 2〜3 時まで開発していて、朝は全然起きられない。昼ごろもまだ少し眠い。
+ * 15〜17 時ごろから開発を始めるので、夕方から夜はしゃきっとしている
+ */
+export function sleepiness(date: Date): number {
+  const h = date.getHours() + date.getMinutes() / 60;
+  if (h >= 4 && h < 11) return 1;
+  if (h >= 11 && h < 15) return 0.6;
+  if (h >= 2 && h < 4) return 0.7;
+  return 0.15;
+}
+
+export class IdleClock {
+  /** 何も指示がないまま待っている時間（秒） */
+  idleFor = 0;
+  private current: IdleMotion | null = null;
+  /** ほかの動きが来て、消している途中 */
+  private fading = false;
+  private gap = GAP_MIN;
+  private last: IdleAct | null = null;
+
+  constructor(private readonly now: () => Date = () => new Date()) {}
+
+  /** いまの待機の動き */
+  get motion(): IdleMotion | null {
+    return this.current;
+  }
+
+  /**
+   * 指示が来た・触られた。待ち時間を 0 に戻し、待機の動きをやめる。
+   * poke（カーソルが近づいた・クリックされた）で、スマホ中・居眠り中なら、はっと気づく
+   */
+  wake(poke = false) {
+    this.idleFor = 0;
+    const c = this.current;
+    if (!c || this.fading || c.act === "startle") return;
+    if (poke && (c.act === "phone" || c.act === "doze")) {
+      this.current = { ...this.start("startle"), prev: { ...c } };
+    } else {
+      this.fading = true;
+    }
+  }
+
+  /**
+   * 確かめるため（タスクトレイの「待機を見る」）：act を今すぐ始める。act を省くと、待ち時間を次の段階まで飛ばす
+   */
+  play(act?: IdleAct) {
+    const short = 1 - SLEEPY_SHORTEN * this.sleepy;
+    if (act) {
+      this.current = this.start(act);
+      this.fading = false;
+      // あとで選ぶ動きが、見せた動きと同じ段階になるように
+      const stage = act === "doze" ? 3 : act === "phone" ? 2 : ["look", "shift"].includes(act) ? 0 : 1;
+      this.idleFor = Math.max(this.idleFor, stage > 0 ? STAGES[stage - 1] * short : 0);
+      return;
+    }
+    const next = STAGES.find((s) => s * short > this.idleFor + 0.5);
+    this.idleFor = next !== undefined ? next * short : this.idleFor;
+    if (this.current && this.current.act !== "doze") this.fading = true;
+    this.gap = 0;
+  }
+
+  /** 1 コマ進める。busy はほかの動きをしているか。acts はいまの体が見せられる動き */
+  update(dt: number, busy: boolean, acts: readonly IdleAct[]): IdleMotion | null {
+    if (busy) {
+      this.idleFor = 0;
+      if (this.current) this.fading = true;
+    } else {
+      this.idleFor += dt;
+    }
+    const c = this.current;
+    if (c && this.fading) {
+      c.w -= dt / FADE_OUT;
+      if (c.w <= 0) this.end();
+      return this.current;
+    }
+    if (busy) return null;
+    if (c) {
+      c.t += dt;
+      c.sleepy = this.sleepy;
+      if (c.t >= c.time) this.end();
+      return this.current;
+    }
+    this.gap -= dt;
+    if (this.gap > 0) return null;
+    const act = this.pick(acts);
+    if (act) this.current = this.start(act);
+    else this.gap = GAP_MIN;
+    return this.current;
+  }
+
+  private get sleepy(): number {
+    return sleepiness(this.now());
+  }
+
+  private get stage(): number {
+    const short = 1 - SLEEPY_SHORTEN * this.sleepy;
+    return STAGES.filter((s) => this.idleFor >= s * short).length;
+  }
+
+  private start(act: IdleAct): IdleMotion {
+    return { act, t: 0, time: TIMES[act], w: 1, side: Math.random() < 0.5 ? 1 : -1, sleepy: this.sleepy };
+  }
+
+  private end() {
+    this.last = this.current?.act ?? this.last;
+    this.current = null;
+    this.fading = false;
+    this.gap = GAP_MIN + Math.random() * (GAP_MAX - GAP_MIN);
+  }
+
+  /** 次の動きを選ぶ。居眠りの段階なら居眠り。同じ動きを続けない */
+  private pick(acts: readonly IdleAct[]): IdleAct | null {
+    const stage = this.stage;
+    if (stage >= 3 && acts.includes("doze")) return "doze";
+    const list = choices(stage, this.sleepy).filter(([a, w]) => acts.includes(a) && a !== this.last && w > 0);
+    const total = list.reduce((sum, [, w]) => sum + w, 0);
+    let r = Math.random() * total;
+    for (const [a, w] of list) {
+      r -= w;
+      if (r <= 0) return a;
+    }
+    return list.at(-1)?.[0] ?? null;
+  }
+}

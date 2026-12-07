@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import type { CharacterBody, Leap, Motion } from "./character";
+import type { CharacterBody, IdleAct, IdleMotion, Leap, Motion } from "./character";
+import { IdleClock } from "./idle";
 import type { Emotion, PressStyle } from "./messages";
 import { clamp, PX_PER_METER, Stage } from "./stage";
 
@@ -198,6 +199,11 @@ export class Actor {
   private lift = 0; // 床からの高さ（メートル）
   private emotion: Emotion = "neutral";
   private time = 0;
+  /** 待機の動き（何も指示がないあいだ）の時間割 */
+  private readonly idleClock = new IdleClock();
+  private idle: IdleMotion | null = null;
+  /** 吹き出しでしゃべっているあいだ。待機の動きをしない */
+  talking = false;
 
   constructor(
     private readonly stage: Stage,
@@ -256,6 +262,11 @@ export class Actor {
 
   /** マウスカーソルの位置を知らせる。ウィンドウの外なら null */
   setCursor(p: { x: number; y: number } | null) {
+    // カーソルが NEMU. の近くで動いたら、待つのをやめる（スマホ中・居眠り中なら、はっと気づく）
+    const before = this.cursor;
+    if (p && before && Math.hypot(p.x - before.x, p.y - before.y) > 2 && this.isNear(p.x, p.y)) {
+      this.idleClock.wake(true);
+    }
     this.cursor = p;
   }
 
@@ -439,6 +450,7 @@ export class Actor {
 
   /** (x, y)（CSS ピクセル）で NEMU. をつかむ。歩いている途中なら止める */
   grab(x: number, y: number) {
+    this.idleClock.wake(true);
     const w = this.walk;
     this.walk = null;
     this.dodge = null;
@@ -487,6 +499,21 @@ export class Actor {
     this.emotion = emotion;
   }
 
+  /** 指示が来た。待機の動きをすぐやめ、待ち時間を 0 に戻す */
+  wake() {
+    this.idleClock.wake();
+  }
+
+  /** 確かめるため：待機の動き act を今すぐ見せる。省くと、待ち時間を次の段階まで飛ばす */
+  playIdle(act?: IdleAct) {
+    this.idleClock.play(act);
+  }
+
+  /** いまの待機の動き（居眠りの「Zzz」を出すのに使う） */
+  get idleMotion(): IdleMotion | null {
+    return this.idle;
+  }
+
   update(dt: number) {
     this.time += dt;
     const before = this.x;
@@ -525,7 +552,20 @@ export class Actor {
       hop = Math.max(0, Math.sin((this.hopT / HOP_TIME) * Math.PI)) * HOP_HEIGHT;
       if (this.hopT > HOP_TIME) this.hopT = -1;
     }
+    // ほかの動きをしていなければ、待機の動きをする。何か始まったら、すぐやめる（重ねない。#146）
+    const idleBusy =
+      this.busy ||
+      this.talking ||
+      this.hopT >= 0 ||
+      this.dodge !== null ||
+      this.floating > 0.01 ||
+      this.chase.phase !== "idle" ||
+      Math.abs(moved) > 0.01;
+    this.idle = this.idleClock.update(dt, idleBusy, this.body.idleActs);
     const c = this.cursor;
+    const idle = this.idle;
+    // きょろきょろの途中で、ときどきカーソルをちらっと見る
+    const glance = c && idle?.act === "look" && idle.side > 0 && idle.t > idle.time * 0.4 && idle.t < idle.time * 0.62;
     const m: Motion = {
       dt,
       time: this.time,
@@ -545,12 +585,13 @@ export class Actor {
       typing,
       scroll,
       look:
-        c && (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest"))
+        c && (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest") || glance)
           ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
           : this.gaze
             ? { ...this.gaze, feetX: this.x, groundY: this.groundY, screen: true }
             : null,
       emotion: this.emotion,
+      idle,
     };
     const body = this.body;
     body.pose(m);

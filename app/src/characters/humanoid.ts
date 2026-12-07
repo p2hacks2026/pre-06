@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import type { CharacterBody, Motion } from "../character";
+import type { CharacterBody, IdleAct, Motion } from "../character";
+import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { clamp, PX_PER_METER } from "../stage";
 import { addRotation, applyPose, bendLegs, type BoneName, type Pose, type Rig, walkPose } from "./motion";
 
@@ -91,6 +92,7 @@ export class HumanoidBody implements CharacterBody {
   readonly pressOffset: number;
   readonly pointer: { x: number; y: number };
   readonly handHeight: number;
+  readonly idleActs: readonly IdleAct[] = HUMANOID_IDLE_ACTS;
   drop = 0;
   rise = 0;
   top: number;
@@ -131,6 +133,8 @@ export class HumanoidBody implements CharacterBody {
   private readonly leapTip: THREE.Vector2;
   readonly leapOffset: number;
   readonly leapReach: number;
+  /** 待機の動きで持つスマホ。右の前腕の先につける */
+  private readonly phone: THREE.Mesh;
 
   constructor(private readonly model: HumanoidModel) {
     this.object.add(model.object);
@@ -153,6 +157,37 @@ export class HumanoidBody implements CharacterBody {
     this.leapTip = this.measureLeapTip();
     this.leapOffset = this.leapTip.x;
     this.leapReach = this.leapTip.y;
+    this.phone = this.makePhone();
+  }
+
+  /** スマホを作る。両手のあいだに置く（placePhone） */
+  private makePhone(): THREE.Mesh {
+    const mat = [
+      new THREE.MeshStandardMaterial({ color: 0x2a2a35, roughness: 0.4 }),
+      new THREE.MeshStandardMaterial({ color: 0x9fd8ff, emissive: 0x4aa8ff, emissiveIntensity: 0.6 }),
+    ];
+    const geo = new THREE.BoxGeometry(0.075, 0.14, 0.012);
+    // 画面は +z 側の面（BoxGeometry の面の順で 4 番目）
+    geo.groups.forEach((g, i) => (g.materialIndex = i === 4 ? 1 : 0));
+    const phone = new THREE.Mesh(geo, mat);
+    phone.visible = false;
+    this.object.add(phone);
+    return phone;
+  }
+
+  /** スマホを両手の指先のあいだに置き、画面を顔のほうへ傾ける */
+  private placePhone() {
+    if (!this.phone.visible) return;
+    const right = this.handTip("right");
+    const left = this.handTip("left");
+    if (!right || !left) {
+      this.phone.visible = false;
+      return;
+    }
+    this.object.updateWorldMatrix(true, false);
+    const at = this.object.worldToLocal(right.add(left).multiplyScalar(0.5));
+    this.phone.position.set(0, at.y + 0.02, at.z + 0.02);
+    this.phone.rotation.set(-0.7, 0, 0);
   }
 
   private measureHipHalf(): number {
@@ -248,10 +283,15 @@ export class HumanoidBody implements CharacterBody {
     for (const name of Object.keys(pose) as BoneName[]) pose[name]!.set(0, 0, 0);
     addRotation(pose, "rightUpperArm", 0, 0, ARM_DOWN);
     addRotation(pose, "leftUpperArm", 0, 0, -ARM_DOWN);
-    // 呼吸
-    addRotation(pose, "spine", Math.sin(m.time * 2) * 0.02, 0, 0);
     this.drop = 0;
     this.rise = 0;
+    // 呼吸：止まっているあいだは、胸と肩が上下するのが見えるくらいに
+    const breath = Math.sin(m.time * 2);
+    const still = (1 - this.walkWeight) * (1 - m.held);
+    addRotation(pose, "spine", breath * 0.02, 0, 0);
+    addRotation(pose, "chest", -breath * 0.025 * still, 0, 0);
+    addRotation(pose, "rightShoulder", 0, 0, -(breath + 1) * 0.03 * still);
+    addRotation(pose, "leftShoulder", 0, 0, (breath + 1) * 0.03 * still);
 
     this.updateWalk(dt, m.stride);
     // カーソルになっているとき：浮かび、指さす腕をカーソルへ向け、足を少し曲げてぶらさげる（宙に浮いているので、腰は下げない）
@@ -271,6 +311,11 @@ export class HumanoidBody implements CharacterBody {
     const back = this.poseLeap(m);
     const screen = Math.max(this.poseScroll(m), back);
     const front = Math.max(this.poseTap(m), this.poseTyping(m));
+    // 待機の動き（ほかの動きをしていないときだけ来る）
+    const idle = poseIdle(pose, this.rig, m, ARM_DOWN);
+    this.drop += idle.drop;
+    this.rise += idle.rise;
+    this.phone.visible = idle.phone > 0.4;
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
     // 後ろを向くのは、くるりと回るので、手を出すより少しゆっくり
     this.facingScreen += (screen - this.facingScreen) * Math.min(1, dt * 6);
@@ -278,23 +323,28 @@ export class HumanoidBody implements CharacterBody {
     // 体の向き：歩くときは進む向きへ、押すときは正面へ。
     // しゃがむときは曲げたひざが、体の前で手を動かすときは手が見えるよう、少し横を向く。
     // スクロールのときは、画面を見るために後ろを向く（使う人に背中を見せる）
-    const still = 1 - this.walkWeight;
     const turn =
       this.reachK > 0
         ? 0
         : this.walkDir * WALK_TURN * this.walkWeight +
-          (CROUCH_TURN * m.crouch + HANDS_TURN * this.handsFront + SCROLL_TURN * this.facingScreen) * still;
+          (CROUCH_TURN * m.crouch + HANDS_TURN * this.handsFront + SCROLL_TURN * this.facingScreen + idle.yaw) *
+            (1 - this.walkWeight);
     const yawBefore = this.yaw;
     this.yaw += (turn - this.yaw) * Math.min(1, dt * 10);
     // 足踏みは、後ろを向く・向き直るときだけ。しゃがむ・手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ
     const about = this.facingScreen > 0.005 ? 1 : 0;
-    this.stepTurn(dt, this.yaw - yawBefore, about * still * (1 - m.floating) * (1 - m.held));
+    this.stepTurn(dt, this.yaw - yawBefore, about * (1 - this.walkWeight) * (1 - m.floating) * (1 - m.held));
     this.lookAtCursor(m);
     this.object.rotation.y = this.yaw;
     this.applyLean();
     if (this.model.idleSway) {
       this.object.rotation.y +=
-        Math.sin(m.time * 0.7) * 0.15 * (1 - this.walkWeight) * (1 - this.reachK) * (1 - this.facingScreen);
+        Math.sin(m.time * 0.7) *
+        0.15 *
+        (1 - this.walkWeight) *
+        (1 - this.reachK) *
+        (1 - this.facingScreen) *
+        (1 - idleWeight(m));
     }
     applyPose(this.rig, pose);
 
@@ -303,6 +353,7 @@ export class HumanoidBody implements CharacterBody {
   }
 
   settle(m: Motion, dx: number, dy: number) {
+    this.placePhone();
     this.model.settle?.(m, dx, dy);
   }
 
@@ -315,17 +366,27 @@ export class HumanoidBody implements CharacterBody {
    * （モデルを拡大・縮小していても合うよう、骨の中の長さではなく、置いたあとの長さで測る）
    */
   fingertip(): THREE.Vector3 | null {
-    const arm = this.rig.bones.rightLowerArm;
-    const upper = this.rig.bones.rightUpperArm;
+    return this.handTip("right");
+  }
+
+  /** 右手か左手の指先がいまある場所（3D の位置）。左の前腕は T ポーズで +x を向く */
+  private handTip(side: "right" | "left"): THREE.Vector3 | null {
+    const arm = this.rig.bones[`${side}LowerArm`];
+    const upper = this.rig.bones[`${side}UpperArm`];
     if (!arm || !upper) return null;
     arm.updateWorldMatrix(true, false);
     const elbow = arm.getWorldPosition(new THREE.Vector3());
     const shoulder = upper.getWorldPosition(new THREE.Vector3());
-    const along = arm.localToWorld(new THREE.Vector3(-1, 0, 0)).sub(elbow).normalize();
+    const along = arm
+      .localToWorld(new THREE.Vector3(side === "right" ? -1 : 1, 0, 0))
+      .sub(elbow)
+      .normalize();
     return elbow.addScaledVector(along, Math.max(0, this.armLength - elbow.distanceTo(shoulder)));
   }
 
   dispose() {
+    this.phone.geometry.dispose();
+    for (const m of this.phone.material as THREE.Material[]) m.dispose();
     this.model.dispose();
   }
 

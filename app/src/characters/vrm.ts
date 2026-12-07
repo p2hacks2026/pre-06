@@ -5,6 +5,7 @@ import type { Motion } from "../character";
 import { clamp } from "../stage";
 import { Coat } from "./coat";
 import { HumanoidBody, type HumanoidModel } from "./humanoid";
+import { idleFace } from "./idle-pose";
 import { BONES, type BoneName, type Rig } from "./motion";
 import { PLACEHOLDER_HEIGHT } from "./placeholder";
 
@@ -22,6 +23,8 @@ const BLINK_TIME = 0.16;
 const HALF_CLOSED = "sleepy";
 
 const EMOTIONS = ["happy", "angry", "sad", "relaxed", "surprised"] as const;
+/** 待機の動きで使う、NEMU. のモデルに足してある表情（ほかの VRM になければ、何もしない） */
+const IDLE_EXPRESSIONS = ["yawn", "drowsy", "squeeze", "pout", "laugh"] as const;
 
 /** VRM を読んで、人型の体にする。url か、ドラッグ＆ドロップされたファイル */
 export async function loadVrmBody(source: string | File): Promise<HumanoidBody> {
@@ -86,20 +89,26 @@ function vrmModel(loaded: VRM): HumanoidModel {
   const updateFace = (m: Motion) => {
     const em = loaded.expressionManager;
     if (!em) return;
-    for (const name of EMOTIONS) em.setValue(name, name === m.emotion ? 1 : 0);
+    // 待機の動き（あくび・居眠りなど）の顔。モデルにその表情がなければ、目を閉じる度合いだけ使う
+    const idle = idleFace(m);
+    const expression = idle.expression && em.getExpression(idle.expression) ? idle.expression : null;
+    for (const name of EMOTIONS) em.setValue(name, name === m.emotion || name === expression ? 1 : 0);
+    for (const name of IDLE_EXPRESSIONS) em.setValue(name, name === expression ? 1 : 0);
 
     const t = m.time - nextBlink; // まばたきを始めてからの時間
-    const closed = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
+    const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
     if (t > BLINK_TIME) nextBlink = m.time + 2 + Math.random() * 3;
+    const closed = Math.max(blink, expression ? 0 : idle.closed);
     if (!flatFace) {
       em.setValue("blink", closed);
+      em.setValue(HALF_CLOSED, expression === HALF_CLOSED ? 1 : 0);
       return;
     }
     // 2D の顔は、開き → 半目 → 閉じ → 半目 → 開きの絵を1枚ずつ出す。
     // 2枚の絵を同時に選ぶと別の絵が出るので、表情で目の絵を替えているあいだは、まばたきしない
-    const k = m.emotion === "neutral" ? closed : 0;
+    const k = m.emotion === "neutral" && (!expression || expression === HALF_CLOSED) ? closed : 0;
     em.setValue("blink", k > 0.6 ? 1 : 0);
-    em.setValue(HALF_CLOSED, k > 0.1 && k <= 0.6 ? 1 : 0);
+    em.setValue(HALF_CLOSED, expression === HALF_CLOSED || (k > 0.1 && k <= 0.6) ? 1 : 0);
   };
 
   return {

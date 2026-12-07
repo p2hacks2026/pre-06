@@ -52,17 +52,9 @@ export function setupMotionDemo(
     { key: "j", label: "ジャンプ", command: () => ({ type: "jump" }) },
     { key: "c", label: "しゃがむ", command: () => ({ type: "crouch" }) },
     { key: "p", label: "ポチ", command: () => ({ type: "tap" }) },
-    // 画面のまん中の、手が届かない高さを跳んで押す。高さはトレイのメニュー（tray.rs の press_high）と同じ
-    {
-      key: "u",
-      label: "背伸びジャンプ",
-      command: () => ({ type: "pressAt", x: stage.width / 2, y: stage.floorY - 400, style: "stretch" }),
-    },
-    {
-      key: "l",
-      label: "大ジャンプ",
-      command: () => ({ type: "pressAt", x: stage.width / 2, y: stage.floorY - 540, style: "leap" }),
-    },
+    // 画面のまん中の、いま立っているところから手が届かない高さを、跳んで押す（トレイのメニューと同じ見本）
+    { key: "u", label: "背伸びジャンプ", command: () => ({ type: "pressSample", style: "stretch" }) },
+    { key: "l", label: "大ジャンプ", command: () => ({ type: "pressSample", style: "leap" }) },
     {
       key: "s",
       label: "スクロール",

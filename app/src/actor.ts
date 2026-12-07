@@ -30,7 +30,10 @@ const LEAP_GIVEUP = 0.6; // 届かず、体をまっすぐに戻して腕を引�
 const LEAP_CROUCH = { stretch: 0.32, leap: 0.45 }; // ひざを曲げてかがむ（はずみをつける）
 const LEAP_PUSH = { stretch: 0.12, leap: 0.16 }; // 曲げたひざを伸ばして床をける（まだ足は床についている）
 const LEAP_LAND = { stretch: 0.6, leap: 0.75 }; // 着地して、ひざを大きめに曲げていって受けとめ、立つ
-const LEAP_MIN = { stretch: 0.15, leap: 0.5 }; // 少なくとも跳ぶ高さ。leap は「最初から大きく」
+/** 跳んで押すのは、これ以上跳ばないと届かない場所だけ。それより低い場所は、背伸びで届いてしまうので、ふつうに押す */
+const LEAP_MIN = 0.15;
+/** 見本で押す場所の高さ：手を上げた高さより、これだけ上（背伸びは届きそうで届かない高さ、大ジャンプは 1 m 近く上） */
+const SAMPLE_ABOVE = { stretch: 0.21, leap: 0.85 };
 const GRAVITY = 9.8; // 跳ぶ・落ちる速さは重力に合わせる（メートル/秒²）
 /** release が来なくても、押したまま待つのはここまで（秒） */
 const PRESS_HOLD_MAX = 5;
@@ -321,6 +324,8 @@ export class Actor {
     const p = this.press;
     this.press = null;
     p?.onDone?.(true);
+    // 跳んで押す動きは、いま立っているところから手が届かない高さのときだけ。届く高さなら、ふつうに押す
+    if (style && this.leapNeed(y) < LEAP_MIN) style = undefined;
     const start = () => {
       this.press = { x, y, style, phase: "rise", t: 0, released: false, onTouch, onDone };
     };
@@ -821,8 +826,8 @@ export class Actor {
     const p = this.press!;
     const style = p.style!;
     p.t += dt;
-    const above = (this.groundY - p.y) / PX_PER_METER;
-    const height = Math.max(LEAP_MIN[style], above - (this.body.leapReach ?? this.body.reach));
+    // いちばん高いところで、まっすぐ上へ伸ばした指先が、押す場所にちょうど届く高さだけ跳ぶ
+    const height = Math.max(LEAP_MIN, this.leapNeed(p.y));
     const rise = Math.sqrt((2 * height) / GRAVITY); // 跳び上がってから、いちばん上までの時間
     // 時間割：後ろを向く → （背伸び）→ かがむ → 床をける → 跳ぶ（上がって落ちる）→ 着地 → 向き直る
     const plan: [Leap["phase"], number][] = [
@@ -868,7 +873,7 @@ export class Actor {
           }
         }
         this.reach = 1;
-        return { style, phase, k, pop, height, above, dx: (p.x - this.x) / PX_PER_METER };
+        return { style, phase, k, pop, height };
       }
       t -= time;
     }
@@ -879,6 +884,20 @@ export class Actor {
     this.reach = 0;
     p.onDone?.(false);
     return null;
+  }
+
+  /** 腕をまっすぐ上へ伸ばしたまま、y（CSS ピクセル）に指先が届くために、いま立っているところから跳ぶ高さ（メートル。マイナスなら跳ばなくても届く） */
+  private leapNeed(y: number): number {
+    return (this.groundY - y) / PX_PER_METER - (this.body.leapReach ?? this.body.reach);
+  }
+
+  /**
+   * 見本で押す場所（CSS ピクセル）：画面のまん中の、いま立っているところから手が届かない高さ。
+   * 床からではなく足もとから測るので、高いところに立っているときは、画面の上の外になることがある
+   */
+  samplePress(style: PressStyle): { x: number; y: number } {
+    const reach = this.body.leapReach ?? this.body.reach;
+    return { x: this.stage.width / 2, y: this.groundY - (reach + SAMPLE_ABOVE[style]) * PX_PER_METER };
   }
 
   /** ポチの動きを進める。手がいちばん出たときに onTouch を呼ぶ */

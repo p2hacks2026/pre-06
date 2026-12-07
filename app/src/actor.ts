@@ -74,6 +74,20 @@ const CHASE_CREEP = 70; // ゆっくり寄る速さ（CSS ピクセル/秒）
 const FLOAT_FOLLOW = 9;
 /** つかんでからこれだけ動かしたら、クリックでなくドラッグとみなす（CSS ピクセル） */
 const DRAG_START = 6;
+/**
+ * よける：ほかのアプリで何かをドラッグしているカーソルが近づいたら、横へ歩いてよける。
+ * 体の中心からこの横の距離（CSS ピクセル）より近く、頭の DODGE_ABOVE 上から足もとまでに来たら、よけ始める
+ */
+const DODGE_NEAR = 90;
+const DODGE_ABOVE = 140;
+/** カーソルから横にこれだけ離れたところまで歩く（CSS ピクセル） */
+const DODGE_CLEAR = 200;
+/** 気づいてカーソルのほうを見てから、歩き出すまでの時間（秒） */
+const DODGE_NOTICE = 0.18;
+/** よけて歩く速さ（CSS ピクセル/秒）。ふだん（WALK_SPEED）より少し急ぎ足 */
+const DODGE_SPEED = 620;
+/** よけ終わってから、またよけるまでに最低これだけ待つ（秒）。行ったり来たりしすぎないように */
+const DODGE_REST = 0.35;
 /** デスクトップの上のキャラ。舞台の床の上に立ち、指示された動きをする。見た目はキャラの体（body）が決める */
 export class Actor {
   /** 足もとの位置（ウィンドウの左からの CSS ピクセル） */
@@ -89,7 +103,13 @@ export class Actor {
     t: number;
     time: number;
     onArrive?: (interrupted: boolean) => void;
+    /** よけるための歩き（ほかの指示の歩きではない） */
+    dodge?: boolean;
   } | null = null;
+  /** ほかのアプリで何かをドラッグしている（NEMU. の外で押したボタンを押したまま） */
+  private outsideDrag = false;
+  /** よける動き。notice はカーソルに気づいて見ている、walk は歩いてよけている、rest はよけ終わって一息 */
+  private dodge: { phase: "notice" | "walk" | "rest"; t: number; to: number } | null = null;
   private hopT = -1; // -1 ははねていない
   /** ジャンプ。t はジャンプを始めてからの時間（秒） */
   private jumping: {
@@ -227,15 +247,24 @@ export class Actor {
 
   /**
    * クリックを下のアプリに通すか。押している途中（押す場所に NEMU. の手が重なる）と、
-   * カーソルになっているあいだ（いつもカーソルのそばにいる）は、NEMU. の上でもクリックを通す
+   * カーソルになっているあいだ（いつもカーソルのそばにいる）と、ほかのアプリで何かをドラッグしているあいだ
+   * （NEMU. の上で離しても、下のアプリに落とせるように）は、NEMU. の上でもクリックを通す
    */
   get passesClicks(): boolean {
-    return this.press !== null || this.follow === "become";
+    return this.press !== null || this.follow === "become" || this.outsideDrag;
   }
 
   /** マウスカーソルの位置を知らせる。ウィンドウの外なら null */
   setCursor(p: { x: number; y: number } | null) {
     this.cursor = p;
+  }
+
+  /**
+   * ほかのアプリで何かをドラッグしているかを知らせる。ドラッグしているカーソルが近づいたら、NEMU. は横へよける。
+   * 止まっているカーソルや、ボタンを押していないカーソルではよけない（迷っている・読んでいるだけかもしれない）
+   */
+  setOutsideDrag(active: boolean) {
+    this.outsideDrag = active;
   }
 
   /**
@@ -269,6 +298,7 @@ export class Actor {
    */
   walkTo(x: number, onArrive?: (interrupted: boolean) => void) {
     this.walk?.onArrive?.(true);
+    this.dodge = null;
     this.atHome = false;
     const to = this.clampX(x);
     const time = Math.max(0.25, Math.abs(to - this.x) / WALK_SPEED);
@@ -411,6 +441,7 @@ export class Actor {
   grab(x: number, y: number) {
     const w = this.walk;
     this.walk = null;
+    this.dodge = null;
     w?.onArrive?.(true);
     this.atHome = false;
     this.drag = { offX: x - this.x, offY: y - this.groundY, moved: 0 };
@@ -473,6 +504,7 @@ export class Actor {
       this.x = Math.max(this.stage.width - 200, this.stage.width / 2);
     }
     this.updateFollow(dt);
+    this.updateDodge(dt);
     this.x = this.clampX(this.x);
 
     // ---- いま何をしているかを決めて、キャラの体に見せ方を任せる ----
@@ -513,7 +545,7 @@ export class Actor {
       typing,
       scroll,
       look:
-        c && this.follow === "chase"
+        c && (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest"))
           ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
           : this.gaze
             ? { ...this.gaze, feetX: this.x, groundY: this.groundY, screen: true }
@@ -553,11 +585,69 @@ export class Actor {
     // 下りる
     this.floatLift += (0 - this.floatLift) * Math.min(1, dt * 4);
 
-    if (this.follow === "chase" && c && !this.press && !this.typing && !this.walk) {
+    // ドラッグしているあいだは、追いかけない（よけるほうを優先する）
+    if (this.follow === "chase" && c && !this.press && !this.typing && !this.walk && !this.outsideDrag && !this.dodge) {
       this.updateChase(c.x, dt);
     } else {
       this.chase = { phase: "idle", v: 0, t: 0 };
     }
+  }
+
+  /**
+   * ドラッグしているカーソルが近づいたら、気づいて（そちらを見て）から、カーソルと反対の横へ歩いてよける。
+   * 反対側に場所がなければ、カーソルの向こう側へ回る。ほかの動きをしているあいだはよけない
+   */
+  private updateDodge(dt: number) {
+    const d = this.dodge;
+    if (d) {
+      d.t += dt;
+      if (d.phase === "notice" && d.t >= DODGE_NOTICE) {
+        d.phase = "walk";
+        d.t = 0;
+        const time = Math.max(0.3, Math.abs(d.to - this.x) / DODGE_SPEED);
+        this.walk = {
+          from: this.x,
+          to: d.to,
+          t: 0,
+          time,
+          dodge: true,
+          onArrive: (interrupted) => {
+            if (this.dodge !== d) return;
+            this.dodge = interrupted ? null : { phase: "rest", t: 0, to: d.to };
+          },
+        };
+      } else if (d.phase === "rest" && d.t >= DODGE_REST) {
+        this.dodge = null;
+      }
+      return;
+    }
+    const c = this.cursor;
+    if (!this.outsideDrag || !c || this.busy) return;
+    const near =
+      Math.abs(c.x - this.x) < DODGE_NEAR && c.y > this.headY - DODGE_ABOVE && c.y < this.groundY + 20;
+    if (!near) return;
+    // カーソルと反対の横へ。場所が足りなければ、カーソルの向こう側へ
+    const side = c.x > this.x ? -1 : 1;
+    let to = this.clampX(c.x + side * DODGE_CLEAR);
+    if (Math.abs(to - c.x) < DODGE_CLEAR * 0.7) to = this.clampX(c.x - side * DODGE_CLEAR);
+    this.atHome = false;
+    this.chase = { phase: "idle", v: 0, t: 0 };
+    this.dodge = { phase: "notice", t: 0, to };
+  }
+
+  /** ほかの指示の動きをしているか。このあいだは、よけない */
+  private get busy(): boolean {
+    return (
+      this.drag !== null ||
+      this.follow === "become" ||
+      this.walk !== null ||
+      this.press !== null ||
+      this.typing !== null ||
+      this.scrolling !== null ||
+      this.tapping !== null ||
+      this.jumping !== null ||
+      this.crouching !== null
+    );
   }
 
   /**

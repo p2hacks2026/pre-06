@@ -25,8 +25,12 @@ export function connect(): Backend {
       }
     },
     async onCursor(handler) {
-      window.addEventListener("pointermove", (e) => handler(e.clientX, e.clientY, true));
-      document.documentElement.addEventListener("pointerleave", () => handler(0, 0, false));
+      // ブラウザでは、ボタンを押したまま動かしているあいだを「ドラッグ中」とする
+      const send = (e: PointerEvent) => handler(e.clientX, e.clientY, true, (e.buttons & 1) !== 0);
+      window.addEventListener("pointermove", send);
+      window.addEventListener("pointerdown", send);
+      window.addEventListener("pointerup", send);
+      document.documentElement.addEventListener("pointerleave", () => handler(0, 0, false, false));
     },
     // ブラウザではクリックを下に通せないので、何もしない
     setClickThrough: async () => {},

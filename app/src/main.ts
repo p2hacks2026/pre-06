@@ -212,6 +212,26 @@ const release = () => {
 canvas.addEventListener("pointerup", release);
 canvas.addEventListener("pointercancel", release);
 
+// ---- ほかのアプリで何かをドラッグしているか（近づいたら NEMU. がよける） ----
+// NEMU. の外でボタンを押して、押したまま少し動かしたらドラッグ中とみなす。
+// 押しただけ（クリック）や、NEMU. をつかんでいるときは、ドラッグ中にしない
+const OUTSIDE_DRAG_START = 8; // CSS ピクセル
+let pressFrom: { x: number; y: number } | null = null;
+let pressOnNemu = false;
+function watchOutsideDrag(x: number, y: number, button: boolean) {
+  if (!button) {
+    pressFrom = null;
+    nemu.setOutsideDrag(false);
+    return;
+  }
+  if (!pressFrom) {
+    pressFrom = { x, y };
+    pressOnNemu = clickThrough.hit || nemu.holding;
+  }
+  if (pressOnNemu || nemu.holding) return;
+  if (Math.hypot(x - pressFrom.x, y - pressFrom.y) >= OUTSIDE_DRAG_START) nemu.setOutsideDrag(true);
+}
+
 if (backend.name === "tauri") {
   canvas.addEventListener("contextmenu", (e) => {
     if (import.meta.env.DEV && e.shiftKey) return;
@@ -278,7 +298,10 @@ function frame(now: number) {
 await useCharacter(localStorage.getItem(CHARACTER_KEY) ?? DEFAULT_CHARACTER);
 useShadow(localStorage.getItem(SHADOW_KEY) !== "off");
 await clickThrough.start();
-await backend.onCursor((x, y, inside) => nemu.setCursor(inside ? { x, y } : null));
+await backend.onCursor((x, y, inside, button) => {
+  nemu.setCursor(inside ? { x, y } : null);
+  watchOutsideDrag(x, y, button);
+});
 const rise = Math.max(0, stage.floorY - nemu.topY) + 8;
 viewport.classList.add("opening");
 opening = canvas.animate(

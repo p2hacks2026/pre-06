@@ -17,8 +17,11 @@ export interface Backend {
   onCommand(handler: (command: BodyCommand) => void): Promise<void>;
   /** 体で起きたことをバックエンドに知らせる */
   send(event: BodyEvent): Promise<void>;
-  /** マウスの位置（ウィンドウの左上からの CSS ピクセル）を受け取る。inside はウィンドウの中にあるか */
-  onCursor(handler: (x: number, y: number, inside: boolean) => void): Promise<void>;
+  /**
+   * マウスの位置（ウィンドウの左上からの CSS ピクセル）を受け取る。inside はウィンドウの中にあるか。
+   * button はマウスのボタンを押しているか（ほかのアプリの上でも。何かをドラッグしているか見るのに使う）
+   */
+  onCursor(handler: (x: number, y: number, inside: boolean, button: boolean) => void): Promise<void>;
   /** true でクリックを下のアプリに通し、false で NEMU. が受け取る */
   setClickThrough(through: boolean): Promise<void>;
 }

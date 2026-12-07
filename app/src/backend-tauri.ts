@@ -15,8 +15,8 @@ export function connect(): Backend {
     },
     send: (event) => invoke("body_event", { event }),
     async onCursor(handler) {
-      await listen<{ x: number; y: number; inside: boolean }>("cursor", ({ payload }) =>
-        handler(payload.x, payload.y, payload.inside),
+      await listen<{ x: number; y: number; inside: boolean; button: boolean }>("cursor", ({ payload }) =>
+        handler(payload.x, payload.y, payload.inside, payload.button),
       );
     },
     setClickThrough: (through) => win.setIgnoreCursorEvents(through),

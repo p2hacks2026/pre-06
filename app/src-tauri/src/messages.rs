@@ -85,11 +85,16 @@ pub enum BodyCommand {
     /// (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。
     /// 手が届いたら `BodyEvent::Touched` を返し、`Release` が来るまで押したまま待つ（5 秒たったら自分で戻る）。
     /// 戻って着地したら `Done` を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
+    ///
+    /// `style` を付けると、後ろを向いて（画面を見て）跳んで押す。いちばん高いところで `Touched` を返し、
+    /// `Release` は待たずに着地して向き直ってから `Done` を返す
     PressAt {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
         x: f64,
         y: f64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        style: Option<PressStyle>,
     },
     /// `PressAt` で押したまま待っている体を、着地させる（クリックを送り終えたとき）
     Release { id: u32 },
@@ -101,6 +106,8 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         emotion: Option<Emotion>,
     },
+    /// 表示中のキャラのサンプルからセリフを一つ選んで出す
+    SaySample,
     /// キャラを替える。`character` は `app/src/characters/index.ts` の一覧の id
     SetCharacter { character: String },
     /// 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ
@@ -116,6 +123,16 @@ pub enum BodyCommand {
 pub enum ScrollDirection {
     Up,
     Down,
+}
+
+/// 跳んで押すときの動き方（`PressAt` の `style`）
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PressStyle {
+    /// 背伸びして、つま先立ちを何回かくり返す。届かないので、かがんでジャンプして押す
+    Stretch,
+    /// 最初から深くかがんで、大きくジャンプして押す
+    Leap,
 }
 
 /// マウスカーソルとのかかわり方

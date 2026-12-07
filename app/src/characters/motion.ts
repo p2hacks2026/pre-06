@@ -7,15 +7,21 @@ import * as THREE from "three";
 export const BONES = [
   "hips",
   "spine",
+  "chest",
   "head",
+  "leftShoulder",
+  "rightShoulder",
   "leftUpperArm",
   "leftLowerArm",
   "rightUpperArm",
   "rightLowerArm",
+  "leftHand",
   "leftUpperLeg",
   "leftLowerLeg",
   "rightUpperLeg",
   "rightLowerLeg",
+  "leftFoot",
+  "rightFoot",
 ] as const;
 export type BoneName = (typeof BONES)[number];
 
@@ -26,6 +32,7 @@ export type BoneName = (typeof BONES)[number];
  * - 右腕は T ポーズで -x（画面の左）、左腕は +x を向く。z で回すと上下に、x で回すと前後に振れる
  * - 脚は真下を向く。x をマイナスに回すと前へ上がり、ひざ（LowerLeg）はプラスに回すと後ろへ曲がる
  * - 背骨（spine）は x をプラスに回すと前にかがむ
+ * - 足（Foot）は x をプラスに回すとつま先が下がる（かかとが上がる）
  */
 export interface Rig {
   bones: Partial<Record<BoneName, THREE.Object3D>>;

@@ -60,7 +60,7 @@ impl Performer {
         let (x, y) = self.to_css(at)?;
         self.walk_to(x, y)?;
         let press = next_id();
-        send_to_body(&self.app, BodyCommand::PressAt { id: Some(press), x, y });
+        send_to_body(&self.app, BodyCommand::PressAt { id: Some(press), x, y, style: None });
         self.wait(Duration::from_secs(10), |e| match e {
             BodyEvent::Touched { id } if *id == press => Some(()),
             _ => None,

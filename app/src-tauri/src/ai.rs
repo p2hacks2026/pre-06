@@ -1,7 +1,7 @@
 //! AI に任せる（#14）：AI（使う人のサブスクの Claude Code か Codex）に頼みごとを渡し、
-//! AI が手（`hand.rs`）で画面を読んで次の操作を決め、続けて送る。送られた操作は、NEMU. が体で演じてから本当に行う。
+//! AI がNEMU.の手のパーツ（`hand.rs`）で画面を読んで次の操作を決め、続けて送る。送られた操作は、NEMU. が体で演じてから本当に行う。
 //!
-//! 流れ：専用の Chrome を開く → 手の MCP サーバーを立てる → `claude -p` か `codex exec` を起動する →
+//! 流れ：専用の Chrome を開く → NEMU.の手のパーツの MCP サーバーを立てる → `claude -p` か `codex exec` を起動する →
 //! AI が道具を呼ぶたびに、このスレッドで画面を読む・NEMU. が歩いて押す → AI が終わったら、答えを NEMU. が言う。
 //! 押す前に使う人の承認は取らない。止めたいときは NEMU. をクリックするか、トレイの「AI を止める」。
 //! 道具の呼び出しと時間と、AI に返した画面の一覧は、`%TEMP%\nemu-ai-<時刻>.log` に残す（#36 の「かかった時間」を測るため）。
@@ -175,7 +175,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
                 let _ = reply.send(result);
             }
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err("手がつながらなくなった".into()),
+            Err(RecvTimeoutError::Disconnected) => return Err("NEMU.の手のパーツがつながらなくなった".into()),
         }
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             log.write("ai_finished", &format!("{status} {} s", since.elapsed().as_secs()));

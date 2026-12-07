@@ -31,6 +31,7 @@ pub fn run() {
             app_icon::app_icon,
             app_icon::set_app_icon,
             chat::chat_brains,
+            chat::chat_models,
             chat::chat_send,
             chat::chat_status,
             chat::chat_stop,

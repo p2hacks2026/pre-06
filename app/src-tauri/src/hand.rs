@@ -1,9 +1,9 @@
-//! 手：AI（Claude Code・Codex）が呼ぶ道具を、MCP サーバーとしてアプリの中に置く（#14）。
+//! NEMU.の手のパーツ：AI（Claude Code・Codex）が呼ぶ道具を、MCP サーバーとしてアプリの中に置く（#14）。
 //! 道具は「画面を読む・押す・文字を入れる・スクロールする」。押す・入れる・スクロールは、NEMU. が体で演じてから本当に操作し、
 //! 操作のあとの画面の一覧を返す（AI が読み直すための往復を減らすため。実機で、往復が遅さの大きな部分だった）。
 //! NEMU. に話させたいことは、操作の `say` に入れる（話すだけの往復をなくすため）。
 //! サーバーは `127.0.0.1` だけで待ち、URL に毎回ちがう文字を入れて、ほかのアプリから呼ばれにくくする。
-//! 道具の呼び出しは、AI に任せているあいだだけ受け付け、`ai.rs` の手のスレッドに渡す（UI Automation の要素はスレッドをまたげないため）。
+//! 道具の呼び出しは、AI に任せているあいだだけ受け付け、`ai.rs` のNEMU.の手のパーツのスレッドに渡す（UI Automation の要素はスレッドをまたげないため）。
 
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -15,7 +15,7 @@ use rmcp::{schemars, tool, tool_router, ErrorData};
 use serde::Deserialize;
 use tokio::sync::oneshot;
 
-/// 手のスレッドにしてほしいこと
+/// NEMU.の手のパーツのスレッドにしてほしいこと
 pub enum Job {
     Read,
     Click { id: usize, irreversible: bool, say: Option<String> },
@@ -23,10 +23,10 @@ pub enum Job {
     Scroll { down: bool, say: Option<String> },
 }
 
-/// 手のスレッドへの頼みと、返事の受け口
+/// NEMU.の手のパーツのスレッドへの頼みと、返事の受け口
 pub type Request = (Job, oneshot::Sender<Result<String, String>>);
 
-/// いま AI に任せている手のスレッド。任せていないときは None
+/// いま AI に任せているNEMU.の手のパーツのスレッド。任せていないときは None
 static CURRENT: Mutex<Option<Sender<Request>>> = Mutex::new(None);
 /// MCP サーバーの URL（最初に AI に任せるときに立てる）
 static URL: OnceLock<String> = OnceLock::new();
@@ -166,7 +166,7 @@ impl Hand {
     }
 }
 
-/// 手のスレッドに頼んで、返事を待つ
+/// NEMU.の手のパーツのスレッドに頼んで、返事を待つ
 async fn ask(job: Job) -> Result<String, ErrorData> {
     let (reply, answer) = oneshot::channel();
     let sent = CURRENT

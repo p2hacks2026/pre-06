@@ -5,12 +5,21 @@
 
 use tauri::AppHandle;
 
-use crate::demo;
 use crate::messages::{send_to_body, BodyCommand, BodyEvent, Emotion};
+use crate::{demo, tray};
 
 /// 体で起きたことを受け取る（フロントエンドから呼ぶコマンド）
 #[tauri::command]
 pub fn body_event(app: AppHandle, event: BodyEvent) {
+    if tray::is_quitting() {
+        match event {
+            // 起動中に終了が選ばれた場合は、体の準備ができた時点でも指示を送る。
+            BodyEvent::Ready => send_to_body(&app, BodyCommand::Quit),
+            BodyEvent::QuitFinished => app.exit(0),
+            _ => {}
+        }
+        return;
+    }
     // デモが動いているときのクリックは「承認」なので、「！」とは言わない
     if demo::deliver(&event) {
         return;
@@ -26,6 +35,6 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         ),
         // デモの外で押す動きを試したとき（開発者ツールから pressAt を送ったとき）は、本当には押さずにすぐ戻す
         BodyEvent::Touched { id } => send_to_body(&app, BodyCommand::Release { id }),
-        BodyEvent::Ready | BodyEvent::Done { .. } => {}
+        BodyEvent::Ready | BodyEvent::Done { .. } | BodyEvent::QuitFinished => {}
     }
 }

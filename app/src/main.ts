@@ -22,6 +22,18 @@ const stage = new Stage(canvas);
 const nemu = new Nemu(stage);
 const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+let opening: Animation | undefined;
+let quitting = false;
+
+async function fadeOut() {
+  await canvas.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: reducedMotion.matches ? 0 : 300,
+    easing: "ease-in",
+    fill: "forwards",
+  }).finished;
+  await backend.send({ type: "quitFinished" });
+}
 
 // ---- 舞台：床の高さをバックエンドに聞く ----
 async function syncStage() {
@@ -32,8 +44,10 @@ await syncStage();
 
 // ---- バックエンドからの指示 ----
 function handle(command: BodyCommand) {
+  if (quitting) return;
+  const id = "id" in command ? command.id : undefined;
   const done = (interrupted: boolean) => {
-    if (command.id != null) void backend.send({ type: "done", id: command.id, interrupted });
+    if (id != null) void backend.send({ type: "done", id, interrupted });
   };
   switch (command.type) {
     case "walkTo":
@@ -60,6 +74,14 @@ function handle(command: BodyCommand) {
       });
       nemu.setEmotion(command.emotion ?? "neutral");
       break;
+    case "quit":
+      // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
+      if (!opening) break;
+      quitting = true;
+      opening.finish();
+      nemu.setEmotion("sad");
+      bubble.show("消さないで〜", () => void fadeOut().catch(console.error));
+      break;
     default:
       command satisfies never;
   }
@@ -73,7 +95,7 @@ canvas.addEventListener("pointerdown", (e) => {
   pressed = e.button === 0 && clickThrough.hit;
 });
 canvas.addEventListener("pointerup", () => {
-  if (!pressed) return;
+  if (!pressed || quitting) return;
   pressed = false;
   nemu.hop();
   void backend.send({ type: "clicked" });
@@ -123,12 +145,16 @@ function frame(now: number) {
   stage.follow(nemu.x, nemu.topY);
   bubble.place(nemu.x, nemu.headY - 12);
   stage.render();
-  clickThrough.update();
+  clickThrough.update(!quitting);
   if (import.meta.env.DEV) renderStatus(now);
   requestAnimationFrame(frame);
 }
 
 await nemu.loadDefault();
 await clickThrough.start();
+opening = canvas.animate([{ opacity: 0 }, { opacity: 1 }], {
+  duration: reducedMotion.matches ? 0 : 420,
+  easing: "ease-out",
+});
 requestAnimationFrame(frame);
 await backend.send({ type: "ready" });

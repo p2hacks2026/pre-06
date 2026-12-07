@@ -4,6 +4,7 @@ mod chat;
 mod chrome;
 mod cursor;
 mod demo;
+mod glass;
 mod hand;
 mod memory;
 mod messages;
@@ -25,6 +26,7 @@ pub fn run() {
             settings::open_settings,
             settings::play_motion,
             settings::set_shadow,
+            glass::glass_backdrop,
             chat::chat_brains,
             chat::chat_send,
             chat::chat_stop,

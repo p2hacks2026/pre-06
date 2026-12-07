@@ -8,6 +8,7 @@ fn main() {
             "open_settings",
             "play_motion",
             "set_shadow",
+            "glass_backdrop",
             "chat_brains",
             "chat_send",
             "chat_stop",

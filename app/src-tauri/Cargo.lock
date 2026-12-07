@@ -2054,6 +2054,7 @@ dependencies = [
  "tauri-build",
  "tokio",
  "uiautomation",
+ "windows 0.62.2",
 ]
 
 [[package]]

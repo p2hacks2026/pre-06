@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
 import { connectBackend } from "./backend";
 import { StateMark } from "./agent-state";
-import { Bubble, Typed } from "./bubble";
+import { Bubble, Notice, Typed } from "./bubble";
 import type { CharacterBody, CharacterDef } from "./character";
 import { CHARACTERS, DEFAULT_CHARACTER, findCharacter, GENERIC_FAREWELL_LINES, GENERIC_SAMPLE_LINES } from "./characters";
 import { createPlaceholderBody } from "./characters/placeholder";
@@ -36,6 +36,7 @@ const stateMark = new StateMark(document.querySelector<HTMLDivElement>("#agent-s
   nemu.setState("idle");
   if (!bubble.shown) nemu.setEmotion("neutral");
 });
+const notice = new Notice(document.querySelector<HTMLDivElement>("#notice")!);
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -192,6 +193,11 @@ function handle(command: BodyCommand) {
         nemu.setEmotion(command.state === "done" ? "happy" : "sad");
       }
       break;
+    case "notice":
+      // 気づいてほしいので、出すときに小さく跳ねる
+      if (command.on && !notice.shown) nemu.hop();
+      notice.toggle(command.on);
+      break;
     case "saySample": {
       lastSample = chooseLine(activeCharacter?.sampleLines ?? GENERIC_SAMPLE_LINES, lastSample);
       handle({ type: "say", text: lastSample });
@@ -212,6 +218,7 @@ function handle(command: BodyCommand) {
       nemu.setFollow(null);
       stateMark.set("idle");
       nemu.setState("idle");
+      notice.toggle(false);
       const line = chooseLine(activeCharacter?.farewellLines ?? GENERIC_FAREWELL_LINES, localStorage.getItem(FAREWELL_KEY));
       localStorage.setItem(FAREWELL_KEY, line);
       nemu.setEmotion("relaxed");
@@ -328,7 +335,9 @@ function frame(now: number) {
   stage.follow(nemu.x, nemu.topY);
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight);
   bubble.place(nemu.x, nemu.headY - 12);
-  stateMark.place(nemu.x, nemu.headY - 12, bubble.shown, clickThrough.hit);
+  notice.place(nemu.x, nemu.headY - 12, bubble.shown);
+  // 「！」が出ているときは、状態の印をその右にずらす
+  stateMark.place(nemu.x + (notice.shown ? 52 : 0), nemu.headY - 12, bubble.shown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。

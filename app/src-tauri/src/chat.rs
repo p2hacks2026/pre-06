@@ -45,6 +45,8 @@ const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコン
 static BUSY: AtomicBool = AtomicBool::new(false);
 /// 止めてと言われたら true
 static STOP: AtomicBool = AtomicBool::new(false);
+/// ルーティン（#162）のひとことを作っているあいだ true。途中の文字をチャットの画面に流さない
+static QUIET: AtomicBool = AtomicBool::new(false);
 /// 起動しっぱなしの頭脳
 static AGENT: Mutex<Option<Agent>> = Mutex::new(None);
 /// 返事の途中と、チャットの画面がまだ受け取っていない返事（#148）。
@@ -167,6 +169,7 @@ pub async fn chat_send(app: AppHandle, brain: Option<Brain>, text: String) -> Re
     }
     STOP.store(false, Ordering::SeqCst);
     show_state(&app, AgentState::Thinking, Some("チャットの返事を考えているよ"));
+    crate::routine::touch(brain);
     if let Ok(mut inbox) = INBOX.lock() {
         inbox.partial.clear();
     }
@@ -221,6 +224,47 @@ pub async fn chat_send(app: AppHandle, brain: Option<Brain>, text: String) -> Re
         }
     }
     Ok(())
+}
+
+/// ルーティン（#162）から：使う人に見せずに頭脳に話しかけ、返事の本文を返す。
+/// 返事の途中はチャットの画面に流さない（使う人が「！」をクリックしたら、`add_to_history` で記録に足す）。
+/// `brain` がなければ、起動しっぱなしの頭脳をそのまま使う（なければ、入っているものの最初）
+pub fn ask_quietly(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<String, String> {
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return Err("いまチャットの返事を考えているところだよ".into());
+    }
+    STOP.store(false, Ordering::SeqCst);
+    QUIET.store(true, Ordering::SeqCst);
+    let brain = brain.or_else(|| AGENT.lock().ok().and_then(|a| a.as_ref().map(|a| a.brain)));
+    let result = reply(app, brain, text).and_then(|r| {
+        if r.stopped {
+            Err("途中で止めたよ".into())
+        } else {
+            Ok(r.text)
+        }
+    });
+    QUIET.store(false, Ordering::SeqCst);
+    BUSY.store(false, Ordering::SeqCst);
+    // 考えているあいだにチャットの画面を開いていたら、「考え中」を消してもらう
+    let _ = app.emit_to("settings", "chat-done", ());
+    result
+}
+
+/// NEMU. のひとことを、チャットの記録に足す（ルーティンの「！」を読んだとき）
+pub fn add_to_history(app: &AppHandle, text: &str) {
+    if let Ok(mut inbox) = INBOX.lock() {
+        inbox.done.push(Answer {
+            text: text.to_string(),
+            stopped: false,
+            failed: false,
+        });
+    }
+    let _ = app.emit_to("settings", "chat-done", ());
+}
+
+/// 吹き出しに出す長さに切る
+pub fn bubble_text(text: &str) -> String {
+    clip(text, BUBBLE_CHARS)
 }
 
 /// いまのチャットの状態と、まだ渡していない返事（チャットの画面を開いたときと、`chat-done` のあとに呼ぶ）
@@ -643,6 +687,9 @@ impl Agent {
 /// 返事の途中の文字を、チャットの画面に流す
 /// 閉じていても途中を覚えておき、開き直したときに続きから出せるようにする
 fn emit_delta(app: &AppHandle, text: &str) {
+    if QUIET.load(Ordering::SeqCst) {
+        return;
+    }
     let Ok(mut inbox) = INBOX.lock() else { return };
     inbox.partial.push_str(text);
     let all = inbox.partial.clone();

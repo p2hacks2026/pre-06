@@ -113,6 +113,9 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },
+    /// 頭の上に「！」を出す・消す（ルーティン #162 で、NEMU. が話したいことがあるとき）。
+    /// 出しているあいだは、クリックされるまで消えない
+    Notice { on: bool },
     /// 表示中のキャラのサンプルからセリフを一つ選んで出す
     SaySample,
     /// キャラを替える。`character` は `app/src/characters/index.ts` の一覧の id

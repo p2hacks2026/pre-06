@@ -189,24 +189,26 @@ function showPicker() {
   if (!modelMenu.hidden) renderMenu();
 }
 
-/** メニューの1行。押すと pick を呼ぶ（null なら押せない） */
-function menuItem(title: string, note: string, checked: boolean, pick: (() => void) | null): HTMLButtonElement {
+/** メニューの1つの選択肢。押すと pick を呼ぶ（null なら押せない）。note はマウスを乗せると出る */
+function menuItem(className: string, title: string, note: string, checked: boolean, pick: (() => void) | null) {
   const item = document.createElement("button");
   item.type = "button";
-  item.className = "menu-item";
+  item.className = className;
   item.setAttribute("role", "menuitemradio");
   item.setAttribute("aria-checked", String(checked));
-  const name = document.createElement("b");
-  name.textContent = title;
-  item.append(name);
-  if (note) {
-    const small = document.createElement("small");
-    small.textContent = note;
-    item.append(small);
-  }
+  item.textContent = title;
+  if (note) item.title = note;
   if (pick) item.addEventListener("click", pick);
   else item.disabled = true;
   return item;
+}
+
+function menuRow(className: string, items: HTMLElement[]): HTMLElement {
+  const row = document.createElement("div");
+  row.className = className;
+  row.setAttribute("role", "group");
+  row.append(...items);
+  return row;
 }
 
 function menuText(className: string, text: string): HTMLElement {
@@ -216,26 +218,34 @@ function menuText(className: string, text: string): HTMLElement {
   return element;
 }
 
-/** メニューの中身：頭脳、モデル、エフォート */
+/** メニューの中身：上に頭脳の切り替え、まんなかにモデル、下にエフォート */
 function renderMenu() {
   const brain = chosenBrain();
-  const parts: HTMLElement[] = [menuText("menu-heading", "頭脳")];
-  for (const b of brains) {
-    const note = b.installed ? "" : "この PC に見つかりません";
-    parts.push(menuItem(b.label, note, b.id === brain?.id, b.installed ? () => chooseBrain(b.id) : null));
-  }
+  const parts: HTMLElement[] = [
+    menuRow(
+      "menu-brains",
+      brains.map((b) =>
+        menuItem(
+          "menu-brain",
+          b.label,
+          b.installed ? "" : "この PC に見つかりません",
+          b.id === brain?.id,
+          b.installed ? () => chooseBrain(b.id) : null,
+        ),
+      ),
+    ),
+  ];
   const list = brain ? models.get(brain.id) : undefined;
-  parts.push(menuText("menu-heading", "モデル"));
   if (!brain || list === undefined) {
-    parts.push(menuText("menu-note", brain ? "モデルの候補を読み込み中…" : "AI の CLI を入れてログインしてね"));
+    parts.push(menuText("menu-note", brain ? "モデルを読み込み中…" : "AI の CLI を入れてログインしてね"));
   } else if (typeof list === "string" || list.length === 0) {
-    const why = typeof list === "string" ? `モデルの候補を読めなかった（${list}）。` : "";
-    parts.push(menuText("menu-note", `${why}既定のモデルで話すよ`));
+    parts.push(menuText("menu-note", "既定のモデルで話すよ"));
+    if (typeof list === "string") parts[parts.length - 1].title = list;
   } else {
     const model = chosenModel(brain.id, list);
     for (const m of list) {
       parts.push(
-        menuItem(modelLabel(m), m.description, m.id === model?.id, () => {
+        menuItem("menu-item", modelLabel(m), m.description, m.id === model?.id, () => {
           localStorage.setItem(MODEL_KEY + brain.id, m.id);
           showPicker();
         }),
@@ -243,26 +253,17 @@ function renderMenu() {
     }
     const efforts = model?.efforts ?? [];
     if (efforts.length > 0) {
-      parts.push(menuText("menu-heading", "エフォート（考える深さ）"));
       const chosen = chosenSetup(brain.id).effort ?? "";
-      const row = document.createElement("div");
-      row.className = "efforts";
-      row.setAttribute("role", "group");
-      const auto = model?.defaultEffort ? `おまかせ（${model.defaultEffort}）` : "おまかせ";
-      for (const [value, label] of [["", auto], ...efforts.map((e) => [e, e])]) {
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "effort";
-        chip.setAttribute("role", "menuitemradio");
-        chip.setAttribute("aria-checked", String(chosen === value));
-        chip.textContent = label;
-        chip.addEventListener("click", () => {
+      const auto = model?.defaultEffort ? `CLI の既定（${model.defaultEffort}）` : "CLI の既定";
+      const chips = [["", "自動", auto], ...efforts.map((e) => [e, e, ""])].map(([value, label, note]) =>
+        menuItem("effort", label, note, chosen === value, () => {
           if (value) localStorage.setItem(EFFORT_KEY + brain.id, value);
           else localStorage.removeItem(EFFORT_KEY + brain.id);
           showPicker();
-        });
-        row.append(chip);
-      }
+        }),
+      );
+      const row = menuRow("efforts", chips);
+      row.title = "エフォート（考える深さ）";
       parts.push(row);
     }
   }

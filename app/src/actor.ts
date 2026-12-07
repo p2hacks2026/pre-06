@@ -77,6 +77,10 @@ const CHASE_CREEP = 70; // ゆっくり寄る速さ（CSS ピクセル/秒）
 const FLOAT_FOLLOW = 9;
 /** つかんでからこれだけ動かしたら、クリックでなくドラッグとみなす（CSS ピクセル） */
 const DRAG_START = 6;
+/** Ctrl＋ドラッグで回すとき、横に 1 CSS ピクセル動かして回る角度（ラジアン）。300 ピクセルで 1 周 */
+const SPIN_PER_PX = (Math.PI * 2) / 300;
+/** 正面へ戻る速さ（1 秒あたり、残りの角度のこの割合ずつ戻る） */
+const SPIN_RETURN = 4;
 /**
  * よける：ほかのアプリで何かをドラッグしているカーソルが近づいたら、横へ歩いてよける。
  * 体の中心からこの横の距離（CSS ピクセル）より近く、頭の DODGE_ABOVE 上から足もとまでに来たら、よけ始める
@@ -127,6 +131,12 @@ export class Actor {
   private ground: number | null = null;
   /** つかまれている（ドラッグされている）とき：つかんだ場所と足もとの差（CSS ピクセル）と、動かした量 */
   private drag: { offX: number; offY: number; moved: number } | null = null;
+  /** 使う人が回した向き（ラジアン）。足もとの真ん中を通る縦の軸で、体の入れ物ごと回す */
+  private spin = 0;
+  /** Ctrl＋ドラッグで回しているとき：前のカーソルの横の位置と、動かした量（CSS ピクセル） */
+  private spinDrag: { lastX: number; moved: number } | null = null;
+  /** 正面へ戻している途中 */
+  private spinBack = false;
   /** つかまれている度合い（0〜1）。ぶらさがる形に使う */
   private held = 0;
   /** しゃがむ。t はしゃがみ始めてからの時間、hold はしゃがんでいる長さ（秒） */
@@ -442,6 +452,40 @@ export class Actor {
     return this.drag !== null;
   }
 
+  /** Ctrl＋ドラッグで回しているか。このあいだも、NEMU. の外でクリックを受け取る（回し続けるため） */
+  get spinning(): boolean {
+    return this.spinDrag !== null;
+  }
+
+  /** 回し始める。x はカーソルの横の位置（CSS ピクセル） */
+  startSpin(x: number) {
+    this.spinDrag = { lastX: x, moved: 0 };
+    this.spinBack = false;
+  }
+
+  /** 回しているあいだ、カーソルの横の位置に合わせて回す（右へ動かすと、体の正面が右へ回る） */
+  spinTo(x: number) {
+    const d = this.spinDrag;
+    if (!d) return;
+    const dx = x - d.lastX;
+    d.lastX = x;
+    d.moved += Math.abs(dx);
+    this.spin += dx * SPIN_PER_PX;
+  }
+
+  /** 回すのをやめる。動かしていなければ（Ctrl＋クリック）正面へ戻す */
+  endSpin() {
+    const d = this.spinDrag;
+    this.spinDrag = null;
+    if (d && d.moved < DRAG_START) this.resetSpin();
+  }
+
+  /** 回した向きを、近いほうから回って正面へゆっくり戻す */
+  resetSpin() {
+    this.spin = Math.atan2(Math.sin(this.spin), Math.cos(this.spin));
+    this.spinBack = true;
+  }
+
   /** (x, y)（CSS ピクセル）で NEMU. をつかむ。歩いている途中なら止める */
   grab(x: number, y: number) {
     const w = this.walk;
@@ -495,6 +539,7 @@ export class Actor {
   update(dt: number) {
     this.time += dt;
     const before = this.x;
+    this.updateSpin(dt);
 
     if (this.walk) {
       const w = this.walk;
@@ -556,6 +601,7 @@ export class Actor {
             ? { ...this.gaze, feetX: this.x, groundY: this.groundY, screen: true }
             : null,
       emotion: this.emotion,
+      spin: this.spin,
     };
     const body = this.body;
     body.pose(m);
@@ -564,7 +610,34 @@ export class Actor {
     const feet = this.stage.toWorld(this.x, this.groundY);
     const { x: lastX, y: lastY } = this.root.position;
     this.root.position.set(feet.x, feet.y + this.lift - body.drop, 0);
+    this.root.rotation.y = this.spin;
     body.settle(m, this.root.position.x - lastX, this.root.position.y - lastY);
+  }
+
+  /**
+   * 使う人が回した向きを戻すか決める。Ctrl＋クリックのほか、NEMU. が自分で動き出したら（歩く・押す・跳ぶなど）正面へ戻す。
+   * 回したまま歩くと横歩きに見えるのと、押す場所に手が届かなくなるため。つかんで動かすだけなら、回したままにする
+   */
+  private updateSpin(dt: number) {
+    if (this.spinDrag) return;
+    const busy =
+      this.walk ||
+      this.jumping ||
+      this.press ||
+      this.tapping ||
+      this.scrolling ||
+      this.typing ||
+      this.crouching ||
+      this.dodge ||
+      this.chase.phase !== "idle" ||
+      this.floating > 0.01;
+    if (busy && this.spin !== 0 && !this.spinBack) this.resetSpin();
+    if (!this.spinBack) return;
+    this.spin += (0 - this.spin) * Math.min(1, dt * SPIN_RETURN);
+    if (Math.abs(this.spin) < 0.002) {
+      this.spin = 0;
+      this.spinBack = false;
+    }
   }
 
   /** マウスカーソルを追いかける・カーソルになる。動く場所を決める（見せ方はキャラの体） */

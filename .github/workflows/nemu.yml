@@ -79,6 +79,7 @@ jobs:
 
           # 状態のタグ：Issue マップ（tools/issue-canvas の normalize）と同じ決め方。変えるときは両方を変える
           # 要相談ラベル → decision、担当がいる → wip、Depends on #番号 の Issue がまだ開いている → wait、それ以外 → ready
+          # 閉じた Issue は、完了で閉じたら done（Discord だけの「完了」タグ）。やらない・重複で閉じたらタグを触らない（null）
           # 全 Issue（閉じたものも。待っている Issue が閉じたかを見る）をファイルに置く。引数で渡すと長すぎて jq が動かない
           all_issues() {
             all=$(mktemp)
@@ -86,10 +87,12 @@ jobs:
               --jq '[.[] | select(.pull_request == null)]' | jq -s 'add // []' > "$all"
           }
           status_jq='def deps: [(.body // "") | scan("Depends on #([0-9]+)") | .[0] | tonumber];
-            def status($all): if ([.labels[].name] | index("要相談")) then "decision"
+            def status($all): if .state == "closed" then (if .state_reason == "not_planned" or .state_reason == "duplicate" then null else "done" end)
+              elif ([.labels[].name] | index("要相談")) then "decision"
               elif (.assignees | length) > 0 then "wip"
               elif ([deps[] as $d | $all[] | select(.number == $d and .state == "open")] | length) > 0 then "wait"
-              else "ready" end;'
+              else "ready" end;
+            def with_status($all): status($all) as $s | if $s then {status: $s} else {} end;'
 
           case "$GITHUB_EVENT_NAME" in
             issues)
@@ -100,10 +103,10 @@ jobs:
               all_issues
               n=$(jq -r .issue.number "$GITHUB_EVENT_PATH")
               call sync_issue "$(jq --arg action "$(jq -r .action "$GITHUB_EVENT_PATH")" --slurpfile all "$all" \
-                "$status_jq .issue | $issue_args + {action: \$action, status: status(\$all[0])}" "$GITHUB_EVENT_PATH")"
+                "$status_jq .issue | $issue_args + {action: \$action} + with_status(\$all[0])" "$GITHUB_EVENT_PATH")"
               # この Issue を待っている、開いている Issue のタグも合わせる
               jq -c --argjson n "$n" "$status_jq . as \$all | .[] | select(.state == \"open\" and (deps | index(\$n)))
-                | $issue_args + {action: \"edited\", status: status(\$all)}" "$all" |
+                | $issue_args + {action: \"edited\"} + with_status(\$all)" "$all" |
                 while IFS= read -r a; do call sync_issue "$a"; done
               ;;
             pull_request)
@@ -125,9 +128,10 @@ jobs:
               call link_pr "$args"
               ;;
             workflow_dispatch)
+              # 開いている Issue に加えて、完了で閉じた Issue にも「完了」を付け直す（スレッドが無ければ立てない）
               all_issues
-              jq -c "$status_jq . as \$all | .[] | select(.state == \"open\")
-                | $issue_args + {action: \"opened\", status: status(\$all)}" "$all" |
+              jq -c "$status_jq . as \$all | .[] | select(.state == \"open\" or status(\$all) == \"done\")
+                | $issue_args + {action: (if .state == \"open\" then \"opened\" else \"edited\" end)} + with_status(\$all)" "$all" |
                 while IFS= read -r a; do call sync_issue "$a"; done
               ;;
           esac

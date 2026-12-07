@@ -139,7 +139,44 @@ fn short_memory_predicts_and_never_just_drops() {
     assert_eq!((g.misses, g.bias > 0.0), (1, true));
     // 「消して」と言われたものだけ、本当に消える
     assert_eq!(m.forget_matching("猫"), ["猫を飼っていそう"]);
-    assert!(m.recall("猫", None, true).contains("記憶はない"));
+    let gone = m.recall("猫", None, true);
+    assert!(
+        gone.contains("記憶はない") && !gone.contains("猫を"),
+        "{gone}"
+    );
+}
+
+#[test]
+fn recall_shows_what_it_has_when_the_words_differ() {
+    let (_, mut m) = fresh("near");
+    m.begin_turn(t0(), "");
+    m.remember(&guess(Kind::User, "カレーが好き")).unwrap();
+    m.remember(&says(Kind::Core, "呼び方はタロちゃん")).unwrap();
+    m.end_turn();
+    let links = m.links.len();
+    // 「食べ物」という言葉はどの記憶にもない。「ない」で終わらせず、いまある記憶を見せて AI に選ばせる
+    let near = m.recall("食べ物", None, false);
+    assert!(
+        near.starts_with("「食べ物」という言葉の記憶はない。言い方が違うだけかもしれない"),
+        "{near}"
+    );
+    assert!(near.contains("] カレーが好き（推測・1回・"), "{near}");
+    // 見せただけなので、使ったことにはしない（つながりは増えない）
+    m.end_turn();
+    assert_eq!(m.links.len(), links);
+    // 種類でしぼって、その種類が1件もなければ「ない」
+    assert_eq!(
+        m.recall("食べ物", Some(Kind::Goal), false),
+        "「食べ物」の記憶はない"
+    );
+    // 眠っている記憶は、言葉が合わなければ見せない（忘れたふり）
+    let i = m
+        .notes
+        .iter()
+        .position(|n| n.text == "カレーが好き")
+        .unwrap();
+    m.notes[i].dormant = true;
+    assert!(!m.recall("食べ物", None, true).contains("カレー"));
 }
 
 #[test]
@@ -327,6 +364,29 @@ fn backup_and_restore() {
 
 /// 軽さを数字で見る：`cargo test measure -- --nocapture`。上限まで入れたときの大きさと、処理の時間（docs/memory.md「軽さ」）
 #[test]
+fn old_memory_json_moves_in() {
+    let dir = std::env::temp_dir().join(format!("nemu-memory-test-old-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // 前の形で、26-11-28 21:00（日本時間）に覚えたこと
+    let at = secs_of("26-11-28") + 21 * HOUR - 9 * HOUR;
+    std::fs::write(
+        dir.join("memory.json"),
+        format!(r#"{{"user":[{{"text":"カレーが好き","at":{at}}}],"recent":[]}}"#),
+    )
+    .unwrap();
+    let mut m = Memory::load(dir.join("memory.md"));
+    assert_eq!(texts(&m, |n| n.source == Source::Guessed), ["カレーが好き"]);
+    assert_eq!(m.notes[0].last, "26-11-28 21:00");
+    // 前の形のファイルは消さない（「全部忘れる」のときだけ消す）
+    assert!(dir.join("memory.json").exists());
+    // はじめて話した日は、今日ではなく、引っ越した記憶のいちばん古い日
+    m.begin_turn(t0(), "");
+    let first = m.notes.iter().find(|n| n.kind == Kind::Milestone).unwrap();
+    assert_eq!(first.day.as_deref(), Some("26-11-28"));
+}
+
+#[test]
 fn measure_at_the_cap() {
     let (file, mut m) = fresh("cap");
     let mut now = t0();
@@ -362,8 +422,10 @@ fn measure_at_the_cap() {
         .unwrap()
         .len();
     let always = m.always(now);
+    // 言葉が合わなかったときに見せる分（濃いものから recall_max 件）
+    let near = m.recall("どこにもない言葉", None, false);
     println!(
-        "MEASURE notes={} links={} memory.md={}B ({}chars) system={}B always={}chars recall={}chars sleep={sleep_ms:.1}ms save={save_ms:.1}ms recall={recall_ms:.1}ms",
+        "MEASURE notes={} links={} memory.md={}B ({}chars) system={}B always={}chars recall={}chars near={}chars sleep={sleep_ms:.1}ms save={save_ms:.1}ms recall={recall_ms:.1}ms",
         m.notes.len(),
         m.links.len(),
         bytes,
@@ -371,7 +433,9 @@ fn measure_at_the_cap() {
         system,
         always.chars().count(),
         recall.chars().count(),
+        near.chars().count(),
     );
+    assert!(near.chars().count() < 6000, "{}", near.chars().count());
     // 上限：記憶領域は 80 KB、いつも渡す分は 6,000 文字をこえない
     assert!(bytes < 80 * 1024, "{bytes}");
     assert!(always.chars().count() < 6000, "{}", always.chars().count());

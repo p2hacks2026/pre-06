@@ -365,8 +365,17 @@ impl Memory {
                 .iter()
                 .any(|n| n.kind == Kind::Milestone && n.text == "はじめて話した日")
         {
+            // 前の形（memory.json）から引っ越した記憶があれば、そのいちばん古い日にする
+            let today = date_of(now);
+            let first = self
+                .notes
+                .iter()
+                .map(|n| n.date().to_string())
+                .min()
+                .filter(|day| *day < today)
+                .unwrap_or(today);
             let mut note = self.new_note(Kind::Milestone, Source::Seen, "はじめて話した日".into());
-            note.day = Some(date_of(now));
+            note.day = Some(first);
             self.notes.push(note);
         }
         self.sys.last_turn = now;
@@ -1091,7 +1100,23 @@ impl Memory {
             woke = !hits.is_empty();
         }
         if hits.is_empty() {
-            return format!("「{query}」の記憶はない");
+            // 言葉が合う記憶がない。言い方が違うだけかもしれないので（「食べ物」と聞かれて、記憶は「カレーが好き」など）、
+            // いまある記憶を濃いものから見せて、AI に選ばせる。見せるだけで、使ったことにはしない（つながりも答え合わせも変えない）
+            let mut near: Vec<u32> = self
+                .notes
+                .iter()
+                .filter(|n| !n.dormant && kind.is_none_or(|k| n.kind == k))
+                .map(|n| n.id)
+                .collect();
+            if near.is_empty() {
+                return format!("「{query}」の記憶はない");
+            }
+            self.strongest_first(&mut near);
+            near.truncate(self.set().recall_max);
+            return format!(
+                "「{query}」という言葉の記憶はない。言い方が違うだけかもしれないので、いまある記憶を濃いものから出す。この中になければ、まだ聞いていない。\n{}",
+                self.sections(|n| near.contains(&n.id), true)
+            );
         }
         // 活性化の広がり：見つかった記憶から、重みに応じて2歩までたどる。気持ち付きの記憶は思い出しやすい
         let min = if self.calm(now()) {
@@ -1125,14 +1150,7 @@ impl Memory {
         }
         // 多いときは、濃いものから recall_max 件だけ返す（軽さのため）
         let found = hits.len();
-        hits.sort_by(|a, b| {
-            let s = |id: &u32| {
-                self.index(*id)
-                    .map(|i| self.strength(&self.notes[i]))
-                    .unwrap_or(0.0)
-            };
-            s(b).total_cmp(&s(a)).then(a.cmp(b))
-        });
+        self.strongest_first(&mut hits);
         hits.truncate(self.set().recall_max);
         // 思い出した記憶は使われたものとして、同じ会話の中でつながりが強くなる。眠っていた記憶は起きる
         for &h in hits.iter().take(6) {
@@ -1165,6 +1183,16 @@ impl Memory {
         }
         self.save();
         out
+    }
+
+    /// id を、濃い記憶から順に並べる（同じ濃さなら古い id から）
+    fn strongest_first(&self, ids: &mut [u32]) {
+        let strength = |id: &u32| {
+            self.index(*id)
+                .map(|i| self.strength(&self.notes[i]))
+                .unwrap_or(0.0)
+        };
+        ids.sort_by(|a, b| strength(b).total_cmp(&strength(a)).then(a.cmp(b)));
     }
 
     /// `query`（id か言葉）の記憶を本当に消して、消したものを返す（「消して」「忘れて」と言われたとき）

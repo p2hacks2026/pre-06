@@ -353,3 +353,6 @@ h2 { font-size: 17px; font-weight: 650; }
 }
 .text-button:hover { color: #f4f1fb; }
 .settings-heading .icon-button { margin-right: -6px; }
+.send.stop { color: #f4f1fb; background: linear-gradient(155deg, #5a4a86, #43376a); }
+.stopped-note { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+.memory-note { margin-bottom: 4px; color: var(--muted); font-size: 12px; }

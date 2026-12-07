@@ -39,7 +39,7 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 ## NEMU. とチャットする（#138・#139）
 
 デスクトップ上の NEMU. を右クリックすると、NEMU. とのチャットの画面が開く。話しかけると、NEMU. の返事がチャットの画面と NEMU. の吹き出しに出る。Enter で送り、Shift＋Enter で改行。
-返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex）。どれを使うかは、右上の設定マーク（⚙）→「NEMU. の頭脳」で選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
+返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが ■ のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory.rs`）。どれを使うかは、右上の設定マーク（⚙）→「NEMU. の頭脳」で選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
 `npm run dev`（ブラウザ）で http://localhost:1420/settings.html を開くと、ダミーの返事（`src/chat-mock.ts`）で画面を試せる。「エラー」を含めて送ると、失敗したときの見え方になる。
 
 ## 動きを1つずつ見る（#26）
@@ -146,7 +146,8 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 承認を待つ → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 手。専用の Chrome を開き、押す場所を UI Automation で探して押す |
-| `src-tauri/src/chat.rs` | チャットの返事。AI の CLI を起動して、NEMU. として答えさせる |
+| `src-tauri/src/chat.rs` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる |
+| `src-tauri/src/memory.rs` | NEMU. の記憶。CLI によらない記憶を、MCP サーバー（`remember`・`recall`）として出す |
 | `src-tauri/src/tray.rs` | タスクトレイのアイコン、デモの開始、動きを1つずつ出す、キャラを替える、影をつける、終了 |
 
 決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）・007（押す場所の取り方と押し方）・010（キャラの差し替え）。

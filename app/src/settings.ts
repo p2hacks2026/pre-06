@@ -12,9 +12,13 @@ function showView(view: "chat" | "settings") {
 }
 document.querySelector("#open-settings")!.addEventListener("click", () => showView("settings"));
 document.querySelector("#back-to-chat")!.addEventListener("click", () => showView("chat"));
-document.querySelector("#clear-chat")!.addEventListener("click", () => {
-  clearChat();
-  status.textContent = "チャットの記録を消しました";
+document.querySelector("#clear-chat")!.addEventListener("click", async () => {
+  try {
+    await clearChat();
+    status.textContent = "チャットの記録と NEMU. の記憶を消しました";
+  } catch (error) {
+    status.textContent = String(error);
+  }
 });
 
 type Motion = { id: string; label: string; symbol: string };

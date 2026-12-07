@@ -16,8 +16,25 @@ export function mockBrains(): BrainInfo[] {
   ];
 }
 
-export async function mockReply(text: string): Promise<string> {
-  await new Promise((resolve) => setTimeout(resolve, 1200));
+let stopped = false;
+
+export function mockStop() {
+  stopped = true;
+}
+
+/** 本物と同じく、返事を少しずつ onDelta に流す。「エラー」をふくめると失敗する */
+export async function mockReply(text: string, onDelta: (delta: string) => void) {
+  stopped = false;
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  await wait(800);
   if (text.includes("エラー")) throw new Error("（ブラウザのダミー）うまく答えられなかった");
-  return replies[Math.floor(Math.random() * replies.length)];
+  const answer = replies[Math.floor(Math.random() * replies.length)];
+  let sent = "";
+  for (const char of answer) {
+    if (stopped) return { text: sent, stopped: true };
+    sent += char;
+    onDelta(char);
+    await wait(80);
+  }
+  return { text: answer, stopped: false };
 }

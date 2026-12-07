@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import type { CharacterBody, Motion } from "./character";
-import type { Emotion } from "./messages";
+import type { CharacterBody, Leap, Motion } from "./character";
+import type { Emotion, PressStyle } from "./messages";
 import { clamp, PX_PER_METER, Stage } from "./stage";
 
 // アプリ側の共通の口。指示（歩く・押す・しゃべる・表情など）を受け取り、いつ・どこへ・何をしているかを決める。
@@ -17,6 +17,21 @@ const HOP_HEIGHT = 0.18;
 /** 押すときの、手を伸ばす（ジャンプする）時間と着地する時間（秒）。#85 のモックと同じ */
 const PRESS_RISE = 0.58;
 const PRESS_LAND = 0.49;
+/**
+ * 後ろを向いてジャンプで押す（pressAt の style）。人の動きに合わせた時間（秒）と高さ（メートル）。
+ * stretch：背伸び（つま先立ちを POP_COUNT 回すばやくくり返す）→ 届かない → かがんでジャンプ。leap：最初から深くかがんで大きく跳ぶ
+ */
+const LEAP_TURN = 0.4; // 後ろを向く・向き直る
+const LEAP_REACH = 0.7; // 手を前へ出してから、まっすぐ上へ伸ばす
+const POP_COUNT = 3; // つま先立ちの回数
+const POP_TIME = 0.5; // つま先立ち 1 回（すばやく上がり、少しこらえて下り、ひと息つく）
+const POP_RISE = 0.07; // つま先立ちで上がる高さ
+const LEAP_GIVEUP = 0.6; // 届かず、体をまっすぐに戻して腕を引っ込める
+const LEAP_CROUCH = { stretch: 0.32, leap: 0.45 }; // ひざを曲げてかがむ（はずみをつける）
+const LEAP_PUSH = { stretch: 0.12, leap: 0.16 }; // 曲げたひざを伸ばして床をける（まだ足は床についている）
+const LEAP_LAND = { stretch: 0.6, leap: 0.75 }; // 着地して、ひざを大きめに曲げていって受けとめ、立つ
+const LEAP_MIN = { stretch: 0.15, leap: 0.5 }; // 少なくとも跳ぶ高さ。leap は「最初から大きく」
+const GRAVITY = 9.8; // 跳ぶ・落ちる速さは重力に合わせる（メートル/秒²）
 /** release が来なくても、押したまま待つのはここまで（秒） */
 const PRESS_HOLD_MAX = 5;
 /** release が来てから、最低これだけは押したままにする（秒）。すぐ戻ると押したように見えない */
@@ -144,6 +159,8 @@ export class Actor {
   } | null = null;
   /** マウスカーソルとのかかわり方。chase は追いかける、become はカーソルになる（指先がカーソルにつく） */
   private follow: "chase" | "become" | null = null;
+  /** 後ろを向いて跳んで押すとき、近づくところから見続ける押す場所（CSS ピクセル） */
+  private gaze: { x: number; y: number } | null = null;
   /** マウスカーソルの位置（ウィンドウの左上からの CSS ピクセル）。ウィンドウの外なら null */
   private cursor: { x: number; y: number } | null = null;
   /**
@@ -160,13 +177,19 @@ export class Actor {
   private floatLift = 0;
   /** しゃがんでいる度合い（0〜1）。しゃがむときにだんだん変わる */
   private crouchAmount = 0;
-  /** 押す動き。phase は rise（手を伸ばす・跳ぶ）→ hold（押したまま）→ land（戻る） */
+  /**
+   * 押す動き。phase は rise（手を伸ばす・跳ぶ）→ hold（押したまま）→ land（戻る）。
+   * style があれば、後ろを向いてジャンプで押す（phase は使わず、t の時間割で進む。updateLeap）
+   */
   private press: {
     x: number;
     y: number;
+    style?: PressStyle;
     phase: "rise" | "hold" | "land";
     t: number;
     released: boolean;
+    /** style の動きで、もう onTouch を呼んだか */
+    touched?: boolean;
     onTouch?: () => void;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
@@ -293,17 +316,25 @@ export class Actor {
     y: number,
     onTouch?: () => void,
     onDone?: (interrupted: boolean) => void,
+    style?: PressStyle,
   ) {
     const p = this.press;
     this.press = null;
     p?.onDone?.(true);
     const start = () => {
-      this.press = { x, y, phase: "rise", t: 0, released: false, onTouch, onDone };
+      this.press = { x, y, style, phase: "rise", t: 0, released: false, onTouch, onDone };
     };
-    // 押す部分（人型なら左腕。画面の右の肩）が押す場所の真下に来るところまで歩く
-    const to = x - this.body.pressOffset * PX_PER_METER;
+    this.gaze = style ? { x, y } : null;
+    // 押す部分（人型なら左腕。画面の右の肩）が押す場所の真下に来るところまで歩く。
+    // 後ろを向いて跳んで押すときは、斜めに伸ばした指先が押す場所に来るところまで
+    const offset = style ? (this.body.leapOffset ?? this.body.pressOffset) : this.body.pressOffset;
+    const to = x - offset * PX_PER_METER;
     if (Math.abs(this.clampX(to) - this.x) > 4) {
-      this.walkTo(to, (interrupted) => (interrupted ? onDone?.(true) : start()));
+      this.walkTo(to, (interrupted) => {
+        if (!interrupted) return start();
+        this.gaze = null;
+        onDone?.(true);
+      });
     } else {
       start();
     }
@@ -483,7 +514,8 @@ export class Actor {
     this.lift += this.floatLift;
     this.updateCrouch(dt);
     const jump = this.updateJump(dt);
-    const press = this.updatePress(dt);
+    const leap = this.press?.style ? this.updateLeap(dt) : null;
+    const press = this.press?.style ? null : this.updatePress(dt);
     const scroll = this.updateScroll(dt);
     const tap = this.updateTap(dt);
     const typing = this.updateTyping(dt);
@@ -508,13 +540,16 @@ export class Actor {
       crouch: this.crouchAmount,
       jump,
       press,
+      leap,
       tap,
       typing,
       scroll,
       look:
         c && (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest"))
           ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
-          : null,
+          : this.gaze
+            ? { ...this.gaze, feetX: this.x, groundY: this.groundY, screen: true }
+            : null,
       emotion: this.emotion,
     };
     const body = this.body;
@@ -776,6 +811,74 @@ export class Actor {
     const jump = Math.max(0, above - this.body.reach);
     this.lift += jump * this.reach;
     return { k: this.reach, dx: (p.x - this.x) / PX_PER_METER, above };
+  }
+
+  /**
+   * 後ろを向いてジャンプで押す動きを、時間割で進める。跳ぶ高さは、いちばん高いところで指先が押す場所に届く高さ。
+   * 跳ぶ・落ちるは重力のとおり（上がるほど遅くなり、いちばん上で一瞬止まって見える）。いちばん高いところで onTouch
+   */
+  private updateLeap(dt: number): Motion["leap"] {
+    const p = this.press!;
+    const style = p.style!;
+    p.t += dt;
+    const above = (this.groundY - p.y) / PX_PER_METER;
+    const height = Math.max(LEAP_MIN[style], above - (this.body.leapReach ?? this.body.reach));
+    const rise = Math.sqrt((2 * height) / GRAVITY); // 跳び上がってから、いちばん上までの時間
+    // 時間割：後ろを向く → （背伸び）→ かがむ → 床をける → 跳ぶ（上がって落ちる）→ 着地 → 向き直る
+    const plan: [Leap["phase"], number][] = [
+      ["turn", LEAP_TURN],
+      ...(style === "stretch"
+        ? ([
+            ["reach", LEAP_REACH],
+            ["tiptoe", POP_COUNT * POP_TIME],
+            ["giveup", LEAP_GIVEUP],
+          ] as [Leap["phase"], number][])
+        : []),
+      ["crouch", LEAP_CROUCH[style]],
+      ["push", LEAP_PUSH[style]],
+      ["air", rise * 2],
+      ["land", LEAP_LAND[style]],
+      ["turnBack", LEAP_TURN],
+    ];
+    let t = p.t;
+    for (const [phase, time] of plan) {
+      if (t < time) {
+        const k = t / time;
+        let pop = 0;
+        if (phase === "tiptoe") {
+          // 1 回のつま先立ち：はじめの 2 割ですばやく上がり、少しこらえてから下りて、ひと息つく
+          const u = (t % POP_TIME) / POP_TIME;
+          pop =
+            u < 0.2
+              ? Math.sin((u / 0.2) * (Math.PI / 2))
+              : u < 0.5
+                ? 1
+                : u < 0.8
+                  ? Math.cos(((u - 0.5) / 0.3) * (Math.PI / 2))
+                  : 0;
+          this.lift += POP_RISE * pop;
+        }
+        if (phase === "air") {
+          // 放物線：u は 0（跳んだ）〜 0.5（いちばん上）〜 1（着地）
+          const u = k;
+          this.lift += height * 4 * u * (1 - u);
+          if (u >= 0.5 && !p.touched) {
+            p.touched = true;
+            p.onTouch?.();
+          }
+        }
+        this.reach = 1;
+        return { style, phase, k, pop, height, above, dx: (p.x - this.x) / PX_PER_METER };
+      }
+      t -= time;
+    }
+    // 終わった
+    if (!p.touched) p.onTouch?.();
+    this.press = null;
+    this.gaze = null;
+    this.reach = 0;
+    p.onDone?.(false);
+    return null;
   }
 
   /** ポチの動きを進める。手がいちばん出たときに onTouch を呼ぶ */

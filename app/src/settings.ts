@@ -9,6 +9,8 @@ const motions: Motion[] = [
   { id: "motion-move", label: "画面内を移動", symbol: "↗" },
   { id: "motion-crouch", label: "しゃがむ", symbol: "↓" },
   { id: "motion-tap", label: "ポチ（クリック）", symbol: "◎" },
+  { id: "motion-stretch", label: "背伸びジャンプ", symbol: "⤒" },
+  { id: "motion-leap", label: "大ジャンプ", symbol: "⇑" },
   { id: "motion-scroll", label: "スクロール", symbol: "↕" },
   { id: "motion-type", label: "タイピング", symbol: "⌨" },
 ];

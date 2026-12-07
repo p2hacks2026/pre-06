@@ -165,6 +165,7 @@ function handle(command: BodyCommand) {
           if (command.id != null) void backend.send({ type: "touched", id: command.id });
         },
         done,
+        command.style,
       );
       break;
     case "release":

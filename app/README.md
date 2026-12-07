@@ -105,6 +105,7 @@ nemu.send({ type: "scroll", direction: "down", seconds: 2 });
 nemu.send({ type: "followCursor", mode: "chase" }); // "become"・"off"
 nemu.send({ type: "typeText", text: "明日の天気", x: 500 }); // x の真下まで歩いてから打つ。手もとに打った文字が出る
 nemu.send({ type: "pressAt", id: 1, x: 300, y: 40 }); // (300, 40) まで歩いて、ジャンプして押す（本当にはクリックしない）
+nemu.send({ type: "pressAt", x: 300, y: 40, style: "stretch" }); // 後ろを向いて背伸びし、届かないのでジャンプして押す（"leap" なら最初から大ジャンプ）
 nemu.send({ type: "setCharacter", character: "slime" }); // キャラを替える（"nemu"・"dummy"・"slime"）
 nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける）
 ```

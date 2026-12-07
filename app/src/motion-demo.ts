@@ -4,7 +4,7 @@ import type { Stage } from "./stage";
 
 /**
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
- * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、S：スクロール、T：タイピング、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する）で、バックエンドと同じ指示を体に送る。
+ * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、U：背伸びしてジャンプで押す、L：大ジャンプで押す、S：スクロール、T：タイピング、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する）で、バックエンドと同じ指示を体に送る。
  * 影は H のキーかボタンでつける・消す。
  * キャラは、数字のキー（1：NEMU.、2：仮の体、3：スライム。並びは characters/index.ts の一覧）かボタンで替える。
  * Tauri のアプリでは、ウィンドウがキーもクリックも受け取らないので、タスクトレイのメニュー「動きを見る」から出す（src-tauri/src/tray.rs）
@@ -52,6 +52,17 @@ export function setupMotionDemo(
     { key: "j", label: "ジャンプ", command: () => ({ type: "jump" }) },
     { key: "c", label: "しゃがむ", command: () => ({ type: "crouch" }) },
     { key: "p", label: "ポチ", command: () => ({ type: "tap" }) },
+    // 画面のまん中の、手が届かない高さを跳んで押す。高さはトレイのメニュー（tray.rs の press_high）と同じ
+    {
+      key: "u",
+      label: "背伸びジャンプ",
+      command: () => ({ type: "pressAt", x: stage.width / 2, y: stage.floorY - 400, style: "stretch" }),
+    },
+    {
+      key: "l",
+      label: "大ジャンプ",
+      command: () => ({ type: "pressAt", x: stage.width / 2, y: stage.floorY - 540, style: "leap" }),
+    },
     {
       key: "s",
       label: "スクロール",

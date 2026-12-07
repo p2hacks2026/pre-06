@@ -96,7 +96,7 @@ fn operate(
         .map_err(|_| "返事がなかったので、やめておくね".to_string())?;
 
     let press = next_id();
-    send_to_body(app, BodyCommand::PressAt { id: Some(press), x, y });
+    send_to_body(app, BodyCommand::PressAt { id: Some(press), x, y, style: None });
     wait(rx, Duration::from_secs(10), |e| match e {
         BodyEvent::Touched { id } if *id == press => Some(()),
         _ => None,

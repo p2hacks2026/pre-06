@@ -28,6 +28,11 @@ export type BodyCommand =
    * x があれば、先にその真下まで歩く（検索欄の下へ行って打つ）。y はまだ使っていない。打ち終わったら done を返す
    */
   | { type: "typeText"; id?: number; text: string; x?: number; y?: number }
+  /**
+   * マウスカーソルとのかかわり方を変える。"chase"：カーソルの下へ歩いて追いかけ、カーソルを見る。
+   * "become"：カーソルのところへ浮かび、指先をカーソルにつけていっしょに動く（そのあいだクリックは下に通す）。"off"：やめる
+   */
+  | { type: "followCursor"; mode: "chase" | "become" | "off" }
   /** seconds 秒（省くと 1.8 秒）、スクロールしているように手を動かす。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**

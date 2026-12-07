@@ -45,7 +45,8 @@ function ripple(x: number, y: number) {
 // ---- バックエンドからの指示 ----
 function handle(command: BodyCommand) {
   const done = (interrupted: boolean) => {
-    if (command.id != null) void backend.send({ type: "done", id: command.id, interrupted });
+    const id = "id" in command ? command.id : undefined;
+    if (id != null) void backend.send({ type: "done", id, interrupted });
   };
   switch (command.type) {
     case "walkTo":
@@ -78,6 +79,9 @@ function handle(command: BodyCommand) {
           done(interrupted);
         },
       );
+      break;
+    case "followCursor":
+      nemu.setFollow(command.mode === "off" ? null : command.mode);
       break;
     case "scroll":
       nemu.scroll(command.direction !== "up", command.seconds, done);
@@ -176,5 +180,6 @@ function frame(now: number) {
 
 await nemu.loadDefault();
 await clickThrough.start();
+await backend.onCursor((x, y, inside) => nemu.setCursor(inside ? { x, y } : null));
 requestAnimationFrame(frame);
 await backend.send({ type: "ready" });

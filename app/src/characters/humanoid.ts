@@ -286,7 +286,9 @@ export class HumanoidBody implements CharacterBody {
           (CROUCH_TURN * m.crouch + HANDS_TURN * this.handsFront + SCROLL_TURN * this.facingScreen) * still;
     const yawBefore = this.yaw;
     this.yaw += (turn - this.yaw) * Math.min(1, dt * 10);
-    this.stepTurn(dt, this.yaw - yawBefore, still * (1 - m.floating) * (1 - m.held));
+    // 足踏みは、後ろを向く・向き直るときだけ。しゃがむ・手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ
+    const about = this.facingScreen > 0.005 ? 1 : 0;
+    this.stepTurn(dt, this.yaw - yawBefore, about * still * (1 - m.floating) * (1 - m.held));
     this.lookAtCursor(m);
     this.object.rotation.y = this.yaw;
     this.applyLean();

@@ -10,6 +10,7 @@
 | ウィンドウ | アプリの表示領域を指すときの表記。 | タコ山田（`noriakiumei`）、2026年12月6日の[判断記録]に、別の話し合いで「『窓』ではなく『ウィンドウ』と書く」と決めたと記載。 |
 | MVP／ランク S | NEMU. がデスクトップにいて、AI の PC 操作を演じる体験が成り立つための最低限の完成版。ランク S の機能を先にそろえる。 | チーム、2026年12月6日の[議事録][12/6 議事録]、[要件定義] 3章。 |
 | 機能／設計 | 「機能」は何を作るか、「設計」はどう作るかを話すときに使う。 | チーム、2026年12月6日の[議事録][12/6 議事録]。 |
+| NEMU.ボット | Discord のボット。 | タコ山田（`noriakiumei`）、2026年12月7日、[PR #94 のレビュー]。「新たに『NEMU.ボット』をディスコードのボットという定義で追加してほしい。」 |
 
 ## 未定義
 
@@ -17,9 +18,7 @@
 
 | 用語 | 資料での使われ方 | 出どころ |
 | --- | --- | --- |
-| フェーズ／Phase | 表記を意味で書き分けないことは決まっている。意味は未定義。 | タコ山田（`noriakiumei`）、2026年12月6日、[判断記録]。 |
 | NEMU. | デスクトップに出るキャラクターと、そのキャラクターを表示するアプリの説明に出てくる。 | [要件定義] 1章、[旧 Issue #77]。 |
-| 段階 | 何を先に作って試すかを、段階0・段階1などと表した資料に出てくる。 | [要件定義のあと、次にやること]、[旧 Issue #77]。 |
 | 土台 | NEMU. を透明なウィンドウに出し、キャラクターの外側のクリックを下のアプリに届ける作業を指している箇所がある。 | [Issue #13]、[旧 Issue #77]。 |
 | 手 | AI から指示を受けてマウスやキーボードを動かす部分の説明に出てくる。 | [Issue #36]、[旧 Issue #77]。 |
 
@@ -35,7 +34,7 @@
 [判断記録]: https://docs.google.com/document/d/1bnnhLwjlG_re54MVZk0j093aK-yA4YNUR9-HyB6TRrI/edit
 [旧 Issue #77]: https://github.com/p2hacks2026/pre-06/issues/77
 [要件定義]: https://docs.google.com/document/d/17MalGHdkl5Nn8qTqXPV_VHhoMOEcNsTKEPI5Ym7mb1A/edit
-[要件定義のあと、次にやること]: https://docs.google.com/document/d/1rmazqLKArBPQb4joRbTUfZBERjJ9TyDQ2kO1_9uQn8c/edit
 [12/6 議事録]: https://docs.google.com/document/d/1bCu1mB8Qxm-OcEjOGmZdJIIeSEKvPBGL8-63QrSDxqw/edit
 [Issue #13]: https://github.com/p2hacks2026/pre-06/issues/13
 [Issue #36]: https://github.com/p2hacks2026/pre-06/issues/36
+[PR #94 のレビュー]: https://github.com/p2hacks2026/pre-06/pull/94#pullrequestreview-6215821527

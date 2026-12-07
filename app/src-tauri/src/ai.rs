@@ -68,7 +68,7 @@ pub fn stop() {
 }
 
 /// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。
-/// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory.rs`）、結果は「！」で知らせる。false なら（トレイから）すぐ吹き出しで言う
+/// `notify` は、チャットの頭脳が `use_pc` で任せたとき true（`memory.rs`）、トレイからなら false。結果はいまはどちらも、終わったらすぐ吹き出しで言う
 pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
     let Some(performer) = Performer::begin(app) else {
         perform::say(app, "いま操作しているところだよ", Emotion::Relaxed);

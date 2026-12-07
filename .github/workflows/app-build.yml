@@ -159,7 +159,7 @@ jobs:
 
           くわしい手順と消し方は、[docs/setup.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/setup.md) の「PR のビルドを試す」。
           EOF
-      # NEMU の PR のスレッド（Closes の Issue のスレッドか、request_review で立てた PR のスレッド）に書く
+      # NEMU で、PR の領域（「領域:◯◯」ラベル、無ければ Closes の Issue のラベル）のスレッドに書く
       - name: Discord にリンクを書く
         if: github.event_name == 'pull_request'
         shell: bash
@@ -175,13 +175,12 @@ jobs:
             echo "シークレット NEMU_URL が無いので何もしない"
             exit 0
           fi
-          msg="🧪 PR #$PR_NUMBER のお試し版ができたよ（$SHORT）。ダウンロードして実行してね（警告が出たら「詳細情報」→「実行」）
-          $URL"
+          msg="🧪 [PR #$PR_NUMBER のお試し版](<$URL>)（$SHORT）警告は「詳細情報」→「実行」"
           res=$(jq -n --arg t "$PR_URL" --arg m "$msg" \
             '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "post_to_thread", arguments: {thread: $t, message: $m}}}' |
             curl -fsS --retry 2 -X POST "$NEMU_URL" -H 'Content-Type: application/json' \
               -H 'Accept: application/json, text/event-stream' --data-binary @-) || { echo "NEMU を呼べなかった"; exit 0; }
-          # スレッドが無い（Closes の無い PR で、まだ request_review していない）ときはエラーが返る。ビルドは成功のままにする
+          # PR の領域のスレッドに書く。NEMU を呼べなくても、ビルドは成功のままにする
           echo "$res" | jq -r '.result.content[0].text // .error.message'
 
   # PR が閉じたら（マージも含む）、その PR のプレリリースとタグを消す

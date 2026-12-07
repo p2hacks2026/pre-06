@@ -51,6 +51,8 @@ export type BodyCommand =
   | { type: "release"; id: number }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
   | { type: "say"; id?: number; text: string; emotion?: Emotion }
+  /** 表示中のキャラのサンプルからセリフを一つ選んで出す */
+  | { type: "saySample" }
   /** キャラを替える。character は app/src/characters/index.ts の一覧の id（"nemu"・"dummy"・"slime"） */
   | { type: "setCharacter"; character: string }
   /** 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ */

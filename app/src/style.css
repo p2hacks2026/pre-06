@@ -34,18 +34,45 @@ body.in-browser {
   pointer-events: auto;
 }
 
-/* 吹き出し。left・top は NEMU. の頭の上に合わせて main.ts が動かす */
+/* 吹き出し。NEMU. の頭の位置に合わせて bubble.ts が動かす */
 #bubble {
+  --bubble-bg: #fffafc;
+  --bubble-border: #dfcfe9;
   position: absolute;
-  transform: translate(-50%, -100%);
-  max-width: 280px;
-  padding: 6px 14px;
-  border-radius: 16px;
-  background: #fff;
-  color: #222;
-  font: bold 22px/1.4 sans-serif;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 25%);
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(308px, calc(100% - 16px));
+  padding: 8px 14px;
+  border: 1px solid var(--bubble-border);
+  border-radius: 17px;
+  background: var(--bubble-bg);
+  color: #30273b;
+  font: 600 21px/1.5 "Yu Gothic UI", Meiryo, sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-shadow: 0 3px 10px rgb(45 25 62 / 24%);
   pointer-events: none;
+}
+
+#bubble::after {
+  position: absolute;
+  left: var(--bubble-tail-x, 50%);
+  bottom: -5px;
+  width: 8px;
+  height: 8px;
+  border-right: 1px solid var(--bubble-border);
+  border-bottom: 1px solid var(--bubble-border);
+  background: var(--bubble-bg);
+  transform: translateX(-50%) rotate(45deg);
+  content: "";
+}
+
+#bubble.below::after {
+  top: -5px;
+  bottom: auto;
+  transform: translateX(-50%) rotate(225deg);
 }
 
 /* 確かめるときの表示（npm run app・npm run dev のときだけ出る） */

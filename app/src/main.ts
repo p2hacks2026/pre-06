@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
 import { connectBackend } from "./backend";
 import { Bubble, Typed } from "./bubble";
-import { CHARACTERS, DEFAULT_CHARACTER, findCharacter } from "./characters";
+import type { CharacterBody, CharacterDef } from "./character";
+import { CHARACTERS, DEFAULT_CHARACTER, findCharacter, GENERIC_FAREWELL_LINES, GENERIC_SAMPLE_LINES } from "./characters";
 import { createPlaceholderBody } from "./characters/placeholder";
 import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
@@ -65,18 +66,35 @@ function ripple(x: number, y: number) {
 
 // ---- キャラを替える（characters/index.ts の一覧から選ぶ）。選んだキャラは、次に起動したときも出る ----
 const CHARACTER_KEY = "nemu.character";
+const FAREWELL_KEY = "nemu.lastFarewell";
 let characterLoads = 0;
+let activeCharacter: CharacterDef | undefined;
+let lastSample: string | undefined;
+
+function applyCharacter(load: number, body: CharacterBody, character?: CharacterDef) {
+  // 読んでいるあいだに、別のキャラが選ばれた
+  if (load !== characterLoads) {
+    body.dispose();
+    return false;
+  }
+  nemu.setBody(body);
+  activeCharacter = character;
+  lastSample = undefined;
+  return true;
+}
+
 async function useCharacter(id: string) {
   const def = findCharacter(id) ?? findCharacter(DEFAULT_CHARACTER)!;
   const load = ++characterLoads;
   const body = await def.create();
-  // 読んでいるあいだに、別のキャラが選ばれた
-  if (load !== characterLoads) {
-    body.dispose();
-    return;
+  if (applyCharacter(load, body, def)) {
+    localStorage.setItem(CHARACTER_KEY, def.id);
   }
-  nemu.setBody(body);
-  localStorage.setItem(CHARACTER_KEY, def.id);
+}
+
+function chooseLine(lines: readonly [string, ...string[]], previous: string | null | undefined) {
+  const choices = lines.length > 1 ? lines.filter((line) => line !== previous) : lines;
+  return choices[Math.floor(Math.random() * choices.length)];
 }
 
 // ---- 影をつける・消す。選んだものは、次に起動したときも同じ（はじめはつける） ----
@@ -160,22 +178,30 @@ function handle(command: BodyCommand) {
       });
       nemu.setEmotion(command.emotion ?? "neutral");
       break;
+    case "saySample": {
+      lastSample = chooseLine(activeCharacter?.sampleLines ?? GENERIC_SAMPLE_LINES, lastSample);
+      handle({ type: "say", text: lastSample });
+      break;
+    }
     case "setCharacter":
       useCharacter(command.character).catch(console.error);
       break;
     case "setShadow":
       useShadow(command.on);
       break;
-    case "quit":
+    case "quit": {
       // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
       if (!opening) break;
       quitting = true;
       opening.finish();
       if (nemu.holding) nemu.letGo();
       nemu.setFollow(null);
-      nemu.setEmotion("sad");
-      bubble.show("消さないで〜", () => void fadeOut().catch(console.error));
+      const line = chooseLine(activeCharacter?.farewellLines ?? GENERIC_FAREWELL_LINES, localStorage.getItem(FAREWELL_KEY));
+      localStorage.setItem(FAREWELL_KEY, line);
+      nemu.setEmotion("relaxed");
+      bubble.show(line, () => void fadeOut().catch(console.error));
       break;
+    }
     default:
       command satisfies never;
   }
@@ -249,9 +275,9 @@ window.addEventListener("drop", (e) => {
   e.preventDefault();
   const file = e.dataTransfer?.files[0];
   if (!file) return;
-  characterLoads++; // 読んでいる途中のキャラがあれば、そちらは出さない
+  const load = ++characterLoads;
   loadVrmBody(file)
-    .then((body) => nemu.setBody(body))
+    .then((body) => applyCharacter(load, body))
     .catch(console.error);
 });
 

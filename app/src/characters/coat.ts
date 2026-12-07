@@ -1,6 +1,6 @@
 import type { VRM } from "@pixiv/three-vrm";
 import * as THREE from "three";
-import { clamp } from "./stage";
+import { clamp } from "../stage";
 
 // NEMU. のコートの形を、腕の上げ方に合わせて変える。
 // モデルには、布のシミュレーションで作ったコートの形（モーフ）が、腕の角度ごとに入っている。

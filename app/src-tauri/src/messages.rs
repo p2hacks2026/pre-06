@@ -101,6 +101,8 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         emotion: Option<Emotion>,
     },
+    /// キャラを替える。`character` は `app/src/characters/index.ts` の一覧の id
+    SetCharacter { character: String },
     /// 終了のセリフを出してから姿を消す
     Quit,
 }

@@ -1,10 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
+import { Actor } from "./actor";
 import { connectBackend } from "./backend";
 import { Bubble, Typed } from "./bubble";
+import { CHARACTERS, DEFAULT_CHARACTER, findCharacter } from "./characters";
+import { createPlaceholderBody } from "./characters/placeholder";
+import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
 import type { BodyCommand } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
-import { Nemu } from "./nemu";
 import { PX_PER_METER, Stage } from "./stage";
 
 declare global {
@@ -22,7 +25,8 @@ const backend = await connectBackend();
 document.body.classList.toggle("in-browser", backend.name === "browser");
 
 const stage = new Stage(canvas);
-const nemu = new Nemu(stage);
+// キャラを読むまでは仮の体
+const nemu = new Actor(stage, createPlaceholderBody());
 const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
@@ -55,6 +59,22 @@ function ripple(x: number, y: number) {
   el.style.top = `${y}px`;
   document.body.append(el);
   el.addEventListener("animationend", () => el.remove());
+}
+
+// ---- キャラを替える（characters/index.ts の一覧から選ぶ）。選んだキャラは、次に起動したときも出る ----
+const CHARACTER_KEY = "nemu.character";
+let characterLoads = 0;
+async function useCharacter(id: string) {
+  const def = findCharacter(id) ?? findCharacter(DEFAULT_CHARACTER)!;
+  const load = ++characterLoads;
+  const body = await def.create();
+  // 読んでいるあいだに、別のキャラが選ばれた
+  if (load !== characterLoads) {
+    body.dispose();
+    return;
+  }
+  nemu.setBody(body);
+  localStorage.setItem(CHARACTER_KEY, def.id);
 }
 
 // ---- バックエンドからの指示 ----
@@ -130,6 +150,9 @@ function handle(command: BodyCommand) {
       });
       nemu.setEmotion(command.emotion ?? "neutral");
       break;
+    case "setCharacter":
+      useCharacter(command.character).catch(console.error);
+      break;
     case "quit":
       // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
       if (!opening) break;
@@ -146,7 +169,7 @@ function handle(command: BodyCommand) {
 }
 await backend.onCommand(handle);
 window.nemu = { send: handle };
-setupMotionDemo(document.querySelector<HTMLDivElement>("#motion-demo")!, handle, () => nemu.x, stage);
+setupMotionDemo(document.querySelector<HTMLDivElement>("#motion-demo")!, handle, () => nemu.x, stage, CHARACTERS);
 
 // ---- NEMU. をクリック・ドラッグ ----
 // 押して動かさずに離したらクリック、動かしたらドラッグ（離した場所に置く）
@@ -180,12 +203,16 @@ if (!import.meta.env.DEV) {
   window.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 
-// ---- VRM ファイルを NEMU. の上にドラッグ＆ドロップすると差し替える ----
+// ---- VRM ファイルを NEMU. の上にドラッグ＆ドロップすると差し替える（人型のキャラとして動く） ----
 window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => {
   e.preventDefault();
   const file = e.dataTransfer?.files[0];
-  if (file) nemu.loadFile(file).catch(console.error);
+  if (!file) return;
+  characterLoads++; // 読んでいる途中のキャラがあれば、そちらは出さない
+  loadVrmBody(file)
+    .then((body) => nemu.setBody(body))
+    .catch(console.error);
 });
 
 // ---- 確かめるときの表示（npm run app・npm run dev のときだけ） ----
@@ -226,7 +253,7 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 
-await nemu.loadDefault();
+await useCharacter(localStorage.getItem(CHARACTER_KEY) ?? DEFAULT_CHARACTER);
 await clickThrough.start();
 await backend.onCursor((x, y, inside) => nemu.setCursor(inside ? { x, y } : null));
 const rise = Math.max(0, stage.floorY - nemu.topY) + 8;

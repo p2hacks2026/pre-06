@@ -17,9 +17,24 @@ npm run app
 
 NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリに入っている（[`docs/decisions/009-model-in-lfs.md`](../docs/decisions/009-model-in-lfs.md)）。青い仮の体が出たら、LFS から取れていない。`git lfs install` と `git lfs pull` を実行する。
 
-- 別の VRM を試すだけなら、起動中の NEMU. の上に VRM ファイルをドラッグ＆ドロップする（次に起動すると元に戻る）。
+- 別の VRM を試すだけなら、起動中の NEMU. の上に VRM ファイルをドラッグ＆ドロップする（人型のキャラとして動く。次に起動すると元に戻る）。
 - モデルを替えるときは、`public/models/nemu.vrm` を上書きしてコミットする（`.gitattributes` があるので、自動で LFS に入る）。
 - どの VRM も、同じ背の高さにそろえて出る。コートの形（`coat_` で始まるモーフ）が入っていれば、腕に合わせて動く。顔が 2D の絵の切り替えなら、まばたきは絵を順に替える（半目の表情の名前は `sleepy`）。
+
+## キャラを替える（#122）
+
+タスクトレイの NEMU. のアイコン →「キャラを替える」→「NEMU.」「仮の体」「スライム」を選ぶ。選んだキャラは、次に起動したときも出る。`npm run dev`（ブラウザ）では、右上のボタンか数字のキー（1：NEMU.、2：仮の体、3：スライム）。
+
+どのキャラも同じ指示で動く。動きの進み方（いつ・どこへ・何をしているか）はアプリ側（`src/actor.ts`）が決め、見せ方はキャラの体が決める。キャラが持たない動作は、そのキャラなりの代わりの動きになる（スライムは手で押す代わりに、押す場所へ跳び乗る）。決めた理由は [`docs/decisions/010-characters.md`](../docs/decisions/010-characters.md)。
+
+### キャラを足す
+
+1. `src/characters/` にファイルを作り、`CharacterBody`（`src/character.ts`）の形の体を返す関数を書く。
+   - 人型の VRM なら、`loadVrmBody("/models/<名前>.vrm")`（`src/characters/vrm.ts`）を呼ぶだけでよい。モデルは `public/models/` に置く。
+   - 人型でないキャラは、`src/characters/slime.ts` をまねる。毎フレーム `pose(m)` で、`m`（`Motion`）の値に合わせて形を決める。使わない値は無視してよい（その動作は省略になる）。
+   - 寸法を正しく返す：`height`（背の高さ）、`reach`（跳ばずに押せる高さ。0 なら押す場所まで跳び乗る）、`pressOffset`（押す部分が真ん中から右にずれている長さ）、`pointer`（「マウスカーソルになる」でカーソルにつける点）、`handHeight`（打った文字を出す高さ）。単位はメートル、原点は足もとの真ん中。
+2. `src/characters/index.ts` の `CHARACTERS` に `{ id, name, create }` を足す。
+3. タスクトレイに出すため、`src-tauri/src/tray.rs` の `CHARACTERS` にも同じ id と名前を足す。
 
 ## 動きを1つずつ見る（#26）
 
@@ -90,18 +105,24 @@ nemu.send({ type: "scroll", direction: "down", seconds: 2 });
 nemu.send({ type: "followCursor", mode: "chase" }); // "become"・"off"
 nemu.send({ type: "typeText", text: "明日の天気", x: 500 }); // x の真下まで歩いてから打つ。手もとに打った文字が出る
 nemu.send({ type: "pressAt", id: 1, x: 300, y: 40 }); // (300, 40) まで歩いて、ジャンプして押す（本当にはクリックしない）
+nemu.send({ type: "setCharacter", character: "slime" }); // キャラを替える（"nemu"・"dummy"・"slime"）
 ```
 
 ## ファイルの場所
 
 | 場所 | 中身 |
 | --- | --- |
-| `src/main.ts` | 入口。部品をつなぎ、バックエンドからの指示を体に渡す |
+| `src/main.ts` | 入口。部品をつなぎ、バックエンドからの指示を体に渡す。キャラの切り替え |
 | `src/stage.ts` | 舞台。NEMU. についていく透明なキャンバス、カメラ、画面の位置と 3D の位置の対応 |
-| `src/nemu.ts` | NEMU. の体。モデルの読み込み、立つ場所、動きを重ねてポーズを作る、表情 |
-| `src/coat.ts` | NEMU. のコートの形を、腕の上げ方に合わせて変える |
-| `src/motion.ts` | 動きの部品（骨の名前と決まり、ひざを曲げる、歩く）。作り方は [`docs/decisions/008-motion-by-code.md`](../docs/decisions/008-motion-by-code.md) |
-| `src/placeholder.ts` | VRM がないときの仮の体（VRM と同じ骨を持つ） |
+| `src/actor.ts` | アプリ側の共通の口。指示を受け取り、立つ場所・動きの進み方を決めて、キャラの体に渡す |
+| `src/character.ts` | キャラの決まり（キャラの体の形 `CharacterBody`、毎フレーム渡す `Motion`） |
+| `src/characters/index.ts` | キャラの一覧 |
+| `src/characters/humanoid.ts` | 人型のキャラの体。`Motion` を骨の角度にする |
+| `src/characters/motion.ts` | 人型の動きの部品（骨の名前と決まり、ひざを曲げる、歩く）。作り方は [`docs/decisions/008-motion-by-code.md`](../docs/decisions/008-motion-by-code.md) |
+| `src/characters/vrm.ts` | VRM のキャラ。読み込み、背の高さをそろえる、表情・まばたき、髪や服のゆれ |
+| `src/characters/coat.ts` | NEMU. のコートの形を、腕の上げ方に合わせて変える |
+| `src/characters/placeholder.ts` | 仮の体（VRM と同じ骨を持つ）。VRM を読めないときも、これが出る |
+| `src/characters/slime.ts` | スライム。骨も手足もないキャラの例 |
 | `src/motion-demo.ts` | 動きを1つずつ出すデモのボタンとキー（ブラウザのとき） |
 | `src/bubble.ts` | 吹き出し |
 | `src/click-through.ts` | マウスが NEMU. の上にあるときだけ、クリックを受け取る |
@@ -114,9 +135,9 @@ nemu.send({ type: "pressAt", id: 1, x: 300, y: 40 }); // (300, 40) まで歩い�
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 承認を待つ → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 手。専用の Chrome を開き、押す場所を UI Automation で探して押す |
-| `src-tauri/src/tray.rs` | タスクトレイのアイコン、デモの開始、動きを1つずつ出す、終了 |
+| `src-tauri/src/tray.rs` | タスクトレイのアイコン、デモの開始、動きを1つずつ出す、キャラを替える、終了 |
 
-決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）・007（押す場所の取り方と押し方）。
+決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）・007（押す場所の取り方と押し方）・010（キャラの差し替え）。
 
 ## 足すときに気をつけること
 

@@ -39,7 +39,10 @@
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico", "icons/icon.icns"],
     "windows": {
       "nsis": {
-        "languages": ["Japanese"]
+        "languages": ["Japanese"],
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "installerHooks": "windows/hooks.nsh"
       }
     }
   }

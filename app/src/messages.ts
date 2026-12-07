@@ -43,10 +43,22 @@ export type BodyCommand =
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**
    * (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。
+   * 下ろした手より低いところは、しゃがんで押す。足もとより下は、腹ばいになって手を下へ伸ばし、
+   * それでも届かなければ、とびおりて落ちながら押す（このときは、触れたら touched を返し、release を待たずに着地して done を返す）。
    * 手が届いたら { type: "touched", id } を返し、release が来るまで押したまま待つ（5 秒たったら自分で戻る）。
    * 戻って着地したら done を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
    */
   | { type: "pressAt"; id?: number; x: number; y: number; style?: PressStyle }
+  /**
+   * 見本：跳んで押す動きを見せる（押すふりだけ）。押す場所は、画面のまん中の、NEMU. がいま立っているところから手が届かない高さ。
+   * 床からではなく足もとから測るので、高いところに立っているときは、押す場所が画面の上の外になることがある
+   */
+  | { type: "pressSample"; style: PressStyle }
+  /**
+   * 見本：低いところを押す動きを見せる（押すふりだけ）。押す場所は、NEMU. がいま立っているところの横の、足もとから測った高さ。
+   * とびおりる見本は、落ちる高さが要るので、床の近くにいるときは、先に高いところへ移る
+   */
+  | { type: "pressLowSample"; how: LowSample }
   /** pressAt で押したまま待っている体を、着地させる（バックエンドがクリックを送り終えたとき） */
   | { type: "release"; id: number }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
@@ -68,12 +80,19 @@ export type BodyCommand =
 /**
  * pressAt の押し方。省くと、正面を向いて手を伸ばす（届かなければ跳ぶ）。
  * "stretch" は後ろを向き、つま先立ちを 2〜3 回くり返して届かず、ジャンプして押す。"leap" は後ろを向き、最初から大きく跳んで押す。
+ * 押す場所が、いま立っているところから跳ばなくても届く高さなら、style は使わず、ふつうに押す。
  * どちらも、いちばん高いところで touched を返し、着地して向き直ったら done を返す（release は待たない）
  */
 export type PressStyle = "stretch" | "leap";
 
 /** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
 export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";
+
+/**
+ * 低いところを押す見本（pressLowSample）。"squat" は、しゃがんで指先で押す。"prone" は、腹ばいになって手を下へ伸ばして押す。
+ * "drop" は、腹ばいでは届かないので、とびおりて落ちながら押す
+ */
+export type LowSample = "squat" | "prone" | "drop";
 
 /** 体 → バックエンド：体で起きたこと */
 export type BodyEvent =

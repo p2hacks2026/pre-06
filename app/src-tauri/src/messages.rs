@@ -83,11 +83,14 @@ pub enum BodyCommand {
         seconds: Option<f64>,
     },
     /// (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。
+    /// 下ろした手より低いところは、しゃがんで押す。足もとより下は、腹ばいになって手を下へ伸ばし、
+    /// それでも届かなければ、とびおりて落ちながら押す（このときは、触れたら `Touched` を返し、`Release` を待たずに着地して `Done` を返す）。
     /// 手が届いたら `BodyEvent::Touched` を返し、`Release` が来るまで押したまま待つ（5 秒たったら自分で戻る）。
     /// 戻って着地したら `Done` を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
     ///
     /// `style` を付けると、後ろを向いて（画面を見て）跳んで押す。いちばん高いところで `Touched` を返し、
-    /// `Release` は待たずに着地して向き直ってから `Done` を返す
+    /// `Release` は待たずに着地して向き直ってから `Done` を返す。
+    /// 押す場所が、体がいま立っているところから跳ばなくても届く高さなら、`style` は使わず、ふつうに押す
     PressAt {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
@@ -96,6 +99,12 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         style: Option<PressStyle>,
     },
+    /// 見本：跳んで押す動きを見せる（押すふりだけ）。押す場所は、画面のまん中の、体がいま立っているところから手が届かない高さ。
+    /// 床からではなく足もとから測るので、高いところに立っているときは、押す場所が画面の上の外になることがある
+    PressSample { style: PressStyle },
+    /// 見本：低いところを押す動きを見せる（押すふりだけ）。押す場所は、体がいま立っているところの横の、足もとから測った高さ。
+    /// とびおりる見本は、落ちる高さが要るので、床の近くにいるときは、先に高いところへ移る
+    PressLowSample { how: LowSample },
     /// `PressAt` で押したまま待っている体を、着地させる（クリックを送り終えたとき）
     Release { id: u32 },
     /// 吹き出しにセリフを出し、そのあいだ表情を変える
@@ -161,7 +170,7 @@ pub enum ScrollDirection {
     Down,
 }
 
-/// 跳んで押すときの動き方（`PressAt` の `style`）
+/// 跳んで押すときの動き方（`PressAt` の `style`、`PressSample`）
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PressStyle {
@@ -169,6 +178,18 @@ pub enum PressStyle {
     Stretch,
     /// 最初から深くかがんで、大きくジャンプして押す
     Leap,
+}
+
+/// 低いところを押す見本（`PressLowSample`）
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LowSample {
+    /// しゃがんで、指先で押す
+    Squat,
+    /// 腹ばいになって、手を下へ伸ばして押す
+    Prone,
+    /// 腹ばいでは届かないので、とびおりて、落ちながら押す
+    Drop,
 }
 
 /// マウスカーソルとのかかわり方

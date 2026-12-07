@@ -19,6 +19,10 @@
 | 機能／設計 | 「機能」は何を作るか、「設計」はどう作るかを話すときに使う。 | チーム、2026年12月6日の[議事録][12/6 議事録]。 |
 | NEMU.ボット | Discord のボット。 | タコ山田（`noriakiumei`）、2026年12月7日、[PR #94 のレビュー]。「新たに『NEMU.ボット』をディスコードのボットという定義で追加してほしい。」 |
 | NEMU.の体パーツ | NEMU. の3Dモデル、表情、ウィンドウなどを含めたもの。 | タコ山田（`noriakiumei`）、2026年12月7日 17:51 JST、[Issue #113 のコメント](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7476791353)。「定義：体は3Dモデル、表情、ウィンドウなどを含めたもののこと」。用語名はタコ山田（`noriakiumei`）、2026年12月7日 18:03 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477052723)。「『体』を『NEMU.の体パーツ』に変更する」 |
+| NEMU. | デスクトップに出るキャラクターと、それを出すアプリ全体の名前。体パーツ・手・声などを全部含む。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」 |
+| NEMU.の土台 | NEMU. を透明なウィンドウでデスクトップに出し、NEMU. の外のクリックを下のアプリに通す、アプリ本体の基礎部分。ほかの機能はこの上に作る。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」。用語名は「土台」から変更（「『土台』を『NEMU.の土台』に変更」） |
+| 手 | AI の指示を受けて、実際にマウスやキーボードを操作する部分（いまは `chrome.rs` が Chrome を押す）。見た目の手の動きとは別。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」 |
+| ポチ | NEMU. がすばやく手を出してクリックしているように見せる動き。見せるだけで、本当にはクリックしない。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」 |
 
 ## 未定義
 
@@ -26,10 +30,6 @@
 
 | 用語 | 資料での使われ方 | 出どころ |
 | --- | --- | --- |
-| NEMU. | デスクトップに出るキャラクターと、そのキャラクターを表示するアプリの説明に出てくる。 | [要件定義] 1章、[旧 Issue #77]。 |
-| 土台 | NEMU. を透明なウィンドウに出し、キャラクターの外側のクリックを下のアプリに届ける作業を指している箇所がある。 | [Issue #13]、[旧 Issue #77]。 |
-| 手 | AI から指示を受けてマウスやキーボードを動かす部分の説明に出てくる。 | [Issue #36]、[旧 Issue #77]。 |
-| ポチ | NEMU. がクリックしているように見せる動きの説明と、タスクトレイの動作メニューに出てくる。 | [Issue #18](https://github.com/p2hacks2026/pre-06/issues/18)（2026年12月7日更新）「『ポチ』とクリックしているように見える動き」、[PR #99](https://github.com/p2hacks2026/pre-06/pull/99)（2026年12月7日）「ポチ（クリック）」「すばやく手を出して戻す」。 |
 
 ## 使わない
 
@@ -41,9 +41,6 @@
 | 窓 | ウィンドウ | タコ山田（`noriakiumei`）、2026年12月6日の[判断記録]。 |
 
 [判断記録]: https://docs.google.com/document/d/1bnnhLwjlG_re54MVZk0j093aK-yA4YNUR9-HyB6TRrI/edit
-[旧 Issue #77]: https://github.com/p2hacks2026/pre-06/issues/77
 [要件定義]: https://docs.google.com/document/d/17MalGHdkl5Nn8qTqXPV_VHhoMOEcNsTKEPI5Ym7mb1A/edit
 [12/6 議事録]: https://docs.google.com/document/d/1bCu1mB8Qxm-OcEjOGmZdJIIeSEKvPBGL8-63QrSDxqw/edit
-[Issue #13]: https://github.com/p2hacks2026/pre-06/issues/13
-[Issue #36]: https://github.com/p2hacks2026/pre-06/issues/36
 [PR #94 のレビュー]: https://github.com/p2hacks2026/pre-06/pull/94#pullrequestreview-6215821527

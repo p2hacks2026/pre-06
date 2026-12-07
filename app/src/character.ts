@@ -50,6 +50,11 @@ export interface Motion {
    */
   look: { x: number; y: number; feetX: number; groundY: number; screen?: boolean } | null;
   emotion: Emotion;
+  /**
+   * 使う人が Ctrl＋ドラッグで回した向き（ラジアン。プラスで体の正面が画面の右へ回る）。
+   * アプリが体の入れ物ごと回すので、体はこの分を自分で回さなくてよい。カーソルを見る向きを計算するときに差し引く
+   */
+  spin: number;
 }
 
 /**

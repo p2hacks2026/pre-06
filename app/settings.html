@@ -17,8 +17,16 @@
         <button id="open-settings" class="icon-button" type="button" title="設定" aria-label="設定を開く">⚙</button>
       </header>
       <ol id="messages" class="messages" aria-live="polite"></ol>
+      <div id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden>
+        <p id="confirm-text"></p>
+        <div class="confirm-buttons">
+          <button id="confirm-ok" class="confirm-ok" type="button">OK、押して</button>
+          <button id="confirm-cancel" class="text-button" type="button">やめる</button>
+        </div>
+      </div>
       <form id="composer" class="composer">
         <textarea id="input" rows="1" placeholder="NEMU. に話しかける" aria-label="NEMU. に話しかける"></textarea>
+        <button id="delegate" class="delegate" type="button" title="AI に任せる（NEMU. が Chrome で操作する）" aria-label="AI に任せる">🖐</button>
         <button id="send" class="send" type="submit" aria-label="送る">➤</button>
       </form>
     </main>
@@ -38,6 +46,17 @@
         <div id="brains" class="brains" role="radiogroup" aria-labelledby="brain-title"></div>
         <p class="memory-note">NEMU. は、話したことを頭脳を替えても覚えています。</p>
         <button id="clear-chat" class="text-button" type="button">チャットの記録と NEMU. の記憶を消す</button>
+      </section>
+
+      <section class="panel" aria-labelledby="ai-title">
+        <h2 id="ai-title" class="panel-title">AI に任せる</h2>
+        <label class="toggle">
+          <span class="toggle-text">
+            <span>全部任せる（フルアクセスモード）</span>
+            <small>オフのときは、送信・購入・削除・投稿のような取り消せない操作の前に、NEMU. が「押していい？」と聞きます。チャットの 🖐 で頼みごとを任せられます。</small>
+          </span>
+          <input id="full-access" type="checkbox" role="switch" />
+        </label>
       </section>
 
       <section class="panel" aria-labelledby="routine-title">

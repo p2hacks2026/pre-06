@@ -18,8 +18,8 @@ use tokio::sync::oneshot;
 /// 手のスレッドにしてほしいこと
 pub enum Job {
     Read,
-    Click { id: usize, say: Option<String> },
-    Type { id: usize, text: String, submit: bool, say: Option<String> },
+    Click { id: usize, irreversible: bool, say: Option<String> },
+    Type { id: usize, text: String, submit: bool, irreversible: bool, say: Option<String> },
     Scroll { down: bool, say: Option<String> },
 }
 
@@ -88,6 +88,9 @@ struct Hand;
 struct ClickArgs {
     /// 画面の一覧の番号
     id: usize,
+    /// 押すと取り消せない（送信・購入・注文・削除・投稿・支払いなど）なら true。NEMU. が使う人に確認してから押す（#164）
+    #[serde(default)]
+    irreversible: bool,
     /// 押す前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
     say: Option<String>,
 }
@@ -101,6 +104,9 @@ struct TypeArgs {
     /// true なら、入れたあとに Enter を押す（検索するとき）
     #[serde(default)]
     submit: bool,
+    /// Enter を押すと取り消せない（メッセージを送る・投稿するなど）なら true。NEMU. が使う人に確認してから Enter を押す（#164）
+    #[serde(default)]
+    irreversible: bool,
     /// 入れる前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
     say: Option<String>,
 }
@@ -128,6 +134,7 @@ impl Hand {
     async fn click(&self, Parameters(args): Parameters<ClickArgs>) -> Result<String, ErrorData> {
         ask(Job::Click {
             id: args.id,
+            irreversible: args.irreversible,
             say: args.say,
         })
         .await
@@ -141,6 +148,7 @@ impl Hand {
             id: args.id,
             text: args.text,
             submit: args.submit,
+            irreversible: args.irreversible,
             say: args.say,
         })
         .await

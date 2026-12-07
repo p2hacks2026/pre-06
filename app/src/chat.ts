@@ -28,6 +28,11 @@ const input = document.querySelector<HTMLTextAreaElement>("#input")!;
 const sendButton = document.querySelector<HTMLButtonElement>("#send")!;
 const brainLabel = document.querySelector<HTMLElement>("#brain-label")!;
 const brainList = document.querySelector<HTMLElement>("#brains")!;
+const delegateButton = document.querySelector<HTMLButtonElement>("#delegate")!;
+const confirmCard = document.querySelector<HTMLElement>("#confirm")!;
+const confirmText = document.querySelector<HTMLElement>("#confirm-text")!;
+/** ブラウザのダミーで、確認を待っている質問 */
+let mockQuestion: string | null = null;
 
 let history: Turn[] = load();
 let brains: BrainInfo[] = [];
@@ -129,6 +134,7 @@ function showBrains() {
 /** 送るボタンと止めるボタンを切り替える */
 function showWaiting(on: boolean) {
   waiting = on;
+  delegateButton.disabled = on;
   sendButton.textContent = on ? "■" : "➤";
   sendButton.setAttribute("aria-label", on ? "返事を止める" : "送る");
   sendButton.classList.toggle("stop", on);
@@ -189,6 +195,53 @@ function onDelta(all: string) {
   render();
 }
 
+// ---- AI に任せる（#164）：🖐 で、入力欄のことばを頼みごととして AI に任せる。NEMU. が専用の Chrome で操作する ----
+async function delegate(text: string) {
+  history.push({ from: "user", text: `🖐 任せる：${text}` });
+  save();
+  render();
+  try {
+    if (desktop) {
+      await invoke("ai_delegate", { brain: chosenBrain()?.id ?? null, task: text });
+    } else {
+      // ブラウザのダミー：少しして「送っていい？」の確認を出す
+      window.setTimeout(() => {
+        mockQuestion = "「送信」を押していい？";
+        void showConfirm();
+      }, 1500);
+    }
+    history.push({ from: "nemu", text: "わかった、やってみるね。終わったら頭に「！」を出すから、クリックしてね" });
+  } catch (error) {
+    history.push({ from: "nemu", text: error instanceof Error ? error.message : String(error), failed: true });
+  }
+  save();
+  render();
+}
+
+/** 取り消せない操作の前の確認（#164）。待っている質問があれば、カードを出す */
+async function showConfirm() {
+  const question = desktop ? await invoke<string | null>("ai_confirm_status").catch(() => null) : mockQuestion;
+  confirmCard.hidden = !question;
+  confirmText.textContent = question ?? "";
+  if (question) document.querySelector<HTMLButtonElement>("#confirm-ok")!.focus();
+}
+
+async function answerConfirm(ok: boolean) {
+  const question = confirmText.textContent;
+  confirmCard.hidden = true;
+  history.push({ from: "user", text: ok ? `OK（${question}）` : `やめて（${question}）` });
+  save();
+  render();
+  if (desktop) {
+    await invoke("ai_confirm", { ok }).catch(console.error);
+  } else {
+    mockQuestion = null;
+    history.push({ from: "nemu", text: ok ? "（ブラウザのダミー）押したよ！" : "（ブラウザのダミー）押さずにやめたよ" });
+    save();
+    render();
+  }
+}
+
 /** 返事の途中で止める */
 function stop() {
   if (desktop) void invoke("chat_stop").catch(console.error);
@@ -217,6 +270,18 @@ form.addEventListener("submit", (event) => {
   void send(text);
 });
 input.addEventListener("input", fitInput);
+delegateButton.addEventListener("click", () => {
+  const text = input.value.trim();
+  if (!text || waiting) {
+    input.focus();
+    return;
+  }
+  input.value = "";
+  fitInput();
+  void delegate(text);
+});
+document.querySelector("#confirm-ok")!.addEventListener("click", () => void answerConfirm(true));
+document.querySelector("#confirm-cancel")!.addEventListener("click", () => void answerConfirm(false));
 input.addEventListener("keydown", (event) => {
   // Enter で送る。Shift+Enter で改行。日本語入力の変換を決める Enter では送らない
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -237,6 +302,8 @@ export async function setupChat() {
   if (desktop) {
     await listen<{ all: string }>("chat-delta", (event) => onDelta(event.payload.all));
     await listen("chat-done", () => void collect());
+    await listen("ai-confirm", () => void showConfirm());
+    await showConfirm();
     // 閉じているあいだに届いた返事と、考えている途中なら、その続き
     await collect();
   } else {

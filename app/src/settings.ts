@@ -96,6 +96,25 @@ shadowSwitch.addEventListener("change", async () => {
   }
 });
 
+// ---- AI に任せる（#164）：フルアクセスモード。オンなら、取り消せない操作の前にも聞かない ----
+const fullAccess = document.querySelector<HTMLInputElement>("#full-access")!;
+fullAccess.disabled = !desktop;
+if (desktop) {
+  void invoke<{ fullAccess: boolean }>("ai_settings")
+    .then((s) => (fullAccess.checked = s.fullAccess))
+    .catch(console.error);
+}
+fullAccess.addEventListener("change", async () => {
+  const on = fullAccess.checked;
+  try {
+    await invoke("set_full_access", { on });
+    status.textContent = on ? "全部任せる（確認しない）にしました" : "取り消せない操作の前に確認するようにしました";
+  } catch (error) {
+    fullAccess.checked = !on;
+    status.textContent = String(error);
+  }
+});
+
 // ---- アプリのアイコン（#135）。選べるものと絵は app_icon.rs の CHOICES と public/app-icons/ にそろえる ----
 const appIcons = [
   { id: "a", label: "寝顔" },

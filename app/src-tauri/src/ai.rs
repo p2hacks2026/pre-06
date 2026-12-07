@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 use crate::chrome::{hidden, Chrome};
+use crate::confirm;
 use crate::hand::{self, Job, Request};
 use crate::messages::{show_state, AgentState, Emotion, ScrollDirection};
 use crate::perform::{self, Performer};
@@ -61,11 +62,31 @@ pub fn stop() {
     }
 }
 
-/// AI に `task` を任せる。ほかの操作を演じている途中なら何もしない
-pub fn start(app: &AppHandle, brain: Brain, task: &str) {
+/// チャットから頼みごとを任せる（#164）。`brain` はチャットで選んでいる頭脳の id（"claude"・"codex"）。
+/// 終わったら NEMU. の頭に「！」を出し、クリックされたら結果を話してチャットの記録にも足す
+#[tauri::command]
+pub fn ai_delegate(app: AppHandle, brain: Option<String>, task: String) -> Result<(), String> {
+    let task = task.trim();
+    if task.is_empty() {
+        return Err("頼みごとが空っぽだよ".into());
+    }
+    let brain = match brain.as_deref() {
+        Some("codex") => Brain::Codex,
+        _ => Brain::Claude,
+    };
+    if start(&app, brain, task, true) {
+        Ok(())
+    } else {
+        Err("いまほかの操作をしているところだよ。終わってからにしてね".into())
+    }
+}
+
+/// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。
+/// `notify` が true なら（チャットから任されたとき）、結果は「！」で知らせる。false なら（トレイから）すぐ吹き出しで言う
+pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
     let Some(performer) = Performer::begin(app) else {
         perform::say(app, "いま操作しているところだよ", Emotion::Relaxed);
-        return;
+        return false;
     };
     RUNNING.store(true, Ordering::Relaxed);
     STOP.store(false, Ordering::Relaxed);
@@ -81,11 +102,19 @@ pub fn start(app: &AppHandle, brain: Brain, task: &str) {
             Ok(_) => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
             Err(e) => show_state(&app, AgentState::Trouble, Some(e)),
         }
-        match result {
-            Ok(answer) => performer.say(&answer, Emotion::Happy),
-            Err(e) => performer.say(&format!("うまくいかなかった…（{e}）"), Emotion::Sad),
+        let (line, emotion) = match result {
+            Ok(answer) => (answer, Emotion::Happy),
+            Err(e) => (format!("うまくいかなかった…（{e}）"), Emotion::Sad),
+        };
+        if notify && !STOP.load(Ordering::Relaxed) {
+            // 使う人はほかのことをしているかもしれないので、「！」で知らせて、クリックされたら話す
+            drop(performer);
+            crate::routine::set_pending(&app, &line);
+        } else {
+            performer.say(&line, emotion);
         }
     });
+    true
 }
 
 fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String> {
@@ -160,9 +189,20 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
 fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, Result<String, String>) {
     match job {
         Job::Read => ("read_screen", look(screen)),
-        Job::Click { id, say } => (
+        Job::Click { id, irreversible, say } => (
             "click",
             screen.locate(id).and_then(|item| {
+                // 取り消せない操作なら、押す前に使う人に聞く（#164）
+                if confirm::needed(performer.app(), &item.name, irreversible)
+                    && !ask_user(performer, &format!("「{}」を押していい？", clip(&item.name, 20)))
+                {
+                    return Ok(format!(
+                        "使う人が「やめて」と言ったので、{} 「{}」は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}",
+                        item.kind,
+                        item.name,
+                        look(screen)?
+                    ));
+                }
                 speak(performer, say);
                 let before = screen.title();
                 performer.press(item.at, || screen.click(item.at))?;
@@ -174,6 +214,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             id,
             text,
             submit,
+            irreversible,
             say,
         } => (
             "type_text",
@@ -181,6 +222,16 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 speak(performer, say);
                 // 文字は打つ動きのあいだに入れ、Enter は打ち終わってから押す（先にページが変わらないように）
                 performer.type_text(&text, item.at, || screen.type_into(id, &text))?;
+                // Enter で送ってしまう（取り消せない）なら、Enter の前に使う人に聞く（#164）
+                let declined = submit
+                    && confirm::needed(performer.app(), &item.name, irreversible)
+                    && !ask_user(performer, &format!("「{}」を送っていい？", clip(&text, 20)));
+                if declined {
+                    return Ok(format!(
+                        "「{text}」を入れたが、使う人が「やめて」と言ったので Enter は押さなかった。ここでやめて、そう答える。\n{}",
+                        look(screen)?
+                    ));
+                }
                 let after = if submit {
                     let before = screen.title();
                     screen.press_enter()?;
@@ -211,6 +262,11 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             )
         }
     }
+}
+
+/// 使う人に確認する。OK なら true。待っているあいだに止められたら false
+fn ask_user(performer: &Performer, question: &str) -> bool {
+    confirm::ask(performer.app(), question, || STOP.load(Ordering::Relaxed))
 }
 
 /// 画面を読んで、AI に返す一覧にする
@@ -305,7 +361,8 @@ fn prompt(task: &str) -> String {
          - 探しているものが一覧にないときは、スクロールする前に read_screen で1回だけ読み直す（読み込みが遅れて、一覧にまだ出ていないことがある）。\n\
          - 検索するときは、アドレスバー（textbox）に type_text で言葉を入れて submit を true にする。\n\
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
-         - 消す・送る・買う・ログインする・設定を変える操作はしない。\n\
+         - ログインする・設定を変える操作はしない。\n\
+         - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・type_text の irreversible を true にする。NEMU. が使う人に確認してから行う。「やめて」と言われたら、その操作はせずに終わる。\n\
          - 終わったら、結果をひとことで答える（40 文字以内、やわらかい話し言葉で）。"
     )
 }

@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use crate::chat::{self, Brain};
-use crate::messages::{send_to_body, BodyCommand, Emotion};
+use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
 
 /// 時刻になったかを見る間隔
 const CHECK_EVERY: Duration = Duration::from_secs(15);
@@ -180,23 +180,31 @@ fn run(app: &AppHandle, routine: &Routine, brain: Option<Brain>) -> Result<Strin
     }
     let result = (|| {
         let brain = brain.or_else(|| LAST_BRAIN.lock().ok().and_then(|b| *b));
-        let line = chat::ask_quietly(app, brain, &prompt(routine))?;
+        show_state(app, AgentState::Thinking, Some("話しかけることを考えているよ"));
+        let line = chat::ask_quietly(app, brain, &prompt(routine));
+        show_state(app, AgentState::Idle, None);
+        let line = line?;
         if line.trim().is_empty() {
             return Err("頭脳が何も言わなかった".into());
         }
         if crate::tray::is_quitting() {
             return Ok(line);
         }
-        if let Ok(mut state) = STATE.lock() {
-            if let Some(state) = state.as_mut() {
-                state.pending = Some(line.clone());
-            }
-        }
-        send_to_body(app, BodyCommand::Notice { on: true });
+        set_pending(app, &line);
         Ok(line)
     })();
     RUNNING.store(false, Ordering::SeqCst);
     result
+}
+
+/// NEMU. の頭に「！」を出し、クリックされたら `line` を話すようにする（AI に任せた結果 #164 でも使う）
+pub fn set_pending(app: &AppHandle, line: &str) {
+    if let Ok(mut state) = STATE.lock() {
+        if let Some(state) = state.as_mut() {
+            state.pending = Some(line.to_string());
+        }
+    }
+    send_to_body(app, BodyCommand::Notice { on: true });
 }
 
 /// 頭脳に渡す頼み。使う人のことばではないことと、いまの時刻を伝える

@@ -18,6 +18,11 @@ fn main() {
             "routine_list",
             "routine_save",
             "routine_try",
+            "ai_confirm_status",
+            "ai_confirm",
+            "ai_settings",
+            "set_full_access",
+            "ai_delegate",
         ]),
     ))
     .expect("tauri-build に失敗した");

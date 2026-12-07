@@ -2,5 +2,5 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings",
   "windows": ["settings"],
-  "permissions": ["allow-play-motion", "allow-set-shadow", "allow-app-icon", "allow-set-app-icon", "allow-chat-brains", "allow-chat-send", "allow-chat-status", "allow-chat-stop", "allow-chat-forget", "allow-routine-list", "allow-routine-save", "allow-routine-try", "core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-set-size"]
+  "permissions": ["allow-play-motion", "allow-set-shadow", "allow-app-icon", "allow-set-app-icon", "allow-chat-brains", "allow-chat-send", "allow-chat-status", "allow-chat-stop", "allow-chat-forget", "allow-routine-list", "allow-routine-save", "allow-routine-try", "allow-ai-confirm-status", "allow-ai-confirm", "allow-ai-settings", "allow-set-full-access", "allow-ai-delegate", "core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-set-size"]
 }

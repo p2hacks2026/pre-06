@@ -33,6 +33,11 @@ pub struct Performer {
 }
 
 impl Performer {
+    /// アプリ（確認のカードを出す・状態を見せるため）
+    pub fn app(&self) -> &AppHandle {
+        &self.app
+    }
+
     /// 演じはじめる。ほかの役が演じている途中なら None
     pub fn begin(app: &AppHandle) -> Option<Self> {
         let (tx, rx) = channel();

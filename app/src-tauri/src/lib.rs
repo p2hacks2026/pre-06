@@ -3,6 +3,7 @@ mod app_icon;
 mod brain;
 mod chat;
 mod chrome;
+mod confirm;
 mod cursor;
 mod demo;
 mod hand;
@@ -36,7 +37,12 @@ pub fn run() {
             chat::chat_forget,
             routine::routine_list,
             routine::routine_save,
-            routine::routine_try
+            routine::routine_try,
+            confirm::ai_confirm_status,
+            confirm::ai_confirm,
+            confirm::ai_settings,
+            confirm::set_full_access,
+            ai::ai_delegate
         ])
         .setup(|app| {
             let window = app

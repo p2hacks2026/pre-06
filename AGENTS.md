@@ -97,11 +97,11 @@ Issue を作るときは、使う人の体験のどこに当たるかを「体�
 
 ## 技術スタック
 
-決めた理由は [`docs/decisions/`](docs/decisions/) の 001（フレームワーク）、002（バックエンドの言語）、003（コードを置くフォルダ）、004（ウィンドウの形）、005（体とバックエンドのメッセージの形）。
+決めた理由は [`docs/decisions/`](docs/decisions/) の 001（フレームワーク）、002（バックエンドの言語）、003（コードを置くフォルダ）、004（ウィンドウの形）、005（体とバックエンドのメッセージの形）、006（PR を試す方法とインストーラーの形）。
 
 - 形：Windows のデスクトップアプリ（デスクトップの上に NEMU. が出る）。コードを置くフォルダ：`app/`（フロントエンドは `app/src/`、バックエンドは `app/src-tauri/`。ファイルの場所と、足すときに気をつけることは [`app/README.md`](app/README.md)）。試作は `prototypes/tauri-click-through/`
 - 言語・フレームワーク：Tauri 2。フロントエンドは TypeScript＋Vite＋three.js（`@pixiv/three-vrm`）。バックエンドは Rust（`app/src-tauri/` の中）
-- 起動コマンド：`app/` で `npm run app`。Rust を入れていないときは `npm run dev`（フロントエンドだけ。http://localhost:1420 を Chrome で開く）。確認コマンド：`app/` で `npm run build`（フロントエンドの型チェックとビルド）と、`app/src-tauri/` で `cargo check`（Rust）。CI はまだない
-- レビューする人が PR を試す方法：未定（PR ごとに Windows のインストーラーを CI で作るのがおすすめ）
-- `main` の最新版を触る方法：未定
+- 起動コマンド：`app/` で `npm run app`。Rust を入れていないときは `npm run dev`（フロントエンドだけ。http://localhost:1420 を Chrome で開く）。確認コマンド：`app/` で `npm run build`（フロントエンドの型チェックとビルド）と、`app/src-tauri/` で `cargo check`（Rust）。CI（`.github/workflows/app-build.yml`）は、`app/` が変わる PR と `main` への push で `npm run tauri build` を実行する（型チェック、Rust のビルド、インストーラー作り）
+- レビューする人が PR を試す方法：PR の「Checks」→「アプリのビルド」から、CI が作った Windows のインストーラー（`NEMU-pr<番号>`）をダウンロードして実行する。Rust も Node.js も要らない。手順と、Windows の警告（SmartScreen）の通り方は [`docs/setup.md`](docs/setup.md) の「PR のビルドを試す」。`app/` が変わる PR の「試し方」には、この方法を書く
+- `main` の最新版を触る方法：リポジトリの「Actions」→「アプリのビルド」で、`main` のいちばん新しい実行からインストーラー（`NEMU-main`）をダウンロードする。固定の URL はまだない
 - 注意：デモ機（Windows 10 の場合）で透明な部分が黒くならないかは、まだ確かめていない

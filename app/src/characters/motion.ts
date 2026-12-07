@@ -40,6 +40,8 @@ export interface Rig {
   /** ももとすねの長さ（メートル）。しゃがんでも足が床から離れないよう、腰を下げる量を計算するのに使う */
   thigh: number;
   shin: number;
+  /** T ポーズで、すねが後ろへ傾いている角度（ラジアン。足首がひざより後ろにある分）。まっすぐなら省く */
+  shinBack?: number;
 }
 
 /** 骨の角度（ラジアン。x・y・z の順に回す）。入っていない骨は T ポーズのまま */
@@ -78,6 +80,97 @@ export function bendLegs(pose: Pose, rig: Rig, amount: number): number {
   addRotation(pose, "spine", amount * 0.45, 0, 0);
   addRotation(pose, "head", -amount * 0.3, 0, 0);
   return rig.thigh * (1 - Math.cos(a)) + rig.shin * (1 - Math.cos(b));
+}
+
+/** 足首からつま先の先までの長さと、靴の底の長さ（つま先からかかとまで）の目安（脚の長さとの比） */
+const TOE_PER_LEG = 0.28;
+const SOLE_PER_LEG = 0.41;
+
+/**
+ * 体重を片足に乗せかえる：両足を床に置いたまま、腰を横へ x メートル動かす（プラスで体の左へ）。
+ * 床を底辺、両脚を辺とした形の頂点（腰）が、床と平行に動く。両脚を同じ角度だけ横へ傾け、足の裏は床と平行のままにする。
+ * 体重が乗っていないほうの足は、つま先を床につけたまま、かかとを heel メートルだけ浮かす（その分だけ、ひざがゆるむ）。
+ * 体そのものを横へ動かすのは、呼ぶ側の仕事。腰が下がる量（メートル）を返す
+ */
+export function shiftWeight(pose: Pose, rig: Rig, x: number, heel: number): number {
+  const leg = rig.thigh + rig.shin;
+  const tilt = Math.asin(Math.min(1, Math.max(-1, x / leg)));
+  for (const side of ["left", "right"] as const) {
+    // z をマイナスに回すと、脚の下の端が体の右（-x）へ行く（腰が左へ動いた分、足を元の場所に残す）
+    addRotation(pose, `${side}UpperLeg`, 0, 0, -tilt);
+    addRotation(pose, `${side}Foot`, 0, 0, tilt);
+  }
+  if (heel > 0 && x !== 0) {
+    const side = x > 0 ? "right" : "left";
+    const back = rig.shinBack ?? 0;
+    // ももを前へ a だけ上げたとき、足首が腰の真下に残るように、すねを後ろへ傾ける角度（b）と、足首が上がる高さ（up）
+    const bend = (a: number) => {
+      const b = Math.asin(Math.min(1, Math.sin(back) + (rig.thigh * Math.sin(a)) / rig.shin)) - back;
+      return { b, up: rig.thigh * (1 - Math.cos(a)) + rig.shin * (Math.cos(back) - Math.cos(back + b)) };
+    };
+    // つま先を中心に、かかとを heel だけ浮かす足の角度（toe）と、そのときに足首が上がる高さ
+    const toe = Math.asin(Math.min(1, heel / (leg * SOLE_PER_LEG)));
+    const up = leg * TOE_PER_LEG * Math.sin(toe);
+    // 足首がその高さになる a を、はさみうちで探す
+    let lo = 0;
+    let hi = 1;
+    for (let n = 0; n < 16; n++) {
+      const mid = (lo + hi) / 2;
+      if (bend(mid).up < up) lo = mid;
+      else hi = mid;
+    }
+    const a = (lo + hi) / 2;
+    const { b } = bend(a);
+    addRotation(pose, `${side}UpperLeg`, -a, 0, 0);
+    addRotation(pose, `${side}LowerLeg`, a + b, 0, 0);
+    // すねが後ろへ傾いた分（b）を戻してから、つま先を下げる
+    addRotation(pose, `${side}Foot`, toe - b, 0, 0);
+  }
+  return leg * (1 - Math.cos(tilt));
+}
+
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const euler_ = new THREE.Euler();
+const shape_ = new THREE.Quaternion();
+const fix_ = new THREE.Quaternion();
+const back_ = new THREE.Quaternion();
+
+/**
+ * 体の向きを変えても、両足を床の元の場所に、元の向きのまま残す（きょろきょろで上半身をひねるとき、足が床の上で回らないように）。
+ * 体全体は、足もとの真ん中を通る縦の軸で yaw だけ回り、腰の骨はさらに twist だけ回っているとする（ラジアン。プラスで体の左へ向く）。
+ * half は骨盤の真ん中から脚のつけ根までの横の長さ、front は足もとの真ん中から骨盤までの前後の長さ（メートル）。
+ * 脚を、これまでに決めた形（ひざの曲げ、横への傾き）のまま、つけ根でひねり戻す。つけ根が動いた分だけ脚を前後・左右に傾けて、
+ * 足首を元の場所へ戻す。ほかの脚の動きを全部足したあとに呼ぶ。腰が下がる量（メートル）を返す
+ */
+export function plantFeet(pose: Pose, rig: Rig, half: number, front: number, yaw: number, twist: number): number {
+  const turn = yaw + twist;
+  if (turn === 0) return 0;
+  const leg = rig.thigh + rig.shin;
+  const unit = (v: number) => Math.min(1, Math.max(-1, v));
+  let drop = 0;
+  for (const [side, sign] of [
+    ["left", 1],
+    ["right", -1],
+  ] as const) {
+    // 脚のつけ根の場所（上から見た x・z。足もとの真ん中から）。腰の骨が回ってから、体全体が回る
+    const x = sign * half * Math.cos(twist);
+    const z = front - sign * half * Math.sin(twist);
+    const dx = sign * half - (x * Math.cos(yaw) + z * Math.sin(yaw));
+    const dz = front - (-x * Math.sin(yaw) + z * Math.cos(yaw));
+    // ひねり戻した脚は、画面の向きにそろう。x をマイナスに回すと足首が前へ、z をプラスに回すと体の左へ動く
+    const pitch = -Math.asin(unit(dz / leg));
+    const tilt = Math.asin(unit(dx / leg));
+    const r = pose[`${side}UpperLeg`] ?? (pose[`${side}UpperLeg`] = new THREE.Vector3());
+    shape_.setFromEuler(euler_.set(r.x, r.y, r.z, "XYZ"));
+    fix_.setFromEuler(euler_.set(pitch, 0, tilt, "XYZ"));
+    back_.setFromAxisAngle(Y_AXIS, -turn);
+    euler_.setFromQuaternion(shape_.premultiply(fix_).premultiply(back_), "XYZ");
+    r.set(euler_.x, euler_.y, euler_.z);
+    // 足の裏は床と平行に、つま先は元の向きのまま
+    addRotation(pose, `${side}Foot`, -pitch, 0, -tilt);
+    drop = Math.max(drop, leg * (1 - Math.cos(pitch) * Math.cos(tilt)));
+  }
+  return drop;
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { IdleAct, Motion } from "../character";
-import { addRotation, bendLegs, type Pose, type Rig } from "./motion";
+import { addRotation, bendLegs, type Pose, type Rig, shiftWeight } from "./motion";
 
 // 人型の待機の動き（何も指示がないあいだ）。どの動きをいつするかはアプリ（idle.ts）が決め、ここは骨の角度だけを決める。
 // 骨の決まりは motion.ts（右腕は T ポーズで -x、z をプラスに回すと下がる。x をマイナスに回すと前へ振れる。
@@ -24,6 +24,24 @@ export const DOZE_NOD = 9;
 const DOZE_SIT = 1.8;
 /** こっくり 1 回の長さ（秒） */
 const NOD_TIME = 3;
+
+/**
+ * 立って待っているあいだの体重の乗せかえ（人は、左右の足に交互に体重を乗せかえながら立っている）。
+ * 床を底辺、両脚を辺とした形の頂点（腰）を、床と平行に左右へ動かす。両足は床につけたまま。
+ * - SWAY_TIME：片方の足に乗り、反対の足に乗って、戻ってくるまでの長さ（秒）
+ * - SWAY_X：腰を横へ動かす長さ（脚の長さとの比。NEMU. で約 4 cm）
+ * - SWAY_HEEL：体重が乗っていない足の、かかとを浮かす高さ（脚の長さとの比。NEMU. で約 1.5 cm）。気持ち、ほんの少しだけ
+ * - SWAY_LEAN：上半身が、体重を乗せた側（外側）へ傾く角度（ラジアン）。ほんの少しだけ
+ */
+const SWAY_TIME = 7;
+const SWAY_X = 0.065;
+const SWAY_HEEL = 0.024;
+const SWAY_LEAN = 0.025;
+
+/** どちらの足に体重が乗っているか（-1〜1。プラスで体の左の足）。片方の足にしばらく乗ってから、反対の足へゆっくり移る */
+export function weightSide(time: number): number {
+  return Math.tanh(2 * Math.sin((time * Math.PI * 2) / SWAY_TIME)) / Math.tanh(2);
+}
 
 /** 0〜1 を、動き始めと止まる前がゆっくりになるように曲げる */
 function smooth(t: number): number {
@@ -71,15 +89,38 @@ export interface IdleResult {
   yaw: number;
   /** スマホを出している度合い（0〜1） */
   phone: number;
+  /** 腰を横へ動かす長さ（メートル。プラスで体の左へ）。足は元の場所に残してある */
+  shift: number;
+  /** 体の向きを変えても、足を床の元の場所に残す度合い（0〜1）。足を残すのは、体の向きを決める側（plantFeet） */
+  plant: number;
 }
 
 /** 待機の動きを、ポーズに足す */
 export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): IdleResult {
-  const out: IdleResult = { drop: 0, rise: 0, yaw: 0, phone: 0 };
+  const out: IdleResult = { drop: 0, rise: 0, yaw: 0, phone: 0, shift: 0, plant: 0 };
+  // 体重の乗せかえ。side はどちらの足に乗るか（-1〜1。プラスで体の左）、on はその度合い、wide は腰を動かす長さの倍率、
+  // loose は乗っていない足のかかとを浮かす度合い。待機の動きによっては、乗せる足を決めたり、やめたりする
+  const weight = { side: weightSide(m.time), on: smooth(m.rest), wide: 1, loose: 1 };
+  const finish = () => {
+    const { side, on } = weight;
+    out.shift = SWAY_X * (rig.thigh + rig.shin) * side * on * weight.wide;
+    // かかとを浮かすのは、体重がほとんど移ってから
+    const off = smooth((Math.abs(side) - 0.35) / 0.5);
+    out.drop += shiftWeight(pose, rig, out.shift, SWAY_HEEL * (rig.thigh + rig.shin) * weight.loose * on * off);
+    // 上半身は、体重を乗せた側（外側）へ、ほんの少しだけ傾く（z をマイナスに回すと、体の上のほうが体の左へ傾く）
+    addRotation(pose, "spine", 0, 0, -SWAY_LEAN * 0.6 * side * on);
+    addRotation(pose, "chest", 0, 0, -SWAY_LEAN * 0.4 * side * on);
+    return out;
+  };
+  /** 体重を乗せる足を、待機の動きが決める（to：-1 で体の右、1 で左。g：その度合い） */
+  const stand = (to: number, g: number) => {
+    weight.side = weight.side * (1 - g) + to * g;
+    weight.on = Math.max(weight.on, g);
+  };
   const i = m.idle;
-  if (!i) return out;
+  if (!i) return finish();
   const a = idleWeight(m);
-  if (a <= 0) return out;
+  if (a <= 0) return finish();
   const k = i.t / i.time;
   const s = i.side;
   // 左右どちらの腕・脚を使うか。side が 1 なら右
@@ -122,16 +163,13 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       addRotation(pose, "spine", 0, 0.22 * turn, -0.05 * turn);
       addRotation(pose, "chest", 0, 0.15 * turn, 0);
       out.yaw = 0.3 * turn;
+      // 上半身をひねっても、足は床につけたまま（床の上で回さない）
+      out.plant = a;
       // 体をひねった分、腕は少し遅れて振れる（前に出る腕と後ろに引く腕）
       const swing = (side: "right" | "left", w: number) =>
         addRotation(pose, `${side}UpperArm`, 0.25 * turn * w, 0, (side === "right" ? -1 : 1) * 0.08 * Math.abs(turn) * w);
-      // 見る側の脚に体重を乗せ、反対のひざを少しゆるめる
-      const lean = Math.max(0, turn * s);
-      const back = Math.max(0, -turn * s);
-      addRotation(pose, `${L}UpperLeg`, -0.15 * lean, 0, 0);
-      addRotation(pose, `${L}LowerLeg`, 0.3 * lean, 0, 0);
-      addRotation(pose, `${R}UpperLeg`, -0.15 * back, 0, 0);
-      addRotation(pose, `${R}LowerLeg`, 0.3 * back, 0, 0);
+      // 見る側の足に体重を乗せる（プラスの turn で、体の左を見る）
+      stand(Math.sign(turn), Math.abs(turn));
       // 最初に見る側：その側の手をおでこにかざす
       const shade = keys(k, [
         [0.1, 0],
@@ -147,21 +185,16 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       break;
     }
     case "shift": {
-      // 片足に体重を乗せかえる。腰が乗せた足のほうへ出て、反対のひざが少し曲がる
+      // 片足に、いつもより大きく体重を乗せる。腰が乗せた足のほうへ出て、反対のひざがゆるむ
       const g = keys(k, [
         [0, 0],
         [0.25, 1],
         [0.75, 1],
         [1, 0],
       ]) * a;
-      addRotation(pose, "hips", 0, 0, 0.08 * s * g);
-      addRotation(pose, "spine", 0, 0, -0.1 * s * g);
-      addRotation(pose, "head", 0, 0, 0.05 * s * g);
-      addRotation(pose, "leftUpperLeg", 0, 0, -0.08 * s * g);
-      addRotation(pose, "rightUpperLeg", 0, 0, -0.08 * s * g);
-      addRotation(pose, `${L}UpperLeg`, -0.2 * g, 0, 0);
-      addRotation(pose, `${L}LowerLeg`, 0.4 * g, 0, 0);
-      addRotation(pose, `${L}Foot`, 0.15 * g, 0, 0);
+      stand(s, g);
+      weight.wide = 1 + 0.5 * g;
+      weight.loose = 1 + 0.6 * g;
       break;
     }
     case "yawn": {
@@ -221,6 +254,8 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       addRotation(pose, "leftFoot", 0.35 * top, 0, 0);
       addRotation(pose, "rightFoot", 0.35 * top, 0, 0);
       out.rise += 0.035 * top;
+      // 両足でつま先立ちになるので、体重は真ん中に戻す
+      weight.on *= 1 - g;
       break;
     }
     case "neck": {
@@ -238,6 +273,9 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       // 上腕を内へひねって後ろへ引き、ひじを曲げて、手を腰のうしろに回す
       arm("right", 0.5 * a, 0.05 * a, 1.3 * a, 0, 1.5 * a);
       arm("left", 0.5 * a, 0.05 * a, 1.3 * a, 0, 1.5 * a);
+      // トントンする足には体重を乗せない（反対の足で立つ）。その脚の形は、ここで決める
+      stand(s, a);
+      weight.loose *= 1 - a;
       addRotation(pose, `${R}UpperLeg`, -0.12 * a, 0, 0);
       addRotation(pose, `${R}LowerLeg`, 0.2 * a, 0, 0);
       addRotation(pose, `${R}Foot`, (0.15 - 0.5 * tap) * a, 0, 0);
@@ -292,6 +330,8 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       addRotation(pose, "spine", 0.14 * nod, 0, 0.07 * s * nod);
       addRotation(pose, "chest", 0.08 * nod, 0, 0.04 * s * nod);
       out.drop += bendLegs(pose, rig, 0.08 * a * (1 - sit) + 0.95 * sit);
+      // しゃがんだら、体重は真ん中に戻す
+      weight.on *= 1 - sit;
       // 両手をひざの上に置く（ひざにめり込まない角度を、モデルの骨から測って決めた）
       // 先に腕を前へ出してから、内へ寄せる（前腕が体の横にめり込まないように）
       const inward = 0.62 * sit * sit * sit;
@@ -308,9 +348,12 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
     case "startle": {
       // はっと気づく：前にしていた動き（スマホ・居眠り）からすばやく戻りながら、背すじが伸び、腕が少し開き、ぴょこっと浮く
       if (i.prev) {
-        const back = poseIdle(pose, rig, { ...m, idle: { ...i.prev, w: i.prev.w * (1 - smooth(k / 0.4)) } }, armDown);
+        const fade = 1 - smooth(k / 0.4);
+        // 体重の乗せかえは、ここで 1 回だけ足す（前の動きの分は rest を 0 にして止める）
+        const back = poseIdle(pose, rig, { ...m, rest: 0, idle: { ...i.prev, w: i.prev.w * fade } }, armDown);
         out.drop += back.drop;
         out.phone = back.phone;
+        if (i.prev.act === "doze") weight.on *= 1 - dozeSit(i.prev.t) * fade;
       }
       const g = keys(k, [
         [0, 0],
@@ -326,7 +369,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       break;
     }
   }
-  return out;
+  return finish();
 }
 
 /**

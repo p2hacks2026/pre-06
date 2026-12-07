@@ -89,6 +89,13 @@ const DODGE_NOTICE = 0.18;
 const DODGE_SPEED = 620;
 /** よけ終わってから、またよけるまでに最低これだけ待つ（秒）。行ったり来たりしすぎないように */
 const DODGE_REST = 0.35;
+/**
+ * 立って待っている度合い（Motion.rest）：止まってから上がり始めるまでの時間、上がりきるまでの時間、
+ * ほかの動きが始まってから 0 に戻るまでの時間（秒）
+ */
+const REST_DELAY = 0.6;
+const REST_IN = 1.2;
+const REST_OUT = 0.25;
 /** デスクトップの上のキャラ。舞台の床の上に立ち、指示された動きをする。見た目はキャラの体（body）が決める */
 export class Actor {
   /** 足もとの位置（ウィンドウの左からの CSS ピクセル） */
@@ -202,6 +209,8 @@ export class Actor {
   /** 待機の動き（何も指示がないあいだ）の時間割 */
   private readonly idleClock = new IdleClock();
   private idle: IdleMotion | null = null;
+  /** 何もしないで立っている度合い（0〜1。Motion.rest） */
+  private rest = 0;
   /** 吹き出しでしゃべっているあいだ。待機の動きをしない */
   talking = false;
 
@@ -562,6 +571,9 @@ export class Actor {
       this.chase.phase !== "idle" ||
       Math.abs(moved) > 0.01;
     this.idle = this.idleClock.update(dt, idleBusy, this.body.idleActs);
+    // 立って待っている度合い。止まって少ししてからゆっくり上がり、何か始まったらすぐ下がる
+    if (idleBusy) this.rest = Math.max(0, this.rest - dt / REST_OUT);
+    else if (this.idleClock.idleFor > REST_DELAY) this.rest = Math.min(1, this.rest + dt / REST_IN);
     const c = this.cursor;
     const idle = this.idle;
     // きょろきょろの途中で、ときどきカーソルをちらっと見る
@@ -592,6 +604,7 @@ export class Actor {
             : null,
       emotion: this.emotion,
       idle,
+      rest: this.rest,
     };
     const body = this.body;
     body.pose(m);

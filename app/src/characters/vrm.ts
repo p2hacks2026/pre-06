@@ -71,6 +71,7 @@ function vrmModel(loaded: VRM): HumanoidModel {
     bones,
     thigh: legs ? hip.distanceTo(knee) : height * 0.25,
     shin: legs ? knee.distanceTo(ankle) : height * 0.25,
+    shinBack: legs ? Math.atan2(knee.z - ankle.z, knee.y - ankle.y) : 0,
   };
 
   /** コートの形を腕に合わせる。コートの形が入っていない VRM なら null */

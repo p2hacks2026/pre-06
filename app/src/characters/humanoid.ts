@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { CharacterBody, IdleAct, Motion } from "../character";
 import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { clamp, PX_PER_METER } from "../stage";
-import { addRotation, applyPose, bendLegs, type BoneName, type Pose, type Rig, walkPose } from "./motion";
+import { addRotation, applyPose, bendLegs, type BoneName, plantFeet, type Pose, type Rig, walkPose } from "./motion";
 
 // 人型のキャラの体：アプリから受け取った Motion を、VRM の humanoid と同じ決まりの骨の角度にする。
 // NEMU.（VRM）も仮の体も、この体で動く。骨の決まりと動きの部品は motion.ts。
@@ -129,6 +129,8 @@ export class HumanoidBody implements CharacterBody {
   private shift = 0;
   /** 骨盤の真ん中から脚のつけ根までの横の長さ（メートル）。骨盤を傾けたとき、足が床から離れない高さを出すのに使う */
   private readonly hipHalf: number;
+  /** 足もとの真ん中から骨盤までの前後の長さ（メートル。プラスで前）。体の向きを変えたとき、腰が横へ動く量を出すのに使う */
+  private readonly hipFront: number;
   /** 右腕を斜め上へ伸ばしきった形（poseSide）のときの指先の場所（後ろ向き。足もとの真ん中から画面の右・上へ。メートル） */
   private readonly leapTip: THREE.Vector2;
   readonly leapOffset: number;
@@ -154,6 +156,7 @@ export class HumanoidBody implements CharacterBody {
     };
     this.handHeight = model.shoulder * 0.55;
     this.hipHalf = this.measureHipHalf();
+    this.hipFront = this.measureHipFront();
     this.leapTip = this.measureLeapTip();
     this.leapOffset = this.leapTip.x;
     this.leapReach = this.leapTip.y;
@@ -196,6 +199,13 @@ export class HumanoidBody implements CharacterBody {
     if (!hips || !leg) return 0;
     this.object.updateWorldMatrix(true, true);
     return Math.abs(leg.getWorldPosition(new THREE.Vector3()).x - hips.getWorldPosition(new THREE.Vector3()).x);
+  }
+
+  private measureHipFront(): number {
+    const leg = this.rig.bones.leftUpperLeg;
+    if (!leg) return 0;
+    this.object.updateWorldMatrix(true, true);
+    return leg.getWorldPosition(new THREE.Vector3()).z - this.object.getWorldPosition(new THREE.Vector3()).z;
   }
 
   /** 右腕を斜め上へ伸ばしきった形にして、指先の場所を骨から測る（モデルごとに体の比率が違うので、計算ではなく測る） */
@@ -335,6 +345,12 @@ export class HumanoidBody implements CharacterBody {
     const about = this.facingScreen > 0.005 ? 1 : 0;
     this.stepTurn(dt, this.yaw - yawBefore, about * (1 - this.walkWeight) * (1 - m.floating) * (1 - m.held));
     this.lookAtCursor(m);
+    // 待機：体の向きを変えても、足は床の元の場所に残す。腰は横へずらす（足を残してあるので、画面の横へそのまま動かす）
+    const planted = this.yaw * idle.plant;
+    if (idle.plant > 0) {
+      this.drop += plantFeet(pose, this.rig, this.hipHalf, this.hipFront, planted, (pose.hips?.y ?? 0) * idle.plant);
+    }
+    this.shift += idle.shift / Math.cos(planted);
     this.object.rotation.y = this.yaw;
     this.applyLean();
     if (this.model.idleSway) {

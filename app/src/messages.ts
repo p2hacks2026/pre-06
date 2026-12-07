@@ -46,7 +46,7 @@ export type BodyCommand =
    * 手が届いたら { type: "touched", id } を返し、release が来るまで押したまま待つ（5 秒たったら自分で戻る）。
    * 戻って着地したら done を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
    */
-  | { type: "pressAt"; id?: number; x: number; y: number }
+  | { type: "pressAt"; id?: number; x: number; y: number; style?: PressStyle }
   /** pressAt で押したまま待っている体を、着地させる（バックエンドがクリックを送り終えたとき） */
   | { type: "release"; id: number }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
@@ -55,6 +55,13 @@ export type BodyCommand =
   | { type: "setCharacter"; character: string }
   /** 終了のセリフを出してから姿を消す */
   | { type: "quit" };
+
+/**
+ * pressAt の押し方。省くと、正面を向いて手を伸ばす（届かなければ跳ぶ）。
+ * "stretch" は後ろを向き、つま先立ちを 2〜3 回くり返して届かず、ジャンプして押す。"leap" は後ろを向き、最初から大きく跳んで押す。
+ * どちらも、いちばん高いところで touched を返し、着地して向き直ったら done を返す（release は待たない）
+ */
+export type PressStyle = "stretch" | "leap";
 
 /** 体 → バックエンド：体で起きたこと */
 export type BodyEvent =

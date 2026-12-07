@@ -36,6 +36,8 @@ export interface Motion {
    * 届かない高さなら、アプリが reach との差だけ跳ばせる（lift に入っている）
    */
   press: { k: number; dx: number; above: number } | null;
+  /** 後ろを向いてジャンプで押す（pressAt の style）。いまの段階と進み。体は後ろ（画面のほう）を向いて見せる */
+  leap: Leap | null;
   /** ポチ：手を出している度合いと、押す場所（足もとの真ん中から右・上。なければ体の前） */
   tap: { k: number; target?: { dx: number; above: number } } | null;
   /** タイピング：手を出している度合い、いま打った手（0 か 1）、最後にキーを打ってからの時間 */
@@ -45,6 +47,26 @@ export interface Motion {
   /** マウスを追いかけているとき、カーソルの場所（画面の CSS ピクセル）と、足もとの位置。見る向きに使う */
   look: { x: number; y: number; feetX: number; groundY: number } | null;
   emotion: Emotion;
+}
+
+/**
+ * 後ろを向いてジャンプで押す動きの、いまの段階。
+ * turn（後ろを向く）→ reach（手を伸ばす）→ tiptoe（つま先立ちをくり返す）→ giveup（届かず手を下ろす）→
+ * crouch（かがむ）→ air（跳んで、いちばん上で押して、落ちる）→ land（着地してひざで受けとめる）→ turnBack（向き直る）。
+ * reach・tiptoe・giveup は style が "stretch" のときだけ
+ */
+export interface Leap {
+  style: "stretch" | "leap";
+  phase: "turn" | "reach" | "tiptoe" | "giveup" | "crouch" | "air" | "land" | "turnBack";
+  /** その段階の進み（0〜1） */
+  k: number;
+  /** つま先立ちで上がっている度合い（0〜1。tiptoe のときだけ） */
+  pop: number;
+  /** 跳ぶ高さ（メートル。足もとが床からいちばん高く上がる高さ）。アプリが lift に入れている */
+  height: number;
+  /** 押す場所が足もとの真ん中からどれだけ上（above）・右（dx）か（メートル） */
+  above: number;
+  dx: number;
 }
 
 /** キャラの体。アプリは object を足もとの位置に置き、毎フレーム pose → （置く）→ settle の順に呼ぶ */

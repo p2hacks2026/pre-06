@@ -846,6 +846,11 @@ mod windows_impl {
         /// 画面の `at` を本物のマウスで押す（ダブルクリック・右クリックも）。押す前に、その点がいまのウィンドウの上かを確かめる
         pub fn click_with_mouse_as(&self, at: Point, kind: super::ClickKind) -> Result<(), String> {
             self.front()?;
+            // `at` は see の画像からの、画面の本当の画素の座標
+            in_pixels(|| self.click_in_pixels(at, kind))
+        }
+
+        fn click_in_pixels(&self, at: Point, kind: super::ClickKind) -> Result<(), String> {
             self.check_point(at)?;
             let mut input = Enigo::new(&Settings::default()).map_err(err)?;
             let previous = input.location().map_err(err)?;
@@ -1351,9 +1356,26 @@ mod windows_impl {
             .collect()
     }
 
-    /// ウィンドウだけを撮る（ほかのウィンドウの後ろにあっても）。画像と、画面での左上を返す
+    /// `f` のあいだだけ、このスレッドの座標を画面の本当の画素にする（Per-Monitor V2）。
+    /// 拡大率が 125% などのとき、そうしないとウィンドウの大きさが小さく返り、撮った画像の右と下が切れる
+    fn in_pixels<T>(f: impl FnOnce() -> T) -> T {
+        use windows::Win32::UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+        let before = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let result = f();
+        if !before.is_invalid() {
+            unsafe { SetThreadDpiAwarenessContext(before) };
+        }
+        result
+    }
+
+    /// ウィンドウだけを撮る（ほかのウィンドウの後ろにあっても）。画像と、画面での左上を返す（画面の本当の画素で）
     fn capture(hwnd: windows::Win32::Foundation::HWND) -> Result<(image::RgbImage, i32, i32), String> {
+        in_pixels(|| capture_in_pixels(hwnd))
+    }
+
+    fn capture_in_pixels(hwnd: windows::Win32::Foundation::HWND) -> Result<(image::RgbImage, i32, i32), String> {
         use windows::Win32::Foundation::RECT;
+        use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
         use windows::Win32::Graphics::Gdi::{
             CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject,
             BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
@@ -1400,11 +1422,41 @@ mod windows_impl {
         }
         let rgb: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
         let image = image::RgbImage::from_raw(w as u32, h as u32, rgb).ok_or("画像を作れなかった")?;
-        Ok((image, rect.left, rect.top))
+        // ウィンドウのまわりの見えない縁（大きさを変えるつまみ。撮ると黒い帯になる）を切り落とす
+        let mut frame = RECT::default();
+        let framed = unsafe {
+            DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_EXTENDED_FRAME_BOUNDS,
+                (&mut frame as *mut RECT).cast(),
+                std::mem::size_of::<RECT>() as u32,
+            )
+        }
+        .is_ok();
+        let Some((x, y, fw, fh)) = framed.then(|| visible_part(&rect, &frame)).flatten() else {
+            return Ok((image, rect.left, rect.top));
+        };
+        let image = image::imageops::crop_imm(&image, x, y, fw, fh).to_image();
+        Ok((image, rect.left + x as i32, rect.top + y as i32))
+    }
+
+    /// `frame` が `outer` の中のどこか（`outer` の左上からの x, y と幅・高さ）。はみ出す・空なら None
+    fn visible_part(outer: &windows::Win32::Foundation::RECT, frame: &windows::Win32::Foundation::RECT) -> Option<(u32, u32, u32, u32)> {
+        let left = frame.left.max(outer.left);
+        let top = frame.top.max(outer.top);
+        let right = frame.right.min(outer.right);
+        let bottom = frame.bottom.min(outer.bottom);
+        (right > left && bottom > top).then(|| {
+            ((left - outer.left) as u32, (top - outer.top) as u32, (right - left) as u32, (bottom - top) as u32)
+        })
     }
 
     /// 画面の `at` にある、`top` の中のいちばん奥の子ウィンドウに、クリックの知らせを送る。送れたら true
     fn post_click(top: windows::Win32::Foundation::HWND, at: Point, kind: super::ClickKind) -> bool {
+        in_pixels(|| post_click_in_pixels(top, at, kind))
+    }
+
+    fn post_click_in_pixels(top: windows::Win32::Foundation::HWND, at: Point, kind: super::ClickKind) -> bool {
         use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
         use windows::Win32::Graphics::Gdi::ScreenToClient;
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -2077,5 +2129,54 @@ mod probe {
             }
         }
         let _ = Done::Quietly;
+    }
+
+    /// どのアプリでも「画像で見る → 座標で押す → 変わったか見る」を試す（AI が一覧の取れないアプリでするのと同じ流れ）。
+    /// NEMU_PROBE_APP にアプリかウィンドウの名前の一部。NEMU_PROBE_CLICK に画像の座標「x,y」（なければ撮るだけ）、
+    /// NEMU_PROBE_KIND に left / double / right。撮った画像は %TEMP%\nemu-probe-before.jpg・nemu-probe-after.jpg
+    #[test]
+    #[ignore]
+    fn probe_click() {
+        let mut screen = Screen::new().expect("UI Automation を使えない");
+        let want = std::env::var("NEMU_PROBE_APP").expect("NEMU_PROBE_APP にアプリの名前の一部を入れる").to_lowercase();
+        let windows = screen.windows(&[]).expect("ウィンドウの一覧を読めない");
+        let Some(w) = windows
+            .iter()
+            .find(|w| w.app.to_lowercase().contains(&want) || w.title.to_lowercase().contains(&want))
+        else {
+            println!("  「{want}」のウィンドウがない");
+            return;
+        };
+        let id = w.id;
+        println!("== {}（最小化：{}）", w.app, w.minimized);
+        step("選ぶ", || screen.switch(id, &[]));
+        let save = |name: &str, jpeg: &[u8]| {
+            let path = std::env::temp_dir().join(name);
+            let _ = std::fs::write(&path, jpeg);
+            path
+        };
+        let Some((jpeg, width, height)) = step("撮る", || screen.see()) else { return };
+        println!("  {width}×{height} → {}", save("nemu-probe-before.jpg", &jpeg).display());
+        let Some((x, y)) = std::env::var("NEMU_PROBE_CLICK").ok().and_then(|at| {
+            let (x, y) = at.split_once(',')?;
+            Some((x.trim().parse::<f64>().ok()?, y.trim().parse::<f64>().ok()?))
+        }) else {
+            println!("  NEMU_PROBE_CLICK がないので、撮るだけにした");
+            return;
+        };
+        let kind = match std::env::var("NEMU_PROBE_KIND").unwrap_or_default().as_str() {
+            "double" => super::ClickKind::Double,
+            "right" => super::ClickKind::Right,
+            _ => super::ClickKind::Left,
+        };
+        let Ok(at) = screen.shot_point(x, y) else { return };
+        println!("  画像の ({x}, {y}) → 画面の ({}, {})", at.x, at.y);
+        if let Some(done) = step("裏で押す", || screen.click_quietly(at, kind)) {
+            println!("    やり方：{done:?}（NeedsMouse なら知らせを送れなかった）");
+        }
+        std::thread::sleep(Duration::from_millis(800));
+        if let Some((jpeg, width, height)) = step("もう一度撮る", || screen.see()) {
+            println!("  {width}×{height} → {}", save("nemu-probe-after.jpg", &jpeg).display());
+        }
     }
 }

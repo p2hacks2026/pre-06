@@ -1,0 +1,479 @@
+//! AI に任せる（#14）：AI（使う人のサブスクの Claude Code か Codex）に頼みごとを渡し、
+//! AI が手（`hand.rs`）で画面を読んで次の操作を決め、続けて送る。送られた操作は、NEMU. が体で演じてから本当に行う。
+//!
+//! 流れ：専用の Chrome を開く → 手の MCP サーバーを立てる → `claude -p` か `codex exec` を起動する →
+//! AI が道具を呼ぶたびに、このスレッドで画面を読む・NEMU. が歩いて押す → AI が終わったら、答えを NEMU. が言う。
+//! 押す前に使う人の承認は取らない。止めたいときは NEMU. をクリックするか、トレイの「AI を止める」。
+//! 道具の呼び出しと時間と、AI に返した画面の一覧は、`%TEMP%\nemu-ai-<時刻>.log` に残す（#36 の「かかった時間」を測るため）。
+//! AI の CLI のエラー出力は、終わったあとに同じファイルの最後に足す。
+
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+use tauri::AppHandle;
+
+use crate::chrome::{hidden, Chrome};
+use crate::hand::{self, Job, Request};
+use crate::messages::{Emotion, ScrollDirection};
+use crate::perform::{self, Performer};
+use crate::screen::{Item, Screen, Wheel};
+
+/// どの AI に任せるか（どちらも、使う人が自分のアカウントでログインしておく）
+#[derive(Debug, Clone, Copy)]
+pub enum Brain {
+    Claude,
+    Codex,
+}
+
+impl Brain {
+    fn label(self) -> &'static str {
+        match self {
+            Brain::Claude => "Claude Code",
+            Brain::Codex => "Codex",
+        }
+    }
+}
+
+/// トレイから頼める、決まった頼みごと
+pub const TASK: &str = "明日の天気を調べて、いちばん上に出た天気予報のサイトを開いて";
+
+/// AI に任せる長さの上限
+const TIME_LIMIT: Duration = Duration::from_secs(300);
+
+/// 任せているあいだ true
+static RUNNING: AtomicBool = AtomicBool::new(false);
+/// 止めてと言われたら true
+static STOP: AtomicBool = AtomicBool::new(false);
+
+pub fn is_running() -> bool {
+    RUNNING.load(Ordering::Relaxed)
+}
+
+/// 任せているのをやめる（NEMU. のクリック、トレイの「AI を止める」）
+pub fn stop() {
+    if is_running() {
+        STOP.store(true, Ordering::Relaxed);
+    }
+}
+
+/// AI に `task` を任せる。ほかの操作を演じている途中なら何もしない
+pub fn start(app: &AppHandle, brain: Brain, task: &str) {
+    let Some(performer) = Performer::begin(app) else {
+        perform::say(app, "いま操作しているところだよ", Emotion::Relaxed);
+        return;
+    };
+    RUNNING.store(true, Ordering::Relaxed);
+    STOP.store(false, Ordering::Relaxed);
+    let task = task.to_string();
+    std::thread::spawn(move || {
+        let result = run(&performer, brain, &task);
+        hand::disconnect();
+        RUNNING.store(false, Ordering::Relaxed);
+        match result {
+            Ok(answer) => performer.say(&answer, Emotion::Happy),
+            Err(e) => performer.say(&format!("うまくいかなかった…（{e}）"), Emotion::Sad),
+        }
+    });
+}
+
+fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let log_path = std::env::temp_dir().join(format!("nemu-ai-{stamp}.log"));
+    let mut log = Log::create(&log_path)?;
+    log.write("task", &format!("{} {task}", brain.label()));
+
+    performer.say(&format!("{}といっしょにやるね", brain.label()), Emotion::Happy);
+    let chrome = Chrome::open()?;
+    let mut screen = Screen::attach(chrome.pid())?;
+    log.write("chrome_ready", "");
+
+    let url = hand::serve()?;
+    let (jobs, inbox) = channel::<Request>();
+    hand::connect(jobs);
+    let work = std::env::temp_dir().join(format!("nemu-ai-{stamp}"));
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let mut child = launch(brain, &url, task, &work)?;
+    log.write("ai_started", "");
+    performer.say("考えるね…", Emotion::Relaxed);
+
+    let since = Instant::now();
+    loop {
+        if STOP.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            log.write("stopped", "");
+            log.append_file("ai_stderr", &work.join("stderr.txt"));
+            return Ok("止めたよ".into());
+        }
+        if since.elapsed() > TIME_LIMIT {
+            let _ = child.kill();
+            log.write("timeout", "");
+            log.append_file("ai_stderr", &work.join("stderr.txt"));
+            return Err("時間がかかりすぎたので、やめた".into());
+        }
+        match inbox.recv_timeout(Duration::from_millis(200)) {
+            Ok((job, reply)) => {
+                let started = Instant::now();
+                let (name, result) = act(performer, &mut screen, job);
+                log.write(
+                    name,
+                    &format!(
+                        "{} ms {}",
+                        started.elapsed().as_millis(),
+                        match &result {
+                            Ok(text) => first_line(text),
+                            Err(e) => format!("error: {e}"),
+                        }
+                    ),
+                );
+                if let Ok(text) = &result {
+                    log.detail(text);
+                }
+                let _ = reply.send(result);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Err("手がつながらなくなった".into()),
+        }
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            log.write("ai_finished", &format!("{status} {} s", since.elapsed().as_secs()));
+            log.append_file("ai_stderr", &work.join("stderr.txt"));
+            return answer(brain, task, &work, status.success());
+        }
+    }
+}
+
+/// 道具の呼び出し1つを行う。返すのは、ログに書く名前と、AI への返事（操作のあとの画面の一覧）
+fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, Result<String, String>) {
+    match job {
+        Job::Read => ("read_screen", look(screen)),
+        Job::Click { id, say } => (
+            "click",
+            screen.locate(id).and_then(|item| {
+                speak(performer, say);
+                let before = screen.title();
+                performer.press(item.at, || screen.click(item.at))?;
+                settle(300);
+                Ok(format!("{} 「{}」を押した。\n{}", item.kind, item.name, look_settled(screen, &before)?))
+            }),
+        ),
+        Job::Type {
+            id,
+            text,
+            submit,
+            say,
+        } => (
+            "type_text",
+            screen.locate(id).and_then(|item| {
+                speak(performer, say);
+                // 文字は打つ動きのあいだに入れ、Enter は打ち終わってから押す（先にページが変わらないように）
+                performer.type_text(&text, item.at, || screen.type_into(id, &text))?;
+                let after = if submit {
+                    let before = screen.title();
+                    screen.press_enter()?;
+                    settle(300);
+                    look_settled(screen, &before)?
+                } else {
+                    look(screen)?
+                };
+                Ok(format!(
+                    "「{text}」を入れた{}。\n{after}",
+                    if submit { "（Enter も押した）" } else { "" },
+                ))
+            }),
+        ),
+        Job::Scroll { down, say } => {
+            let (direction, wheel) = if down {
+                (ScrollDirection::Down, Wheel::Down)
+            } else {
+                (ScrollDirection::Up, Wheel::Up)
+            };
+            speak(performer, say);
+            let before = screen.title();
+            (
+                "scroll",
+                performer
+                    .scroll(direction, || screen.scroll(wheel))
+                    .and_then(|_| Ok(format!("スクロールした。\n{}", look_settled(screen, &before)?))),
+            )
+        }
+    }
+}
+
+/// 画面を読んで、AI に返す一覧にする
+fn look(screen: &mut Screen) -> Result<String, String> {
+    let items = screen.read()?;
+    Ok(describe(&screen.title(), &items))
+}
+
+/// ページが変わりきるまで待ってから読む。ページの中のものが1つ以上あり、しばらく変わらなくなるまで（長くても SETTLE_LIMIT）。
+/// 読み込み中の一覧を返すと、AI が結果が見えていないと思って、いらないスクロールや読み直しをするため。
+/// 変わらない時間は、ページが移ったとき（操作の前の `before` からタイトルが変わったとき）は SETTLE_QUIET_MOVED、ほかは SETTLE_QUIET。
+/// 実機で、ページが移ったあとは、画面に出てから UI Automation の一覧に入るまで 1 秒以上遅れることがあった
+fn look_settled(screen: &mut Screen, before: &str) -> Result<String, String> {
+    let until = Instant::now() + SETTLE_LIMIT;
+    let mut title = screen.title();
+    let mut items = screen.read()?;
+    let mut quiet_since = Instant::now();
+    loop {
+        let quiet = if title == before { SETTLE_QUIET } else { SETTLE_QUIET_MOVED };
+        let ready = items.iter().any(|i| i.in_page) && quiet_since.elapsed() >= quiet;
+        if ready || Instant::now() >= until {
+            break;
+        }
+        settle(250);
+        let next_title = screen.title();
+        let next = screen.read()?;
+        if next_title != title || page_part(&next) != page_part(&items) {
+            quiet_since = Instant::now();
+        }
+        title = next_title;
+        items = next;
+    }
+    Ok(describe(&title, &items))
+}
+
+/// 落ち着いたかを比べるところ：ページの中のものの種類・名前・文字だけ。
+/// Chrome 自身のもの（タブの名前に「メモリ使用量 - 121 MB」が入るなど）と、位置（画像が読み込まれてずれる）は比べない
+fn page_part(items: &[Item]) -> Vec<(&str, &str, Option<&str>)> {
+    items
+        .iter()
+        .filter(|i| i.in_page)
+        .map(|i| (i.kind, i.name.as_str(), i.value.as_deref()))
+        .collect()
+}
+
+/// ページが変わらないまま、この長さがたったら落ち着いたとする
+const SETTLE_QUIET: Duration = Duration::from_millis(1000);
+/// ページが移ったときは、変わらないまま、この長さがたったら落ち着いたとする
+const SETTLE_QUIET_MOVED: Duration = Duration::from_millis(2000);
+/// ページが変わりきるのを待つ長さの上限
+const SETTLE_LIMIT: Duration = Duration::from_secs(6);
+
+/// AI が操作といっしょに頼んだセリフを言う
+fn speak(performer: &Performer, say: Option<String>) {
+    if let Some(text) = say.filter(|t| !t.trim().is_empty()) {
+        performer.say(&clip(&text, 30), Emotion::Happy);
+    }
+}
+
+/// 画面が変わるのを少し待つ
+fn settle(ms: u64) {
+    std::thread::sleep(Duration::from_millis(ms));
+}
+
+/// AI に返す、画面の一覧（1行に1つ）
+fn describe(title: &str, items: &[Item]) -> String {
+    let mut text = format!("ページ: {title}\n");
+    for item in items {
+        text.push_str(&format!("{} {} \"{}\"", item.id, item.kind, item.name));
+        if let Some(value) = &item.value {
+            text.push_str(&format!(" 入っている文字=\"{value}\""));
+        }
+        text.push('\n');
+    }
+    if items.is_empty() {
+        text.push_str("（押せるものが見つからない。読み込み中かもしれないので、read_screen で読み直して）\n");
+    }
+    text
+}
+
+/// AI に渡す頼み方
+fn prompt(task: &str) -> String {
+    format!(
+        "あなたは NEMU.。使う人のデスクトップに住んでいるキャラクターで、使う人のかわりに Chrome を操作する。\n\
+         操作には nemu の道具（read_screen・click・type_text・scroll）だけを使う。シェルやファイルは使わない。\n\
+         \n\
+         やること：{task}\n\
+         \n\
+         進め方：\n\
+         - 最初に1回だけ read_screen で画面を読む。番号を選んで click・type_text・scroll で1つずつ操作する。\n\
+         - click・type_text・scroll は、操作のあとの画面の一覧を返す。それを見て次を決める（ふつうは読み直さなくてよい）。\n\
+         - 探しているものが一覧にないときは、スクロールする前に read_screen で1回だけ読み直す（読み込みが遅れて、一覧にまだ出ていないことがある）。\n\
+         - 検索するときは、アドレスバー（textbox）に type_text で言葉を入れて submit を true にする。\n\
+         - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
+         - 消す・送る・買う・ログインする・設定を変える操作はしない。\n\
+         - 終わったら、結果をひとことで答える（40 文字以内、やわらかい話し言葉で）。"
+    )
+}
+
+/// AI を起動する。頼み方は標準入力で渡す（引数で渡すと、日本語や記号の扱いが Windows で崩れやすいため）
+fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, String> {
+    let out = File::create(work.join("out.txt")).map_err(|e| e.to_string())?;
+    let err = File::create(work.join("stderr.txt")).map_err(|e| e.to_string())?;
+    let mut command = match brain {
+        Brain::Claude => {
+            let exe = find(&["claude.exe", "claude.cmd"], &[home_bin("claude.exe")])
+                .ok_or("Claude Code（claude）が見つからない。入れてログインしておいてね")?;
+            let config = work.join("mcp.json");
+            let json = serde_json::json!({ "mcpServers": { "nemu": { "type": "http", "url": url } } });
+            std::fs::write(&config, json.to_string()).map_err(|e| e.to_string())?;
+            let mut command = hidden(Command::new(exe));
+            command.args(["-p", "--strict-mcp-config", "--mcp-config"]);
+            command.arg(&config);
+            // AI に使わせるのは nemu の道具だけ。前もって許可しておくので、操作のたびに聞かれない
+            command.args([
+                "--tools=",
+                "--allowedTools",
+                "mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__scroll",
+            ]);
+            command
+        }
+        Brain::Codex => {
+            let exe = find(&["codex.exe", "codex.cmd"], &codex_app())
+                .ok_or("Codex（codex）が見つからない。入れてログインしておいてね")?;
+            let mut command = hidden(Command::new(exe));
+            command.args(["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never"]);
+            // 使う人の config.toml（ほかの MCP サーバーなど）は読まない。AI が nemu の道具だけを使うように。ログインはそのまま使える
+            command.args(["--ignore-user-config", "--ephemeral"]);
+            // nemu の道具を、操作のたびに聞かずに使えるようにする（値は TOML として読めないので、そのまま文字として入る）
+            command.args(["-c", &format!("mcp_servers.nemu.url={url}")]);
+            command.args(["-c", "mcp_servers.nemu.default_tools_approval_mode=approve"]);
+            command.args(["-c", "mcp_servers.nemu.required=true"]);
+            command.arg("-o").arg(work.join("answer.txt"));
+            command.arg("-");
+            command
+        }
+    };
+    let mut child = command
+        .current_dir(work)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::from(out))
+        .stderr(Stdio::from(err))
+        .spawn()
+        .map_err(|e| format!("{} を起動できなかった: {e}", brain.label()))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(prompt(task).as_bytes())
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(child)
+}
+
+/// AI の最後の答え（NEMU. が言う）。AI が失敗して終わったら、わけを短く返す（くわしくはログ）
+fn answer(brain: Brain, task: &str, work: &Path, success: bool) -> Result<String, String> {
+    let file = match brain {
+        Brain::Claude => work.join("out.txt"),
+        Brain::Codex => work.join("answer.txt"),
+    };
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    let last = text.lines().map(str::trim).rfind(|l| !l.is_empty());
+    if let (true, Some(line)) = (success, last) {
+        return Ok(clip(line, 60));
+    }
+    if logged_out(task, work) {
+        return Err(format!("{}にログインし直してね", brain.label()));
+    }
+    Err(format!("{}が途中で止まっちゃった。ログは %TEMP% の nemu-ai-…log", brain.label()))
+}
+
+/// ログインが切れて止まったか。AI の出力とエラー出力の最後のほうに、ログインのエラーが出ているかで見る。
+/// Codex はエラー出力に頼み方の文（「ログインする…操作はしない」）や道具の結果をそのまま書くので、
+/// 頼み方の行は除き、最後のほうだけを見る（ログイン切れなら、道具を呼ぶ前にすぐ止まる）
+fn logged_out(task: &str, work: &Path) -> bool {
+    let asked = prompt(task);
+    let read = |name: &str| std::fs::read_to_string(work.join(name)).unwrap_or_default();
+    let text = format!("{}\n{}", read("out.txt"), read("stderr.txt"));
+    let lines: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !asked.contains(*l))
+        .map(str::to_lowercase)
+        .collect();
+    let tail = &lines[lines.len().saturating_sub(15)..];
+    let words = ["not logged in", "/login", "log in", "login", "unauthorized", "401 ", "ログイン"];
+    tail.iter().any(|l| words.iter().any(|w| l.contains(w)))
+}
+
+/// PATH の中から探す。なければ `extra` の場所を見る
+fn find(names: &[&str], extra: &[PathBuf]) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .chain(extra.iter().cloned())
+        .find(|p| p.is_file())
+}
+
+/// Claude Code をインストーラーで入れたときの場所
+fn home_bin(name: &str) -> PathBuf {
+    let home = std::env::var_os("USERPROFILE").unwrap_or_default();
+    PathBuf::from(home).join(".local").join("bin").join(name)
+}
+
+/// Codex のデスクトップアプリに入っている CLI の場所（#36 の試作と同じ探し方）
+fn codex_app() -> Vec<PathBuf> {
+    let output = hidden(Command::new("powershell.exe"))
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation",
+        ])
+        .output();
+    let Ok(output) = output else {
+        return Vec::new();
+    };
+    let dir = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if dir.is_empty() {
+        return Vec::new();
+    }
+    vec![PathBuf::from(dir).join(r"app\resources\codex.exe")]
+}
+
+fn first_line(text: &str) -> String {
+    clip(text.lines().next().unwrap_or(""), 100)
+}
+
+fn clip(text: &str, max: usize) -> String {
+    let mut out: String = text.chars().take(max).collect();
+    if text.chars().count() > max {
+        out.push('…');
+    }
+    out
+}
+
+/// 道具の呼び出しと時間のログ。時刻は任せはじめてからのミリ秒
+struct Log {
+    file: File,
+    since: Instant,
+}
+
+impl Log {
+    fn create(path: &Path) -> Result<Self, String> {
+        Ok(Self {
+            file: std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .map_err(|e| format!("ログを作れなかった: {e}"))?,
+            since: Instant::now(),
+        })
+    }
+
+    fn write(&mut self, event: &str, detail: &str) {
+        let _ = writeln!(self.file, "{} ms {event} {detail}", self.since.elapsed().as_millis());
+        let _ = self.file.flush();
+    }
+
+    /// AI に返した文（画面の一覧）を、字下げして残す。AI がなぜその操作を選んだかを、あとで見られるように
+    fn detail(&mut self, text: &str) {
+        for line in text.lines() {
+            let _ = writeln!(self.file, "    {line}");
+        }
+        let _ = self.file.flush();
+    }
+
+    /// ファイルの中身を、見出しをつけて最後に足す
+    fn append_file(&mut self, event: &str, path: &Path) {
+        self.write(event, "");
+        if let Ok(text) = std::fs::read_to_string(path) {
+            self.detail(&text);
+        }
+    }
+}

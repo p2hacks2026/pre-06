@@ -1,6 +1,6 @@
 //! タスクトレイのアイコン。
 //! NEMU. のウィンドウはタスクバーに出ないので、終わるときはここのメニューから終了する。
-//! 操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
+//! AI に任せる（`ai.rs`）、操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
 //! キャラの切り替えと、影をつける・消すのも、ここのメニューから。
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -59,6 +59,29 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         "デモ：Chrome で「明日の天気」を調べる",
         true,
         None::<&str>,
+    )?;
+    // AI に任せる（#14）。使う人が自分のアカウントでログインした Claude Code か Codex を使う
+    let ai = Submenu::with_items(
+        app,
+        "AI に任せる",
+        true,
+        &[
+            &MenuItem::with_id(
+                app,
+                "ai-claude",
+                format!("Claude Code：{}", crate::ai::TASK),
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "ai-codex",
+                format!("Codex：{}", crate::ai::TASK),
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(app, "ai-stop", "AI を止める", true, None::<&str>)?,
+        ],
     )?;
     let motions = Submenu::with_items(
         app,
@@ -124,6 +147,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &motions,
             &characters,
             &shadow,
+            &ai,
             &demo,
             &PredefinedMenuItem::separator(app)?,
             &quit,
@@ -137,6 +161,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             "quit" => request_quit(app),
             _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
+            "ai-claude" => crate::ai::start(app, crate::ai::Brain::Claude, crate::ai::TASK),
+            "ai-codex" => crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK),
+            "ai-stop" => crate::ai::stop(),
             // チェックはメニューが先に切り替えている。体に伝え、体からの知らせでチェックをもう一度合わせる
             "shadow" => {
                 let on = app.state::<ShadowItem>().0.is_checked().unwrap_or(true);

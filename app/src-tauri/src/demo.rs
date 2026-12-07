@@ -1,154 +1,55 @@
 //! 定型の操作のデモ：NEMU. が Chrome で新規タブを開き、「明日の天気」を検索する（#85 のモック v2 と同じタスク）。
-//! 押すたびに「押す場所を先に取る → 真下まで歩く → 使う人の承認を待つ → 手を伸ばして（届かなければジャンプして）押す」。
-//! AI とつないで操作を決めるのは #14・#36。ここでは操作の中身は決まっていて、見せ方の流れだけを作る。
+//! 押すたびに「押す場所を先に取る → 真下まで歩く → 手を伸ばして（届かなければジャンプして）押す」。
+//! 操作の中身は決まっている。AI が画面を見て操作を決めるのは `ai.rs`・`hand.rs`（#14）。
 
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
-use crate::chrome::{Chrome, Step, Target};
-use crate::messages::{send_to_body, BodyCommand, BodyEvent, Emotion};
-
-/// デモが動いているあいだ、体で起きたことをここに流す
-static INBOX: Mutex<Option<Sender<BodyEvent>>> = Mutex::new(None);
-/// デモが体に送る指示の id（ほかの指示と重ならないよう、大きな数から）
-static NEXT_ID: AtomicU32 = AtomicU32::new(1000);
+use crate::chrome::{Chrome, Step};
+use crate::messages::Emotion;
+use crate::perform::{self, Performer, Point};
 
 /// 検索する言葉
 const QUERY: &str = "明日の天気";
 
-/// 承認を待つ長さ
-const APPROVAL_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// デモを始める（タスクトレイのメニューから呼ぶ）。動いている途中なら何もしない
+/// デモを始める（タスクトレイのメニューから呼ぶ）。ほかの操作を演じている途中なら何もしない
 pub fn start(app: &AppHandle) {
-    let (tx, rx) = channel();
-    {
-        let mut inbox = INBOX.lock().unwrap();
-        if inbox.is_some() {
-            say(app, "いま操作しているところだよ", Emotion::Relaxed);
-            return;
-        }
-        *inbox = Some(tx);
-    }
-    let app = app.clone();
+    let Some(performer) = Performer::begin(app) else {
+        perform::say(app, "いま操作しているところだよ", Emotion::Relaxed);
+        return;
+    };
     std::thread::spawn(move || {
-        if let Err(e) = run(&app, &rx) {
-            say(&app, &format!("うまくいかなかった…（{e}）"), Emotion::Sad);
+        if let Err(e) = run(&performer) {
+            performer.say(&format!("うまくいかなかった…（{e}）"), Emotion::Sad);
         }
-        *INBOX.lock().unwrap() = None;
     });
 }
 
-/// 体で起きたことを、動いているデモに渡す。デモが動いていて受け取ったら true
-pub fn deliver(event: &BodyEvent) -> bool {
-    match INBOX.lock().unwrap().as_ref() {
-        Some(tx) => tx.send(event.clone()).is_ok(),
-        None => false,
-    }
-}
-
-fn run(app: &AppHandle, rx: &Receiver<BodyEvent>) -> Result<(), String> {
-    say(app, "Chrome を開くね", Emotion::Happy);
+fn run(performer: &Performer) -> Result<(), String> {
+    performer.say("Chrome を開くね", Emotion::Happy);
     let chrome = Chrome::open()?;
-    operate(app, rx, &chrome, Step::NewTab, "新しいタブを開くよ", None)?;
+    performer.say("新しいタブを開くよ", Emotion::Happy);
+    operate(performer, &chrome, Step::NewTab, None)?;
     // 新しいタブのアドレスバーが出るのを待つ
     std::thread::sleep(Duration::from_millis(800));
-    operate(
-        app,
-        rx,
-        &chrome,
-        Step::Address,
-        &format!("ここに「{QUERY}」を入れて調べるよ"),
-        Some(QUERY),
-    )?;
-    say(app, &format!("「{QUERY}」を調べたよ！"), Emotion::Happy);
+    performer.say(&format!("ここに「{QUERY}」を入れて調べるよ"), Emotion::Happy);
+    operate(performer, &chrome, Step::Address, Some(QUERY))?;
+    performer.say(&format!("「{QUERY}」を調べたよ！"), Emotion::Happy);
     Ok(())
 }
 
-/// 1つの操作：押す場所を先に取る → 真下まで歩く → 承認を待つ → 押す
+/// 1つの操作：押す場所を先に取る → 真下まで歩く → 押す
 fn operate(
-    app: &AppHandle,
-    rx: &Receiver<BodyEvent>,
+    performer: &Performer,
     chrome: &Chrome,
     step: Step,
-    what: &str,
     text: Option<&str>,
 ) -> Result<(), String> {
     let target = chrome.locate(step)?;
-    let (x, y) = to_css(app, &target)?;
-
-    let walk = next_id();
-    send_to_body(app, BodyCommand::WalkTo { id: Some(walk), x, y });
-    let arrived = wait(rx, Duration::from_secs(30), |e| match e {
-        BodyEvent::Done { id, interrupted } if *id == walk => Some(!interrupted),
-        _ => None,
-    })?;
-    if !arrived {
-        return Err("歩いている途中で止められた".into());
-    }
-
-    say(app, &format!("{what}。押していい？ わたしをクリックしてね"), Emotion::Happy);
-    wait(rx, APPROVAL_TIMEOUT, |e| matches!(e, BodyEvent::Clicked).then_some(()))
-        .map_err(|_| "返事がなかったので、やめておくね".to_string())?;
-
-    let press = next_id();
-    send_to_body(app, BodyCommand::PressAt { id: Some(press), x, y, style: None });
-    wait(rx, Duration::from_secs(10), |e| match e {
-        BodyEvent::Touched { id } if *id == press => Some(()),
-        _ => None,
-    })?;
-    let pressed = chrome.press(step, &target, text);
-    send_to_body(app, BodyCommand::Release { id: press });
-    // 押せなかったときも、着地してから伝える
-    wait(rx, Duration::from_secs(10), |e| match e {
-        BodyEvent::Done { id, .. } if *id == press => Some(()),
-        _ => None,
-    })?;
-    pressed
-}
-
-/// 画面の物理ピクセルを、NEMU. のウィンドウの左上からの CSS ピクセルにする（決定 005）
-fn to_css(app: &AppHandle, target: &Target) -> Result<(f64, f64), String> {
-    let window = app.get_webview_window("main").ok_or("NEMU. のウィンドウがない")?;
-    let pos = window.inner_position().map_err(|e| e.to_string())?;
-    let scale = window.scale_factor().map_err(|e| e.to_string())?;
-    Ok((
-        f64::from(target.x - pos.x) / scale,
-        f64::from(target.y - pos.y) / scale,
-    ))
-}
-
-/// 体からの知らせを、`pick` が Some を返すまで待つ。ほかの知らせは読み捨てる
-fn wait<T>(
-    rx: &Receiver<BodyEvent>,
-    timeout: Duration,
-    mut pick: impl FnMut(&BodyEvent) -> Option<T>,
-) -> Result<T, String> {
-    let until = Instant::now() + timeout;
-    loop {
-        let left = until.saturating_duration_since(Instant::now());
-        let event = rx.recv_timeout(left).map_err(|_| "体から返事がこなかった".to_string())?;
-        if let Some(value) = pick(&event) {
-            return Ok(value);
-        }
-    }
-}
-
-fn say(app: &AppHandle, text: &str, emotion: Emotion) {
-    send_to_body(
-        app,
-        BodyCommand::Say {
-            id: None,
-            text: text.into(),
-            emotion: Some(emotion),
-        },
-    );
-}
-
-fn next_id() -> u32 {
-    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+    let at = Point {
+        x: target.x,
+        y: target.y,
+    };
+    performer.press(at, || chrome.press(step, &target, text))
 }

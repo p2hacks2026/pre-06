@@ -76,14 +76,25 @@ NEMU. はマウスでドラッグして、好きな場所に置ける（はな�
 $env:NEMU_WINDOW = "small"; npm run app
 ```
 
+## AI に任せる（#14）
+
+タスクトレイの NEMU. のアイコン →「AI に任せる」→「Claude Code：…」か「Codex：…」を選ぶ。Chrome と、選んだ AI の CLI（`claude` か `codex`）が要る。CLI は自分のアカウントでログインしておく（`claude` を一度起動してログイン、`codex login`）。
+
+1. NEMU. が別のプロフィールで Chrome を開き、AI（`claude -p` か `codex exec`）を起動する
+2. AI が Chrome の画面を読み（UI Automation の一覧）、次に押すもの・入れる文字を決めて、手の道具を呼ぶ
+3. 呼ばれるたびに、NEMU. が押す場所の真下まで歩き、手を伸ばして（届かなければジャンプして）押す。文字はタイピングの動きをしながら入れる。押す前に使う人には聞かない
+4. AI は押したあとに画面を読み直して、次を決める。終わったら、AI の答えを NEMU. が言う
+
+止めたいときは、NEMU. をクリックするか、メニューの「AI を止める」。5 分たつと自分でやめる。
+道具の呼び出しとかかった時間、AI に返した画面の一覧は `%TEMP%\nemu-ai-<時刻>.log` に残る（AI の CLI のエラーも、終わったあとにここに足す）。手のつくりは [`docs/decisions/011-ai-hand-mcp.md`](../docs/decisions/011-ai-hand-mcp.md)。
+
 ## 操作のデモ（#96）
 
-タスクトレイの NEMU. のアイコン →「デモ：Chrome で「明日の天気」を調べる」を選ぶ。Chrome（インストール済みのもの）が要る。
+タスクトレイの NEMU. のアイコン →「デモ：Chrome で「明日の天気」を調べる」を選ぶ。Chrome（インストール済みのもの）が要る。AI は使わず、操作の中身は決まっている。
 
 1. NEMU. が別のプロフィールで Chrome を開き、「新しいタブ」ボタンの場所を先に取って、その真下まで歩く
-2. 「押していい？」と聞くので、NEMU. をクリックして承認する（60 秒たつとやめる）
-3. NEMU. が手を伸ばし、届かない高さならジャンプして押す。押すあいだ、クリックは Chrome に通る
-4. 次はアドレスバーで同じことをして、「明日の天気」を入れて検索する。検索の結果が出たかまで確かめる
+2. NEMU. が手を伸ばし、届かない高さならジャンプして押す。押すあいだ、クリックは Chrome に通る
+3. 次はアドレスバーで同じことをして、「明日の天気」を入れて検索する。検索の結果が出たかまで確かめる
 
 押す場所の取り方と押し方は [`docs/decisions/007-press-with-ui-automation.md`](../docs/decisions/007-press-with-ui-automation.md)。
 
@@ -144,13 +155,17 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/cursor.rs` | マウスの位置をフロントエンドに送る |
 | `src-tauri/src/messages.rs` | メッセージの形（`src/messages.ts` と同じ） |
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
-| `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 承認を待つ → 押す |
-| `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 手。専用の Chrome を開き、押す場所を UI Automation で探して押す |
+| `src-tauri/src/ai.rs` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す |
+| `src-tauri/src/hand.rs` | 手の MCP サーバー（AI が呼ぶ道具：画面を読む・押す・文字を入れる・スクロール。操作のあとの画面と、NEMU. が言うセリフもいっしょに） |
+| `src-tauri/src/screen.rs` | 手の Windows 部分。専用の Chrome の画面を UI Automation で読み、マウスとキーボードで操作する |
+| `src-tauri/src/perform.rs` | 操作を体で演じる（真下まで歩く → 手を伸ばして押す、打つ、スクロール）。AI とデモが使う |
+| `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 押す |
+| `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |
 | `src-tauri/src/chat.rs` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる |
 | `src-tauri/src/memory.rs` | NEMU. の記憶。CLI によらない記憶を、MCP サーバー（`remember`・`recall`）として出す |
-| `src-tauri/src/tray.rs` | タスクトレイのアイコン、デモの開始、動きを1つずつ出す、キャラを替える、影をつける、終了 |
+| `src-tauri/src/tray.rs` | タスクトレイのアイコン、AI に任せる、デモの開始、動きを1つずつ出す、キャラを替える、影をつける、終了 |
 
-決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）・007（押す場所の取り方と押し方）・010（キャラの差し替え）。
+決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）・007（押す場所の取り方と押し方）・010（キャラの差し替え）・011（AI の手）。
 
 ## 足すときに気をつけること
 

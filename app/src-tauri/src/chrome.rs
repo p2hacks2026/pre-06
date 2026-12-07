@@ -51,6 +51,7 @@ impl Chrome {
             .unwrap_or(0);
         // 同じプロフィールの Chrome が開いていると、新しいプロセスはそちらに渡して終わってしまう。毎回別のフォルダにする
         let profile = std::env::temp_dir().join(format!("nemu-chrome-{stamp}"));
+        remove_old_profiles();
         let child = hidden(Command::new(exe))
             .arg(format!("--user-data-dir={}", profile.display()))
             .args([
@@ -75,6 +76,11 @@ impl Chrome {
                 Err(_) => {}
             }
         }
+    }
+
+    /// Chrome のプロセスの番号（`screen.rs` がウィンドウを探すのに使う）
+    pub fn pid(&self) -> u32 {
+        self.pid
     }
 
     /// 押す場所を探す（まだ押さない）
@@ -121,6 +127,19 @@ fn script_path() -> Result<PathBuf, String> {
     bytes.extend_from_slice(SCRIPT.as_bytes());
     std::fs::write(&path, bytes).map_err(|e| format!("スクリプトを書き出せなかった: {e}"))?;
     Ok(path)
+}
+
+/// 前に開いた専用の Chrome のプロフィール（1 つ 100 MB ほど）を消す。
+/// まだ開いている Chrome のものは、ファイルが使われていて消せないので、そのまま残る
+fn remove_old_profiles() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with("nemu-chrome-") {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 /// よくある Chrome の置き場所から探す

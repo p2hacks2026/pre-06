@@ -1,10 +1,14 @@
+mod ai;
 mod brain;
 mod chat;
 mod chrome;
 mod cursor;
 mod demo;
+mod hand;
 mod memory;
 mod messages;
+mod perform;
+mod screen;
 mod settings;
 mod stage;
 mod tray;

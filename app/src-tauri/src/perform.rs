@@ -1,0 +1,205 @@
+//! 操作を体で演じる：押す場所の真下まで歩く → 手を伸ばして（届かなければジャンプして）押す。打つ、スクロールする。
+//! 定型のデモ（`demo.rs`）と、AI の手（`hand.rs`）が使う。演じるのは、いちどに1つだけ。
+//! 押す前に使う人の承認は取らない（こうのすけ 12/7「いちいち聞かなくていい」）。止めたいときは NEMU. をクリックする（`ai.rs`）。
+
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Manager};
+
+use crate::messages::{send_to_body, BodyCommand, BodyEvent, Emotion, ScrollDirection};
+
+/// 演じているあいだ、体で起きたことをここに流す
+static INBOX: Mutex<Option<Sender<BodyEvent>>> = Mutex::new(None);
+/// 演じるときに体に送る指示の id（ほかの指示と重ならないよう、大きな数から）
+static NEXT_ID: AtomicU32 = AtomicU32::new(1000);
+
+/// スクロールの動きを始めてから、後ろを向ききって手をかけるまで（`actor.ts` の SCROLL_TURN_TIME 0.35 秒と、腕を上げる時間）
+const SCROLL_GRAB: Duration = Duration::from_millis(450);
+
+/// 画面の物理ピクセルの点（UI Automation とマウスの座標）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// 体を使って操作を演じる役。持っているあいだ、体で起きたことを受け取る。手放すと、ほかの役が演じられる
+pub struct Performer {
+    app: AppHandle,
+    rx: Receiver<BodyEvent>,
+}
+
+impl Performer {
+    /// 演じはじめる。ほかの役が演じている途中なら None
+    pub fn begin(app: &AppHandle) -> Option<Self> {
+        let (tx, rx) = channel();
+        let mut inbox = INBOX.lock().unwrap();
+        if inbox.is_some() {
+            return None;
+        }
+        *inbox = Some(tx);
+        Some(Self {
+            app: app.clone(),
+            rx,
+        })
+    }
+
+    pub fn say(&self, text: &str, emotion: Emotion) {
+        say(&self.app, text, emotion);
+    }
+
+    /// `at` の真下まで歩き、手を伸ばして押す。手が届いたら `click` で本当に押し、着地するまで待つ
+    pub fn press(
+        &self,
+        at: Point,
+        click: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let (x, y) = self.to_css(at)?;
+        self.walk_to(x, y)?;
+        let press = next_id();
+        send_to_body(&self.app, BodyCommand::PressAt { id: Some(press), x, y, style: None });
+        self.wait(Duration::from_secs(10), |e| match e {
+            BodyEvent::Touched { id } if *id == press => Some(()),
+            _ => None,
+        })?;
+        let clicked = click();
+        send_to_body(&self.app, BodyCommand::Release { id: press });
+        // 押せなかったときも、着地してから伝える
+        self.wait(Duration::from_secs(10), |e| match e {
+            BodyEvent::Done { id, .. } if *id == press => Some(()),
+            _ => None,
+        })?;
+        clicked
+    }
+
+    /// `at` の真下まで歩いて、`text` を打つ動きをする。そのあいだに `typing` で本当に打つ
+    pub fn type_text(
+        &self,
+        text: &str,
+        at: Point,
+        typing: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let (x, y) = self.to_css(at)?;
+        self.walk_to(x, y)?;
+        let id = next_id();
+        send_to_body(
+            &self.app,
+            BodyCommand::TypeText {
+                id: Some(id),
+                text: text.into(),
+                x: None,
+                y: None,
+            },
+        );
+        let typed = typing();
+        self.wait(Duration::from_secs(30), |e| match e {
+            BodyEvent::Done { id: done, .. } if *done == id => Some(()),
+            _ => None,
+        })?;
+        typed
+    }
+
+    /// 全身でスクロールする動きをしながら、`scrolling` で本当にスクロールする。
+    /// 本当のスクロールは、後ろを向いて手をかけてから（SCROLL_GRAB のあと）。先にページが動かないように
+    pub fn scroll(
+        &self,
+        direction: ScrollDirection,
+        scrolling: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let id = next_id();
+        send_to_body(
+            &self.app,
+            BodyCommand::Scroll {
+                id: Some(id),
+                direction,
+                seconds: Some(1.2),
+            },
+        );
+        std::thread::sleep(SCROLL_GRAB);
+        let scrolled = scrolling();
+        self.wait(Duration::from_secs(10), |e| match e {
+            BodyEvent::Done { id: done, .. } if *done == id => Some(()),
+            _ => None,
+        })?;
+        scrolled
+    }
+
+    fn walk_to(&self, x: f64, y: f64) -> Result<(), String> {
+        let walk = next_id();
+        send_to_body(&self.app, BodyCommand::WalkTo { id: Some(walk), x, y });
+        let arrived = self.wait(Duration::from_secs(30), |e| match e {
+            BodyEvent::Done { id, interrupted } if *id == walk => Some(!interrupted),
+            _ => None,
+        })?;
+        if arrived {
+            Ok(())
+        } else {
+            Err("歩いている途中で止められた".into())
+        }
+    }
+
+    /// 画面の物理ピクセルを、NEMU. のウィンドウの左上からの CSS ピクセルにする（決定 005）
+    fn to_css(&self, at: Point) -> Result<(f64, f64), String> {
+        let window = self
+            .app
+            .get_webview_window("main")
+            .ok_or("NEMU. のウィンドウがない")?;
+        let pos = window.inner_position().map_err(|e| e.to_string())?;
+        let scale = window.scale_factor().map_err(|e| e.to_string())?;
+        Ok((
+            f64::from(at.x - pos.x) / scale,
+            f64::from(at.y - pos.y) / scale,
+        ))
+    }
+
+    /// 体からの知らせを、`pick` が Some を返すまで待つ。ほかの知らせは読み捨てる
+    fn wait<T>(
+        &self,
+        timeout: Duration,
+        mut pick: impl FnMut(&BodyEvent) -> Option<T>,
+    ) -> Result<T, String> {
+        let until = Instant::now() + timeout;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            let event = self
+                .rx
+                .recv_timeout(left)
+                .map_err(|_| "体から返事がこなかった".to_string())?;
+            if let Some(value) = pick(&event) {
+                return Ok(value);
+            }
+        }
+    }
+}
+
+impl Drop for Performer {
+    fn drop(&mut self) {
+        *INBOX.lock().unwrap() = None;
+    }
+}
+
+/// 体で起きたことを、演じている役に渡す。演じている役がいて受け取ったら true
+pub fn deliver(event: &BodyEvent) -> bool {
+    match INBOX.lock().unwrap().as_ref() {
+        Some(tx) => tx.send(event.clone()).is_ok(),
+        None => false,
+    }
+}
+
+pub fn say(app: &AppHandle, text: &str, emotion: Emotion) {
+    send_to_body(
+        app,
+        BodyCommand::Say {
+            id: None,
+            text: text.into(),
+            emotion: Some(emotion),
+        },
+    );
+}
+
+fn next_id() -> u32 {
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}

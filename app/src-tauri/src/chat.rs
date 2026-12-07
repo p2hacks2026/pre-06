@@ -33,17 +33,15 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 pub enum Brain {
     Claude,
     Codex,
-    Gemini,
 }
 
-const BRAINS: [Brain; 3] = [Brain::Claude, Brain::Codex, Brain::Gemini];
+const BRAINS: [Brain; 2] = [Brain::Claude, Brain::Codex];
 
 impl Brain {
     fn label(self) -> &'static str {
         match self {
             Brain::Claude => "Claude Code",
             Brain::Codex => "Codex",
-            Brain::Gemini => "Gemini CLI",
         }
     }
 
@@ -55,7 +53,6 @@ impl Brain {
                 vec![home().join(".local").join("bin").join("claude.exe")],
             ),
             Brain::Codex => (&["codex.exe", "codex.cmd", "codex"], Vec::new()),
-            Brain::Gemini => (&["gemini.cmd", "gemini.exe", "gemini"], Vec::new()),
         };
         let path = std::env::var_os("PATH").unwrap_or_default();
         std::env::split_paths(&path)
@@ -143,7 +140,7 @@ fn reply(brain: Option<Brain>, text: &str, history: &[Turn]) -> Result<String, S
         None => BRAINS
             .iter()
             .find_map(|&b| b.find().map(|exe| (b, exe)))
-            .ok_or("AI の CLI（Claude Code・Codex・Gemini CLI）が見つからないよ。どれかを入れてログインしておいてね")?,
+            .ok_or("AI の CLI（Claude Code・Codex）が見つからないよ。どれかを入れてログインしておいてね")?,
     };
 
     let stamp = std::time::SystemTime::now()
@@ -180,8 +177,6 @@ fn run(brain: Brain, exe: &Path, prompt: &str, work: &Path) -> Result<String, St
             command.arg("-o").arg(&answer_file);
             command.arg("-");
         }
-        // 標準入力が端末でなければ、1回答えて終わる
-        Brain::Gemini => {}
     }
     let mut child = command
         .current_dir(work)
@@ -228,7 +223,7 @@ fn run(brain: Brain, exe: &Path, prompt: &str, work: &Path) -> Result<String, St
 
     let answer = match brain {
         Brain::Codex => std::fs::read_to_string(&answer_file).unwrap_or_default(),
-        _ => out.clone(),
+        Brain::Claude => out.clone(),
     };
     let answer = answer.trim();
     if status.success() && !answer.is_empty() {

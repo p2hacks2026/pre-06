@@ -39,7 +39,7 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 ## NEMU. とチャットする（#138・#139）
 
 デスクトップ上の NEMU. を右クリックすると、NEMU. とのチャットの画面が開く。話しかけると、NEMU. の返事がチャットの画面と NEMU. の吹き出しに出る。Enter で送り、Shift＋Enter で改行。
-返事を作るのは、この PC に入れてログインした AI の CLI（Claude Code・Codex・Gemini CLI）。どれを使うかは、右上の設定マーク（⚙）→「NEMU. の頭脳」で選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
+返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex）。どれを使うかは、右上の設定マーク（⚙）→「NEMU. の頭脳」で選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
 `npm run dev`（ブラウザ）で http://localhost:1420/settings.html を開くと、ダミーの返事（`src/chat-mock.ts`）で画面を試せる。「エラー」を含めて送ると、失敗したときの見え方になる。
 
 ## 動きを1つずつ見る（#26）

@@ -13,7 +13,6 @@ export function mockBrains(): BrainInfo[] {
   return [
     { id: "claude", label: "Claude Code", installed: true },
     { id: "codex", label: "Codex", installed: false },
-    { id: "gemini", label: "Gemini CLI", installed: false },
   ];
 }
 

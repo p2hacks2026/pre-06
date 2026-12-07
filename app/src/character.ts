@@ -55,12 +55,12 @@ export interface Motion {
 /**
  * 後ろを向いてジャンプで押す動きの、いまの段階。
  * turn（後ろを向く）→ reach（手を伸ばす）→ tiptoe（つま先立ちをくり返す）→ giveup（届かず手を下ろす）→
- * crouch（かがむ）→ air（跳んで、いちばん上で押して、落ちる）→ land（着地してひざで受けとめる）→ turnBack（向き直る）。
+ * crouch（かがむ）→ push（ひざを伸ばして床をける）→ air（跳んで、いちばん上で押して、落ちる）→ land（着地してひざで受けとめる）→ turnBack（向き直る）。
  * reach・tiptoe・giveup は style が "stretch" のときだけ
  */
 export interface Leap {
   style: "stretch" | "leap";
-  phase: "turn" | "reach" | "tiptoe" | "giveup" | "crouch" | "air" | "land" | "turnBack";
+  phase: "turn" | "reach" | "tiptoe" | "giveup" | "crouch" | "push" | "air" | "land" | "turnBack";
   /** その段階の進み（0〜1） */
   k: number;
   /** つま先立ちで上がっている度合い（0〜1。tiptoe のときだけ） */

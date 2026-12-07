@@ -18,6 +18,14 @@ const HANDS_TURN = 0.55;
 const SCROLL_TURN = Math.PI;
 /** その場で向きを変えるとき、1 歩で回る角度（ラジアン）。真後ろ（π）へは 3 歩で回る */
 const TURN_STEP = Math.PI / 3;
+/** ジャンプで押すとき、かがんでから跳ぶまで曲げておくひじの角度（ラジアン）。跳んでから頂点に近づくほど伸ばす */
+const ELBOW_BENT = 1.3;
+/** 跳んで押すいちばん上で、体を傾ける角度（ラジアン） */
+const LEAN = 0.12;
+/** 腕を上へ伸ばすとき、右肩を持ち上げる角度（ラジアン） */
+const SHRUG = 0.3;
+/** 床をけって足が離れるときの、腕を振り出した角度（ラジアン。0 が真下、π が真上） */
+const SWING_AT_TAKEOFF = 0.9;
 /** 後ろを向いて押すとき、画面の中の押す場所を見る：目から画面までの距離（メートル） */
 const GAZE_DEPTH = 0.6;
 /** キーを打った手が、はねて戻るまでの時間（秒） */
@@ -79,6 +87,12 @@ export class HumanoidBody implements CharacterBody {
   private reachK = 0;
   /** 後ろを向いてジャンプで押すとき、伸ばした指先の高さ（足もとから、浮いた分を除く。メートル） */
   private leapHand = 0;
+  /**
+   * 跳んで押すいちばん上で、指先を中心に体を傾ける角度（ラジアン。画面から見て時計回りがプラス）と、その中心（足もとから。メートル）。
+   * 右肩・右腕を持ち上げると重心が左へ寄るので、足のほうが画面の左へ振れる
+   */
+  private lean = 0;
+  private readonly leanPivot = new THREE.Vector2();
 
   constructor(private readonly model: HumanoidModel) {
     this.object.add(model.object);
@@ -147,6 +161,7 @@ export class HumanoidBody implements CharacterBody {
     this.stepTurn(dt, this.yaw - yawBefore, still * (1 - m.floating) * (1 - m.held));
     this.lookAtCursor(m);
     this.object.rotation.y = this.yaw;
+    this.applyLean();
     if (this.model.idleSway) {
       this.object.rotation.y +=
         Math.sin(m.time * 0.7) * 0.15 * (1 - this.walkWeight) * (1 - this.reachK) * (1 - this.facingScreen);
@@ -196,6 +211,21 @@ export class HumanoidBody implements CharacterBody {
       this.stepPhase += (rest - this.stepPhase) * Math.min(1, dt * 10);
     }
     this.drop += walkPose(this.pose_, this.stepPhase, this.walkWeight);
+  }
+
+  /**
+   * 体全体を、指先（leanPivot）を中心に傾ける。指先は押す場所に残したまま、足のほうが画面の左へ振れる。
+   * 体の向き（y）を回したあと、画面から見た向きで傾けたいので、z を最後に回す
+   */
+  private applyLean() {
+    const o = this.object;
+    o.rotation.order = "ZYX";
+    o.rotation.z = -this.lean;
+    const { x, y } = this.leanPivot;
+    const c = Math.cos(this.lean);
+    const sn = Math.sin(this.lean);
+    // 中心が動かないよう、傾けた分だけ足もとをずらす（時計回りに回すと (x, y) は (x cos + y sin, -x sin + y cos) へ行く）
+    o.position.set(x - (x * c + y * sn), y - (-x * sn + y * c), 0);
   }
 
   /**
@@ -289,6 +319,7 @@ export class HumanoidBody implements CharacterBody {
   private poseLeap(m: Motion): number {
     const l = m.leap;
     this.leapHand = 0;
+    this.lean = 0;
     if (!l) return 0;
     const pose = this.pose_;
     const L = this.armLength;
@@ -306,6 +337,10 @@ export class HumanoidBody implements CharacterBody {
     let tilt = 0; // 首を押す腕と反対へかしげる（頭やフードで腕が隠れないように。人も腕を上げると首をよける）
     let out = 0; // 押す腕を少し横へ開く
     let toes = 0; // つま先立ち（足首を伸ばす角度）
+    let rightKnee = 0; // 右脚だけひざを曲げる度合い（いちばん上で、体を傾けるとき）
+    let shrug = 0; // 右肩を持ち上げる度合い（腕を肩ごと伸ばす）
+    let curl = -1; // ひじを前へ曲げる角度（両腕。マイナスなら、腕の角度に合わせて少しだけ曲げる）
+    let fold = 0; // 上げた腕のひじを、頭のほうへたたむ角度（後ろから見て、ひじが横に張り出す）
     let spine = 0; // そる（マイナス）
     let back = 1;
     switch (l.phase) {
@@ -318,6 +353,7 @@ export class HumanoidBody implements CharacterBody {
         otherOut = 0.35 * e;
         tilt = 0.2 * e;
         out = 0.12 * e;
+        shrug = 0.6 * e;
         spine = -0.06 * e;
         break;
       }
@@ -329,6 +365,7 @@ export class HumanoidBody implements CharacterBody {
         tilt = 0.2;
         out = 0.12;
         toes = 0.5 * l.pop;
+        shrug = 0.6 + 0.4 * l.pop;
         spine = -0.08 - 0.06 * l.pop;
         break;
       case "giveup": {
@@ -338,33 +375,63 @@ export class HumanoidBody implements CharacterBody {
         otherOut = 0.35 * (1 - e);
         tilt = 0.2 * (1 - e);
         out = 0.12 * (1 - e);
+        shrug = 0.6 * (1 - e);
         spine = -0.08 + 0.12 * e;
         break;
       }
       case "crouch": {
-        // かがんで、両腕を後ろへ引く（はずみをつける）
+        // かがんで、ひじを曲げたまま両腕を後ろへ引く（はずみをつける）
         const e = ease(l.k);
         const from = l.style === "stretch" ? Math.PI - 1.1 : 0;
         bend = (l.style === "leap" ? 0.85 : 0.6) * e;
         press = from + (-0.7 - from) * e;
         other = -0.7 * e;
+        curl = ELBOW_BENT * e;
+        break;
+      }
+      case "push": {
+        // 曲げたひざを一気に伸ばして床をける（だんだん速く）。腕はひじを曲げたまま、後ろから前へ振り出す。最後につま先で押す
+        const k = l.k;
+        bend = (l.style === "leap" ? 0.85 : 0.6) * (1 - k * k);
+        press = -0.7 + (SWING_AT_TAKEOFF + 0.7) * k * k;
+        other = press;
+        curl = ELBOW_BENT;
+        toes = 0.5 * Math.max(0, (k - 0.5) / 0.5);
         break;
       }
       case "air": {
         // u：0（跳んだ）〜 0.5（いちばん上）〜 1（着地）
         const u = l.k;
         grounded = false;
-        // 跳んだ直後は、ひざが伸びきる。空中では少したたみ、落ちながら着地に向けて伸ばす
-        bend = (l.style === "leap" ? 0.85 : 0.6) * Math.max(0, 1 - u / 0.12) + 0.3 * Math.sin(Math.PI * u);
-        // 押す腕：後ろから一気に振り上げ、いちばん上で押す場所へ。落ちながら少し下ろす
-        if (u < 0.4) press = -0.7 + (aim + 0.7) * ease(u / 0.4);
+        // ひざは伸びて床を離れる。空中では少したたみ、落ちながら着地に向けて伸ばす
+        bend = 0.15 * Math.sin(Math.PI * u);
+        // いちばん上では、右肩・右腕を持ち上げた分だけ重心が左へ寄る：右手の指先から左足までが一直線になるよう、
+        // 指先を中心に体を少し傾け（足が画面の左へ）、左足は伸ばしたまま、右脚はひざを少し曲げる
+        const top = Math.sin(Math.PI * clamp((u - 0.15) / 0.7, 0, 1));
+        this.lean = LEAN * top * arms;
+        this.leanPivot.set(l.dx, this.shoulder + L);
+        rightKnee = top;
+        shrug = top;
+        // 押す腕：ひじを曲げたまま振り上げる。
+        // 跳び上がって頂点に近づくほどひじを伸ばしていき、頂点で伸びきって押す。落ちながら少し下ろし、また少し曲げる
+        if (u < 0.3) press = SWING_AT_TAKEOFF + (aim - SWING_AT_TAKEOFF) * ease(u / 0.3);
         else if (u < 0.6) press = aim;
         else press = aim + (2.2 - aim) * ease((u - 0.6) / 0.4);
+        // かがんだときの前への曲げは、振り上げながら、頭のほうへたたむ曲げに替える
+        const swap = ease(Math.min(1, u / 0.15));
+        const open = u < 0.5 ? 1 - ease(u / 0.5) : 0; // 曲がっている度合い：跳んだとき 1 → 頂点で 0
+        curl = ELBOW_BENT * open * (1 - swap);
+        fold = u < 0.5 ? ELBOW_BENT * open * swap : u < 0.62 ? 0 : 0.5 * ease((u - 0.62) / 0.38);
         // もう片方の腕：一緒に振り上げてはずみをつけ、いちばん上の前から下ろしてバランスをとる
-        other = u < 0.35 ? -0.7 + 3.0 * ease(u / 0.35) : 2.3 - 1.5 * ease((u - 0.35) / 0.65);
-        otherOut = 0.3 * Math.sin(Math.PI * u);
+        other =
+          u < 0.35
+            ? SWING_AT_TAKEOFF + (2.3 - SWING_AT_TAKEOFF) * ease(u / 0.35)
+            : 2.3 - 1.5 * ease((u - 0.35) / 0.65);
+        // ひじを曲げているあいだは、ひじを横に張る（後ろから腕が見える）。伸ばすときに、押す場所の真下へ寄せる
+        const wing = fold / ELBOW_BENT;
+        otherOut = 0.3 * Math.sin(Math.PI * u) + 0.8 * wing;
         tilt = 0.2 * Math.sin(Math.PI * u);
-        out = 0.12 * Math.sin(Math.PI * u);
+        out = 0.12 * Math.sin(Math.PI * u) + 0.9 * wing;
         // 床をけったつま先は、空中でも伸びたまま。着地の前に戻す
         toes = 0.5 * Math.max(0, 1 - u / 0.7);
         spine = -0.12 * Math.sin(Math.PI * u);
@@ -387,8 +454,11 @@ export class HumanoidBody implements CharacterBody {
     // 押す腕は右腕（後ろを向いたとき、画面の右の肩）
     addRotation(pose, "rightUpperArm", -press * arms, 0, (down - out) * arms);
     addRotation(pose, "leftUpperArm", -other * arms, 0, (-down + otherOut) * arms);
-    // 伸ばしきった腕は、ひじを伸ばす。曲げ伸ばしの途中は少し曲げる
-    addRotation(pose, "rightLowerArm", 0, 0.25 * (1 - Math.min(1, Math.abs(press) / 2.5)) * arms, 0);
+    // 伸ばしきった腕は、ひじを伸ばす。曲げ伸ばしの途中は少し曲げる（右腕は y をプラス、左腕はマイナスに回すと曲がる）
+    // 上げた腕のひじを頭のほうへたたむのは z（右腕はプラス、左腕はマイナス）
+    const bent = curl >= 0 ? curl : 0.25 * (1 - Math.min(1, Math.abs(press) / 2.5));
+    addRotation(pose, "rightLowerArm", 0, bent * arms, fold * arms);
+    if (curl >= 0) addRotation(pose, "leftLowerArm", 0, -curl * arms, -fold * arms);
     const legs = bendLegs(pose, this.rig, bend);
     if (grounded) this.drop += legs;
     // 見上げる向きは、押す場所を見続ける（lookAtCursor）。ここでは首をかしげるだけ
@@ -396,8 +466,12 @@ export class HumanoidBody implements CharacterBody {
     addRotation(pose, "spine", spine * arms, 0, 0);
     addRotation(pose, "leftFoot", toes * arms, 0, 0);
     addRotation(pose, "rightFoot", toes * arms, 0, 0);
+    addRotation(pose, "rightUpperLeg", -0.45 * rightKnee * arms, 0, 0);
+    addRotation(pose, "rightLowerLeg", 0.9 * rightKnee * arms, 0, 0);
+    // 右肩（鎖骨）は z をマイナスに回すと上がる
+    addRotation(pose, "rightShoulder", 0, 0, -SHRUG * shrug * arms);
     // 押す腕の指先の高さ（足もとから。浮いた分を除く）
-    this.leapHand = this.shoulder - L * Math.cos(press);
+    this.leapHand = this.shoulder - L * Math.cos(press) * Math.cos(fold / 2);
     return back;
   }
 

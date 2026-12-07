@@ -28,6 +28,7 @@ const POP_TIME = 0.3; // つま先立ち 1 回（すばやく上がり、少し�
 const POP_RISE = 0.08; // つま先立ちで上がる高さ
 const LEAP_GIVEUP = 0.35; // 届かず、手を少し下ろして見上げる
 const LEAP_CROUCH = { stretch: 0.28, leap: 0.45 }; // かがむ（はずみをつける）
+const LEAP_PUSH = { stretch: 0.12, leap: 0.16 }; // 曲げたひざを伸ばして床をける（まだ足は床についている）
 const LEAP_LAND = { stretch: 0.38, leap: 0.5 }; // 着地してひざで受けとめ、立つ
 const LEAP_MIN = { stretch: 0.15, leap: 0.5 }; // 少なくとも跳ぶ高さ。leap は「最初から大きく」
 const GRAVITY = 9.8; // 跳ぶ・落ちる速さは重力に合わせる（メートル/秒²）
@@ -724,7 +725,7 @@ export class Actor {
     const above = (this.groundY - p.y) / PX_PER_METER;
     const height = Math.max(LEAP_MIN[style], above - this.body.reach);
     const rise = Math.sqrt((2 * height) / GRAVITY); // 跳び上がってから、いちばん上までの時間
-    // 時間割：後ろを向く → （背伸び）→ かがむ → 跳ぶ（上がって落ちる）→ 着地 → 向き直る
+    // 時間割：後ろを向く → （背伸び）→ かがむ → 床をける → 跳ぶ（上がって落ちる）→ 着地 → 向き直る
     const plan: [Leap["phase"], number][] = [
       ["turn", LEAP_TURN],
       ...(style === "stretch"
@@ -735,6 +736,7 @@ export class Actor {
           ] as [Leap["phase"], number][])
         : []),
       ["crouch", LEAP_CROUCH[style]],
+      ["push", LEAP_PUSH[style]],
       ["air", rise * 2],
       ["land", LEAP_LAND[style]],
       ["turnBack", LEAP_TURN],

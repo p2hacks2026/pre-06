@@ -8,6 +8,7 @@ export const BONES = [
   "hips",
   "spine",
   "head",
+  "rightShoulder",
   "leftUpperArm",
   "leftLowerArm",
   "rightUpperArm",

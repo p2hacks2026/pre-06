@@ -19,9 +19,9 @@
 | 機能／設計 | 「機能」は何を作るか、「設計」はどう作るかを話すときに使う。 | チーム、2026年12月6日の[議事録][12/6 議事録]。 |
 | NEMU.ボット | Discord のボット。 | タコ山田（`noriakiumei`）、2026年12月7日、[PR #94 のレビュー]。「新たに『NEMU.ボット』をディスコードのボットという定義で追加してほしい。」 |
 | NEMU.の体パーツ | NEMU. の3Dモデル、表情、ウィンドウなどを含めたもの。 | タコ山田（`noriakiumei`）、2026年12月7日 17:51 JST、[Issue #113 のコメント](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7476791353)。「定義：体は3Dモデル、表情、ウィンドウなどを含めたもののこと」。用語名はタコ山田（`noriakiumei`）、2026年12月7日 18:03 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477052723)。「『体』を『NEMU.の体パーツ』に変更する」 |
-| NEMU. | デスクトップに出るキャラクターと、それを出すアプリ全体の名前。体パーツ・手・声などを全部含む。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」 |
+| NEMU. | デスクトップに出るキャラクターと、それを出すアプリ全体の名前。体パーツ・手のパーツ・声などを全部含む。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」。変更：2026年12月8日 0:19 JST、タコ山田（`noriakiumei`）、[Issue #161 の記録](https://github.com/p2hacks2026/pre-06/issues/161#issuecomment-7486660998)。前の定義「体パーツ・手・声などを全部含む」の「手」を「手のパーツ」にした |
 | NEMU.の土台 | NEMU. を透明なウィンドウでデスクトップに出し、NEMU. の外のクリックを下のアプリに通す、アプリ本体の基礎部分。ほかの機能はこの上に作る。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」。用語名は「土台」から変更（「『土台』を『NEMU.の土台』に変更」） |
-| 手 | AI の指示を受けて、実際にマウスやキーボードを操作する部分（いまは `chrome.rs` が Chrome を押す）。見た目の手の動きとは別。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」 |
+| NEMU.の手のパーツ | AI の指示を受けて、実際にマウスやキーボードを操作する部分（いまは `chrome.rs` が Chrome を押す）。見た目の手の動きとは別。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」。用語名はタコ山田（`noriakiumei`）、2026年12月8日 0:11 JST、[Issue #161 の記録](https://github.com/p2hacks2026/pre-06/issues/161#issuecomment-7486441167)。「issue161で『手』を『NEMU.の手のパーツ』にする」 |
 | ポチ | NEMU. がすばやく手を出してクリックしているように見せる動き。見せるだけで、本当にはクリックしない。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」 |
 
 ## 未定義

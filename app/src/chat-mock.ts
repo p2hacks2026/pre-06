@@ -1,6 +1,6 @@
 // ブラウザだけで開いたとき（npm run dev）の、チャットのダミーの返事。
 // 画面の見た目と流れを、AI の CLI なしで確かめるためのもの。本物は src-tauri/src/chat.rs。
-import type { BrainInfo } from "./chat";
+import type { BrainInfo, ModelInfo } from "./chat";
 
 const replies = [
   "そうなんだ！もっと聞かせて〜",
@@ -13,6 +13,31 @@ export function mockBrains(): BrainInfo[] {
   return [
     { id: "claude", label: "Claude Code", installed: true },
     { id: "codex", label: "Codex", installed: false },
+  ];
+}
+
+/** 本物は CLI から取る。初めては少し待たせる */
+export async function mockModels(brain: string): Promise<ModelInfo[]> {
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  const efforts = ["low", "medium", "high", "xhigh", "max"];
+  if (brain === "codex") {
+    return [
+      { id: "gpt-a", label: "GPT-A", description: "ふだん使い", efforts, defaultEffort: "low", isDefault: true },
+      { id: "gpt-b", label: "GPT-B", description: "むずかしいこと向け", efforts, defaultEffort: "medium", isDefault: false },
+    ];
+  }
+  const model = (id: string, label: string, description: string): ModelInfo => ({
+    id,
+    label,
+    description,
+    efforts,
+    defaultEffort: null,
+    isDefault: id === "opus",
+  });
+  return [
+    model("opus", "Opus", "ふだん使い・むずかしいこと"),
+    model("sonnet", "Sonnet", "いつもの作業"),
+    model("haiku", "Haiku", "いちばん速い"),
   ];
 }
 

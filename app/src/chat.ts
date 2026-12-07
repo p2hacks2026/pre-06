@@ -3,13 +3,23 @@
 // ブラウザで開いたとき（npm run dev）は chat-mock.ts が返事をする。
 // やりとりは localStorage に残し、次に開いたときも続きから見られる（頭脳の CLI は起動しっぱなしで、会話を覚えている）。
 // 返事の途中で画面を閉じても、バックエンドは返事を作り続ける。開いたときに chat_status で途中と届いた返事を受け取る（#148）。
+// 入力欄の右下のボタンで、頭脳・モデル・エフォート（考える深さ）を選べる（#159）。モデルの候補は CLI から取る（chat_models）。
 
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { mockBrains, mockReply, mockStop } from "./chat-mock";
+import { mockBrains, mockModels, mockReply, mockStop } from "./chat-mock";
 
 /** 頭脳にできる AI の CLI（chat.rs の Brain と同じ） */
 export type BrainInfo = { id: string; label: string; installed: boolean };
+/** 頭脳のモデルの候補（chat.rs の ModelInfo と同じ） */
+export type ModelInfo = {
+  id: string;
+  label: string;
+  description: string;
+  efforts: string[];
+  defaultEffort: string | null;
+  isDefault: boolean;
+};
 type Turn = { from: "user" | "nemu"; text: string; failed?: boolean; stopped?: boolean };
 /** chat.rs の Answer と同じ */
 type Answer = { text: string; stopped: boolean; failed: boolean };
@@ -18,6 +28,9 @@ type ChatStatus = { busy: boolean; partial: string; done: Answer[] };
 
 const HISTORY_KEY = "nemu.chat.history";
 const BRAIN_KEY = "nemu.chat.brain";
+/** 頭脳ごとに選んだモデルとエフォート（後ろに頭脳の id を付ける） */
+const MODEL_KEY = "nemu.chat.model.";
+const EFFORT_KEY = "nemu.chat.effort.";
 /** 残しておくやりとりの数 */
 const KEEP = 100;
 
@@ -26,11 +39,15 @@ const list = document.querySelector<HTMLOListElement>("#messages")!;
 const form = document.querySelector<HTMLFormElement>("#composer")!;
 const input = document.querySelector<HTMLTextAreaElement>("#input")!;
 const sendButton = document.querySelector<HTMLButtonElement>("#send")!;
-const brainLabel = document.querySelector<HTMLElement>("#brain-label")!;
+const modelButton = document.querySelector<HTMLButtonElement>("#model-button")!;
+const modelName = document.querySelector<HTMLElement>("#model-name")!;
+const modelMenu = document.querySelector<HTMLElement>("#model-menu")!;
 const brainList = document.querySelector<HTMLElement>("#brains")!;
 
 let history: Turn[] = load();
 let brains: BrainInfo[] = [];
+/** 頭脳ごとのモデルの候補。取れなかったときはエラーの文 */
+const models = new Map<string, ModelInfo[] | string>();
 let waiting = false;
 /** 返事の途中まで届いた文字 */
 let partial = "";
@@ -100,9 +117,14 @@ export function chosenBrainId(): string | null {
   return chosenBrain()?.id ?? null;
 }
 
+function chooseBrain(id: string) {
+  localStorage.setItem(BRAIN_KEY, id);
+  showBrains();
+}
+
 function showBrains() {
   const chosen = chosenBrain();
-  brainLabel.textContent = chosen ? `頭脳：${chosen.label}` : "頭脳の AI の CLI が見つかりません";
+  void showModels();
   brainList.replaceChildren();
   for (const brain of brains) {
     const label = document.createElement("label");
@@ -113,10 +135,7 @@ function showBrains() {
     radio.value = brain.id;
     radio.checked = brain.id === chosen?.id;
     radio.disabled = !brain.installed;
-    radio.addEventListener("change", () => {
-      localStorage.setItem(BRAIN_KEY, brain.id);
-      showBrains();
-    });
+    radio.addEventListener("change", () => chooseBrain(brain.id));
     const name = document.createElement("span");
     name.textContent = brain.label;
     const note = document.createElement("small");
@@ -124,6 +143,152 @@ function showBrains() {
     label.append(radio, name, note);
     brainList.append(label);
   }
+}
+
+/** いまの頭脳のモデルの候補。まだ取っていなければ CLI に聞く（初めては数秒かかる） */
+async function modelsOf(brain: string): Promise<ModelInfo[] | string> {
+  const known = models.get(brain);
+  if (known) return known;
+  const list = desktop
+    ? await invoke<ModelInfo[]>("chat_models", { brain }).catch((error) => String(error))
+    : await mockModels(brain);
+  // 失敗は覚えておかない（次に選んだときに、もう一度聞く）
+  if (typeof list !== "string") models.set(brain, list);
+  return list;
+}
+
+/** 選んでいるモデル。選んでいなければ null（CLI の既定のまま） */
+function chosenModel(brain: string, list: ModelInfo[]): ModelInfo | undefined {
+  const saved = localStorage.getItem(MODEL_KEY + brain);
+  return list.find((m) => m.id === saved) ?? list.find((m) => m.isDefault) ?? list[0];
+}
+
+/** 右下のボタンの文字と、開いているならメニューを、いまの選び方に合わせる。候補をまだ取っていなければ取る */
+async function showModels() {
+  const brain = chosenBrain()?.id;
+  if (brain && !models.has(brain)) {
+    showPicker();
+    await modelsOf(brain);
+  }
+  showPicker();
+}
+
+function showPicker() {
+  const brain = chosenBrain();
+  const list = brain ? models.get(brain.id) : undefined;
+  if (!brain) modelName.textContent = "AI の CLI がありません";
+  else if (list === undefined) modelName.textContent = "読み込み中…";
+  else if (typeof list === "string" || list.length === 0) modelName.textContent = brain.label;
+  else {
+    const model = chosenModel(brain.id, list);
+    const effort = chosenSetup(brain.id).effort;
+    modelName.textContent = [model ? model.label : brain.label, effort].filter(Boolean).join(" · ");
+  }
+  modelButton.title = brain ? `頭脳：${brain.label}` : "";
+  if (!modelMenu.hidden) renderMenu();
+}
+
+/** メニューの1つの選択肢。押すと pick を呼ぶ（null なら押せない）。note はマウスを乗せると出る */
+function menuItem(className: string, title: string, note: string, checked: boolean, pick: (() => void) | null) {
+  const item = document.createElement("button");
+  item.type = "button";
+  item.className = className;
+  item.setAttribute("role", "menuitemradio");
+  item.setAttribute("aria-checked", String(checked));
+  item.textContent = title;
+  if (note) item.title = note;
+  if (pick) item.addEventListener("click", pick);
+  else item.disabled = true;
+  return item;
+}
+
+function menuRow(className: string, items: HTMLElement[]): HTMLElement {
+  const row = document.createElement("div");
+  row.className = className;
+  row.setAttribute("role", "group");
+  row.append(...items);
+  return row;
+}
+
+function menuText(className: string, text: string): HTMLElement {
+  const element = document.createElement("div");
+  element.className = className;
+  element.textContent = text;
+  return element;
+}
+
+/** メニューの中身：上に頭脳の切り替え、まんなかにモデル、下にエフォート */
+function renderMenu() {
+  const brain = chosenBrain();
+  const parts: HTMLElement[] = [
+    menuRow(
+      "menu-brains",
+      brains.map((b) =>
+        menuItem(
+          "menu-brain",
+          b.label,
+          b.installed ? "" : "この PC に見つかりません",
+          b.id === brain?.id,
+          b.installed ? () => chooseBrain(b.id) : null,
+        ),
+      ),
+    ),
+  ];
+  const list = brain ? models.get(brain.id) : undefined;
+  if (!brain || list === undefined) {
+    parts.push(menuText("menu-note", brain ? "モデルを読み込み中…" : "AI の CLI を入れてログインしてね"));
+  } else if (typeof list === "string" || list.length === 0) {
+    parts.push(menuText("menu-note", "既定のモデルで話すよ"));
+    if (typeof list === "string") parts[parts.length - 1].title = list;
+  } else {
+    const model = chosenModel(brain.id, list);
+    for (const m of list) {
+      parts.push(
+        menuItem("menu-item", m.label, m.description, m.id === model?.id, () => {
+          localStorage.setItem(MODEL_KEY + brain.id, m.id);
+          showPicker();
+        }),
+      );
+    }
+    const efforts = model?.efforts ?? [];
+    if (efforts.length > 0) {
+      const chosen = chosenSetup(brain.id).effort ?? "";
+      const auto = model?.defaultEffort ? `CLI の既定（${model.defaultEffort}）` : "CLI の既定";
+      const chips = [["", "自動", auto], ...efforts.map((e) => [e, e, ""])].map(([value, label, note]) =>
+        menuItem("effort", label, note, chosen === value, () => {
+          if (value) localStorage.setItem(EFFORT_KEY + brain.id, value);
+          else localStorage.removeItem(EFFORT_KEY + brain.id);
+          showPicker();
+        }),
+      );
+      const row = menuRow("efforts", chips);
+      row.title = "エフォート（考える深さ）";
+      parts.push(row);
+    }
+  }
+  modelMenu.replaceChildren(...parts);
+}
+
+function openMenu(open: boolean) {
+  modelMenu.hidden = !open;
+  modelButton.setAttribute("aria-expanded", String(open));
+  if (open) {
+    renderMenu();
+    modelMenu.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
+  }
+}
+
+/** chat_send に渡すモデルとエフォート。選んでいなければ null（CLI の既定のまま） */
+function chosenSetup(brain: string | undefined): { model: string | null; effort: string | null } {
+  const list = brain ? models.get(brain) : undefined;
+  if (!brain || !Array.isArray(list)) return { model: null, effort: null };
+  const model = localStorage.getItem(MODEL_KEY + brain);
+  const effort = localStorage.getItem(EFFORT_KEY + brain);
+  const info = list.find((m) => m.id === model);
+  return {
+    model: info ? info.id : null,
+    effort: effort && (info ?? chosenModel(brain, list))?.efforts.includes(effort) ? effort : null,
+  };
 }
 
 /** 送るボタンと止めるボタンを切り替える */
@@ -143,7 +308,8 @@ async function send(text: string) {
   try {
     if (desktop) {
       // 返事は chat-done のあとに chat_status で受け取る（画面を閉じても届くように）
-      await invoke("chat_send", { brain: chosenBrain()?.id ?? null, text });
+      const brain = chosenBrain()?.id;
+      await invoke("chat_send", { brain: brain ?? null, ...chosenSetup(brain), text });
     } else {
       let sent = "";
       const reply = await mockReply(text, (delta) => onDelta((sent += delta)));
@@ -217,6 +383,19 @@ form.addEventListener("submit", (event) => {
   void send(text);
 });
 input.addEventListener("input", fitInput);
+modelButton.addEventListener("click", () => openMenu(modelMenu.hidden));
+// メニューの外を押すか Esc で閉じる
+document.addEventListener("pointerdown", (event) => {
+  if (!modelMenu.hidden && !(event.target instanceof Node && modelButton.parentElement!.contains(event.target))) {
+    openMenu(false);
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !modelMenu.hidden) {
+    openMenu(false);
+    modelButton.focus();
+  }
+});
 input.addEventListener("keydown", (event) => {
   // Enter で送る。Shift+Enter で改行。日本語入力の変換を決める Enter では送らない
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {

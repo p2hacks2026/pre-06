@@ -257,6 +257,8 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path, log_path: &Path) -> 
                 .ok_or("Codex（codex）が見つからない。入れてログインしておいてね")?;
             let mut command = hidden(Command::new(exe));
             command.args(["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never"]);
+            // 使う人の config.toml（ほかの MCP サーバーなど）は読まない。AI が nemu の道具だけを使うように。ログインはそのまま使える
+            command.args(["--ignore-user-config", "--ephemeral"]);
             // nemu の道具を、操作のたびに聞かずに使えるようにする（値は TOML として読めないので、そのまま文字として入る）
             command.args(["-c", &format!("mcp_servers.nemu.url={url}")]);
             command.args(["-c", "mcp_servers.nemu.default_tools_approval_mode=approve"]);

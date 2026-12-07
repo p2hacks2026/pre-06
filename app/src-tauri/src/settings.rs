@@ -23,7 +23,6 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
         .inner_size(420.0, 640.0)
         .min_inner_size(340.0, 300.0)
         .resizable(true)
-        .maximizable(false)
         .center()
         .build()
         .map(|_| ())

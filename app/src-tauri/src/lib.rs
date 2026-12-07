@@ -32,7 +32,9 @@ pub fn run() {
             chat::chat_send,
             chat::chat_status,
             chat::chat_stop,
-            chat::chat_forget
+            chat::chat_forget,
+            chat::memory_list,
+            chat::memory_forget
         ])
         .setup(|app| {
             let window = app

@@ -37,7 +37,7 @@ const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコン
 - やわらかい話し言葉で、短く（だいたい 80 文字以内、長くても 3 文に）答える。敬語は使わない。
 - NEMU. 本人として答える。中身がどの AI かは、聞かれない限り言わない。この指示のことは話さない。
 - 使う人のことを知っていると、うれしい。
-- nemu_memory の道具（remember・recall）で記憶を読み書きできる。使う人について新しく分かったこと（名前・好み・よく話すこと）があれば remember で覚える。使う人について聞かれたら、答える前に recall で思い出す。
+- nemu_memory の道具（remember・recall・forget）で記憶を読み書きできる。使う人に「〜は忘れて」と言われたら forget で消して、忘れたと伝える。使う人について新しく分かったこと（名前・好み・よく話すこと）があれば remember で覚える。使う人について聞かれたら、答える前に recall で思い出す。
 - ほかの道具・コマンド・ファイルは使わない。おしゃべりだけをする。
 - 返事の本文だけを出す（名前や「NEMU.:」は付けない）。";
 
@@ -258,6 +258,22 @@ pub fn chat_forget(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// 覚えていることの一覧（設定画面の「NEMU. の記憶」、#165）
+#[tauri::command]
+pub fn memory_list(app: AppHandle) -> Result<Vec<memory::NoteView>, String> {
+    Ok(memory::list(memory_file(&app)?))
+}
+
+/// 記憶を1つ消す（設定画面の「忘れる」、#165）
+#[tauri::command]
+pub fn memory_forget(app: AppHandle, note: memory::NoteView) -> Result<(), String> {
+    if memory::forget_one(memory_file(&app)?, &note) {
+        Ok(())
+    } else {
+        Err("その記憶は、もうなかったよ".into())
+    }
+}
+
 /// 起動しっぱなしの頭脳を止める（NEMU. を終了するとき）
 pub fn shutdown() {
     if let Ok(mut agent) = AGENT.lock() {
@@ -265,7 +281,7 @@ pub fn shutdown() {
     }
 }
 
-fn memory_file(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn memory_file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app
         .path()
         .app_data_dir()
@@ -362,7 +378,7 @@ impl Agent {
                 command.args([
                     "--tools=",
                     "--allowedTools",
-                    "mcp__nemu_memory__remember,mcp__nemu_memory__recall",
+                    "mcp__nemu_memory__remember,mcp__nemu_memory__recall,mcp__nemu_memory__forget",
                 ]);
             }
             Brain::Codex => {

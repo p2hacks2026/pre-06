@@ -377,3 +377,21 @@ h2 { font-size: 17px; font-weight: 650; }
 .app-icon:has(input:focus-visible) { outline: 2px solid var(--violet); outline-offset: 2px; }
 .app-icon input { position: absolute; opacity: 0; pointer-events: none; }
 .app-icon img { width: 48px; height: 48px; }
+
+/* 設定の画面の「NEMU. の記憶」（#165） */
+.memory-list { display: grid; gap: 6px; }
+.memory-group { margin: 4px 0 0; color: var(--muted); font-size: 13px; font-weight: 650; }
+.memory-empty { color: var(--muted); font-size: 12px; }
+.memory-notes { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.memory-notes li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: #23243a;
+  font-size: 14px;
+}
+.memory-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.memory-notes small { color: var(--muted); font-size: 11px; white-space: nowrap; }

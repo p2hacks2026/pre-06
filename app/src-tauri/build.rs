@@ -15,6 +15,8 @@ fn main() {
             "chat_status",
             "chat_stop",
             "chat_forget",
+            "memory_list",
+            "memory_forget",
         ]),
     ))
     .expect("tauri-build に失敗した");

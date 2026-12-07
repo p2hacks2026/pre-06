@@ -135,6 +135,8 @@ body.in-browser {
 
 @media (prefers-reduced-motion: reduce) {
   #agent-state .mark { animation: none !important; }
+}
+
 /* 頭の上の「！」（ルーティン #162）。クリックされるまで、ぴょこぴょこ動いて出ている。位置は bubble.ts の Notice が動かす */
 #notice {
   position: absolute;

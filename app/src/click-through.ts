@@ -41,6 +41,7 @@ export class ClickThrough {
     const hit =
       active &&
       (this.nemu.holding ||
+        this.nemu.spinning ||
         (c !== null && !this.nemu.passesClicks && this.nemu.isNear(c.x, c.y) && this.stage.isOpaqueAt(c.x, c.y)));
 
     // 切り替えすぎると Windows 10 で透明な部分が黒くなる報告（tauri#15947）があるので、

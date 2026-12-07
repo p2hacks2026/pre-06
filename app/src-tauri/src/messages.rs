@@ -87,7 +87,8 @@ pub enum BodyCommand {
     /// 戻って着地したら `Done` を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
     ///
     /// `style` を付けると、後ろを向いて（画面を見て）跳んで押す。いちばん高いところで `Touched` を返し、
-    /// `Release` は待たずに着地して向き直ってから `Done` を返す
+    /// `Release` は待たずに着地して向き直ってから `Done` を返す。
+    /// 押す場所が、体がいま立っているところから跳ばなくても届く高さなら、`style` は使わず、ふつうに押す
     PressAt {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
@@ -96,6 +97,9 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         style: Option<PressStyle>,
     },
+    /// 見本：跳んで押す動きを見せる（押すふりだけ）。押す場所は、画面のまん中の、体がいま立っているところから手が届かない高さ。
+    /// 床からではなく足もとから測るので、高いところに立っているときは、押す場所が画面の上の外になることがある
+    PressSample { style: PressStyle },
     /// `PressAt` で押したまま待っている体を、着地させる（クリックを送り終えたとき）
     Release { id: u32 },
     /// 吹き出しにセリフを出し、そのあいだ表情を変える
@@ -128,7 +132,7 @@ pub enum ScrollDirection {
     Down,
 }
 
-/// 跳んで押すときの動き方（`PressAt` の `style`）
+/// 跳んで押すときの動き方（`PressAt` の `style`、`PressSample`）
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PressStyle {

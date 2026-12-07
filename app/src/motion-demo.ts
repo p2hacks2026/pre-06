@@ -3,7 +3,7 @@ import type { Stage } from "./stage";
 
 /**
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
- * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ）で、バックエンドと同じ指示を体に送る。
+ * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、S：スクロール）で、バックエンドと同じ指示を体に送る。
  * Tauri のアプリでは、ウィンドウがキーもクリックも受け取らないので、タスクトレイのメニュー「動きを見る」から出す（src-tauri/src/tray.rs）
  */
 export function setupMotionDemo(
@@ -12,6 +12,7 @@ export function setupMotionDemo(
   nemuX: () => number,
   stage: Stage,
 ) {
+  let scrollDown = false;
   const motions: { key: string; label: string; command: () => BodyCommand }[] = [
     {
       key: "w",
@@ -24,6 +25,13 @@ export function setupMotionDemo(
     },
     { key: "j", label: "ジャンプ", command: () => ({ type: "jump" }) },
     { key: "c", label: "しゃがむ", command: () => ({ type: "crouch" }) },
+    { key: "p", label: "ポチ", command: () => ({ type: "tap" }) },
+    {
+      key: "s",
+      label: "スクロール",
+      // 押すたびに下・上を交互に
+      command: () => ({ type: "scroll", direction: (scrollDown = !scrollDown) ? "down" : "up" }),
+    },
   ];
 
   for (const m of motions) {

@@ -10,7 +10,7 @@ use tauri::{
     App, AppHandle, Manager,
 };
 
-use crate::messages::{send_to_body, BodyCommand};
+use crate::messages::{send_to_body, BodyCommand, ScrollDirection};
 
 /// 「歩く」を選ぶたびに、左と右へ交互に歩く
 static WALK_LEFT: AtomicBool = AtomicBool::new(true);
@@ -32,6 +32,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(app, "motion-walk", "歩く", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-jump", "ジャンプする", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-crouch", "しゃがむ", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-tap", "ポチ（クリック）", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
         ],
     )?;
     let menu = Menu::with_items(
@@ -50,6 +52,22 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                 app,
                 BodyCommand::Crouch {
                     id: None,
+                    seconds: None,
+                },
+            ),
+            "motion-tap" => send_to_body(
+                app,
+                BodyCommand::Tap {
+                    id: None,
+                    x: None,
+                    y: None,
+                },
+            ),
+            "motion-scroll" => send_to_body(
+                app,
+                BodyCommand::Scroll {
+                    id: None,
+                    direction: ScrollDirection::Down,
                     seconds: None,
                 },
             ),

@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 
 type Motion = { id: string; label: string; symbol: string };
 
@@ -52,11 +52,35 @@ showActions(document.querySelector<HTMLElement>("#motions")!, motions);
 showActions(document.querySelector<HTMLElement>("#pointer-actions")!, pointerActions);
 if (desktop) {
   const grip = document.querySelector<HTMLElement>("#resize-grip")!;
+  const settingsWindow = getCurrentWindow();
+  let drag: { id: number; x: number; y: number; width: number; height: number } | undefined;
+  let frame = 0;
   grip.hidden = false;
   grip.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     event.preventDefault();
-    void getCurrentWindow().startResizeDragging("SouthEast").catch(console.error);
+    grip.setPointerCapture(event.pointerId);
+    drag = {
+      id: event.pointerId,
+      x: event.screenX,
+      y: event.screenY,
+      width: window.innerWidth,
+      height: window.innerHeight,
+    };
+  });
+  function resizeFromPointer(event: PointerEvent) {
+    if (drag?.id !== event.pointerId) return;
+    const width = Math.max(340, drag.width + event.screenX - drag.x);
+    const height = Math.max(300, drag.height + event.screenY - drag.y);
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      void settingsWindow.setSize(new LogicalSize(width, height)).catch(console.error);
+    });
+  }
+  grip.addEventListener("pointermove", resizeFromPointer);
+  grip.addEventListener("pointerup", resizeFromPointer);
+  grip.addEventListener("lostpointercapture", () => {
+    drag = undefined;
   });
 } else {
   status.textContent = "動きを試すには NEMU. のデスクトップ版を開いてください。";

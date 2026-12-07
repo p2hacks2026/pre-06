@@ -17,14 +17,14 @@ button { font: inherit; }
 .settings {
   max-width: 1000px;
   margin: 0 auto;
-  padding: 26px 28px 14px;
+  padding: 20px 28px 8px;
 }
 
 .settings-heading {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-bottom: 22px;
+  margin-bottom: 16px;
 }
 
 .brand-mark {
@@ -40,8 +40,8 @@ h1 { font-size: 27px; font-weight: 700; }
 h2 { font-size: 17px; font-weight: 650; }
 
 .panel {
-  margin-bottom: 16px;
-  padding: 17px;
+  margin-bottom: 13px;
+  padding: 14px;
   border: 1px solid var(--edge);
   border-radius: 20px;
   background: linear-gradient(155deg, #292b3a, #20212e 67%);

@@ -80,7 +80,7 @@ $env:NEMU_WINDOW = "small"; npm run app
 4. AI は押したあとに画面を読み直して、次を決める。終わったら、AI の答えを NEMU. が言う
 
 止めたいときは、NEMU. をクリックするか、メニューの「AI を止める」。5 分たつと自分でやめる。
-道具の呼び出しとかかった時間は `%TEMP%\nemu-ai-<時刻>.log` に残る（AI の CLI のエラーもここに出る）。手のつくりは [`docs/decisions/011-ai-hand-mcp.md`](../docs/decisions/011-ai-hand-mcp.md)。
+道具の呼び出しとかかった時間、AI に返した画面の一覧は `%TEMP%\nemu-ai-<時刻>.log` に残る（AI の CLI のエラーも、終わったあとにここに足す）。手のつくりは [`docs/decisions/011-ai-hand-mcp.md`](../docs/decisions/011-ai-hand-mcp.md)。
 
 ## 操作のデモ（#96）
 

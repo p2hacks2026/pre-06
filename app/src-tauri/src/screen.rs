@@ -6,7 +6,7 @@
 use crate::perform::Point;
 
 /// 画面の中の、押せるもの・入れられるもの
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Item {
     /// AI が押すときに指す番号（`read` のたびに振り直す）
     pub id: usize,

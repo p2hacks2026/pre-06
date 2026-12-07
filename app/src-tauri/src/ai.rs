@@ -4,7 +4,8 @@
 //! 流れ：専用の Chrome を開く → 手の MCP サーバーを立てる → `claude -p` か `codex exec` を起動する →
 //! AI が道具を呼ぶたびに、このスレッドで画面を読む・NEMU. が歩いて押す → AI が終わったら、答えを NEMU. が言う。
 //! 押す前に使う人の承認は取らない。止めたいときは NEMU. をクリックするか、トレイの「AI を止める」。
-//! 道具の呼び出しと時間は、`%TEMP%\nemu-ai-<時刻>.log` に残す（#36 の「かかった時間」を測るため）。
+//! 道具の呼び出しと時間と、AI に返した画面の一覧は、`%TEMP%\nemu-ai-<時刻>.log` に残す（#36 の「かかった時間」を測るため）。
+//! AI の CLI のエラー出力は、終わったあとに同じファイルの最後に足す。
 
 use std::fs::File;
 use std::io::Write;
@@ -99,7 +100,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     hand::connect(jobs);
     let work = std::env::temp_dir().join(format!("nemu-ai-{stamp}"));
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let mut child = launch(brain, &url, task, &work, &log_path)?;
+    let mut child = launch(brain, &url, task, &work)?;
     log.write("ai_started", "");
     performer.say("考えるね…", Emotion::Relaxed);
 
@@ -108,11 +109,13 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
         if STOP.load(Ordering::Relaxed) {
             let _ = child.kill();
             log.write("stopped", "");
+            log.append_file("ai_stderr", &work.join("stderr.txt"));
             return Ok("止めたよ".into());
         }
         if since.elapsed() > TIME_LIMIT {
             let _ = child.kill();
             log.write("timeout", "");
+            log.append_file("ai_stderr", &work.join("stderr.txt"));
             return Err("時間がかかりすぎたので、やめた".into());
         }
         match inbox.recv_timeout(Duration::from_millis(200)) {
@@ -130,6 +133,9 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
                         }
                     ),
                 );
+                if let Ok(text) = &result {
+                    log.detail(text);
+                }
                 let _ = reply.send(result);
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -137,7 +143,8 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
         }
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             log.write("ai_finished", &format!("{status} {} s", since.elapsed().as_secs()));
-            return answer(brain, &work, &log_path, status.success());
+            log.append_file("ai_stderr", &work.join("stderr.txt"));
+            return answer(brain, task, &work, status.success());
         }
     }
 }
@@ -151,8 +158,8 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             screen.locate(id).and_then(|item| {
                 speak(performer, say);
                 performer.press(item.at, || screen.click(item.at))?;
-                settle(600);
-                Ok(format!("{} 「{}」を押した。\n{}", item.kind, item.name, look(screen)?))
+                settle(300);
+                Ok(format!("{} 「{}」を押した。\n{}", item.kind, item.name, look_settled(screen)?))
             }),
         ),
         Job::Type {
@@ -166,14 +173,16 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 speak(performer, say);
                 // 文字は打つ動きのあいだに入れ、Enter は打ち終わってから押す（先にページが変わらないように）
                 performer.type_text(&text, item.at, || screen.type_into(id, &text))?;
-                if submit {
+                let after = if submit {
                     screen.press_enter()?;
-                    settle(1200);
-                }
-                Ok(format!(
-                    "「{text}」を入れた{}。\n{}",
-                    if submit { "（Enter も押した）" } else { "" },
+                    settle(300);
+                    look_settled(screen)?
+                } else {
                     look(screen)?
+                };
+                Ok(format!(
+                    "「{text}」を入れた{}。\n{after}",
+                    if submit { "（Enter も押した）" } else { "" },
                 ))
             }),
         ),
@@ -188,7 +197,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 "scroll",
                 performer
                     .scroll(direction, || screen.scroll(wheel))
-                    .and_then(|_| Ok(format!("スクロールした。\n{}", look(screen)?))),
+                    .and_then(|_| Ok(format!("スクロールした。\n{}", look_settled(screen)?))),
             )
         }
     }
@@ -199,6 +208,29 @@ fn look(screen: &mut Screen) -> Result<String, String> {
     let items = screen.read()?;
     Ok(describe(&screen.title(), &items))
 }
+
+/// ページが変わりきるまで待ってから読む（一覧が2回続けて同じになるまで。長くても SETTLE_LIMIT）。
+/// 読み込み中の一覧を返すと、AI が結果が見えていないと思って、いらないスクロールや読み直しをするため
+fn look_settled(screen: &mut Screen) -> Result<String, String> {
+    let until = Instant::now() + SETTLE_LIMIT;
+    let mut title = screen.title();
+    let mut items = screen.read()?;
+    while Instant::now() < until {
+        settle(300);
+        let next_title = screen.title();
+        let next = screen.read()?;
+        let same = next_title == title && next == items;
+        title = next_title;
+        items = next;
+        if same && !items.is_empty() {
+            break;
+        }
+    }
+    Ok(describe(&title, &items))
+}
+
+/// ページが変わりきるのを待つ長さの上限
+const SETTLE_LIMIT: Duration = Duration::from_secs(4);
 
 /// AI が操作といっしょに頼んだセリフを言う
 fn speak(performer: &Performer, say: Option<String>) {
@@ -247,12 +279,9 @@ fn prompt(task: &str) -> String {
 }
 
 /// AI を起動する。頼み方は標準入力で渡す（引数で渡すと、日本語や記号の扱いが Windows で崩れやすいため）
-fn launch(brain: Brain, url: &str, task: &str, work: &Path, log_path: &Path) -> Result<Child, String> {
+fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, String> {
     let out = File::create(work.join("out.txt")).map_err(|e| e.to_string())?;
-    let err = std::fs::OpenOptions::new()
-        .append(true)
-        .open(log_path)
-        .map_err(|e| e.to_string())?;
+    let err = File::create(work.join("stderr.txt")).map_err(|e| e.to_string())?;
     let mut command = match brain {
         Brain::Claude => {
             let exe = find(&["claude.exe", "claude.cmd"], &[home_bin("claude.exe")])
@@ -303,7 +332,7 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path, log_path: &Path) -> 
 }
 
 /// AI の最後の答え（NEMU. が言う）。AI が失敗して終わったら、わけを短く返す（くわしくはログ）
-fn answer(brain: Brain, work: &Path, log_path: &Path, success: bool) -> Result<String, String> {
+fn answer(brain: Brain, task: &str, work: &Path, success: bool) -> Result<String, String> {
     let file = match brain {
         Brain::Claude => work.join("out.txt"),
         Brain::Codex => work.join("answer.txt"),
@@ -313,17 +342,28 @@ fn answer(brain: Brain, work: &Path, log_path: &Path, success: bool) -> Result<S
     if let (true, Some(line)) = (success, last) {
         return Ok(clip(line, 60));
     }
-    // ログイン切れは、AI の出力かエラー出力（ログ）に出る
-    let said = format!(
-        "{}\n{}",
-        std::fs::read_to_string(work.join("out.txt")).unwrap_or_default(),
-        std::fs::read_to_string(log_path).unwrap_or_default()
-    )
-    .to_lowercase();
-    if ["login", "log in", "ログイン", "unauthorized", "401"].iter().any(|w| said.contains(w)) {
+    if logged_out(task, work) {
         return Err(format!("{}にログインし直してね", brain.label()));
     }
     Err(format!("{}が途中で止まっちゃった。ログは %TEMP% の nemu-ai-…log", brain.label()))
+}
+
+/// ログインが切れて止まったか。AI の出力とエラー出力の最後のほうに、ログインのエラーが出ているかで見る。
+/// Codex はエラー出力に頼み方の文（「ログインする…操作はしない」）や道具の結果をそのまま書くので、
+/// 頼み方の行は除き、最後のほうだけを見る（ログイン切れなら、道具を呼ぶ前にすぐ止まる）
+fn logged_out(task: &str, work: &Path) -> bool {
+    let asked = prompt(task);
+    let read = |name: &str| std::fs::read_to_string(work.join(name)).unwrap_or_default();
+    let text = format!("{}\n{}", read("out.txt"), read("stderr.txt"));
+    let lines: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !asked.contains(*l))
+        .map(str::to_lowercase)
+        .collect();
+    let tail = &lines[lines.len().saturating_sub(15)..];
+    let words = ["not logged in", "/login", "log in", "login", "unauthorized", "401 ", "ログイン"];
+    tail.iter().any(|l| words.iter().any(|w| l.contains(w)))
 }
 
 /// PATH の中から探す。なければ `extra` の場所を見る
@@ -382,7 +422,6 @@ struct Log {
 impl Log {
     fn create(path: &Path) -> Result<Self, String> {
         Ok(Self {
-            // AI のエラー出力も同じファイルの後ろに足していくので、こちらも後ろに足す
             file: std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -395,5 +434,21 @@ impl Log {
     fn write(&mut self, event: &str, detail: &str) {
         let _ = writeln!(self.file, "{} ms {event} {detail}", self.since.elapsed().as_millis());
         let _ = self.file.flush();
+    }
+
+    /// AI に返した文（画面の一覧）を、字下げして残す。AI がなぜその操作を選んだかを、あとで見られるように
+    fn detail(&mut self, text: &str) {
+        for line in text.lines() {
+            let _ = writeln!(self.file, "    {line}");
+        }
+        let _ = self.file.flush();
+    }
+
+    /// ファイルの中身を、見出しをつけて最後に足す
+    fn append_file(&mut self, event: &str, path: &Path) {
+        self.write(event, "");
+        if let Ok(text) = std::fs::read_to_string(path) {
+            self.detail(&text);
+        }
     }
 }

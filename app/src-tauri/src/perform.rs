@@ -16,6 +16,9 @@ static INBOX: Mutex<Option<Sender<BodyEvent>>> = Mutex::new(None);
 /// 演じるときに体に送る指示の id（ほかの指示と重ならないよう、大きな数から）
 static NEXT_ID: AtomicU32 = AtomicU32::new(1000);
 
+/// スクロールの動きを始めてから、後ろを向ききって手をかけるまで（`actor.ts` の SCROLL_TURN_TIME 0.35 秒と、腕を上げる時間）
+const SCROLL_GRAB: Duration = Duration::from_millis(450);
+
 /// 画面の物理ピクセルの点（UI Automation とマウスの座標）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Point {
@@ -99,7 +102,8 @@ impl Performer {
         typed
     }
 
-    /// 全身でスクロールする動きをしながら、`scrolling` で本当にスクロールする
+    /// 全身でスクロールする動きをしながら、`scrolling` で本当にスクロールする。
+    /// 本当のスクロールは、後ろを向いて手をかけてから（SCROLL_GRAB のあと）。先にページが動かないように
     pub fn scroll(
         &self,
         direction: ScrollDirection,
@@ -114,6 +118,7 @@ impl Performer {
                 seconds: Some(1.2),
             },
         );
+        std::thread::sleep(SCROLL_GRAB);
         let scrolled = scrolling();
         self.wait(Duration::from_secs(10), |e| match e {
             BodyEvent::Done { id: done, .. } if *done == id => Some(()),

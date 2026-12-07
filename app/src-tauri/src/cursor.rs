@@ -4,6 +4,7 @@
 //! クリックを下に通しているあいだは WebView にマウスの動きが届かないので、
 //! Rust 側で約 60 回/秒 マウスの位置を見て、動いたときだけフロントエンドに送る。
 //! フロントエンド（`app/src/click-through.ts`）は、その位置のピクセルが NEMU. かどうかで切り替える。
+//! いっしょにマウスのボタンを押しているかも送る（何かをドラッグしているあいだ、NEMU. がよけるため）。
 
 use std::time::Duration;
 
@@ -20,6 +21,8 @@ struct CursorPayload {
     x: f64,
     y: f64,
     inside: bool,
+    /// マウスの（主な）ボタンを押しているか。どのアプリの上かは問わない
+    button: bool,
 }
 
 /// ウィンドウの場所（物理ピクセル）と拡大率
@@ -49,7 +52,7 @@ impl Frame {
 pub fn watch(window: WebviewWindow) {
     std::thread::spawn(move || {
         let mut frame = None;
-        let mut last: Option<(i64, i64)> = None;
+        let mut last: Option<(i64, i64, bool)> = None;
         let mut tick: u32 = 0;
         loop {
             std::thread::sleep(INTERVAL);
@@ -65,7 +68,8 @@ pub fn watch(window: WebviewWindow) {
             // ここまでは物理ピクセル。拡大率で割って、CSS と同じ論理ピクセルにする
             let lx = cursor.x - f.x;
             let ly = cursor.y - f.y;
-            let key = (lx.round() as i64, ly.round() as i64);
+            let button = primary_button_down();
+            let key = (lx.round() as i64, ly.round() as i64, button);
             if last == Some(key) {
                 continue;
             }
@@ -74,10 +78,35 @@ pub fn watch(window: WebviewWindow) {
                 x: lx / f.scale,
                 y: ly / f.scale,
                 inside: lx >= 0.0 && ly >= 0.0 && lx < f.width && ly < f.height,
+                button,
             };
             if window.emit_to(window.label(), "cursor", payload).is_err() {
                 break; // ウィンドウが閉じられた
             }
         }
     });
+}
+
+/// マウスの主なボタン（ふつうは左。左右を入れ替えている人は右）を、いま押しているか。
+/// クリックを下に通しているあいだは WebView にボタンの動きも届かないので、OS に直接聞く
+#[cfg(windows)]
+fn primary_button_down() -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetAsyncKeyState(key: i32) -> i16;
+        fn GetSystemMetrics(index: i32) -> i32;
+    }
+    const VK_LBUTTON: i32 = 0x01;
+    const VK_RBUTTON: i32 = 0x02;
+    const SM_SWAPBUTTON: i32 = 23;
+    // SAFETY: どちらも引数の値を読むだけの Win32 API
+    unsafe {
+        let key = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(key) < 0
+    }
+}
+
+#[cfg(not(windows))]
+fn primary_button_down() -> bool {
+    false
 }

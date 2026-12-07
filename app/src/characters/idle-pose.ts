@@ -86,9 +86,20 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
   const R = s > 0 ? "right" : "left";
   const L = s > 0 ? "left" : "right";
   /** 腕の z（上下）を、右腕なら z、左腕なら -z にして足す */
-  const arm = (side: "right" | "left", x: number, z: number, elbow: number, fold = 0) => {
+  const arm = (
+    side: "right" | "left",
+    x: number,
+    z: number,
+    elbow: number,
+    fold = 0,
+    twist = 0,
+    wrist?: [number, number, number],
+  ) => {
     const sign = side === "right" ? 1 : -1;
-    addRotation(pose, `${side}UpperArm`, x, 0, sign * z);
+    // wrist は手首を曲げる（x・y・z の順）
+    if (wrist) addRotation(pose, `${side}Hand`, wrist[0], sign * wrist[1], sign * wrist[2]);
+    // twist は上腕を軸のまわりにひねる
+    addRotation(pose, `${side}UpperArm`, x, sign * twist, sign * z);
     // elbow はひじを前へ、fold は上へ（頭のほうへ）曲げる
     addRotation(pose, `${side}LowerArm`, 0, sign * elbow, -sign * fold);
   };
@@ -112,8 +123,8 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       addRotation(pose, "chest", 0, 0.15 * turn, 0);
       out.yaw = 0.3 * turn;
       // 体をひねった分、腕は少し遅れて振れる（前に出る腕と後ろに引く腕）
-      addRotation(pose, "rightUpperArm", 0.25 * turn, 0, -0.08 * Math.abs(turn));
-      addRotation(pose, "leftUpperArm", 0.25 * turn, 0, 0.08 * Math.abs(turn));
+      const swing = (side: "right" | "left", w: number) =>
+        addRotation(pose, `${side}UpperArm`, 0.25 * turn * w, 0, (side === "right" ? -1 : 1) * 0.08 * Math.abs(turn) * w);
       // 見る側の脚に体重を乗せ、反対のひざを少しゆるめる
       const lean = Math.max(0, turn * s);
       const back = Math.max(0, -turn * s);
@@ -128,7 +139,11 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
         [0.36, 1],
         [0.48, 0],
       ]) * a;
-      arm(R, -1.25 * shade, 0.2 * shade, 2.45 * shade);
+      swing(L, 1 - shade);
+      swing(R, 1);
+      // 見る側の腕を使う（反対の腕だと、カメラから見て大きなそでが顔を隠す）。手のひらを、目の上のおでこの少し前で止める。
+      // 手が顔から 2 cm 以上離れる角度を、モデルの頭の形から測って決めた
+      arm(L, -0.7 * shade, -1.32 * shade, 1.63 * shade, 0.42 * shade, 0.49 * shade, [0.36 * shade, 0.4 * shade, 0.12 * shade]);
       break;
     }
     case "shift": {
@@ -171,8 +186,9 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
         [0.62, 1],
         [0.66, 0],
       ]) * a;
-      // 口をおさえる手：上腕は下ろしたまま少し前・内へ。ひじを深く曲げ、前腕を立てる
-      arm(R, -0.6 * hand, 0.35 * hand, 2.55 * hand);
+      // 口をおさえる手：ひじを肩より下に置いたまま前腕を立て、手首を曲げて、指を口の前にななめにかぶせる。
+      // 正面から見て、指が口にかぶさり、そで口が目を隠さず、手が顔から 2 cm 以上離れる角度を、モデルの頭の形から測って決めた
+      arm(R, -1.1 * hand, 0.2 * hand, 2.18 * hand, 0, 0.04 * hand, [0.17 * hand, 0, 0.63 * hand]);
       // 息を吸うと、肩が上がり、胸が張って、頭が少し後ろへ倒れる
       addRotation(pose, "rightShoulder", 0, 0, -0.12 * inhale);
       addRotation(pose, "leftShoulder", 0, 0, 0.12 * inhale);
@@ -217,10 +233,11 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       break;
     }
     case "toeTap": {
-      // 手を後ろで組んで、片方のつま先でトントン（待ちくたびれた）
+      // 手を腰のうしろに回して、片方のつま先でトントン（待ちくたびれた）
       const tap = Math.abs(Math.sin(i.t * Math.PI * 2.2));
-      arm("right", 0.45 * a, 0.05 * a, -1 * a);
-      arm("left", 0.45 * a, 0.05 * a, -1 * a);
+      // 上腕を内へひねって後ろへ引き、ひじを曲げて、手を腰のうしろに回す
+      arm("right", 0.5 * a, 0.05 * a, 1.3 * a, 0, 1.5 * a);
+      arm("left", 0.5 * a, 0.05 * a, 1.3 * a, 0, 1.5 * a);
       addRotation(pose, `${R}UpperLeg`, -0.12 * a, 0, 0);
       addRotation(pose, `${R}LowerLeg`, 0.2 * a, 0, 0);
       addRotation(pose, `${R}Foot`, (0.15 - 0.5 * tap) * a, 0, 0);
@@ -236,13 +253,15 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
         [0.8, 1],
         [1, 0],
       ]) * a;
-      const rub = Math.sin(i.t * 16) * 0.2 * keys(k, [
+      const rub = Math.sin(i.t * 16) * 0.13 * keys(k, [
         [0.25, 0],
         [0.32, 1],
         [0.75, 1],
         [0.8, 0],
       ]) * a;
-      arm(R, -0.75 * g, -(armDown + 0.6) * g, 0.2 * g, (1.9 + rub) * g);
+      // ひじを横に張って、指先を頭の横の上のほうに当てる（頭にめり込まない角度を、モデルの頭の形から測って決めた）。
+      // かくときは、前腕を前後に小さく振る（指先が頭の表面に沿って動く）
+      arm(R, -0.2 * g, -1.55 * g, (0.45 + rub) * g, 1.42 * g, 0.28 * g);
       addRotation(pose, "head", 0.06 * g, 0, -0.12 * s * g);
       break;
     }
@@ -255,15 +274,16 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
         [1, 0],
       ]) * a;
       const swipe = Math.max(0, Math.sin(i.t * 7)) * (Math.sin(i.t * 0.9) > 0.3 ? 1 : 0) * 0.06 * g;
-      arm("right", -0.5 * g, 0.35 * g, (1.2 + swipe) * g);
-      arm("left", -0.5 * g, 0.35 * g, 1.2 * g);
+      // 先に腕を前へ出してから、内へ寄せる（前腕が体の横にめり込まないように）
+      arm("right", -0.5 * g, 0.35 * g * g * g, (1.2 + swipe) * g);
+      arm("left", -0.5 * g, 0.35 * g * g * g, 1.2 * g);
       addRotation(pose, "head", 0.42 * g, 0, 0.06 * g);
       addRotation(pose, "spine", 0.06 * g, 0, 0);
       out.phone = g;
       break;
     }
     case "doze": {
-      // こっくりこっくり → しゃがみこんで、ひざを抱えて寝る
+      // こっくりこっくり → しゃがみこんで、ひざに手を置き、背中を丸めて寝る
       const sit = dozeSit(i.t) * a;
       const nod = dozeNod(i.t) * (1 - dozeSit(i.t)) * a;
       // 頭が落ちるのといっしょに、上半身も前と横へ少し傾く
@@ -272,13 +292,17 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       addRotation(pose, "spine", 0.14 * nod, 0, 0.07 * s * nod);
       addRotation(pose, "chest", 0.08 * nod, 0, 0.04 * s * nod);
       out.drop += bendLegs(pose, rig, 0.08 * a * (1 - sit) + 0.95 * sit);
-      // ひざを抱える
-      arm("right", -1.25 * sit, 0.45 * sit, 1.3 * sit);
-      arm("left", -1.25 * sit, 0.45 * sit, 1.3 * sit);
+      // 両手をひざの上に置く（ひざにめり込まない角度を、モデルの骨から測って決めた）
+      // 先に腕を前へ出してから、内へ寄せる（前腕が体の横にめり込まないように）
+      const inward = 0.62 * sit * sit * sit;
+      arm("right", -1.14 * sit, inward, 0.22 * sit, 0.59 * sit, 0.08 * sit);
+      arm("left", -1.14 * sit, inward, 0.22 * sit, 0.59 * sit, 0.08 * sit);
       // 寝息
       const breath = Math.sin(i.t * 1.4) * 0.03 * sit;
-      addRotation(pose, "head", 0.45 * sit, 0, 0.1 * sit);
-      addRotation(pose, "spine", 0.1 * sit + breath, 0, 0);
+      // 背中を丸めて、ひざの上にかぶさる（腕が短いので、こうしないと手がひざに届かない）
+      addRotation(pose, "head", 0.05 * sit, 0, 0.1 * s * sit); // 寝顔が見えるよう、頭は背中ほど倒さない
+      addRotation(pose, "spine", 0.3 * sit + breath, 0, 0);
+      addRotation(pose, "chest", 0.2 * sit, 0, 0);
       break;
     }
     case "startle": {

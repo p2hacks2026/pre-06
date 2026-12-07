@@ -16,6 +16,7 @@ export const BONES = [
   "rightUpperArm",
   "rightLowerArm",
   "leftHand",
+  "rightHand",
   "leftUpperLeg",
   "leftLowerLeg",
   "rightUpperLeg",

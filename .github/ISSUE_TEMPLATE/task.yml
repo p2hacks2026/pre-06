@@ -1,26 +1,20 @@
 name: 作業
-description: 機能・不具合以外の作業を書く（ドキュメント、ツール、整理など）
+description: 機能・不具合以外の作業を書く（ドキュメント、ツール、整理など）。参考資料なので、合わない欄は空けたり書き換えたりしてよい
 body:
   - type: textarea
     id: why
     attributes:
       label: なぜやるか
-    validations:
-      required: true
   - type: textarea
     id: what
     attributes:
       label: やること
-    validations:
-      required: true
   - type: textarea
     id: done
     attributes:
       label: 完了条件
       value: |
         - [ ] 
-    validations:
-      required: true
   - type: input
     id: depends
     attributes:

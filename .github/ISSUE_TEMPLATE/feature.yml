@@ -1,5 +1,5 @@
 name: 機能
-description: 作る機能を1つ書く（AI が1つのセッションで、読む・作る・確かめるまで終えられる量）
+description: 作る機能を1つ書く（AI が1つのセッションで、読む・作る・確かめるまで終えられる量）。参考資料なので、合わない欄は空けたり書き換えたりしてよい
 labels: ["機能"]
 body:
   - type: markdown
@@ -11,15 +11,11 @@ body:
     attributes:
       label: 概要（何をしたいか）
       description: 箇条書きで1〜3行
-    validations:
-      required: true
   - type: textarea
     id: background
     attributes:
       label: 背景（なぜこの機能が必要か）
       description: 要件のどこを実現するか。該当箇所へのリンクを貼る
-    validations:
-      required: true
   - type: dropdown
     id: rank
     attributes:
@@ -30,8 +26,6 @@ body:
         - A
         - B
         - まだ決まっていない
-    validations:
-      required: true
   - type: checkboxes
     id: requirements
     attributes:
@@ -39,7 +33,6 @@ body:
       description: 02_要件 にまだない機能なら、要件定義に新しく追記して、その箇所へのリンクを「背景」に貼る
       options:
         - label: 02_要件 に書いてある（または新しく追記した）
-          required: true
   - type: textarea
     id: checklist
     attributes:
@@ -47,8 +40,6 @@ body:
       description: どうなったら終わりか。確かめ方も書く。小さな検証や決めることもここに入れる（決めることは PR で見せて人が決める）
       value: |
         - [ ] 
-    validations:
-      required: true
   - type: input
     id: depends
     attributes:

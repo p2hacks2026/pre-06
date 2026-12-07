@@ -11,8 +11,12 @@ export type Emotion = "neutral" | "happy" | "angry" | "sad" | "relaxed" | "surpr
  * id を付けると、終わったときに体が { type: "done", id, interrupted } を返す。
  */
 export type BodyCommand =
-  /** (x, y) の真下まで床の上を移動する。いまは横にすべるだけで、y は使っていない */
+  /** (x, y) の真下まで床の上を歩いて移動する。y はまだ使っていない（画面の中の移動は #22） */
   | { type: "walkTo"; id?: number; x: number; y: number }
+  /** その場でジャンプする。着地して立ったら done を返す */
+  | { type: "jump"; id?: number }
+  /** seconds 秒（省くと 1.5 秒）しゃがんで、立ち上がる。立ったら done を返す */
+  | { type: "crouch"; id?: number; seconds?: number }
   /**
    * (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。
    * 手が届いたら { type: "touched", id } を返し、release が来るまで押したまま待つ（5 秒たったら自分で戻る）。

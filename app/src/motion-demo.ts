@@ -1,0 +1,39 @@
+import type { BodyCommand } from "./messages";
+import type { Stage } from "./stage";
+
+/**
+ * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
+ * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ）で、バックエンドと同じ指示を体に送る。
+ * Tauri のアプリでは、ウィンドウがキーもクリックも受け取らないので、タスクトレイのメニュー「動きを見る」から出す（src-tauri/src/tray.rs）
+ */
+export function setupMotionDemo(
+  el: HTMLElement,
+  send: (command: BodyCommand) => void,
+  nemuX: () => number,
+  stage: Stage,
+) {
+  const motions: { key: string; label: string; command: () => BodyCommand }[] = [
+    {
+      key: "w",
+      label: "歩く",
+      // 画面の右半分にいれば左へ、左半分にいれば右へ
+      command: () => {
+        const x = nemuX() > stage.width / 2 ? stage.width * 0.3 : stage.width - 200;
+        return { type: "walkTo", x, y: 0 };
+      },
+    },
+    { key: "j", label: "ジャンプ", command: () => ({ type: "jump" }) },
+    { key: "c", label: "しゃがむ", command: () => ({ type: "crouch" }) },
+  ];
+
+  for (const m of motions) {
+    const button = document.createElement("button");
+    button.textContent = `${m.label}（${m.key.toUpperCase()}）`;
+    button.addEventListener("click", () => send(m.command()));
+    el.append(button);
+  }
+  window.addEventListener("keydown", (e) => {
+    const m = motions.find((m) => m.key === e.key.toLowerCase());
+    if (m && !e.repeat) send(m.command());
+  });
+}

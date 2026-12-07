@@ -24,12 +24,24 @@ pub enum Emotion {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum BodyCommand {
-    /// (x, y) の真下まで床の上を移動する
+    /// (x, y) の真下まで床の上を歩いて移動する（`y` はまだ使っていない。画面の中の移動は #22）
     WalkTo {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
         x: f64,
         y: f64,
+    },
+    /// その場でジャンプする。着地して立ったら `Done` を返す
+    Jump {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+    },
+    /// `seconds` 秒（省くと 1.5 秒）しゃがんで、立ち上がる。立ったら `Done` を返す
+    Crouch {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        seconds: Option<f64>,
     },
     /// (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。
     /// 手が届いたら `BodyEvent::Touched` を返し、`Release` が来るまで押したまま待つ（5 秒たったら自分で戻る）。

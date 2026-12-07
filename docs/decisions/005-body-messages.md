@@ -10,7 +10,7 @@
 
 | 向き | 通り道 | いまある種類 |
 | --- | --- | --- |
-| バックエンド → 体（NEMU. にしてほしいこと） | Tauri のイベント `body-command` | `walkTo`（x, y の真下まで移動する）、`pressAt`（x, y に手を伸ばして押す。[007](007-press-with-ui-automation.md)）、`release`（押したまま待つ手を戻す）、`say`（セリフと気持ち） |
+| バックエンド → 体（NEMU. にしてほしいこと） | Tauri のイベント `body-command` | `walkTo`（x, y の真下まで歩く）、`jump`（その場でジャンプする）、`crouch`（しゃがんで立つ。`seconds` で長さ）、`pressAt`（x, y に手を伸ばして押す。[007](007-press-with-ui-automation.md)）、`release`（押したまま待つ手を戻す）、`say`（セリフと気持ち） |
 | 体 → バックエンド（体で起きたこと） | Tauri のコマンド `body_event` | `ready`（準備ができた）、`clicked`（NEMU. がクリックされた）、`touched`（`pressAt` で手が届いた）、`done`（指示が終わった。途中で止められたかどうか付き） |
 
 ```json
@@ -39,5 +39,5 @@
 
 - 種類を足すときは、`messages.ts` と `messages.rs` の両方に足し、受け取る側（`app/src/main.ts` の `handle`、`app/src-tauri/src/brain.rs`、`backend-mock.ts`）も直す。片方だけ直すと、もう片方で読めずに捨てられる。
 - 座標は CSS ピクセル。Windows の UI Automation などで取った座標は物理ピクセルなので、バックエンドが拡大率で割ってから送る。
-- `walkTo` は、いまは足もとを横にすべらせるだけで、`y` は使っていない。歩く動きと、`y` を使う動き（ジャンプ、手を伸ばす）は [#26](https://github.com/p2hacks2026/pre-06/issues/26) から作る。
+- `walkTo` は、床の上を歩くだけで、`y` はまだ使っていない。`y` を使った画面の中の移動は [#22](https://github.com/p2hacks2026/pre-06/issues/22) で作る。動きの作り方は [008](008-motion-by-code.md)。
 - 新しい指示が来たら、前の同じ種類の指示は、そこで止めて `interrupted: true` の `done` を返す（待っている側が止まらないようにするため）。`walkTo` なら着いていないので、押す・触るなどの次の動きには進まない。

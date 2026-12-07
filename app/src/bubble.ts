@@ -18,10 +18,19 @@ export class Bubble {
     this.timer = window.setTimeout(() => this.finish(false), ms);
   }
 
-  /** 吹き出しの下の端の真ん中を、画面の位置（CSS ピクセル）に合わせる */
+  /** 頭の上に出す。画面の端では吹き出し全体が見える位置にずらす */
   place(x: number, y: number) {
-    this.el.style.left = `${x}px`;
-    this.el.style.top = `${Math.max(y, 48)}px`;
+    if (this.el.hidden) return;
+
+    const margin = 8;
+    const width = this.el.offsetWidth;
+    const height = this.el.offsetHeight;
+    const left = Math.max(margin, Math.min(x - width / 2, window.innerWidth - width - margin));
+    const above = y - height;
+    const top = above >= margin
+      ? above
+      : Math.max(margin, Math.min(y + 24, window.innerHeight - height - margin));
+    this.el.style.transform = `translate(${left}px, ${top}px)`;
   }
 
   private finish(interrupted: boolean) {

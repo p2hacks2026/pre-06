@@ -72,6 +72,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(app, "motion-tap", "ポチ（クリック）", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-type", "タイピング", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-say-short", "セリフ（短文）", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-say-long", "セリフ（長文）", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(
                 app,
@@ -203,12 +205,28 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 y: None,
             },
         ),
+        "motion-say-short" => say(app, "こんにちは、NEMU. です！"),
+        "motion-say-long" => say(
+            app,
+            "こんにちは、NEMU. です！長いセリフでも、吹き出しの中で折り返して最後まで読めるよ。",
+        ),
         "follow-chase" => follow(app, FollowMode::Chase),
         "follow-become" => follow(app, FollowMode::Become),
         "follow-off" => follow(app, FollowMode::Off),
         _ => return false,
     }
     true
+}
+
+fn say(app: &AppHandle, text: &str) {
+    send_to_body(
+        app,
+        BodyCommand::Say {
+            id: None,
+            text: text.into(),
+            emotion: None,
+        },
+    );
 }
 
 fn follow(app: &AppHandle, mode: FollowMode) {

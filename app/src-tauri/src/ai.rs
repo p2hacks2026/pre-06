@@ -3,7 +3,10 @@
 //!
 //! 流れ：専用の Chrome を開く → NEMU.の手のパーツの MCP サーバーを立てる → `claude -p` か `codex exec` を起動する →
 //! AI が道具を呼ぶたびに、このスレッドで画面を読む・NEMU. が歩いて押す → AI が終わったら、答えを NEMU. が言う。
-//! 押す前に使う人の承認は取らない。止めたいときは NEMU. をクリックするか、トレイの「AI を止める」。
+//! 押す前に使う人の承認は取らない。止めたいときは NEMU. をクリックするか、トレイの「AI を止める」、作業中の画面の「代わりにやる」。
+//! 操作は本物のマウス・キーボードを使わないやり方を先に試す（#187、`screen.rs`）。それでできないときだけ、
+//! NEMU. が見えていれば（全画面のアプリが前にいなければ）本物のマウス・キーボードを使う。
+//! Chrome 以外のアプリも、AI が `list_windows` で選べば操作する（設定画面の「触らせないアプリ」は除く）。
 //! 道具の呼び出しと時間と、AI に返した画面の一覧は、`%TEMP%\nemu-ai-<時刻>.log` に残す（#36 の「かかった時間」を測るため）。
 //! AI の CLI のエラー出力は、終わったあとに同じファイルの最後に足す。
 
@@ -17,12 +20,14 @@ use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
+use crate::cdp::Cdp;
 use crate::chrome::{hidden, Chrome};
 use crate::confirm;
 use crate::hand::{self, Job, Request};
 use crate::messages::{show_state, AgentState, Emotion, ScrollDirection};
 use crate::perform::{self, Performer};
-use crate::screen::{Item, Screen, Wheel};
+use crate::preview;
+use crate::screen::{Done, Item, Screen, Wheel};
 
 /// どの AI に任せるか（どちらも、使う人が自分のアカウントでログインしておく）
 #[derive(Debug, Clone, Copy)]
@@ -130,7 +135,21 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     performer.say(&format!("{}といっしょにやるね", brain.label()), Emotion::Happy);
     let chrome = Chrome::open()?;
     let mut screen = Screen::attach(chrome.pid())?;
+    // DevTools Protocol でつなぐ。つなげなければ、UI Automation と本物のマウスで操作する
+    let preview_cdp = match Cdp::connect(chrome.profile()) {
+        Ok(cdp) => {
+            let another = cdp.another();
+            screen.use_cdp(cdp);
+            Some(another)
+        }
+        Err(e) => {
+            log.write("cdp_error", &e);
+            None
+        }
+    };
     log.write("chrome_ready", "");
+    preview::set_target(&screen.title(), &screen.app_name(), true);
+    let _preview = preview::start(performer.app(), preview_cdp);
 
     let url = hand::serve()?;
     let (jobs, inbox) = channel::<Request>();
@@ -149,6 +168,9 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
             let _ = child.kill();
             log.write("stopped", "");
             log.append_file("ai_stderr", &work.join("stderr.txt"));
+            if preview::taken_over() {
+                return Ok("ここからはおまかせするね".into());
+            }
             return Ok("止めたよ".into());
         }
         if heard.elapsed() > QUIET_LIMIT {
@@ -192,7 +214,13 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
 /// 道具の呼び出し1つを行う。返すのは、ログに書く名前と、AI への返事（操作のあとの画面の一覧）
 fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, Result<String, String>) {
     match job {
-        Job::Read => ("read_screen", look(screen)),
+        Job::Windows => ("list_windows", list_windows(performer, screen)),
+        Job::Read { window } => (
+            "read_screen",
+            window
+                .map_or(Ok(()), |id| screen.switch(id, &confirm::blocked_apps(performer.app())))
+                .and_then(|_| look(screen)),
+        ),
         Job::Click { id, irreversible, say } => (
             "click",
             screen.locate(id).and_then(|item| {
@@ -209,7 +237,18 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 }
                 speak(performer, say);
                 let before = screen.title();
-                performer.press(item.at, || screen.click(item.at))?;
+                let mut pressed = true;
+                performer.press(item.at, || match screen.press(id)? {
+                    Done::Quietly => Ok(()),
+                    Done::NeedsMouse if may_use_mouse(performer) => screen.click_with_mouse(item.at),
+                    Done::NeedsMouse => {
+                        pressed = false;
+                        Ok(())
+                    }
+                })?;
+                if !pressed {
+                    return Ok(format!("{} 「{}」は{NO_MOUSE}\n{}", item.kind, item.name, look(screen)?));
+                }
                 settle(300);
                 Ok(format!("{} 「{}」を押した。\n{}", item.kind, item.name, look_settled(screen, &before)?))
             }),
@@ -225,7 +264,18 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             screen.locate(id).and_then(|item| {
                 speak(performer, say);
                 // 文字は打つ動きのあいだに入れ、Enter は打ち終わってから押す（先にページが変わらないように）
-                performer.type_text(&text, item.at, || screen.type_into(id, &text))?;
+                let mut typed = true;
+                performer.type_text(&text, item.at, || match screen.type_into(id, &text)? {
+                    Done::Quietly => Ok(()),
+                    Done::NeedsMouse if may_use_mouse(performer) => screen.type_with_keyboard(id, &text),
+                    Done::NeedsMouse => {
+                        typed = false;
+                        Ok(())
+                    }
+                })?;
+                if !typed {
+                    return Ok(format!("{} 「{}」に文字を入れるのは{NO_MOUSE}\n{}", item.kind, item.name, look(screen)?));
+                }
                 // Enter で送ってしまう（取り消せない）なら、Enter の前に使う人に聞く（#164）
                 let declined = submit
                     && confirm::needed(performer.app(), &item.name, irreversible)
@@ -238,7 +288,13 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 }
                 let after = if submit {
                     let before = screen.title();
-                    screen.press_enter()?;
+                    match screen.submit(id, &text)? {
+                        Done::Quietly => {}
+                        Done::NeedsMouse if may_use_mouse(performer) => screen.press_enter_with_keyboard()?,
+                        Done::NeedsMouse => {
+                            return Ok(format!("「{text}」を入れたが、Enter を押すのは{NO_MOUSE}\n{}", look(screen)?));
+                        }
+                    }
                     settle(300);
                     look_settled(screen, &before)?
                 } else {
@@ -258,14 +314,52 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             };
             speak(performer, say);
             let before = screen.title();
+            let mut scrolled = true;
             (
                 "scroll",
                 performer
-                    .scroll(direction, || screen.scroll(wheel))
-                    .and_then(|_| Ok(format!("スクロールした。\n{}", look_settled(screen, &before)?))),
+                    .scroll(direction, || match screen.scroll(wheel)? {
+                        Done::Quietly => Ok(()),
+                        Done::NeedsMouse if may_use_mouse(performer) => screen.scroll_with_mouse(wheel),
+                        Done::NeedsMouse => {
+                            scrolled = false;
+                            Ok(())
+                        }
+                    })
+                    .and_then(|_| {
+                        if !scrolled {
+                            return Ok(format!("スクロールは{NO_MOUSE}\n{}", look(screen)?));
+                        }
+                        Ok(format!("スクロールした。\n{}", look_settled(screen, &before)?))
+                    }),
             )
         }
     }
+}
+
+/// 本物のマウス・キーボードを使えなかったときに AI に返すことば
+const NO_MOUSE: &str = "本物のマウス・キーボードがないとできないが、いまは NEMU. が見えていない（全画面のアプリが前にある）ので、しなかった。ほかのやり方を探すか、できなければここでやめて、そう答える。";
+
+/// 本物のマウス・キーボードを使ってよいか：NEMU. が見えているとき（全画面のアプリが前にいないとき）だけ
+fn may_use_mouse(performer: &Performer) -> bool {
+    let _ = performer;
+    !crate::screen::fullscreen_app_running()
+}
+
+/// AI に返す、ウィンドウの一覧
+fn list_windows(performer: &Performer, screen: &mut Screen) -> Result<String, String> {
+    let windows = screen.windows(&confirm::blocked_apps(performer.app()))?;
+    let mut text = String::from("ウィンドウの一覧（read_screen の window に番号を入れると切りかえる）：\n");
+    for w in windows {
+        text.push_str(&format!(
+            "{} {} \"{}\"{}\n",
+            w.id,
+            w.app,
+            w.title,
+            if w.nemu_chrome { "（NEMU. の Chrome）" } else { "" }
+        ));
+    }
+    Ok(text)
 }
 
 /// 使う人に確認する。OK なら true。待っているあいだに止められたら false
@@ -276,7 +370,9 @@ fn ask_user(performer: &Performer, question: &str) -> bool {
 /// 画面を読んで、AI に返す一覧にする
 fn look(screen: &mut Screen) -> Result<String, String> {
     let items = screen.read()?;
-    Ok(describe(&screen.title(), &items))
+    let title = screen.title();
+    preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
+    Ok(describe(&title, &items))
 }
 
 /// ページが変わりきるまで待ってから読む。ページの中のものが1つ以上あり、しばらく変わらなくなるまで（長くても SETTLE_LIMIT）。
@@ -290,28 +386,31 @@ fn look_settled(screen: &mut Screen, before: &str) -> Result<String, String> {
     let mut quiet_since = Instant::now();
     loop {
         let quiet = if title == before { SETTLE_QUIET } else { SETTLE_QUIET_MOVED };
-        let ready = items.iter().any(|i| i.in_page) && quiet_since.elapsed() >= quiet;
+        // Chrome ではページの中のものが出るまで待つ。ほかのアプリはページがないので、変わらなくなるまでだけ待つ
+        let loaded = !screen.on_nemu_chrome() || items.iter().any(|i| i.in_page);
+        let ready = loaded && quiet_since.elapsed() >= quiet;
         if ready || Instant::now() >= until {
             break;
         }
         settle(250);
         let next_title = screen.title();
         let next = screen.read()?;
-        if next_title != title || page_part(&next) != page_part(&items) {
+        if next_title != title || page_part(&next, screen.on_nemu_chrome()) != page_part(&items, screen.on_nemu_chrome()) {
             quiet_since = Instant::now();
         }
         title = next_title;
         items = next;
     }
+    preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
     Ok(describe(&title, &items))
 }
 
 /// 落ち着いたかを比べるところ：ページの中のものの種類・名前・文字だけ。
 /// Chrome 自身のもの（タブの名前に「メモリ使用量 - 121 MB」が入るなど）と、位置（画像が読み込まれてずれる）は比べない
-fn page_part(items: &[Item]) -> Vec<(&str, &str, Option<&str>)> {
+fn page_part(items: &[Item], chrome: bool) -> Vec<(&str, &str, Option<&str>)> {
     items
         .iter()
-        .filter(|i| i.in_page)
+        .filter(|i| i.in_page || !chrome)
         .map(|i| (i.kind, i.name.as_str(), i.value.as_deref()))
         .collect()
 }
@@ -337,7 +436,7 @@ fn settle(ms: u64) {
 
 /// AI に返す、画面の一覧（1行に1つ）
 fn describe(title: &str, items: &[Item]) -> String {
-    let mut text = format!("ページ: {title}\n");
+    let mut text = format!("いまの画面: {title}\n");
     for item in items {
         text.push_str(&format!("{} {} \"{}\"", item.id, item.kind, item.name));
         if let Some(value) = &item.value {
@@ -354,8 +453,9 @@ fn describe(title: &str, items: &[Item]) -> String {
 /// AI に渡す頼み方
 fn prompt(task: &str) -> String {
     format!(
-        "あなたは NEMU.。使う人のデスクトップに住んでいるキャラクターで、使う人のかわりに Chrome を操作する。\n\
-         操作には nemu の道具（read_screen・click・type_text・scroll）だけを使う。シェルやファイルは使わない。\n\
+        "あなたは NEMU.。使う人のデスクトップに住んでいるキャラクターで、使う人のかわりにパソコンを操作する。\n\
+         操作には nemu の道具（list_windows・read_screen・click・type_text・scroll）だけを使う。シェルやファイルは使わない。\n\
+         はじめは NEMU. 専用の Chrome を操作する。ほかのアプリ（メモ帳・エクスプローラーなど）を使うときは、list_windows で一覧を見て、read_screen の window に番号を入れて切りかえる。\n\
          \n\
          やること：{task}\n\
          \n\
@@ -363,7 +463,7 @@ fn prompt(task: &str) -> String {
          - 最初に1回だけ read_screen で画面を読む。番号を選んで click・type_text・scroll で1つずつ操作する。\n\
          - click・type_text・scroll は、操作のあとの画面の一覧を返す。それを見て次を決める（ふつうは読み直さなくてよい）。\n\
          - 探しているものが一覧にないときは、スクロールする前に read_screen で1回だけ読み直す（読み込みが遅れて、一覧にまだ出ていないことがある）。\n\
-         - 検索するときは、アドレスバー（textbox）に type_text で言葉を入れて submit を true にする。\n\
+         - Chrome で検索するときや URL を開くときは、アドレスバー（textbox）に type_text で言葉か URL を入れて submit を true にする。\n\
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
          - ログインする・設定を変える操作はしない。\n\
          - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・type_text の irreversible を true にする。NEMU. が使う人に確認してから行う。「やめて」と言われたら、その操作はせずに終わる。\n\
@@ -389,7 +489,7 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, Str
             command.args([
                 "--tools=",
                 "--allowedTools",
-                "mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__scroll",
+                "mcp__nemu__list_windows,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__scroll",
             ]);
             command
         }

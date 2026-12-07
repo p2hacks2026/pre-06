@@ -1,5 +1,5 @@
 //! NEMU.の手のパーツ：AI（Claude Code・Codex）が呼ぶ道具を、MCP サーバーとしてアプリの中に置く（#14）。
-//! 道具は「画面を読む・押す・文字を入れる・スクロールする」。押す・入れる・スクロールは、NEMU. が体で演じてから本当に操作し、
+//! 道具は「ウィンドウの一覧・画面を読む・押す・文字を入れる・スクロールする」。押す・入れる・スクロールは、NEMU. が体で演じてから本当に操作し、
 //! 操作のあとの画面の一覧を返す（AI が読み直すための往復を減らすため。実機で、往復が遅さの大きな部分だった）。
 //! NEMU. に話させたいことは、操作の `say` に入れる（話すだけの往復をなくすため）。
 //! サーバーは `127.0.0.1` だけで待ち、URL に毎回ちがう文字を入れて、ほかのアプリから呼ばれにくくする。
@@ -17,7 +17,8 @@ use tokio::sync::oneshot;
 
 /// NEMU.の手のパーツのスレッドにしてほしいこと
 pub enum Job {
-    Read,
+    Windows,
+    Read { window: Option<usize> },
     Click { id: usize, irreversible: bool, say: Option<String> },
     Type { id: usize, text: String, submit: bool, irreversible: bool, say: Option<String> },
     Scroll { down: bool, say: Option<String> },
@@ -85,6 +86,12 @@ fn secret() -> String {
 struct Hand;
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct ReadArgs {
+    /// list_windows の番号。入れると、そのウィンドウ（アプリ）に切りかえて読む。入れなければ、いま操作しているウィンドウを読む
+    window: Option<usize>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct ClickArgs {
     /// 画面の一覧の番号
     id: usize,
@@ -122,10 +129,17 @@ struct ScrollArgs {
 #[tool_router(server_handler)]
 impl Hand {
     #[tool(
-        description = "NEMU. の Chrome の画面を読む。ページのタイトルと、見えている押せるもの・入れられるものの一覧（番号・種類・名前・入っている文字）を返す。最初に1回だけ使う（click・type_text・scroll は、操作のあとの一覧を返す）。"
+        description = "パソコンに出ているウィンドウ（アプリ）の一覧（番号・アプリ・タイトル）を返す。Chrome 以外のアプリを操作するときに使い、read_screen の window に番号を入れて切りかえる。"
     )]
-    async fn read_screen(&self) -> Result<String, ErrorData> {
-        ask(Job::Read).await
+    async fn list_windows(&self) -> Result<String, ErrorData> {
+        ask(Job::Windows).await
+    }
+
+    #[tool(
+        description = "いま操作しているウィンドウの画面を読む（はじめは NEMU. の Chrome）。タイトルと、見えている押せるもの・入れられるものの一覧（番号・種類・名前・入っている文字）を返す。window に list_windows の番号を入れると、そのウィンドウに切りかえて読む。最初に1回だけ使う（click・type_text・scroll は、操作のあとの一覧を返す）。"
+    )]
+    async fn read_screen(&self, Parameters(args): Parameters<ReadArgs>) -> Result<String, ErrorData> {
+        ask(Job::Read { window: args.window }).await
     }
 
     #[tool(

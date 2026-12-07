@@ -65,6 +65,12 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 ルーティンの「ときどき見回る」は、決めた分ごとにコネクタで調べ、知らせることがあるときだけ「！」を出す（頭脳が `NONE` と答えたら出さない。前に知らせたことは頭脳に渡して繰り返させない）。はじめは「予定の前」（10 分ごと）と「新着メール」（15 分ごと）があり、どちらもオフ。
 Codex（app-server）がコネクタを使えるかは、まだ確かめていない。
 
+## 任せているあいだも PC を使う・全部のアプリを触る（#187）
+
+AI に任せているあいだも、使う人はマウスとキーボードをそのまま使える。専用の Chrome は Chrome DevTools Protocol で操作し（`cdp.rs`）、ほかのアプリは UI Automation のパターンで操作する（`screen.rs`）。どちらでもできないものだけ本物のマウス・キーボードを使い、全画面のアプリが前にあって NEMU. が見えないときは使わない。
+AI は `list_windows` で開いているウィンドウを見て、`read_screen` の `window` でほかのアプリに移れる。設定画面の「AI に任せる」→「触らせないアプリ」に実行ファイルの名前（`chrome.exe` など）を1行ずつ書くと、そのアプリは一覧に出さず、読ませも操作させもしない。
+任せているあいだは画面の右下に「作業中の画面」の小さなウィンドウが出る（フォーカスは取らない）。専用の Chrome なら 1 秒ほどごとの画面と最後に押した場所、ほかのアプリなら名前とタイトル。「代わりにやる」を押すと AI が止まり、その Chrome が前に出る。ブラウザ（`npm run dev`）では http://localhost:1420/preview.html で見た目を試せる。
+
 ## 動きを1つずつ見る（#26）
 
 チャットの画面の右上の設定マーク（⚙）を押すと設定画面になる。「NEMU. の動き」「マウスとあそぶ」のボタンからデスクトップ上の NEMU. を動かせる。左上の「‹」でチャットに戻る。
@@ -187,7 +193,9 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/ai.rs` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す |
 | `src-tauri/src/confirm.rs` | 取り消せない操作の前の確認（#164）と、フルアクセスモード。コネクタの道具が読むだけかの見分け（#183） |
 | `src-tauri/src/hand.rs` | NEMU.の手のパーツの MCP サーバー（AI が呼ぶ道具：画面を読む・押す・文字を入れる・スクロール。操作のあとの画面と、NEMU. が言うセリフもいっしょに） |
-| `src-tauri/src/screen.rs` | NEMU.の手のパーツの Windows 部分。専用の Chrome の画面を UI Automation で読み、マウスとキーボードで操作する |
+| `src-tauri/src/screen.rs` | NEMU.の手のパーツの Windows 部分。ウィンドウの画面を UI Automation で読み、CDP・UI Automation のパターンで操作する（できないときだけマウスとキーボード） |
+| `src-tauri/src/cdp.rs` | 専用の Chrome を Chrome DevTools Protocol で操作する（押す・入れる・スクロール・画面を撮る。#187） |
+| `src-tauri/src/preview.rs`・`preview.html`・`src/preview.ts` | 作業中の画面の小さなウィンドウと「代わりにやる」（#187） |
 | `src-tauri/src/perform.rs` | 操作を体で演じる（真下まで歩く → 手を伸ばして押す、打つ、スクロール）。AI とデモが使う |
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |

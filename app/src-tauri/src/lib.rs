@@ -1,6 +1,7 @@
 mod ai;
 mod app_icon;
 mod brain;
+mod cdp;
 mod chat;
 mod chrome;
 mod confirm;
@@ -10,6 +11,7 @@ mod hand;
 mod memory;
 mod messages;
 mod perform;
+mod preview;
 mod routine;
 mod screen;
 mod settings;
@@ -44,6 +46,8 @@ pub fn run() {
             confirm::ai_confirm,
             confirm::ai_settings,
             confirm::set_full_access,
+            confirm::set_blocked_apps,
+            preview::ai_takeover,
             ai::ai_delegate
         ])
         .setup(|app| {

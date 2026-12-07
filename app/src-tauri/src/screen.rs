@@ -1,6 +1,14 @@
-//! 目とNEMU.の手のパーツの Windows 部分：NEMU. が開いた専用の Chrome の画面を UI Automation で読み、マウスとキーボードで操作する。
-//! 読めるもの・押せるものは、その Chrome のウィンドウの中だけ（使う人のほかのアプリには触らない）。
-//! UI Automation は `uiautomation`、マウスとキーボードは `enigo`（#36 の試作 `prototypes/ai-action/` と同じ）。
+//! 目とNEMU.の手のパーツの Windows 部分：ウィンドウの画面を UI Automation で読み、操作する。
+//! はじめは NEMU. が開いた専用の Chrome を読む。AI が `list_windows` で選べば、ほかのアプリのウィンドウも読む（#187。
+//! 設定画面の「触らせないアプリ」に入れたアプリは、一覧に出さず、読まない）。
+//!
+//! 操作は、本物のマウスカーソルとキーボードを使わないやり方を先に試す（#187。使う人が PC を使い続けられるように）：
+//! - 専用の Chrome のページの中：DevTools Protocol（`cdp.rs`）で押す・打つ・Enter・スクロール。アドレスバーは `Page.navigate`
+//! - ほかのアプリ・Chrome 自身のボタン：UI Automation の Invoke・Toggle・Select・Expand・既定の操作、文字は SetValue、
+//!   Enter はウィンドウに WM_KEYDOWN を送る、スクロールは ScrollPattern
+//!
+//! どれも効かないときだけ `Done::NeedsMouse` を返し、呼んだ側（`ai.rs`）が本物のマウス・キーボードで行うかを決める。
+//! UI Automation は `uiautomation`、本物のマウスとキーボードは `enigo`（#36 の試作 `prototypes/ai-action/` と同じ）。
 //! UI Automation の要素はスレッドをまたげないので、`Screen` は作ったスレッドの中だけで使う（`hand.rs` のNEMU.の手のパーツのスレッド）。
 
 use crate::perform::Point;
@@ -19,9 +27,31 @@ pub struct Item {
     /// 真ん中の点（画面の物理ピクセル）
     #[serde(skip)]
     pub at: Point,
-    /// ページの中のものか（false なら、Chrome 自身のボタン・タブ・アドレスバー）
+    /// ページの中のものか（false なら、Chrome 自身のボタン・タブ・アドレスバー。ほかのアプリでは、いつも false）
     #[serde(skip)]
     pub in_page: bool,
+}
+
+/// AI が選べるウィンドウ
+#[derive(Debug, Clone)]
+pub struct Window {
+    /// AI が `read_screen` で指す番号（`windows` のたびに振り直す）
+    pub id: usize,
+    /// アプリの実行ファイルの名前（chrome.exe、notepad.exe など）
+    pub app: String,
+    pub title: String,
+    /// NEMU. が開いた専用の Chrome か
+    pub nemu_chrome: bool,
+}
+
+/// 操作のやり方の結果
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Done {
+    /// 本物のマウス・キーボードを使わずにできた
+    Quietly,
+    /// 本物のマウス・キーボードを使わないとできない（まだ何もしていない）
+    NeedsMouse,
 }
 
 /// スクロールの向き
@@ -32,42 +62,52 @@ pub enum Wheel {
 }
 
 #[cfg(windows)]
-pub use windows_impl::Screen;
+pub use windows_impl::{fullscreen_app_running, Screen};
 
 #[cfg(not(windows))]
-pub use stub::Screen;
+pub use stub::{fullscreen_app_running, Screen};
 
 #[cfg(windows)]
 mod windows_impl {
 
     use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
     use uiautomation::core::UICondition;
-    use uiautomation::patterns::UIValuePattern;
-    use uiautomation::types::{ControlType, Rect, TreeScope, UIProperty};
+    use uiautomation::patterns::{
+        UIExpandCollapsePattern, UIInvokePattern, UILegacyIAccessiblePattern, UIScrollPattern, UISelectionItemPattern,
+        UITogglePattern, UIValuePattern,
+    };
+    use uiautomation::types::{ControlType, Rect, ScrollAmount, TreeScope, UIProperty};
     use uiautomation::variants::Variant;
     use uiautomation::{UIAutomation, UIElement};
 
-    use super::{Item, Point, Wheel};
+    use super::{Done, Item, Point, Wheel, Window};
+    use crate::cdp::Cdp;
 
     /// AI に見せる要素の最大数（多すぎると読むのが遅く、AI に渡す文も長くなる）
     const MAX_ITEMS: usize = 150;
 
     /// 見せる種類と、AI に伝える名前
-    const KINDS: [(ControlType, &str); 10] = [
+    const KINDS: [(ControlType, &str); 13] = [
         (ControlType::Button, "button"),
         (ControlType::SplitButton, "button"),
         (ControlType::Hyperlink, "link"),
         (ControlType::Edit, "textbox"),
+        (ControlType::Document, "textbox"),
         (ControlType::ComboBox, "combobox"),
         (ControlType::TabItem, "tab"),
         (ControlType::MenuItem, "menuitem"),
         (ControlType::ListItem, "listitem"),
+        (ControlType::TreeItem, "treeitem"),
+        (ControlType::DataItem, "item"),
         (ControlType::CheckBox, "checkbox"),
         (ControlType::RadioButton, "radio"),
     ];
 
     pub struct Screen {
         automation: UIAutomation,
+        /// NEMU. が開いた専用の Chrome のプロセス
+        chrome_pid: u32,
+        /// いま読んでいるウィンドウのプロセス
         pid: u32,
         window: UIElement,
         condition: UICondition,
@@ -75,6 +115,10 @@ mod windows_impl {
         document: UICondition,
         /// 最後に読んだ要素（`Item::id` の順）
         last: Vec<(UIElement, Item)>,
+        /// 最後に一覧にしたウィンドウ（`Window::id` の順）
+        listed: Vec<(UIElement, Window)>,
+        /// 専用の Chrome への DevTools Protocol の接続
+        cdp: Option<Cdp>,
     }
 
     impl Screen {
@@ -88,11 +132,7 @@ mod windows_impl {
             let mut kinds: Option<UICondition> = None;
             for (kind, _) in KINDS {
                 let one = automation
-                    .create_property_condition(
-                        UIProperty::ControlType,
-                        Variant::from(kind as i32),
-                        None,
-                    )
+                    .create_property_condition(UIProperty::ControlType, Variant::from(kind as i32), None)
                     .map_err(err)?;
                 kinds = Some(match kinds {
                     Some(all) => automation.create_or_condition(all, one).map_err(err)?,
@@ -107,17 +147,89 @@ mod windows_impl {
                 .map_err(err)?;
             Ok(Self {
                 automation,
+                chrome_pid: pid,
                 pid,
                 window,
                 condition,
                 document,
                 last: Vec::new(),
+                listed: Vec::new(),
+                cdp: None,
             })
         }
 
-        /// ウィンドウのタイトル（ふつうはページのタイトル）
+        /// 専用の Chrome を DevTools Protocol で動かせるようにする
+        pub fn use_cdp(&mut self, cdp: Cdp) {
+            self.cdp = Some(cdp);
+        }
+
+        /// いま読んでいるのが、NEMU. が開いた専用の Chrome か
+        pub fn on_nemu_chrome(&self) -> bool {
+            self.pid == self.chrome_pid
+        }
+
+        /// ウィンドウのタイトル（Chrome なら、ふつうはページのタイトル）
         pub fn title(&self) -> String {
             self.window.get_name().unwrap_or_default()
+        }
+
+        /// いま読んでいるアプリの名前（chrome.exe など）
+        pub fn app_name(&self) -> String {
+            process_name(self.pid)
+        }
+
+        /// デスクトップに出ているウィンドウの一覧。`blocked` のアプリ（実行ファイルの名前）と NEMU. 自身は入れない
+        pub fn windows(&mut self, blocked: &[String]) -> Result<Vec<Window>, String> {
+            let root = self.automation.get_root_element().map_err(err)?;
+            let tops = root
+                .find_all(TreeScope::Children, &self.automation.create_true_condition().map_err(err)?)
+                .map_err(err)?;
+            let mut listed = Vec::new();
+            for element in tops {
+                let Ok(pid) = element.get_process_id() else { continue };
+                if pid == std::process::id() {
+                    continue;
+                }
+                let title = element.get_name().unwrap_or_default().trim().to_string();
+                let visible = element
+                    .get_bounding_rectangle()
+                    .is_ok_and(|r| r.get_width() > 0 && r.get_height() > 0)
+                    && !element.is_offscreen().unwrap_or(true);
+                if title.is_empty() || !visible {
+                    continue;
+                }
+                let app = process_name(pid);
+                if is_blocked(&app, blocked) {
+                    continue;
+                }
+                let window = Window {
+                    id: listed.len() + 1,
+                    app,
+                    title: clip(&title, 80),
+                    nemu_chrome: pid == self.chrome_pid,
+                };
+                listed.push((element, window));
+            }
+            let windows = listed.iter().map(|(_, w)| w.clone()).collect();
+            self.listed = listed;
+            Ok(windows)
+        }
+
+        /// `windows` の一覧の `id` のウィンドウを、これから読む・操作する
+        pub fn switch(&mut self, id: usize, blocked: &[String]) -> Result<(), String> {
+            let (element, window) = self
+                .listed
+                .iter()
+                .find(|(_, w)| w.id == id)
+                .ok_or("その番号のウィンドウはない。list_windows で一覧を読み直して")?;
+            if is_blocked(&window.app, blocked) {
+                return Err("そのアプリは、使う人が「触らせない」にしている".into());
+            }
+            let pid = element.get_process_id().map_err(err)?;
+            self.window = element.clone();
+            self.pid = pid;
+            self.last.clear();
+            Ok(())
         }
 
         /// 画面に見えている、押せるもの・入れられるものを読む
@@ -127,13 +239,11 @@ mod windows_impl {
                 self.window = find_window(&self.automation, self.pid)?;
             }
             let frame = self.window.get_bounding_rectangle().map_err(err)?;
-            // ページの中身の範囲（最初の Document がいまのタブのページ）
+            // ページの中身の範囲（Chrome では、最初の Document がいまのタブのページ）
             let page = self
-                .window
-                .find_first(TreeScope::Descendants, &self.document)
-                .ok()
-                .and_then(|d| d.get_bounding_rectangle().ok())
-                .filter(|r| r.get_width() > 0 && r.get_height() > 0);
+                .on_nemu_chrome()
+                .then(|| self.page_rect())
+                .flatten();
             let found = self
                 .window
                 .find_all(TreeScope::Descendants, &self.condition)
@@ -152,6 +262,10 @@ mod windows_impl {
                 let Ok(control) = element.get_control_type() else {
                     continue;
                 };
+                // Chrome のページ（Document）そのものは、入れられるものとして見せない
+                if control == ControlType::Document && self.on_nemu_chrome() {
+                    continue;
+                }
                 let kind = KINDS
                     .iter()
                     .find(|(k, _)| *k == control)
@@ -183,11 +297,7 @@ mod windows_impl {
 
         /// `id` のものが、いまどこにあるか（読んだあとに動いていたら、新しい場所）
         pub fn locate(&self, id: usize) -> Result<Item, String> {
-            let (element, item) = self
-                .last
-                .iter()
-                .find(|(_, item)| item.id == id)
-                .ok_or("その番号はない。read_screen で画面を読み直して")?;
+            let (element, item) = self.element(id)?;
             let rect = element
                 .get_bounding_rectangle()
                 .map_err(|_| "画面が変わって、それはもうない。read_screen で画面を読み直して")?;
@@ -200,8 +310,24 @@ mod windows_impl {
             })
         }
 
-        /// `at` を左クリックする。押す前に、その点が Chrome（か NEMU.）の上かを確かめる。マウスは元の場所に戻す
-        pub fn click(&self, at: Point) -> Result<(), String> {
+        /// `id` のものを、本物のマウスを使わずに押す
+        pub fn press(&mut self, id: usize) -> Result<Done, String> {
+            let item = self.locate(id)?;
+            if item.in_page && self.on_nemu_chrome() {
+                if let Some((x, y)) = self.css_point(item.at) {
+                    let title = self.title();
+                    if let Some(cdp) = self.cdp.as_mut() {
+                        cdp.click(&title, x, y)?;
+                        return Ok(Done::Quietly);
+                    }
+                }
+            }
+            let (element, _) = self.element(id)?;
+            Ok(if invoke(element) { Done::Quietly } else { Done::NeedsMouse })
+        }
+
+        /// `at` を本物のマウスで左クリックする。押す前に、その点がいまのウィンドウ（か NEMU.）の上かを確かめる。マウスは元の場所に戻す
+        pub fn click_with_mouse(&self, at: Point) -> Result<(), String> {
             self.front()?;
             self.check_point(at)?;
             let mut input = Enigo::new(&Settings::default()).map_err(err)?;
@@ -214,17 +340,22 @@ mod windows_impl {
             clicked
         }
 
-        /// `id` のもの（入れられるもの）に文字を入れる（Enter は押さない。押すのは `press_enter`）。
-        /// 入れられるなら UI Automation で値を入れる（日本語入力の状態に左右されず、クリップボードも使わない。決定 007）。
-        /// 入れられないときは、クリックしてキーを送る
-        pub fn type_into(&self, id: usize, text: &str) -> Result<(), String> {
-            let (element, _) = self
-                .last
-                .iter()
-                .find(|(_, item)| item.id == id)
-                .ok_or("その番号はない。read_screen で画面を読み直して")?;
-            self.front()?;
-            let _ = element.set_focus();
+        /// `id` のもの（入れられるもの）に、本物のキーボードを使わずに文字を入れる（Enter は押さない。押すのは `submit`）。
+        /// Chrome のページの中は DevTools Protocol で、ほかは UI Automation（ValuePattern。日本語入力の状態に左右されず、
+        /// クリップボードも使わない。決定 007）で入れる
+        pub fn type_into(&mut self, id: usize, text: &str) -> Result<Done, String> {
+            let item = self.locate(id)?;
+            if item.in_page && self.on_nemu_chrome() {
+                if let Some((x, y)) = self.css_point(item.at) {
+                    let title = self.title();
+                    if let Some(cdp) = self.cdp.as_mut() {
+                        cdp.click(&title, x, y)?;
+                        cdp.replace_text(&title, text)?;
+                        return Ok(Done::Quietly);
+                    }
+                }
+            }
+            let (element, _) = self.element(id)?;
             let set = element
                 .get_pattern::<UIValuePattern>()
                 .and_then(|p| {
@@ -232,22 +363,73 @@ mod windows_impl {
                     p.get_value()
                 })
                 .is_ok_and(|v| v == text);
-            if !set {
-                let mut input = Enigo::new(&Settings::default()).map_err(err)?;
-                input.text(text).map_err(err)?;
-            }
-            Ok(())
+            Ok(if set { Done::Quietly } else { Done::NeedsMouse })
         }
 
-        /// Chrome に Enter を押す（入れた文字で検索するとき）
-        pub fn press_enter(&self) -> Result<(), String> {
+        /// 本物のキーボードで、`id` のものに文字を打つ（ウィンドウを前に出して、クリックしてから）
+        pub fn type_with_keyboard(&self, id: usize, text: &str) -> Result<(), String> {
+            let item = self.locate(id)?;
+            self.click_with_mouse(item.at)?;
+            let mut input = Enigo::new(&Settings::default()).map_err(err)?;
+            input.text(text).map_err(err)
+        }
+
+        /// 入れた文字を送る（Enter）。`id` は文字を入れたもの、`text` は入れた文字。
+        /// Chrome のアドレスバーなら、その URL を開くか検索する。ページの中なら Enter を送る。
+        /// ほかのアプリでは、そのもののウィンドウに Enter のキーの知らせを送る
+        pub fn submit(&mut self, id: usize, text: &str) -> Result<Done, String> {
+            let item = self.locate(id)?;
+            if self.on_nemu_chrome() {
+                let title = self.title();
+                if let Some(cdp) = self.cdp.as_mut() {
+                    if item.in_page {
+                        cdp.enter(&title)?;
+                    } else {
+                        cdp.open(&title, text)?;
+                    }
+                    return Ok(Done::Quietly);
+                }
+            }
+            let (element, _) = self.element(id)?;
+            Ok(if post_enter(&self.automation, element) { Done::Quietly } else { Done::NeedsMouse })
+        }
+
+        /// 本物のキーボードで Enter を押す（いまのウィンドウを前に出して）
+        pub fn press_enter_with_keyboard(&self) -> Result<(), String> {
             self.front()?;
             let mut input = Enigo::new(&Settings::default()).map_err(err)?;
             input.key(Key::Return, Direction::Click).map_err(err)
         }
 
-        /// Chrome の真ん中でホイールを回す。マウスは元の場所に戻す
-        pub fn scroll(&self, wheel: Wheel) -> Result<(), String> {
+        /// 本物のマウスを使わずにスクロールする
+        pub fn scroll(&mut self, wheel: Wheel) -> Result<Done, String> {
+            let down = matches!(wheel, Wheel::Down);
+            if self.on_nemu_chrome() {
+                let title = self.title();
+                if let Some(cdp) = self.cdp.as_mut() {
+                    cdp.scroll(&title, down)?;
+                    return Ok(Done::Quietly);
+                }
+            }
+            // スクロールできるものを探して、1画面ぶん動かす
+            let scrollable = self
+                .automation
+                .create_property_condition(UIProperty::IsScrollPatternAvailable, Variant::from(true), None)
+                .map_err(err)?;
+            let amount = if down { ScrollAmount::LargeIncrement } else { ScrollAmount::LargeDecrement };
+            let scrolled = self
+                .window
+                .find_all(TreeScope::Subtree, &scrollable)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|e| e.get_pattern::<UIScrollPattern>().ok())
+                .find(|p| p.is_vertically_scrollable().unwrap_or(false))
+                .is_some_and(|p| p.scroll(ScrollAmount::NoAmount, amount).is_ok());
+            Ok(if scrolled { Done::Quietly } else { Done::NeedsMouse })
+        }
+
+        /// 本物のマウスのホイールで、いまのウィンドウの真ん中をスクロールする。マウスは元の場所に戻す
+        pub fn scroll_with_mouse(&self, wheel: Wheel) -> Result<(), String> {
             self.front()?;
             let frame = self.window.get_bounding_rectangle().map_err(err)?;
             let at = center(&frame);
@@ -266,14 +448,40 @@ mod windows_impl {
             scrolled
         }
 
-        /// Chrome を前に出す
+        fn element(&self, id: usize) -> Result<&(UIElement, Item), String> {
+            self.last
+                .iter()
+                .find(|(_, item)| item.id == id)
+                .ok_or_else(|| "その番号はない。read_screen で画面を読み直して".to_string())
+        }
+
+        /// Chrome のページの範囲（画面の物理ピクセル）
+        fn page_rect(&self) -> Option<Rect> {
+            self.window
+                .find_first(TreeScope::Descendants, &self.document)
+                .ok()
+                .and_then(|d| d.get_bounding_rectangle().ok())
+                .filter(|r| r.get_width() > 0 && r.get_height() > 0)
+        }
+
+        /// 画面の物理ピクセルの点を、Chrome のページの CSS ピクセルにする
+        fn css_point(&mut self, at: Point) -> Option<(f64, f64)> {
+            let page = self.page_rect()?;
+            let title = self.title();
+            let view = self.cdp.as_mut()?.viewport(&title).ok()?;
+            let x = f64::from(at.x - page.get_left()) / view.ratio;
+            let y = f64::from(at.y - page.get_top()) / view.ratio;
+            (x >= 0.0 && y >= 0.0).then_some((x, y))
+        }
+
+        /// いまのウィンドウを前に出す（本物のマウス・キーボードを使うときだけ）
         fn front(&self) -> Result<(), String> {
             self.window
                 .set_focus()
-                .map_err(|_| "Chrome を前に出せなかった".to_string())
+                .map_err(|_| "ウィンドウを前に出せなかった".to_string())
         }
 
-        /// その点を受け取るのが Chrome か（ほかのウィンドウに隠れていないか）。
+        /// その点を受け取るのが、いまのウィンドウか（ほかのウィンドウに隠れていないか）。
         /// NEMU. のウィンドウは画面全体を覆う透明なウィンドウで、押すときはクリックを下に通すので、隠しているに数えない
         fn check_point(&self, at: Point) -> Result<(), String> {
             let element = self
@@ -287,6 +495,102 @@ mod windows_impl {
                 Err("押す場所が、ほかのウィンドウに隠れている".into())
             }
         }
+    }
+
+    /// 全画面のアプリ（ゲーム・動画・スライドの発表など）が前にいるか。いれば NEMU. は見えていない
+    pub fn fullscreen_app_running() -> bool {
+        use windows::Win32::UI::Shell::{
+            SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+        };
+        unsafe { SHQueryUserNotificationState() }
+            .is_ok_and(|state| [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&state))
+    }
+
+    /// 本物のマウスを使わずに押す。押せたら true。
+    /// ボタン・リンクは Invoke、チェックは Toggle、一覧の項目は Select、開くものは Expand、どれもなければ既定の操作
+    fn invoke(element: &UIElement) -> bool {
+        if let Ok(p) = element.get_pattern::<UIInvokePattern>() {
+            if p.invoke().is_ok() {
+                return true;
+            }
+        }
+        if let Ok(p) = element.get_pattern::<UITogglePattern>() {
+            if p.toggle().is_ok() {
+                return true;
+            }
+        }
+        if let Ok(p) = element.get_pattern::<UISelectionItemPattern>() {
+            if p.select().is_ok() {
+                return true;
+            }
+        }
+        if let Ok(p) = element.get_pattern::<UIExpandCollapsePattern>() {
+            if p.expand().is_ok() {
+                return true;
+            }
+        }
+        element
+            .get_pattern::<UILegacyIAccessiblePattern>()
+            .is_ok_and(|p| p.do_default_action().is_ok())
+    }
+
+    /// そのもの（なければ、いちばん近い親）のウィンドウに、Enter のキーの知らせを送る。送れたら true
+    fn post_enter(automation: &UIAutomation, element: &UIElement) -> bool {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CHAR, WM_KEYDOWN, WM_KEYUP};
+        const VK_RETURN: usize = 0x0D;
+        let Ok(walker) = automation.get_control_view_walker() else { return false };
+        let mut current = element.clone();
+        for _ in 0..10 {
+            if let Ok(handle) = current.get_native_window_handle() {
+                if !handle.is_invalid() {
+                    let hwnd: HWND = handle.into();
+                    // lParam：繰り返し 1 回、スキャンコード 0x1C（Enter）
+                    let down = LPARAM(0x001C_0001);
+                    let up = LPARAM(0xC01C_0001_u32 as isize);
+                    return unsafe {
+                        PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(VK_RETURN), down).is_ok()
+                            && PostMessageW(Some(hwnd), WM_CHAR, WPARAM(VK_RETURN), down).is_ok()
+                            && PostMessageW(Some(hwnd), WM_KEYUP, WPARAM(VK_RETURN), up).is_ok()
+                    };
+                }
+            }
+            match walker.get_parent(&current) {
+                Ok(parent) => current = parent,
+                Err(_) => return false,
+            }
+        }
+        false
+    }
+
+    /// プロセスの実行ファイルの名前（chrome.exe など）。読めなければ空
+    fn process_name(pid: u32) -> String {
+        use windows::core::PWSTR;
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        unsafe {
+            let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+                return String::new();
+            };
+            let mut buffer = [0u16; 1024];
+            let mut size = buffer.len() as u32;
+            let read = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut size);
+            let _ = CloseHandle(handle);
+            if read.is_err() {
+                return String::new();
+            }
+            let path = String::from_utf16_lossy(&buffer[..size as usize]);
+            path.rsplit(['\\', '/']).next().unwrap_or("").to_string()
+        }
+    }
+
+    /// 「触らせないアプリ」に入っているか（実行ファイルの名前で、大文字小文字と .exe のあるなしを気にせず比べる）
+    fn is_blocked(app: &str, blocked: &[String]) -> bool {
+        let name = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
+        let app = name(app);
+        !app.is_empty() && blocked.iter().any(|b| name(b) == app)
     }
 
     /// `pid` の、見えているいちばん大きいウィンドウ
@@ -305,7 +609,7 @@ mod windows_impl {
             })
             .max_by_key(|(area, _)| *area)
             .map(|(_, w)| w)
-            .ok_or_else(|| "Chrome のウィンドウが見つからない".to_string())
+            .ok_or_else(|| "ウィンドウが見つからない（閉じられた？）".to_string())
     }
 
     fn inside(frame: &Rect, rect: &Rect) -> bool {
@@ -336,9 +640,14 @@ mod windows_impl {
 /// Windows のほかでは、ビルドできるようにするだけ（NEMU.の手のパーツは動かない）
 #[cfg(not(windows))]
 mod stub {
-    use super::{Item, Point, Wheel};
+    use super::{Done, Item, Point, Wheel, Window};
+    use crate::cdp::Cdp;
 
     const ONLY_WINDOWS: &str = "画面を読む・操作するのは Windows だけ";
+
+    pub fn fullscreen_app_running() -> bool {
+        false
+    }
 
     pub struct Screen;
 
@@ -346,8 +655,21 @@ mod stub {
         pub fn attach(_pid: u32) -> Result<Self, String> {
             Err(ONLY_WINDOWS.into())
         }
+        pub fn use_cdp(&mut self, _cdp: Cdp) {}
+        pub fn on_nemu_chrome(&self) -> bool {
+            false
+        }
         pub fn title(&self) -> String {
             String::new()
+        }
+        pub fn app_name(&self) -> String {
+            String::new()
+        }
+        pub fn windows(&mut self, _blocked: &[String]) -> Result<Vec<Window>, String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn switch(&mut self, _id: usize, _blocked: &[String]) -> Result<(), String> {
+            Err(ONLY_WINDOWS.into())
         }
         pub fn read(&mut self) -> Result<Vec<Item>, String> {
             Err(ONLY_WINDOWS.into())
@@ -355,16 +677,28 @@ mod stub {
         pub fn locate(&self, _id: usize) -> Result<Item, String> {
             Err(ONLY_WINDOWS.into())
         }
-        pub fn click(&self, _at: Point) -> Result<(), String> {
+        pub fn press(&mut self, _id: usize) -> Result<Done, String> {
             Err(ONLY_WINDOWS.into())
         }
-        pub fn type_into(&self, _id: usize, _text: &str) -> Result<(), String> {
+        pub fn click_with_mouse(&self, _at: Point) -> Result<(), String> {
             Err(ONLY_WINDOWS.into())
         }
-        pub fn press_enter(&self) -> Result<(), String> {
+        pub fn type_into(&mut self, _id: usize, _text: &str) -> Result<Done, String> {
             Err(ONLY_WINDOWS.into())
         }
-        pub fn scroll(&self, _wheel: Wheel) -> Result<(), String> {
+        pub fn type_with_keyboard(&self, _id: usize, _text: &str) -> Result<(), String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn submit(&mut self, _id: usize, _text: &str) -> Result<Done, String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn press_enter_with_keyboard(&self) -> Result<(), String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn scroll(&mut self, _wheel: Wheel) -> Result<Done, String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn scroll_with_mouse(&self, _wheel: Wheel) -> Result<(), String> {
             Err(ONLY_WINDOWS.into())
         }
     }

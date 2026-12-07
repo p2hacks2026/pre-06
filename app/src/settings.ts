@@ -115,6 +115,28 @@ fullAccess.addEventListener("change", async () => {
   }
 });
 
+// ---- 触らせないアプリ（#187）。1行に1つ、実行ファイルの名前。打ち終わって少ししたら残す ----
+const blockedApps = document.querySelector<HTMLTextAreaElement>("#blocked-apps")!;
+blockedApps.disabled = !desktop;
+if (desktop) {
+  void invoke<{ blockedApps: string[] }>("ai_settings")
+    .then((s) => (blockedApps.value = s.blockedApps.join("\n")))
+    .catch(console.error);
+}
+let blockedTimer = 0;
+blockedApps.addEventListener("input", () => {
+  window.clearTimeout(blockedTimer);
+  blockedTimer = window.setTimeout(async () => {
+    const apps = blockedApps.value.split("\n").map((a) => a.trim()).filter(Boolean);
+    try {
+      await invoke("set_blocked_apps", { apps });
+      status.textContent = apps.length ? `触らせないアプリ：${apps.join("、")}` : "どのアプリも触れるようにしました";
+    } catch (error) {
+      status.textContent = String(error);
+    }
+  }, 600);
+});
+
 // ---- アプリのアイコン（#135）。選べるものと絵は app_icon.rs の CHOICES と public/app-icons/ にそろえる ----
 const appIcons = [
   { id: "a", label: "寝顔" },

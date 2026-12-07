@@ -9,7 +9,11 @@
 - NEMU.の手のパーツ（AI の指示を受けて、マウスやキーボードを操作する部分）は、MCP サーバーとして NEMU. のアプリの中に置く（`app/src-tauri/src/hand.rs`）。`127.0.0.1` の HTTP（Streamable HTTP）で待つ。MCP は `rmcp`、HTTP は `axum`。
 - AI は、使う人のサブスクの CLI（`claude -p` か `codex exec`）を NEMU. が起動して使う（`app/src-tauri/src/ai.rs`）。NEMU.の手のパーツの URL を設定で渡し、NEMU.の手のパーツの道具は前もって許可しておく（Claude Code は `--allowedTools`、Codex は `default_tools_approval_mode=approve`）。AI の操作のたびに人に聞かない。
 - NEMU.の手のパーツの道具は「画面を読む（`read_screen`）・押す（`click`）・文字を入れる（`type_text`）・スクロール（`scroll`）」。押す先は座標ではなく、読んだ一覧の番号で指す。押す・入れる・スクロールは、操作のあとの画面の一覧を返し、NEMU. に言わせるセリフ（`say`）も引数で受け取る。AI とのやりとりの回数を減らすため（実機で、遅さの約 8 割が AI 側の往復だった）。
-- NEMU.の手のパーツが読む・押すのは、NEMU. が開いた専用の Chrome のウィンドウの中だけ。画面は UI Automation（`uiautomation`）で読み、マウスとキーボードは `enigo` で動かす（#36 の試作と同じ）。
+- ~~NEMU.の手のパーツが読む・押すのは、NEMU. が開いた専用の Chrome のウィンドウの中だけ。画面は UI Automation（`uiautomation`）で読み、マウスとキーボードは `enigo` で動かす（#36 の試作と同じ）。~~ 変更：2026-12-07、[#187](https://github.com/p2hacks2026/pre-06/issues/187)（こうのすけ「もう全部のアプリ触らせてよくない？」）。任せているあいだも使う人が PC を使えるよう、本物のマウスとキーボードはなるべく使わない。
+  - 専用の Chrome は Chrome DevTools Protocol（`--remote-debugging-port`）で押す・入れる・スクロールする（`app/src-tauri/src/cdp.rs`）。ウィンドウが前に出ていなくても届く。
+  - ほかのアプリ（使う人が「触らせないアプリ」に入れたものと NEMU. 自身を除く全部）は、UI Automation のパターン（Invoke・Toggle・SelectionItem・ExpandCollapse・LegacyIAccessible・Value・Scroll）で操作する。Enter はそのウィンドウに `PostMessage` で送る。
+  - どちらでもできないときだけ、本物のマウスとキーボードを使う。全画面のアプリ（ゲーム・発表）が前にあって NEMU. が見えないときは使わず、AI に「できなかった」と返す。
+  - 任せているあいだ、画面の右下に「作業中の画面」の小さなウィンドウを出す（`preview.rs`）。専用の Chrome は 1 秒ほどごとに撮った画面と最後に押した場所、ほかのアプリは名前とタイトルを出す。「代わりにやる」で AI を止め、その Chrome を前に出す。
 - 押す・入れる・スクロールは、NEMU. が体で演じてから本当に行う（`app/src-tauri/src/perform.rs`。押す場所の真下まで歩く → 手を伸ばす → 手が届いたら押す → 着地）。押す前に使う人の承認は取らない。止めたいときは NEMU. をクリックする。
 
 ## 理由

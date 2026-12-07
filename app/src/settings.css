@@ -522,3 +522,19 @@ h2 { font-size: 17px; font-weight: 650; }
   cursor: pointer;
 }
 .confirm-ok:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+
+/* 触らせないアプリ（#187） */
+.blocked-apps { display: grid; gap: 4px; margin-top: 10px; }
+.blocked-apps small { color: var(--muted, #a9a3b8); font-size: 12px; }
+.blocked-apps textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: #1d1e2b;
+  resize: vertical;
+}
+.blocked-apps textarea:focus { outline: none; border-color: #9674ce; }

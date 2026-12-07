@@ -45,6 +45,8 @@ const READ_VERBS: [&str; 14] = [
 static PENDING: Mutex<Option<(String, Sender<bool>)>> = Mutex::new(None);
 /// フルアクセスモード
 static FULL_ACCESS: AtomicBool = AtomicBool::new(false);
+/// 触らせないアプリ（実行ファイルの名前。#187）
+static BLOCKED_APPS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static LOADED: OnceLock<()> = OnceLock::new();
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -52,6 +54,9 @@ static LOADED: OnceLock<()> = OnceLock::new();
 pub struct AiSettings {
     #[serde(default)]
     full_access: bool,
+    /// AI に読ませない・操作させないアプリ（chrome.exe のような実行ファイルの名前。#187）
+    #[serde(default)]
+    blocked_apps: Vec<String>,
 }
 
 /// 名前から見て、取り消せない操作か
@@ -136,7 +141,33 @@ fn load(app: &AppHandle) {
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
         FULL_ACCESS.store(settings.full_access, Ordering::Relaxed);
+        if let Ok(mut blocked) = BLOCKED_APPS.lock() {
+            *blocked = settings.blocked_apps;
+        }
     });
+}
+
+/// 触らせないアプリ（#187）
+pub fn blocked_apps(app: &AppHandle) -> Vec<String> {
+    load(app);
+    BLOCKED_APPS.lock().map(|b| b.clone()).unwrap_or_default()
+}
+
+/// いまの設定をファイルに残す
+fn save(app: &AppHandle) -> Result<(), String> {
+    let path = file(app).ok_or("設定を残すフォルダが見つからない")?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let text = serde_json::to_string(&current()).map_err(|e| e.to_string())?;
+    std::fs::write(path, text).map_err(|e| e.to_string())
+}
+
+fn current() -> AiSettings {
+    AiSettings {
+        full_access: FULL_ACCESS.load(Ordering::Relaxed),
+        blocked_apps: BLOCKED_APPS.lock().map(|b| b.clone()).unwrap_or_default(),
+    }
 }
 
 // ---- チャットの画面・設定画面から呼ぶコマンド ----
@@ -161,9 +192,7 @@ pub fn ai_confirm(ok: bool) {
 #[tauri::command]
 pub fn ai_settings(app: AppHandle) -> AiSettings {
     load(&app);
-    AiSettings {
-        full_access: FULL_ACCESS.load(Ordering::Relaxed),
-    }
+    current()
 }
 
 /// フルアクセスモードのオンオフ
@@ -171,12 +200,18 @@ pub fn ai_settings(app: AppHandle) -> AiSettings {
 pub fn set_full_access(app: AppHandle, on: bool) -> Result<(), String> {
     load(&app);
     FULL_ACCESS.store(on, Ordering::Relaxed);
-    let path = file(&app).ok_or("設定を残すフォルダが見つからない")?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    save(&app)
+}
+
+/// 触らせないアプリを置きかえる（1つ1つは実行ファイルの名前。空の行は捨てる）
+#[tauri::command]
+pub fn set_blocked_apps(app: AppHandle, apps: Vec<String>) -> Result<(), String> {
+    load(&app);
+    let apps: Vec<String> = apps.into_iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
+    if let Ok(mut blocked) = BLOCKED_APPS.lock() {
+        *blocked = apps;
     }
-    let text = serde_json::to_string(&AiSettings { full_access: on }).map_err(|e| e.to_string())?;
-    std::fs::write(path, text).map_err(|e| e.to_string())
+    save(&app)
 }
 
 #[cfg(test)]

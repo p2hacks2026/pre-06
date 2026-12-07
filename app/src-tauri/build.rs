@@ -22,6 +22,8 @@ fn main() {
             "ai_confirm",
             "ai_settings",
             "set_full_access",
+            "set_blocked_apps",
+            "ai_takeover",
             "ai_delegate",
         ]),
     ))

@@ -39,16 +39,20 @@ const CROUCH_TURN = 0.6;
 const TAP_OUT = 0.14;
 const TAP_HOLD = 0.08;
 const TAP_BACK = 0.22;
-/** スクロール：1回なでる時間（秒）と、長さを指定しなかったときの長さ（秒） */
-const SCROLL_STROKE = 0.36;
+/** スクロール：シャッターを1回動かす時間（秒）と、長さを指定しなかったときの長さ（秒） */
+const SCROLL_STROKE = 0.9;
+/** 後ろを向くのにかかる時間（秒）。このあいだは、シャッターを動かし始めない */
+const SCROLL_TURN_TIME = 0.35;
 const SCROLL_TIME = 1.8;
 /** タイピング：1文字を打つ間隔（秒。少しばらつかせる）と、手を出す・戻す時間（秒） */
 const KEY_INTERVAL = 0.13;
 const TYPE_READY = 0.3;
 /** キーを打った手が、はねて戻るまでの時間（秒） */
 const KEY_BOUNCE = 0.1;
-/** 体の前で手を動かすとき（場所のないポチ、スクロール）、手が見えるよう横を向く角度（ラジアン） */
+/** 体の前で手を動かすとき（場所のないポチ、タイピング）、手が見えるよう横を向く角度（ラジアン） */
 const HANDS_TURN = 0.55;
+/** スクロールのとき、画面を見るために後ろを向く角度（ラジアン。π で真後ろ）。両手を左右そろえて見せるため、真後ろ */
+const SCROLL_TURN = Math.PI;
 /** マウスを追いかける：カーソルとの横の距離がこれより離れたら歩き出す。カーソルのこれだけ手前で止まる（CSS ピクセル） */
 const CHASE_START = 110;
 const CHASE_STOP = 70;
@@ -167,6 +171,8 @@ export class Nemu {
   private floatLift = 0;
   /** 体の前で手を動かしている度合い（0〜1）。横を向く角度に使う */
   private handsFront = 0;
+  /** スクロールで後ろを向いている度合い（0〜1） */
+  private facingScreen = 0;
   /** ひざを曲げている度合い（0〜1）。しゃがむときにだんだん変わる */
   private crouchAmount = 0;
   /** 腰が下がっている量（メートル） */
@@ -335,7 +341,7 @@ export class Nemu {
   }
 
   /**
-   * seconds 秒（省くと 1.8 秒）、体の前で手をなでるように動かして、スクロールしているように見せる。
+   * seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身を使って、スクロールしているように見せる。
    * down が true なら下へ、false なら上へ。終わったら onDone(false)。終わる前に次の scroll が来たら、前は onDone(true)
    */
   scroll(down: boolean, seconds = SCROLL_TIME, onDone?: (interrupted: boolean) => void) {
@@ -500,9 +506,11 @@ export class Nemu {
     this.updateCrouch(dt);
     this.updateJump(dt);
     this.pointArm(this.updatePress(dt), this.reach, "left", this.pressReach);
-    let front = this.updateScroll(dt);
-    front = Math.max(front, this.updateTap(dt), this.updateTyping(dt));
+    const screen = this.updateScroll(dt);
+    const front = Math.max(this.updateTap(dt), this.updateTyping(dt));
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
+    // 後ろを向くのは、くるりと回るので、手を出すより少しゆっくり
+    this.facingScreen += (screen - this.facingScreen) * Math.min(1, dt * 6);
     if (this.hopT >= 0) {
       this.hopT += dt;
       this.lift += Math.max(0, Math.sin((this.hopT / HOP_TIME) * Math.PI)) * HOP_HEIGHT;
@@ -510,17 +518,24 @@ export class Nemu {
     }
 
     // 体の向き：歩くときは進む向きへ、押すときは正面へ。
-    // しゃがむときは曲げたひざが、体の前で手を動かすときは手が見えるよう、少し横を向く
+    // しゃがむときは曲げたひざが、体の前で手を動かすときは手が見えるよう、少し横を向く。
+    // スクロールのときは、画面を見るために後ろを向く（使う人に背中を見せる）
     const still = 1 - this.walkWeight;
     const turn =
       this.reach > 0
         ? 0
         : this.walkDir * WALK_TURN * this.walkWeight +
-          (CROUCH_TURN * this.crouchAmount + HANDS_TURN * this.handsFront) * still;
+          (CROUCH_TURN * this.crouchAmount +
+            HANDS_TURN * this.handsFront +
+            SCROLL_TURN * this.facingScreen) *
+            still;
     this.yaw += (turn - this.yaw) * Math.min(1, dt * 10);
     this.lookAtCursor();
     this.root.rotation.y = this.yaw;
-    if (!this.vrm) this.root.rotation.y += Math.sin(this.time * 0.7) * 0.15 * (1 - this.walkWeight) * (1 - this.reach);
+    if (!this.vrm) {
+      this.root.rotation.y +=
+        Math.sin(this.time * 0.7) * 0.15 * (1 - this.walkWeight) * (1 - this.reach) * (1 - this.facingScreen);
+    }
 
     applyPose(this.rig, pose);
     const feet = this.stage.toWorld(this.x, this.groundY);
@@ -931,7 +946,11 @@ export class Nemu {
     return k;
   }
 
-  /** スクロールの動き。体の前で手を動かしている度合い（0〜1）を返す */
+  /**
+   * スクロールの動き。後ろを向いて、シャッターを開け閉めするように全身を使う。
+   * 下へ（down）は、両手を頭の上でつかんで、しゃがみながら引き下ろす。上へ（up）は、しゃがんでつかんで、立ち上がりながら押し上げる。
+   * 1回動かしたら、手をもとの高さに戻してつかみ直し、くり返す。後ろを向いている度合い（0〜1）を返す（向きを変えるのは update）
+   */
   private updateScroll(dt: number): number {
     const s = this.scrolling;
     if (!s) return 0;
@@ -941,17 +960,30 @@ export class Nemu {
       s.onDone?.(false);
       return 0;
     }
-    // 始めと終わりは、手を出す・戻す
-    const k = Math.min(1, s.t / 0.2, (s.time - s.t) / 0.25);
-    // 1回なでるあいだ：はじめの 4 割ですばやくなで、残りでゆっくり戻す
-    const u = (s.t % SCROLL_STROKE) / SCROLL_STROKE;
-    const stroke = u < 0.4 ? u / 0.4 : 1 - (u - 0.4) / 0.6; // 0（なで始め）〜1（なで終わり）
-    const sweep = (s.down ? stroke : 1 - stroke) - 0.5; // マイナスで手が上、プラスで下
-    // 右手を体の前に出し、ひじを曲げて、手首から先を上下に動かす
-    addRotation(this.pose, "rightUpperArm", (-0.75 + 0.35 * sweep) * k, 0, -0.45 * k);
-    addRotation(this.pose, "rightLowerArm", 0, 1.1 * k, 0);
-    // 手もとを見る
-    addRotation(this.pose, "head", 0.25 * k, 0, 0);
+    // 始めと終わりは、構える・戻る
+    const k = Math.min(1, s.t / 0.25, (s.time - s.t) / 0.3);
+    // 1回のあいだ：はじめの 6 割で力をこめて動かし（だんだん速く、最後はゆっくり）、残りでつかみ直しに戻る
+    // 後ろを向くあいだ（SCROLL_TURN_TIME）は、つかむ前の構えのまま
+    const u = (Math.max(0, s.t - SCROLL_TURN_TIME) % SCROLL_STROKE) / SCROLL_STROKE;
+    const move = u < 0.6 ? smooth(u / 0.6) : 1 - smooth((u - 0.6) / 0.4);
+    // 手の高さ（0 = ひざの前、1 = 頭の上）。下へは高いところから、上へは低いところから動かす
+    const high = s.down ? 1 - move : move;
+    const h = high * k + (1 - k) * 0.5;
+    // 腕は、体が後ろを向ききってから上げる（回っているあいだに腕を前に出さない）。
+    // 体の向き（yaw）は facingScreen を追いかけて遅れて回るので、実際の向きで見る
+    const arms = k * clamp((this.yaw / SCROLL_TURN - 0.8) / 0.15, 0, 1);
+    // 両腕：手の間を肩幅のまま、体の前（画面のほう）をまっすぐ上下に動かす。
+    // 腕を真下に下ろしてから、x で前へ振り上げる（低いときは腰の前、高いときは頭の上）
+    const swing = -(0.75 + 2.35 * h);
+    const down = Math.PI / 2 - ARM_DOWN;
+    addRotation(this.pose, "rightUpperArm", swing * arms, 0, down * arms);
+    addRotation(this.pose, "leftUpperArm", swing * arms, 0, -down * arms);
+    // 手の高さに合わせて、ひざを曲げてしゃがむ（毎回同じ深さ）。高いときは背伸びして、少しそる
+    this.drop += bendLegs(this.pose, this.rig, 0.85 * (1 - h) * arms);
+    this.lift += 0.03 * Math.max(0, h - 0.85) * arms;
+    addRotation(this.pose, "spine", -0.12 * h * arms, 0, 0);
+    // 手もと（シャッター）を見る：高いときは見上げる
+    addRotation(this.pose, "head", (0.15 - 0.45 * h) * arms, 0, 0);
     return k;
   }
 
@@ -1028,4 +1060,10 @@ export class Nemu {
     this.vrm = loaded;
     this.root.add(loaded.scene);
   }
+}
+
+/** 0〜1 を、動き始めと止まる前がゆっくりになるように曲げる */
+function smooth(t: number): number {
+  const u = clamp(t, 0, 1);
+  return u * u * (3 - 2 * u);
 }

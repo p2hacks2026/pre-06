@@ -74,7 +74,7 @@ pub enum BodyCommand {
     },
     /// マウスカーソルとのかかわり方を変える（追いかける・カーソルになる・やめる）
     FollowCursor { mode: FollowMode },
-    /// `seconds` 秒（省くと 1.8 秒）、スクロールしているように手を動かす
+    /// `seconds` 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする
     Scroll {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u32>,

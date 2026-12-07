@@ -24,11 +24,12 @@ body:
     id: rank
     attributes:
       label: 要件のランク
-      description: 02_要件 に書いてあるランク。新しく作る機能は S にする
+      description: 02_要件 に書いてあるランク
       options:
         - S（MVP）
-        - S 以外（02_要件のランクを参考に書く）
-      default: 0
+        - A
+        - B
+        - まだ決まっていない
     validations:
       required: true
   - type: checkboxes

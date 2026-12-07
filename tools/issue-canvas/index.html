@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Issue キャンバス</title>
 <meta name="robots" content="noindex">
-<!-- チームの Issue を体験ごとに並べて、依存を矢印でつなぐページ。開くたびに GitHub の Issue を読む。設定はページ下の CONFIG。 -->
+<!-- チームの Issue を領域ごとに並べて、依存を矢印でつなぐページ。開くたびに GitHub の Issue を読む。設定はページ下の CONFIG。 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&family=JetBrains+Mono:wght@600;700&display=swap">
@@ -35,6 +35,7 @@
   --lane-return: #efe9f7;
   --lane-new: #f6f1dc;
   --lane-decide: #faf0dc;
+  --lane-voice: #fbe9ea; --lane-motion: #fdf0e8; --lane-model: #e9f5ec; --lane-ui: #e8f0fb; --lane-backend: #f0ebfa; --lane-other: #efefed;
   --focus: #2f63c7;
   --font-body: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
@@ -44,7 +45,7 @@
     --paper: #17181b; --dot: #2c2e33; --surface: #202227; --ink: #e9eaee; --muted: #9a9ea8; --line: #34373e; --edge: #6d727d;
     --ready: #43c79b; --ready-soft: #173a2f; --wip: #7ea4ff; --wip-soft: #1d2a47; --wait: #6b707a;
     --done-bg: #26282d; --done-ink: #868a94; --decide: #f0a940; --decide-soft: #3a2c14;
-    --lane-base: #1d1f23; --lane-make: #18251f; --lane-share: #18202c; --lane-react: #2a1f1a; --lane-return: #221d2b; --lane-new: #29261a; --lane-decide: #2b2416;
+    --lane-base: #1d1f23; --lane-make: #18251f; --lane-share: #18202c; --lane-react: #2a1f1a; --lane-return: #221d2b; --lane-new: #29261a; --lane-decide: #2b2416; --lane-voice: #2c1d20; --lane-motion: #2c221a; --lane-model: #18251c; --lane-ui: #18202c; --lane-backend: #221d2c; --lane-other: #222325;
     --focus: #7ea4ff; color-scheme: dark;
   }
 }
@@ -52,7 +53,7 @@
   --paper: #17181b; --dot: #2c2e33; --surface: #202227; --ink: #e9eaee; --muted: #9a9ea8; --line: #34373e; --edge: #6d727d;
   --ready: #43c79b; --ready-soft: #173a2f; --wip: #7ea4ff; --wip-soft: #1d2a47; --wait: #6b707a;
   --done-bg: #26282d; --done-ink: #868a94; --decide: #f0a940; --decide-soft: #3a2c14;
-  --lane-base: #1d1f23; --lane-make: #18251f; --lane-share: #18202c; --lane-react: #2a1f1a; --lane-return: #221d2b; --lane-new: #29261a; --lane-decide: #2b2416;
+  --lane-base: #1d1f23; --lane-make: #18251f; --lane-share: #18202c; --lane-react: #2a1f1a; --lane-return: #221d2b; --lane-new: #29261a; --lane-decide: #2b2416; --lane-voice: #2c1d20; --lane-motion: #2c221a; --lane-model: #18251c; --lane-ui: #18202c; --lane-backend: #221d2c; --lane-other: #222325;
   --focus: #7ea4ff; color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -88,6 +89,12 @@ button { font: inherit; color: inherit; }
 .lane-return { background: var(--lane-return); }
 .lane-new { background: var(--lane-new); border: 2px dashed var(--line); }
 .lane-decide { background: var(--lane-decide); }
+.lane-voice { background: var(--lane-voice); }
+.lane-motion { background: var(--lane-motion); }
+.lane-model { background: var(--lane-model); }
+.lane-ui { background: var(--lane-ui); }
+.lane-backend { background: var(--lane-backend); }
+.lane-other { background: var(--lane-other); }
 
 .card {
   position: absolute; width: 236px; height: 96px; padding: 10px 12px; border-radius: 12px;
@@ -193,23 +200,29 @@ button { font: inherit; color: inherit; }
 
 <script>
 /* ===== 設定：プロジェクトが変わったらここだけ直す =====
-   Issue の列は「体験:◯◯」ラベルで決まる。ラベルがない Issue は「まだ分けていない」列に出る。
+   Issue の列は「領域:◯◯」ラベルで決まる。ラベルがない Issue は「まだ分けていない」列に出る。
    「要相談」ラベルの Issue は上の「決めること」に出て、本文の「この決定を待っている作業」にある番号へ点線を引く。 */
 const CONFIG = {
   title: "Issue キャンバス",
   repo: "p2hacks2026/pre-06",
   issueUrl: "https://github.com/p2hacks2026/pre-06/issues/",
   fromIssue: 1,                       // これより小さい番号の Issue は出さない
-  featureLabels: ["機能", "不具合"],  // 体験ラベルがなくても出す Issue のラベル
+  featureLabels: ["機能", "不具合"],  // 領域ラベルがなくても出す Issue のラベル
   decisionLabel: "要相談",
   baseLane: "base",                   // この列から出る矢印は省略する（ほぼ全部の前提なので）
-  // 体験ラベルを決めたら、ここに列を足す。例：
-  // { key: "base", label: "体験:土台", step: "0", name: "土台", desc: "ほぼすべての Issue の前提。ここからの矢印は省略している。" },
-  // 列の色は CSS の --lane-<key>（base・make・share・react・return は用意してある）
-  lanes: [],
+  // 列を足すときは、ラベルを作ってからここに足す。tag は列の左上に出る短い英字。
+  // 列の色は CSS の --lane-<key>
+  lanes: [
+    { key: "voice", label: "領域:声", tag: "VOICE", name: "声", desc: "NEMU. の声・セリフ・TTS。" },
+    { key: "motion", label: "領域:キャラモーション", tag: "MOTION", name: "キャラモーション", desc: "NEMU. の体の動き・演出。" },
+    { key: "model", label: "領域:3Dモデル・CG", tag: "MODEL", name: "3Dモデル・CG", desc: "NEMU. の3Dモデル・リグ・見た目。" },
+    { key: "ui", label: "領域:UI", tag: "UI", name: "UI", desc: "ウィンドウ・メニュー・タスクトレイなど画面の部品。" },
+    { key: "backend", label: "領域:バックエンド", tag: "BACKEND", name: "バックエンド", desc: "Rust・AI の PC 操作・MCP など裏側の処理。" },
+    { key: "other", label: "領域:その他", tag: "OTHER", name: "その他", desc: "配布・ドキュメント・まとめ役・開発の道具など。" },
+  ],
 };
 /* ===== 設定ここまで ===== */
-const LANES = [...CONFIG.lanes, { key: "new", step: "?", name: "まだ分けていない Issue", desc: "体験ラベルのない Issue。GitHub で「体験:◯◯」ラベルを付けると、その列に移る。" }];
+const LANES = [...CONFIG.lanes, { key: "new", step: "?", name: "まだ分けていない Issue", desc: "領域ラベルのない Issue。GitHub で「領域:◯◯」ラベルを付けると、その列に移る。" }];
 const LABEL_TO_LANE = Object.fromEntries(CONFIG.lanes.map(l => [l.label, l.key]));
 const STATUS = { ready: "着手できる", wip: "進行中", wait: "待ち", done: "完了", decision: "要相談" };
 
@@ -327,7 +340,7 @@ function render() {
     const d = document.createElement("section");
     d.className = `lane lane-${L.key}`;
     Object.assign(d.style, { left: L.x + "px", top: L.y + "px", width: L.w + "px", height: L.h + "px" });
-    d.innerHTML = `<span class="step">${L.key === "decide" ? "DECIDE" : L.key === "new" ? "INBOX" : "STEP " + L.step}</span><h2>${esc(L.name)}</h2><p>${esc(L.desc)}</p>`;
+    d.innerHTML = `<span class="step">${L.key === "decide" ? "DECIDE" : L.key === "new" ? "INBOX" : L.tag || "STEP " + L.step}</span><h2>${esc(L.name)}</h2><p>${esc(L.desc)}</p>`;
     world.insertBefore(d, svg);
   }
   // 矢印
@@ -518,7 +531,7 @@ function setData(raw, when) {
   src.className = "src live";
   src.querySelector("span").textContent = items.length
     ? `GitHub から ${when} に読んだ最新の状態`
-    : `GitHub から ${when} に読んだ。まだ出せる Issue がない（「機能」「不具合」「要相談」か体験ラベルの付いた Issue が出る）`;
+    : `GitHub から ${when} に読んだ。まだ出せる Issue がない（「機能」「不具合」「要相談」か領域ラベルの付いた Issue が出る）`;
   render();
 }
 async function loadLive() {

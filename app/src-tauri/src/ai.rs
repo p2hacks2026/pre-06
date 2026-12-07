@@ -243,7 +243,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 if confirm::needed(performer.app(), "", irreversible)
                     && !ask_user(performer, "ここを押していい？")
                 {
-                    return Ok(format!("使う人が「やめて」と言ったので、({x}, {y}) は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}", look(screen)?));
+                    return Ok(format!("使う人の OK が出なかったので、({x}, {y}) は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}", look(screen)?));
                 }
                 speak(performer, say);
                 let before = screen.title();
@@ -282,7 +282,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                     settle(300);
                     let after = look_settled(screen, &before)?;
                     Ok(if declined {
-                        format!("「{text}」を入れたが、使う人が「やめて」と言ったので Enter は押さなかった。ここでやめて、そう答える。\n{after}")
+                        format!("「{text}」を入れたが、使う人の OK が出なかったので Enter は押さなかった。ここでやめて、そう答える。\n{after}")
                     } else {
                         format!("「{text}」を入れた{}。入ったかは see で確かめる。\n{after}", if submit { "（Enter も押した）" } else { "" })
                     })
@@ -297,7 +297,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                     && !ask_user(performer, &format!("「{}」を押していい？", clip(&item.name, 20)))
                 {
                     return Ok(format!(
-                        "使う人が「やめて」と言ったので、{} 「{}」は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}",
+                        "使う人の OK が出なかったので、{} 「{}」は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}",
                         item.kind,
                         item.name,
                         look(screen)?
@@ -363,7 +363,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                     && !ask_user(performer, &format!("「{}」を送っていい？", clip(&text, 20)));
                 if declined {
                     return Ok(format!(
-                        "「{text}」を入れたが、使う人が「やめて」と言ったので Enter は押さなかった。ここでやめて、そう答える。\n{}",
+                        "「{text}」を入れたが、使う人の OK が出なかったので Enter は押さなかった。ここでやめて、そう答える。\n{}",
                         look(screen)?
                     ));
                 }
@@ -444,9 +444,10 @@ mod confirm {
         Vec::new()
     }
 
-    /// 取り消せない操作の前に使う人に聞くか。確認のカードができるまでは聞かない（いまの main と同じ。決定 011）
-    pub fn needed(_app: &AppHandle, _name: &str, _declared: bool) -> bool {
-        false
+    /// 取り消せない操作の前に使う人に聞くか。AI が取り消せないと言った（`irreversible`）操作だけ。
+    /// 押す先の名前で見分けるのは、確認のカードといっしょに入れる
+    pub fn needed(_app: &AppHandle, _name: &str, declared: bool) -> bool {
+        declared
     }
 
     /// 裏操作モードか。切りかえができるまでは、いつも裏で操作する（使う人のマウス・キーボードを取らない）
@@ -496,8 +497,9 @@ fn list_windows(performer: &Performer, screen: &mut Screen) -> Result<String, St
 
 /// 使う人に確認する。OK なら true。待っているあいだに止められたら false
 fn ask_user(_performer: &Performer, _question: &str) -> bool {
-    // 確認のカード（#164）ができるまでは聞かずに進む（`confirm::needed` が false なので、ここには来ない）
-    true
+    // 確認のカード（#164）ができるまでは、使う人に聞けないので、取り消せない操作（送信・購入・削除など）はしない。
+    // AI に任せられるアプリが専用の Chrome から全部のアプリに広がったので、聞かずに進めはしない
+    false
 }
 
 /// 画面を読んで、AI に返す一覧にする
@@ -636,7 +638,7 @@ fn prompt(task: &str) -> String {
          - Chrome で検索するときや URL を開くときは、アドレスバー（textbox）に type_text で言葉か URL を入れて submit を true にする。\n\
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
          - ログインする・設定を変える操作はしない。\n\
-         - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・type_text の irreversible を true にする。NEMU. が使う人に確認してから行う。「やめて」と言われたら、その操作はせずに終わる。\n\
+         - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・type_text の irreversible を true にする。NEMU. が使う人の OK をもらってから行う。OK が出なければ、その操作はせずに終わる。\n\
          - 終わったら、結果をひとことで答える（40 文字以内、やわらかい話し言葉で）。"
     )
 }

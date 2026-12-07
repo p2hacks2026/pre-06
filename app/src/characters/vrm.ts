@@ -39,6 +39,35 @@ export async function loadVrmBody(source: string | File): Promise<HumanoidBody> 
   return new HumanoidBody(vrmModel(vrm));
 }
 
+/**
+ * 靴の形を測る（T ポーズ）。右の足・つま先の骨についている頂点の、前の端・後ろの端・下の端を、足首（ankle）から測る。
+ * モデルごとに靴の大きさが違うので、足を床に置く計算（motion.ts の liftToe・tiptoe など）は、これを使う
+ */
+function measureSole(loaded: VRM, ankle: THREE.Vector3): Rig["sole"] {
+  const foot = loaded.humanoid.getRawBoneNode("rightFoot");
+  const toes = loaded.humanoid.getRawBoneNode("rightToes");
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  loaded.scene.traverse((node) => {
+    const mesh = node as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh) return;
+    const mine = mesh.skeleton.bones.map((bone) => bone === foot || bone === toes);
+    if (!mine.includes(true)) return;
+    mesh.skeleton.update();
+    const index = mesh.geometry.getAttribute("skinIndex");
+    const weight = mesh.geometry.getAttribute("skinWeight");
+    for (let i = 0; i < index.count; i++) {
+      // いちばん強くついている骨が、足かつま先の頂点だけを見る
+      let best = 0;
+      for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
+      if (!mine[index.getComponent(i, best)]) continue;
+      box.expandByPoint(mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld));
+    }
+  });
+  if (box.isEmpty()) return undefined;
+  return { toe: box.max.z - ankle.z, heel: ankle.z - box.min.z, ankle: ankle.y - box.min.y };
+}
+
 function vrmModel(loaded: VRM): HumanoidModel {
   VRMUtils.removeUnnecessaryVertices(loaded.scene);
   VRMUtils.combineSkeletons(loaded.scene);
@@ -71,7 +100,9 @@ function vrmModel(loaded: VRM): HumanoidModel {
     bones,
     thigh: legs ? hip.distanceTo(knee) : height * 0.25,
     shin: legs ? knee.distanceTo(ankle) : height * 0.25,
+    thighFront: legs ? Math.atan2(knee.z - hip.z, hip.y - knee.y) : 0,
     shinBack: legs ? Math.atan2(knee.z - ankle.z, knee.y - ankle.y) : 0,
+    sole: ankle ? measureSole(loaded, ankle) : undefined,
   };
 
   /** コートの形を腕に合わせる。コートの形が入っていない VRM なら null */

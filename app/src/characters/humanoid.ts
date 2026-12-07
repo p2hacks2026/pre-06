@@ -68,10 +68,16 @@ const KEY_BOUNCE = 0.1;
 const POINT_ANGLE = (Math.PI * 3) / 4;
 /** 腕を下ろした形（z の角度。右腕はプラス、左腕はマイナス） */
 const ARM_DOWN = 1.2;
-/** スマホ：出し始める度合い（0〜1。両手が体の前でそろうころ）、傾ける角度（ラジアン）、指先より上にずらす長さ（メートル） */
+/**
+ * スマホ：出し始める度合い（0〜1。両手が体の前でそろうころ）、傾ける角度（ラジアン）、
+ * 両方の手首の真ん中から上・前へずらす長さ（メートル。idle-pose.ts の PHONE_ARM の持ち方で、指のすぐ後ろにスマホが来る長さ）。
+ * 手首の骨がない体は、指先の真ん中から PHONE_UP_TIP だけ上に置く
+ */
 const PHONE_SHOW = 0.75;
 const PHONE_TILT = 0.7;
-const PHONE_UP = 0.045;
+const PHONE_UP = 0.072;
+const PHONE_FRONT = 0.045;
+const PHONE_UP_TIP = 0.05;
 
 /** 人型のモデル。VRM（vrm.ts）か仮の体（placeholder.ts）から作る */
 export interface HumanoidModel {
@@ -188,22 +194,20 @@ export class HumanoidBody implements CharacterBody {
   }
 
   /**
-   * スマホを両手の指先のあいだに置き、画面を顔のほうへ傾ける。両手がスマホの下半分を持つように、指先より少し上に置く。
+   * スマホを両手のあいだに置き、画面を上へ傾ける。両手がスマホの下半分を持つように、手首より少し上に置く。
    * 両手が体の前でそろってから、手の中に出す
    */
   private placePhone() {
-    const right = this.handTip("right");
-    const left = this.handTip("left");
     const size = THREE.MathUtils.smoothstep(this.phoneShow, PHONE_SHOW, 1);
+    const { rightHand, leftHand } = this.rig.bones;
+    const wrists = rightHand && leftHand;
+    const right = wrists ? rightHand.getWorldPosition(new THREE.Vector3()) : this.handTip("right");
+    const left = wrists ? leftHand.getWorldPosition(new THREE.Vector3()) : this.handTip("left");
     this.phone.visible = size > 0 && !!right && !!left;
     if (!this.phone.visible || !right || !left) return;
     this.object.updateWorldMatrix(true, false);
     const at = this.object.worldToLocal(right.add(left).multiplyScalar(0.5));
-    this.phone.position.set(
-      at.x,
-      at.y + 0.02 + PHONE_UP * Math.cos(PHONE_TILT),
-      at.z + 0.02 - PHONE_UP * Math.sin(PHONE_TILT),
-    );
+    this.phone.position.set(at.x, at.y + (wrists ? PHONE_UP : PHONE_UP_TIP), at.z + (wrists ? PHONE_FRONT : 0));
     this.phone.rotation.set(-PHONE_TILT, 0, 0);
     this.phone.scale.setScalar(size);
   }

@@ -75,6 +75,41 @@ body.in-browser {
   transform: translateX(-50%) rotate(225deg);
 }
 
+/* 頭の上の「！」（ルーティン #162）。クリックされるまで、ぴょこぴょこ動いて出ている。位置は bubble.ts の Notice が動かす */
+#notice {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 2px solid #fffafc;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffd36b, #ff9f2e);
+  color: #3a2410;
+  font: 800 30px/1 "Yu Gothic UI", Meiryo, sans-serif;
+  box-shadow: 0 3px 10px rgb(45 25 62 / 30%);
+  pointer-events: none;
+}
+
+#notice:not([hidden]) {
+  animation: notice-bob 1.1s ease-in-out infinite;
+}
+
+#notice[hidden] {
+  display: none;
+}
+
+@keyframes notice-bob {
+  0%, 100% { translate: 0 0; scale: 1; }
+  40% { translate: 0 -7px; scale: 1.06; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #notice:not([hidden]) { animation: none; }
+}
+
 /* 確かめるときの表示（npm run app・npm run dev のときだけ出る） */
 #status {
   position: absolute;

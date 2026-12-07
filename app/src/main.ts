@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
 import { connectBackend } from "./backend";
-import { Bubble, Typed } from "./bubble";
+import { Bubble, Notice, Typed } from "./bubble";
 import type { CharacterBody, CharacterDef } from "./character";
 import { CHARACTERS, DEFAULT_CHARACTER, findCharacter, GENERIC_FAREWELL_LINES, GENERIC_SAMPLE_LINES } from "./characters";
 import { createPlaceholderBody } from "./characters/placeholder";
@@ -31,6 +31,7 @@ const stage = new Stage(canvas);
 const nemu = new Actor(stage, createPlaceholderBody());
 const shadow = new Shadow(stage);
 const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
+const notice = new Notice(document.querySelector<HTMLDivElement>("#notice")!);
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -179,6 +180,11 @@ function handle(command: BodyCommand) {
       });
       nemu.setEmotion(command.emotion ?? "neutral");
       break;
+    case "notice":
+      // 気づいてほしいので、出すときに小さく跳ねる
+      if (command.on && !notice.shown) nemu.hop();
+      notice.toggle(command.on);
+      break;
     case "saySample": {
       lastSample = chooseLine(activeCharacter?.sampleLines ?? GENERIC_SAMPLE_LINES, lastSample);
       handle({ type: "say", text: lastSample });
@@ -197,6 +203,7 @@ function handle(command: BodyCommand) {
       opening.finish();
       if (nemu.holding) nemu.letGo();
       nemu.setFollow(null);
+      notice.toggle(false);
       const line = chooseLine(activeCharacter?.farewellLines ?? GENERIC_FAREWELL_LINES, localStorage.getItem(FAREWELL_KEY));
       localStorage.setItem(FAREWELL_KEY, line);
       nemu.setEmotion("relaxed");
@@ -313,6 +320,7 @@ function frame(now: number) {
   stage.follow(nemu.x, nemu.topY);
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight);
   bubble.place(nemu.x, nemu.headY - 12);
+  notice.place(nemu.x, nemu.headY - 12, bubble.shown);
   keyboard.place(nemu.x, nemu.handY);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。

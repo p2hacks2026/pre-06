@@ -9,6 +9,7 @@ mod hand;
 mod memory;
 mod messages;
 mod perform;
+mod routine;
 mod screen;
 mod settings;
 mod stage;
@@ -32,7 +33,10 @@ pub fn run() {
             chat::chat_send,
             chat::chat_status,
             chat::chat_stop,
-            chat::chat_forget
+            chat::chat_forget,
+            routine::routine_list,
+            routine::routine_save,
+            routine::routine_try
         ])
         .setup(|app| {
             let window = app
@@ -45,6 +49,7 @@ pub fn run() {
             window.show()?;
             cursor::watch(window);
             tray::setup(app)?;
+            routine::start(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

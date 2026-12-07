@@ -95,6 +95,11 @@ function chosenBrain(): BrainInfo | undefined {
   return brains.find((b) => b.id === saved && b.installed) ?? brains.find((b) => b.installed);
 }
 
+/** 選ばれている頭脳の id（ルーティンを試すときにも使う） */
+export function chosenBrainId(): string | null {
+  return chosenBrain()?.id ?? null;
+}
+
 function showBrains() {
   const chosen = chosenBrain();
   brainLabel.textContent = chosen ? `頭脳：${chosen.label}` : "頭脳の AI の CLI が見つかりません";

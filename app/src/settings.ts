@@ -1,6 +1,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-import { clearChat, setupChat } from "./chat";
+import { chosenBrainId, clearChat, setupChat } from "./chat";
+import { setupRoutines } from "./routine";
 
 // ---- チャットの画面と設定の画面の切り替え。右上の設定マークで設定へ、左上の「‹」でチャットに戻る ----
 const chatView = document.querySelector<HTMLElement>("#chat")!;
@@ -135,6 +136,7 @@ async function showAppIcons() {
 
 void showAppIcons();
 void setupChat();
+void setupRoutines(status, chosenBrainId);
 showActions(document.querySelector<HTMLElement>("#motions")!, motions);
 showActions(document.querySelector<HTMLElement>("#pointer-actions")!, pointerActions);
 if (desktop) {

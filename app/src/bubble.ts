@@ -36,12 +36,44 @@ export class Bubble {
     this.el.style.transform = `translate(${left}px, ${top}px)`;
   }
 
+  /** いま出ているか */
+  get shown() {
+    return !this.el.hidden;
+  }
+
   private finish(interrupted: boolean) {
     window.clearTimeout(this.timer);
     this.el.hidden = true;
     const done = this.onHide;
     this.onHide = undefined;
     done?.(interrupted);
+  }
+}
+
+/**
+ * 頭の上の「！」（ルーティン #162）。NEMU. が話したいことがあるとき、クリックされるまで出しておく。
+ * 吹き出しが出ているあいだは、重ならないように隠しておく（吹き出しが消えたら、また出る）
+ */
+export class Notice {
+  constructor(private readonly el: HTMLElement) {}
+
+  get shown() {
+    return !this.el.hidden;
+  }
+
+  toggle(on: boolean) {
+    this.el.hidden = !on;
+  }
+
+  /** (x, y) は頭の上 */
+  place(x: number, y: number, bubbleShown: boolean) {
+    if (this.el.hidden) return;
+    this.el.style.visibility = bubbleShown ? "hidden" : "";
+    const width = this.el.offsetWidth;
+    const height = this.el.offsetHeight;
+    const left = Math.max(4, Math.min(x - width / 2, window.innerWidth - width - 4));
+    const top = Math.max(4, y - height);
+    this.el.style.transform = `translate(${left}px, ${top}px)`;
   }
 }
 

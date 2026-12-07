@@ -103,3 +103,35 @@ h2 { font-size: 17px; font-weight: 650; }
   min-height: 21px;
   font-size: 13px;
 }
+
+.resize-grip {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px 0 0;
+  background: #242332;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.resize-grip::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 11px;
+  height: 11px;
+  background: repeating-linear-gradient(135deg, transparent 0 2px, var(--violet) 2px 3px, transparent 3px 4px);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+@media (max-width: 660px) {
+  .settings { padding-inline: 20px; }
+  .actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 420px) {
+  .actions { grid-template-columns: minmax(0, 1fr); }
+}

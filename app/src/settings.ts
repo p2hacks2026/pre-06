@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 type Motion = { id: string; label: string; symbol: string };
 
@@ -49,4 +50,14 @@ function showActions(container: HTMLElement, actions: Motion[]) {
 
 showActions(document.querySelector<HTMLElement>("#motions")!, motions);
 showActions(document.querySelector<HTMLElement>("#pointer-actions")!, pointerActions);
-if (!desktop) status.textContent = "動きを試すには NEMU. のデスクトップ版を開いてください。";
+if (desktop) {
+  const grip = document.querySelector<HTMLElement>("#resize-grip")!;
+  grip.hidden = false;
+  grip.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    void getCurrentWindow().startResizeDragging("SouthEast").catch(console.error);
+  });
+} else {
+  status.textContent = "動きを試すには NEMU. のデスクトップ版を開いてください。";
+}

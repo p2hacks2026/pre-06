@@ -1,12 +1,12 @@
 //! 頭：体で起きたことを受け取り、NEMU. が次に何をするかを決める。
-//! いまは、クリックされたら「！」と言うだけ。操作のデモ（`demo.rs`）が動いているあいだは、体で起きたことをデモに渡す。
-//! AI とつなぐのは #14。
+//! いまは、クリックされたら「！」と言うだけ。操作を演じているあいだ（`perform.rs`）は、体で起きたことをそちらに渡す。
+//! AI に操作を任せているあいだ（`ai.rs`）にクリックされたら、任せるのをやめる。
 //! 返事のしかたを変えるときは、ブラウザ用のダミー `app/src/backend-mock.ts` も合わせる。
 
 use tauri::AppHandle;
 
 use crate::messages::{send_to_body, BodyCommand, BodyEvent, Emotion};
-use crate::{demo, tray};
+use crate::{ai, perform, tray};
 
 /// 体で起きたことを受け取る（フロントエンドから呼ぶコマンド）
 #[tauri::command]
@@ -25,8 +25,12 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         tray::show_shadow(&app, on);
         return;
     }
-    // デモが動いているときのクリックは「承認」なので、「！」とは言わない
-    if demo::deliver(&event) {
+    // AI に任せているときのクリックは「止めて」
+    if matches!(event, BodyEvent::Clicked) && ai::is_running() {
+        ai::stop();
+        return;
+    }
+    if perform::deliver(&event) {
         return;
     }
     match event {

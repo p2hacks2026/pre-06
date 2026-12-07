@@ -78,7 +78,7 @@ nemu.send({ type: "walkTo", x: 300, y: 200 });
 nemu.send({ type: "moveTo", x: 500, y: 400 }); // 足もとが (500, 400) になる場所へ跳び移る
 nemu.send({ type: "jump" });
 nemu.send({ type: "crouch", seconds: 3 });
-nemu.send({ type: "tap", x: 300, y: 200 }); // (300, 200) へすばやく手を出す（場所を省くと体の前）。押した場所に波紋が出る
+nemu.send({ type: "tap", x: 300, y: 200 }); // (300, 200) へすばやく手を出す（場所を省くと体の前）。押した場所（省いたときは指先）に波紋が出る
 nemu.send({ type: "scroll", direction: "down", seconds: 2 });
 nemu.send({ type: "followCursor", mode: "chase" }); // "become"・"off"
 nemu.send({ type: "typeText", text: "明日の天気", x: 500 }); // x の真下まで歩いてから打つ。手もとに打った文字が出る

@@ -185,6 +185,16 @@ export class Nemu {
     return this.groundY - (this.height - this.drop + this.lift) * PX_PER_METER;
   }
 
+  /** 右手の指先がいまある場所（ウィンドウの左上からの CSS ピクセル）。腕の骨がなければ null */
+  get fingertip(): { x: number; y: number } | null {
+    const arm = this.rig.bones.rightLowerArm;
+    if (!arm) return null;
+    arm.updateWorldMatrix(true, false);
+    // 前腕は T ポーズで -x（体の右）を向いている。その先、腕の長さの半分のところを指先とする
+    const tip = arm.localToWorld(new THREE.Vector3(-this.armLength / 2, 0, 0));
+    return { x: tip.x * PX_PER_METER, y: this.stage.height - tip.y * PX_PER_METER };
+  }
+
   /** 体と伸ばした手のいちばん上（ウィンドウの上からの CSS ピクセル）。キャンバスをここまで写す */
   get topY(): number {
     const hand = this.reach > 0 ? this.shoulder + this.armLength * this.reach : 0;

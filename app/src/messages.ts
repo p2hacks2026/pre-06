@@ -24,7 +24,8 @@ export type BodyCommand =
   | { type: "crouch"; id?: number; seconds?: number }
   /**
    * ポチ：すばやく手を出して押し、戻す（クリックしているように見せるだけで、本当にはクリックしない）。
-   * x・y があればその向きへ手を出し、なければ体の前を押す。歩いて近づいたり跳んだりはしない（それは pressAt）。
+   * x・y があればその向きへ手を出し、なければ体の前を押す。手がいちばん出たとき、押した場所（なければ指先）に波紋が出る。
+   * 歩いて近づいたり跳んだりはしない（それは pressAt）。
    * 手がいちばん出たときに touched、戻ったら done を返す
    */
   | { type: "tap"; id?: number; x?: number; y?: number }

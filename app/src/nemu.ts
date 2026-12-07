@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { VRM, VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import type { Emotion } from "./messages";
+import { addRotation, applyPose, bendLegs, BONES, type BoneName, type Pose, type Rig, walkPose } from "./motion";
+import { createPlaceholder } from "./placeholder";
 import { clamp, PX_PER_METER, Stage } from "./stage";
 
 /** 移動の速さ（CSS ピクセル/秒） */
@@ -18,6 +20,23 @@ const PRESS_LAND = 0.49;
 const PRESS_HOLD_MAX = 5;
 /** release が来てから、最低これだけは押したままにする（秒）。すぐ戻ると押したように見えない */
 const PRESS_HOLD_MIN = 0.2;
+/** 1歩の長さ（メートル）。歩く速さに合わせて足を運ぶ */
+const STEP = 0.5;
+/** 歩くとき、進む向きへ体を回す角度（ラジアン。π/2 で真横） */
+const WALK_TURN = 1.1;
+/** ジャンプ：かがむ時間、跳んでいる時間、着地してから立つまでの時間（秒）と、跳ぶ高さ（メートル） */
+const JUMP_CROUCH = 0.16;
+const JUMP_AIR = 0.5;
+const JUMP_LAND = 0.24;
+const JUMP_HEIGHT = 0.45;
+/** しゃがむ：下がる時間と立ち上がる時間（秒）、しゃがんでいる長さを指定しなかったときの長さ（秒） */
+const CROUCH_DOWN = 0.28;
+const CROUCH_UP = 0.32;
+const CROUCH_HOLD = 1.5;
+/** しゃがむとき、横を向く角度（ラジアン） */
+const CROUCH_TURN = 0.6;
+/** 腕を下ろした形（z の角度。右腕はプラス、左腕はマイナス） */
+const ARM_DOWN = 1.2;
 
 const EMOTIONS = ["happy", "angry", "sad", "relaxed", "surprised"] as const;
 
@@ -30,6 +49,9 @@ export class Nemu {
   private readonly loader = new GLTFLoader();
   private vrm: VRM | null = null;
   private placeholder: THREE.Group | null = null;
+  /** いま出している体の骨（VRM でも仮の体でも同じ形） */
+  private rig: Rig = { bones: {}, thigh: 0.4, shin: 0.4 };
+  private readonly pose: Pose = {};
   /** モデルの背の高さ（メートル） */
   private height = 1.6;
   /** まだどこにも動かされていない（最初の場所にいる） */
@@ -42,6 +64,20 @@ export class Nemu {
     onArrive?: (interrupted: boolean) => void;
   } | null = null;
   private hopT = -1; // -1 ははねていない
+  /** 歩いている度合い（0〜1）と、足の運びの進み（ラジアン） */
+  private walkWeight = 0;
+  private stepPhase = 0;
+  /** 体の向き（ラジアン。0 が正面、プラスで画面の右を向く） */
+  private yaw = 0;
+  private walkDir = 0;
+  /** ジャンプ。t はジャンプを始めてからの時間（秒） */
+  private jumping: { t: number; onDone?: (interrupted: boolean) => void } | null = null;
+  /** しゃがむ。t はしゃがみ始めてからの時間、hold はしゃがんでいる長さ（秒） */
+  private crouching: { t: number; hold: number; onDone?: (interrupted: boolean) => void } | null = null;
+  /** ひざを曲げている度合い（0〜1）。しゃがむときにだんだん変わる */
+  private crouchAmount = 0;
+  /** 腰が下がっている量（メートル） */
+  private drop = 0;
   /** 押す動き。phase は rise（手を伸ばす・跳ぶ）→ hold（押したまま）→ land（戻る） */
   private press: {
     x: number;
@@ -54,8 +90,6 @@ export class Nemu {
   } | null = null;
   /** 押す動きの進み（0 = 立っている、1 = 手が押す場所に届いている） */
   private reach = 0;
-  /** 仮の体の腕（肩を軸に回す） */
-  private arm: THREE.Group | null = null;
   /** 肩の高さと腕の長さ（メートル。モデルに合わせて決める） */
   private shoulder = 1.05;
   private armLength = 0.55;
@@ -72,7 +106,7 @@ export class Nemu {
 
   /** 頭の上の高さ（ウィンドウの上からの CSS ピクセル） */
   get headY(): number {
-    return this.stage.floorY - (this.height + this.lift) * PX_PER_METER;
+    return this.stage.floorY - (this.height - this.drop + this.lift) * PX_PER_METER;
   }
 
   /** 体と伸ばした手のいちばん上（ウィンドウの上からの CSS ピクセル）。キャンバスをここまで写す */
@@ -111,7 +145,8 @@ export class Nemu {
 
   /**
    * x の真下まで床の上を移動する。着いたら onArrive(false) を呼ぶ。
-   * 着く前に次の walkTo が来たら、前の移動は onArrive(true)（途中で止められた）で終わる。歩く動きは #26 で作る
+   * 着く前に次の walkTo が来たら、前の移動は onArrive(true)（途中で止められた）で終わる。
+   * 歩くあいだは、進む向きへ体を回し、足を運ぶ
    */
   walkTo(x: number, onArrive?: (interrupted: boolean) => void) {
     this.walk?.onArrive?.(true);
@@ -156,12 +191,35 @@ export class Nemu {
     this.hopT = 0;
   }
 
+  /**
+   * その場でジャンプする（かがむ → 跳ぶ → 着地してひざを曲げる → 立つ）。立ったら onDone(false) を呼ぶ。
+   * 終わる前に次の jump が来たら、前のジャンプは onDone(true) で終わる
+   */
+  jump(onDone?: (interrupted: boolean) => void) {
+    const j = this.jumping;
+    this.jumping = { t: 0, onDone };
+    j?.onDone?.(true);
+  }
+
+  /**
+   * seconds 秒しゃがんで、立ち上がる。立ったら onDone(false) を呼ぶ。
+   * 終わる前に次の crouch が来たら、前のしゃがむは onDone(true) で終わり、しゃがんだまま次の長さだけ続ける
+   */
+  crouch(seconds = CROUCH_HOLD, onDone?: (interrupted: boolean) => void) {
+    const c = this.crouching;
+    // しゃがんでいる途中なら、下がる動きをやり直さない
+    const t = c ? Math.min(c.t, CROUCH_DOWN) : 0;
+    this.crouching = { t, hold: Math.max(0, seconds), onDone };
+    c?.onDone?.(true);
+  }
+
   setEmotion(emotion: Emotion) {
     this.emotion = emotion;
   }
 
   update(dt: number) {
     this.time += dt;
+    const before = this.x;
 
     if (this.walk) {
       const w = this.walk;
@@ -177,16 +235,38 @@ export class Nemu {
     }
     this.x = this.clampX(this.x);
 
-    // 呼吸のようにゆっくり上下
-    this.lift = Math.sin(this.time * 2) * 0.01;
+    // ---- ポーズを組み立てる：腕を下ろした形に、歩く・しゃがむ・ジャンプ・押す動きを重ねる ----
+    const pose = this.pose;
+    for (const name of Object.keys(pose) as BoneName[]) pose[name]!.set(0, 0, 0);
+    addRotation(pose, "rightUpperArm", 0, 0, ARM_DOWN);
+    addRotation(pose, "leftUpperArm", 0, 0, -ARM_DOWN);
+    // 呼吸
+    addRotation(pose, "spine", Math.sin(this.time * 2) * 0.02, 0, 0);
+    this.lift = 0;
+    this.drop = 0;
+
+    this.updateWalk(dt, this.x - before);
+    this.updateCrouch(dt);
+    this.updateJump(dt);
     this.pointArm(this.updatePress(dt));
     if (this.hopT >= 0) {
       this.hopT += dt;
       this.lift += Math.max(0, Math.sin((this.hopT / HOP_TIME) * Math.PI)) * HOP_HEIGHT;
       if (this.hopT > HOP_TIME) this.hopT = -1;
     }
+
+    // 体の向き：歩くときは進む向きへ、押すときは正面へ。しゃがむときは、曲げたひざが見えるよう少し横を向く
+    const turn =
+      this.reach > 0
+        ? 0
+        : this.walkDir * WALK_TURN * this.walkWeight + CROUCH_TURN * this.crouchAmount * (1 - this.walkWeight);
+    this.yaw += (turn - this.yaw) * Math.min(1, dt * 10);
+    this.root.rotation.y = this.yaw;
+    if (!this.vrm) this.root.rotation.y += Math.sin(this.time * 0.7) * 0.15 * (1 - this.walkWeight) * (1 - this.reach);
+
+    applyPose(this.rig, pose);
     const feet = this.stage.toWorld(this.x, this.stage.floorY);
-    this.root.position.set(feet.x, feet.y + this.lift, 0);
+    this.root.position.set(feet.x, feet.y + this.lift - this.drop, 0);
 
     if (this.vrm) {
       const em = this.vrm.expressionManager;
@@ -200,10 +280,97 @@ export class Nemu {
         for (const name of EMOTIONS) em.setValue(name, name === this.emotion ? 1 : 0);
       }
       this.vrm.update(dt);
-    } else if (this.placeholder) {
-      // 押しているあいだは、正面を向いたまま
-      this.placeholder.rotation.y = this.reach > 0 ? 0 : Math.sin(this.time * 0.7) * 0.15;
     }
+  }
+
+  /** 歩く動き。moved はこのフレームで横に動いた量（CSS ピクセル） */
+  private updateWalk(dt: number, moved: number) {
+    const speed = dt > 0 ? Math.abs(moved) / dt / PX_PER_METER : 0; // メートル/秒
+    const target = speed > 0.15 ? 1 : 0;
+    this.walkWeight += (target - this.walkWeight) * Math.min(1, dt * 8);
+    if (Math.abs(moved) > 0.01) this.walkDir = Math.sign(moved);
+    if (this.walkWeight < 0.01) {
+      this.walkWeight = 0;
+      this.stepPhase = 0;
+      return;
+    }
+    // 1歩（STEP メートル）進むごとに、足の運びを π 進める。止まりかけたら、足をそろえる位置へ
+    if (target) {
+      this.stepPhase += (Math.PI * speed * dt) / STEP;
+    } else {
+      const rest = Math.round(this.stepPhase / Math.PI) * Math.PI;
+      this.stepPhase += (rest - this.stepPhase) * Math.min(1, dt * 10);
+    }
+    this.drop += walkPose(this.pose, this.stepPhase, this.walkWeight);
+  }
+
+  /** しゃがむ動き */
+  private updateCrouch(dt: number) {
+    const c = this.crouching;
+    let target = 0;
+    if (c) {
+      c.t += dt;
+      const up = c.t - CROUCH_DOWN - c.hold; // 立ち上がり始めてからの時間
+      if (up < 0) {
+        target = Math.min(1, c.t / CROUCH_DOWN);
+      } else {
+        target = Math.max(0, 1 - up / CROUCH_UP);
+        if (up >= CROUCH_UP) {
+          this.crouching = null;
+          c.onDone?.(false);
+        }
+      }
+      target = target * target * (3 - 2 * target);
+      this.crouchAmount = target;
+    } else {
+      // 止められたときは、ゆっくり立つ
+      this.crouchAmount = Math.max(0, this.crouchAmount - dt / CROUCH_UP);
+      target = this.crouchAmount;
+    }
+    if (target > 0) {
+      this.drop += bendLegs(this.pose, this.rig, target);
+      // ひざに手を近づける
+      addRotation(this.pose, "rightUpperArm", -0.5 * target, 0, -0.25 * target);
+      addRotation(this.pose, "leftUpperArm", -0.5 * target, 0, 0.25 * target);
+    }
+  }
+
+  /** ジャンプの動き */
+  private updateJump(dt: number) {
+    const j = this.jumping;
+    if (!j) return;
+    j.t += dt;
+    let bend: number;
+    let arms = 0; // 腕を上げる度合い（0〜1）
+    let grounded = true; // 足が床についているか（ついていれば、ひざを曲げた分だけ腰を下げる）
+    if (j.t < JUMP_CROUCH) {
+      // かがんで、腕を後ろに引く
+      const k = j.t / JUMP_CROUCH;
+      bend = 0.55 * k;
+      addRotation(this.pose, "rightUpperArm", 0.6 * k, 0, 0);
+      addRotation(this.pose, "leftUpperArm", 0.6 * k, 0, 0);
+    } else if (j.t < JUMP_CROUCH + JUMP_AIR) {
+      // 跳ぶ。放物線で上がって下りる。上では少しひざをたたむ
+      const k = (j.t - JUMP_CROUCH) / JUMP_AIR;
+      this.lift += 4 * JUMP_HEIGHT * k * (1 - k);
+      bend = 0.35 * Math.sin(k * Math.PI);
+      arms = Math.sin(k * Math.PI);
+      grounded = false;
+    } else {
+      // 着地して、ひざで受けとめてから立つ
+      const k = Math.min(1, (j.t - JUMP_CROUCH - JUMP_AIR) / JUMP_LAND);
+      bend = 0.5 * Math.sin((1 - k) * Math.PI * 0.5) * (1 - k * 0.2);
+      if (k >= 1) {
+        this.jumping = null;
+        j.onDone?.(false);
+        return;
+      }
+    }
+    // 腕を上げて、ばんざいに近い形へ
+    addRotation(this.pose, "rightUpperArm", 0, 0, -2.2 * arms);
+    addRotation(this.pose, "leftUpperArm", 0, 0, 2.2 * arms);
+    const drop = bendLegs(this.pose, this.rig, bend);
+    if (grounded) this.drop += drop;
   }
 
   /**
@@ -252,23 +419,31 @@ export class Nemu {
     return Math.atan2(dy, dx);
   }
 
-  /** 腕を、下ろした形から angle の向きへ、押す動きの進みに合わせて回す */
+  /**
+   * 押す場所の側の腕を、下ろした形から angle の向きへ、押す動きの進みに合わせて回す。
+   * 画面の右（+x）なら左腕、左なら右腕を使う（体の前で腕が交差しないように）
+   */
   private pointArm(angle: number | null) {
     const k = angle === null ? 0 : this.reach;
-    const a = angle ?? -Math.PI / 2;
-    if (this.arm) {
-      // 仮の体の腕は、肩から真下に下がっている（回す角度 0 が真下、π が真上）
-      this.arm.rotation.z = (a + Math.PI / 2) * k;
-    }
-    if (this.vrm) {
-      // VRM の右腕は、T ポーズでは画面の左（-x）を向く。1.2 で下ろした形にしてある（useVrm）
-      const arm = this.vrm.humanoid.getNormalizedBoneNode("rightUpperArm");
-      if (arm) {
-        let target = a - Math.PI;
-        if (target < -Math.PI) target += Math.PI * 2;
-        arm.rotation.z = 1.2 + (target - 1.2) * k;
-      }
-    }
+    if (angle === null || k <= 0) return;
+    // 右か左か：角度が -π/2〜π/2 なら画面の右
+    const right = Math.cos(angle) >= 0;
+    const bone = right ? "leftUpperArm" : "rightUpperArm";
+    // 左腕は T ポーズで +x を向くので、z の角度がそのまま向き。右腕は -x を向くので π ずらす
+    let target = right ? angle : angle - Math.PI;
+    if (target > Math.PI) target -= Math.PI * 2;
+    if (target < -Math.PI) target += Math.PI * 2;
+    const r = this.pose[bone]!;
+    // 腕を伸ばすあいだは、歩く・しゃがむで足した前後の振りを消す
+    r.x *= 1 - k;
+    r.y *= 1 - k;
+    r.z += (target - r.z) * k;
+    const lower = this.pose[right ? "leftLowerArm" : "rightLowerArm"];
+    if (lower) lower.multiplyScalar(1 - k);
+    // ジャンプして押すときは、少しひざをたたむ
+    // （宙に浮いているので、腰は下げない）
+    const tuck = Math.min(1, this.lift / 0.3) * 0.3;
+    if (tuck > 0) bendLegs(this.pose, this.rig, tuck);
   }
 
   private clampX(x: number): number {
@@ -285,40 +460,20 @@ export class Nemu {
     if (this.placeholder) {
       this.root.remove(this.placeholder);
       this.placeholder = null;
-      this.arm = null;
     }
+    this.rig = { bones: {}, thigh: 0.4, shin: 0.4 };
   }
 
-  /** VRM がないときの仮の体（青いカプセルと頭） */
+  /** VRM がないときの仮の体（骨のある、青い体と頭） */
   private usePlaceholder() {
     this.clearModel();
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.28, 0.6, 8, 16),
-      new THREE.MeshStandardMaterial({ color: 0x8fb8ff, roughness: 0.6 }),
-    );
-    body.position.y = 0.6;
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.26, 24, 16),
-      new THREE.MeshStandardMaterial({ color: 0xffe0c8, roughness: 0.7 }),
-    );
-    head.position.y = 1.32;
-    // 腕：肩を軸にして回せるよう、肩の位置に置いたグループに、下に垂れる棒を入れる
-    const arm = new THREE.Group();
-    arm.position.set(0.3, 1.0, 0.05);
-    const stick = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.06, 0.45, 4, 8),
-      new THREE.MeshStandardMaterial({ color: 0x8fb8ff, roughness: 0.6 }),
-    );
-    stick.position.y = -0.27;
-    arm.add(stick);
-    g.add(body, head, arm);
-    this.placeholder = g;
-    this.arm = arm;
-    this.height = 1.58;
-    this.shoulder = 1.0;
-    this.armLength = 0.55;
-    this.root.add(g);
+    const p = createPlaceholder();
+    this.placeholder = p.group;
+    this.rig = p.rig;
+    this.height = p.height;
+    this.shoulder = p.shoulder;
+    this.armLength = p.armLength;
+    this.root.add(p.group);
   }
 
   private useVrm(gltf: { userData: { vrm?: VRM } }) {
@@ -328,23 +483,35 @@ export class Nemu {
     VRMUtils.removeUnnecessaryVertices(loaded.scene);
     VRMUtils.combineSkeletons(loaded.scene);
     VRMUtils.rotateVRM0(loaded); // VRM 0.x は向きが逆なので合わせる
-    // 腕を下ろす（初期の T ポーズのままだと横に広がる）
-    const h = loaded.humanoid;
-    h.getNormalizedBoneNode("leftUpperArm")?.rotation.set(0, 0, -1.2);
-    h.getNormalizedBoneNode("rightUpperArm")?.rotation.set(0, 0, 1.2);
 
+    // T ポーズのまま測る
+    const h = loaded.humanoid;
     loaded.scene.updateMatrixWorld(true);
     const top = new THREE.Box3().setFromObject(loaded.scene).max.y;
     this.height = Number.isFinite(top) && top > 0.2 ? top : 1.6;
-    // 肩の高さと、腕（上腕＋前腕＋手）の長さ。骨の位置から測る。測れなければ背の高さからの目安
-    const at = (bone: "rightUpperArm" | "rightHand") => {
+    const at = (bone: BoneName | "rightHand" | "rightFoot") => {
       const node = h.getNormalizedBoneNode(bone);
       return node ? new THREE.Vector3().setFromMatrixPosition(node.matrixWorld) : null;
     };
+    // 肩の高さと、腕（上腕＋前腕＋手）の長さ。骨の位置から測る。測れなければ背の高さからの目安
     const shoulder = at("rightUpperArm");
     const hand = at("rightHand");
     this.shoulder = shoulder ? shoulder.y : this.height * 0.82;
     this.armLength = shoulder && hand ? shoulder.distanceTo(hand) * 1.15 : this.height * 0.38;
+    // もも・すねの長さ
+    const hip = at("rightUpperLeg");
+    const knee = at("rightLowerLeg");
+    const ankle = at("rightFoot");
+    const legs = hip && knee && ankle;
+    const bones: Rig["bones"] = {};
+    for (const name of BONES) {
+      bones[name] = h.getNormalizedBoneNode(name) ?? undefined;
+    }
+    this.rig = {
+      bones,
+      thigh: legs ? hip.distanceTo(knee) : this.height * 0.25,
+      shin: legs ? knee.distanceTo(ankle) : this.height * 0.25,
+    };
 
     this.vrm = loaded;
     this.root.add(loaded.scene);

@@ -15,7 +15,13 @@ npm run app
 最初の起動は Rust のビルドで数分かかる。2回目からは速い。
 終わるときは、タスクトレイ（画面の右下）の NEMU. のアイコン（水色の丸。「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。
 
-VRM を出したいときは、`public/models/nemu.vrm` に置くか、起動中の NEMU. の上に VRM ファイルをドラッグ＆ドロップする。VRM がないときは、仮の体（青いカプセルと頭）が出る。VRM ファイルはリポジトリに入れない。
+VRM を出したいときは、`public/models/nemu.vrm` に置くか、起動中の NEMU. の上に VRM ファイルをドラッグ＆ドロップする。VRM がないときは、仮の体（関節のある青い体と頭）が出て、VRM と同じ動きをする。VRM ファイルはリポジトリに入れない。
+
+## 動きを1つずつ見る（#26）
+
+タスクトレイの NEMU. のアイコン →「動きを見る」→「歩く」「ジャンプする」「しゃがむ」を選ぶ。「歩く」は、選ぶたびに画面の左と右へ交互に歩く。
+
+`npm run dev`（ブラウザ）では、右上のボタンか、キー（W：歩く、J：ジャンプ、C：しゃがむ）で出せる。
 
 ## 確かめること
 
@@ -64,6 +70,8 @@ http://localhost:1420 を Chrome で開く。3D・動き・吹き出しは確か
 ```js
 nemu.send({ type: "say", text: "やあ", emotion: "happy" });
 nemu.send({ type: "walkTo", x: 300, y: 200 });
+nemu.send({ type: "jump" });
+nemu.send({ type: "crouch", seconds: 3 });
 nemu.send({ type: "pressAt", id: 1, x: 300, y: 40 }); // (300, 40) まで歩いて、ジャンプして押す（本当にはクリックしない）
 ```
 
@@ -73,7 +81,10 @@ nemu.send({ type: "pressAt", id: 1, x: 300, y: 40 }); // (300, 40) まで歩い�
 | --- | --- |
 | `src/main.ts` | 入口。部品をつなぎ、バックエンドからの指示を体に渡す |
 | `src/stage.ts` | 舞台。NEMU. についていく透明なキャンバス、カメラ、画面の位置と 3D の位置の対応 |
-| `src/nemu.ts` | NEMU. の体。モデルの読み込み、立つ場所、動き、表情 |
+| `src/nemu.ts` | NEMU. の体。モデルの読み込み、立つ場所、動きを重ねてポーズを作る、表情 |
+| `src/motion.ts` | 動きの部品（骨の名前と決まり、ひざを曲げる、歩く）。作り方は [`docs/decisions/008-motion-by-code.md`](../docs/decisions/008-motion-by-code.md) |
+| `src/placeholder.ts` | VRM がないときの仮の体（VRM と同じ骨を持つ） |
+| `src/motion-demo.ts` | 動きを1つずつ出すデモのボタンとキー（ブラウザのとき） |
 | `src/bubble.ts` | 吹き出し |
 | `src/click-through.ts` | マウスが NEMU. の上にあるときだけ、クリックを受け取る |
 | `src/messages.ts` | 体とバックエンドのあいだのメッセージの形 |
@@ -85,7 +96,7 @@ nemu.send({ type: "pressAt", id: 1, x: 300, y: 40 }); // (300, 40) まで歩い�
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 承認を待つ → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 手。専用の Chrome を開き、押す場所を UI Automation で探して押す |
-| `src-tauri/src/tray.rs` | タスクトレイのアイコン、デモの開始、終了 |
+| `src-tauri/src/tray.rs` | タスクトレイのアイコン、デモの開始、動きを1つずつ出す、終了 |
 
 決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）・007（押す場所の取り方と押し方）。
 

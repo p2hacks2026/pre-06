@@ -2,6 +2,7 @@ import { connectBackend } from "./backend";
 import { Bubble } from "./bubble";
 import { ClickThrough } from "./click-through";
 import type { BodyCommand } from "./messages";
+import { setupMotionDemo } from "./motion-demo";
 import { Nemu } from "./nemu";
 import { PX_PER_METER, Stage } from "./stage";
 
@@ -39,6 +40,12 @@ function handle(command: BodyCommand) {
     case "walkTo":
       nemu.walkTo(command.x, done);
       break;
+    case "jump":
+      nemu.jump(done);
+      break;
+    case "crouch":
+      nemu.crouch(command.seconds, done);
+      break;
     case "pressAt":
       nemu.pressAt(
         command.x,
@@ -66,6 +73,7 @@ function handle(command: BodyCommand) {
 }
 await backend.onCommand(handle);
 window.nemu = { send: handle };
+setupMotionDemo(document.querySelector<HTMLDivElement>("#motion-demo")!, handle, () => nemu.x, stage);
 
 // ---- NEMU. をクリック ----
 let pressed = false;

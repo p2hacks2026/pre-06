@@ -1,0 +1,100 @@
+import * as THREE from "three";
+import type { BoneName, Rig } from "./motion";
+
+/** 仮の体の大きさ（メートル） */
+const THIGH = 0.31;
+const SHIN = 0.31;
+const HIP = THIGH + SHIN; // 腰の高さ
+const SHOULDER_UP = 0.46; // 腰から肩まで
+const UPPER_ARM = 0.26;
+const LOWER_ARM = 0.26;
+const HEAD_UP = 0.74; // 腰から頭の真ん中まで
+const HEAD_R = 0.24;
+
+export interface Placeholder {
+  group: THREE.Group;
+  rig: Rig;
+  /** 背の高さ、肩の高さ、腕の長さ（メートル） */
+  height: number;
+  shoulder: number;
+  armLength: number;
+}
+
+/**
+ * VRM がないときの仮の体。骨（関節）があり、VRM と同じ動きのコードで動く。
+ * 骨の決まりは motion.ts の Rig と同じ（T ポーズで回転 0、正面は +z）。
+ * NEMU. の3Dモデル（#4）ができたら、public/models/nemu.vrm を置けばそちらが出る
+ */
+export function createPlaceholder(): Placeholder {
+  const body = new THREE.MeshStandardMaterial({ color: 0x8fb8ff, roughness: 0.6 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xffe0c8, roughness: 0.7 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x334466, roughness: 0.4 });
+  const bones: Partial<Record<BoneName, THREE.Object3D>> = {};
+
+  /** 関節を作る。name があれば骨として登録する */
+  const joint = (parent: THREE.Object3D, x: number, y: number, name?: BoneName) => {
+    const j = new THREE.Group();
+    j.position.set(x, y, 0);
+    parent.add(j);
+    if (name) bones[name] = j;
+    return j;
+  };
+  /** 関節から dir の向き（x か y）に、長さ len の棒をのばす */
+  const limb = (j: THREE.Object3D, len: number, r: number, dir: "+x" | "-x" | "-y", mat = body) => {
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, Math.max(len - r * 2, 0.01), 4, 10), mat);
+    if (dir === "-y") {
+      m.position.y = -len / 2;
+    } else {
+      m.rotation.z = Math.PI / 2;
+      m.position.x = dir === "+x" ? len / 2 : -len / 2;
+    }
+    j.add(m);
+  };
+
+  const group = new THREE.Group();
+  const hips = joint(group, 0, HIP, "hips");
+  const spine = joint(hips, 0, 0, "spine");
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.3, 8, 16), body);
+  torso.position.y = 0.3;
+  spine.add(torso);
+
+  const head = joint(spine, 0, HEAD_UP - 0.2, "head");
+  const face = new THREE.Mesh(new THREE.SphereGeometry(HEAD_R, 24, 16), skin);
+  face.position.y = 0.2;
+  head.add(face);
+  // 目。向いている方向が分かるように
+  for (const x of [-0.08, 0.08]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), dark);
+    eye.position.set(x, 0.22, HEAD_R - 0.02);
+    eye.scale.z = 0.5;
+    head.add(eye);
+  }
+
+  // 腕：右腕は -x、左腕は +x へのばす（T ポーズ）
+  for (const [side, sign] of [
+    ["right", -1],
+    ["left", 1],
+  ] as const) {
+    const upper = joint(spine, sign * 0.27, SHOULDER_UP, `${side}UpperArm`);
+    limb(upper, UPPER_ARM, 0.06, sign > 0 ? "+x" : "-x");
+    const lower = joint(upper, sign * UPPER_ARM, 0, `${side}LowerArm`);
+    limb(lower, LOWER_ARM, 0.055, sign > 0 ? "+x" : "-x", skin);
+
+    const thigh = joint(hips, sign * 0.12, 0, `${side}UpperLeg`);
+    limb(thigh, THIGH, 0.09, "-y");
+    const shin = joint(thigh, 0, -THIGH, `${side}LowerLeg`);
+    limb(shin, SHIN, 0.08, "-y");
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 8), dark);
+    foot.scale.set(1, 0.6, 1.5);
+    foot.position.set(0, -SHIN + 0.03, 0.04);
+    shin.add(foot);
+  }
+
+  return {
+    group,
+    rig: { bones, thigh: THIGH, shin: SHIN },
+    height: HIP + HEAD_UP + HEAD_R,
+    shoulder: HIP + SHOULDER_UP,
+    armLength: UPPER_ARM + LOWER_ARM + 0.04,
+  };
+}

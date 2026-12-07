@@ -10,6 +10,7 @@ fn main() {
             "set_shadow",
             "chat_brains",
             "chat_send",
+            "chat_status",
             "chat_stop",
             "chat_forget",
         ]),

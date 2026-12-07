@@ -3,6 +3,7 @@ mod app_icon;
 mod brain;
 mod chat;
 mod chrome;
+mod context;
 mod cursor;
 mod demo;
 mod hand;
@@ -35,7 +36,11 @@ pub fn run() {
             chat::chat_stop,
             chat::chat_forget,
             chat::memory_list,
-            chat::memory_forget
+            chat::memory_forget,
+            chat::memory_edit,
+            chat::memory_export,
+            chat::memory_backups,
+            chat::memory_restore
         ])
         .setup(|app| {
             let window = app
@@ -48,6 +53,7 @@ pub fn run() {
             window.show()?;
             cursor::watch(window);
             tray::setup(app)?;
+            chat::rest(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

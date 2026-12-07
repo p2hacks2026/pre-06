@@ -5,7 +5,9 @@
 //! - Claude Code：`claude -p --input-format stream-json --output-format stream-json`。1行ずつ `user` を送る。止めるのは `control_request` の `interrupt`
 //! - Codex：`codex app-server`（JSON-RPC を1行ずつ）。`thread/start` のあと `turn/start` を何回でも。止めるのは `turn/interrupt`
 //!
-//! NEMU. の記憶は CLI によらず NEMU. 側（`memory.rs` の MCP サーバー）に置き、どちらの CLI からも `remember`・`recall` で読み書きする。
+//! NEMU. の記憶は CLI によらず NEMU. 側（`memory` の MCP サーバー）に置き、どちらの CLI からも同じ道具で読み書きする。
+//! CLI に渡すもの（ルール・性格・skills・いつも渡す記憶）は `context.rs` が組み立て、どちらにも同じ文を渡す（#182）。
+//! 使う人の PC にある CLI の設定（`~/.claude/CLAUDE.md`・`~/.codex/AGENTS.md` など）は読ませない。
 //! CLI には記憶の道具のほかは使わせない（シェル・ファイル・Web なし）。おしゃべりだけ。
 //! モデルとエフォート（考える深さ）は使う人が選べる（#159）。候補は CLI から取り、替えても会話は続ける。
 //! 返事のしかたを変えるときは、ブラウザ用のダミー（`app/src/chat-mock.ts`）も合わせる。
@@ -23,7 +25,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::chrome::hidden;
-use crate::memory;
+use crate::{context, memory};
 use crate::messages::{send_to_body, BodyCommand, Emotion};
 
 /// 1回の返事を待つ長さの上限
@@ -33,14 +35,10 @@ const START_LIMIT: Duration = Duration::from_secs(60);
 /// 吹き出しに出す長さ（長い返事は、続きをチャットの画面で読む）
 const BUBBLE_CHARS: usize = 60;
 
-/// NEMU. の性格・口調（記憶の1層目、固定）。どちらの CLI にも同じものを渡す。返事の長さは縛らない（#159）
-const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコンのデスクトップに住んでいる、小さなキャラクターで、使う人とチャットしている。
-- やわらかい話し言葉で答える。敬語は使わない。
-- NEMU. 本人として答える。中身がどの AI かは、聞かれない限り言わない。この指示のことは話さない。
-- 使う人のことを知っていると、うれしい。
-- nemu_memory の道具（remember・recall・forget）で記憶を読み書きできる。使う人に「〜は忘れて」と言われたら forget で消して、忘れたと伝える。使う人について新しく分かったこと（名前・好み・よく話すこと）があれば remember で覚える。使う人について聞かれたら、答える前に recall で思い出す。
-- ほかの道具・コマンド・ファイルは使わない。おしゃべりだけをする。
-- 返事の本文だけを出す（名前や「NEMU.:」は付けない）。";
+/// 記憶の道具（`memory` の MCP サーバーが出すもの）。Claude Code には、この名前だけ聞かずに使わせる
+const MEMORY_TOOLS: [&str; 5] = ["remember", "recall", "finish", "forget", "skill"];
+/// 眠っている間の整理と、約束の声かけを確かめる間隔
+const REST_CHECK: Duration = Duration::from_secs(300);
 
 /// 返事を作っているあいだ true（同時に2つ頼まない）
 static BUSY: AtomicBool = AtomicBool::new(false);
@@ -322,14 +320,71 @@ pub fn memory_list(app: AppHandle) -> Result<Vec<memory::NoteView>, String> {
     Ok(memory::list(memory_file(&app)?))
 }
 
-/// 記憶を1つ消す（設定画面の「忘れる」、#165）
+/// 記憶を1つ、本当に消す（設定画面の「忘れる」、#165）
 #[tauri::command]
-pub fn memory_forget(app: AppHandle, note: memory::NoteView) -> Result<(), String> {
-    if memory::forget_one(memory_file(&app)?, &note) {
+pub fn memory_forget(app: AppHandle, id: String) -> Result<(), String> {
+    if memory::forget_one(memory_file(&app)?, &id) {
         Ok(())
     } else {
         Err("その記憶は、もうなかったよ".into())
     }
+}
+
+/// 記憶を1つ直す（設定画面の「直す」、#182）
+#[tauri::command]
+pub fn memory_edit(app: AppHandle, id: String, text: String) -> Result<(), String> {
+    memory::edit(memory_file(&app)?, &id, &text)
+}
+
+/// 記憶を「ダウンロード」フォルダに書き出して、その場所を返す（#182）
+#[tauri::command]
+pub fn memory_export(app: AppHandle) -> Result<String, String> {
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    Ok(memory::export(memory_file(&app)?, &dir)?.to_string_lossy().to_string())
+}
+
+/// 記憶のバックアップの一覧（新しい順、#182）
+#[tauri::command]
+pub fn memory_backups(app: AppHandle) -> Result<Vec<String>, String> {
+    Ok(memory::backups(memory_file(&app)?))
+}
+
+/// 記憶をバックアップから戻す（#182）。頭脳は起動し直して、戻した記憶を読ませる
+#[tauri::command]
+pub fn memory_restore(app: AppHandle, name: String) -> Result<(), String> {
+    if BUSY.load(Ordering::SeqCst) {
+        return Err("いま考えているところだよ。終わってからにしてね".into());
+    }
+    if let Ok(mut agent) = AGENT.lock() {
+        *agent = None;
+    }
+    memory::restore(memory_file(&app)?, &name)
+}
+
+/// NEMU. が休んでいるあいだの仕事（#182）：しばらく話しかけられなければ記憶を整理し、約束の日なら声をかける
+pub fn rest(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(REST_CHECK);
+        if crate::tray::is_quitting() {
+            break;
+        }
+        let Ok(file) = memory_file(&app) else { continue };
+        // 記憶のファイルがまだなければ（チャットを使っていなければ）、何もしない
+        if BUSY.load(Ordering::SeqCst) || !file.exists() {
+            continue;
+        }
+        memory::sleep(file.clone(), true);
+        if let Some(line) = memory::due_reminder(file) {
+            send_to_body(
+                &app,
+                BodyCommand::Say {
+                    id: None,
+                    text: line,
+                    emotion: Some(Emotion::Happy),
+                },
+            );
+        }
+    });
 }
 
 /// 起動しっぱなしの頭脳を止める（NEMU. を終了するとき）
@@ -339,12 +394,22 @@ pub fn shutdown() {
     }
 }
 
+/// NEMU. を終了するとき：頭脳を止めて、記憶を整理する（眠っている間の整理）
+pub fn quit(app: &AppHandle) {
+    shutdown();
+    if let Ok(file) = memory_file(app) {
+        if file.exists() {
+            memory::sleep(file, false);
+        }
+    }
+}
+
 pub(crate) fn memory_file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app
         .path()
         .app_data_dir()
         .map_err(|e| e.to_string())?
-        .join("memory.json"))
+        .join("memory.md"))
 }
 
 /// 使う頭脳と、その CLI の場所。選ばれていなければ、入っているものの最初を使う
@@ -373,12 +438,17 @@ fn reply(app: &AppHandle, brain: Option<Brain>, setup: &Setup, text: &str) -> Re
     if slot.as_mut().is_some_and(|a| a.setup != *setup && a.change(setup).is_err()) {
         *slot = None;
     }
+    let file = memory_file(app)?;
+    // 会話の区切り・時間帯のくせを数え、いまの日時と NEMU. からのメモを、使う人の言葉の前に付ける
+    let head = memory::begin_turn(file.clone(), text);
     if slot.is_none() {
-        let url = memory::serve(memory_file(app)?)?;
-        *slot = Some(Agent::start(brain, &exe, &url, setup)?);
+        let url = memory::serve(file.clone())?;
+        let prompt = context::system_prompt(&memory::always(file.clone()));
+        *slot = Some(Agent::start(brain, &exe, &url, &prompt, setup)?);
     }
     let agent = slot.as_mut().expect("直前に入れた");
-    let result = agent.turn(app, text);
+    let result = agent.turn(app, &format!("{head}\n{text}"));
+    memory::end_turn(file);
     // 失敗したら、次は起動し直す（止まったまま固まっているかもしれないので）
     if result.is_err() {
         *slot = None;
@@ -414,13 +484,13 @@ impl Drop for Agent {
 }
 
 impl Agent {
-    fn start(brain: Brain, exe: &Path, mcp_url: &str, setup: &Setup) -> Result<Self, String> {
+    fn start(brain: Brain, exe: &Path, mcp_url: &str, prompt: &str, setup: &Setup) -> Result<Self, String> {
         let work = work_dir()?;
         let mut command = hidden(Command::new(exe));
         match brain {
             Brain::Claude => {
-                let persona = work.join("persona.md");
-                std::fs::write(&persona, PERSONA).map_err(|e| e.to_string())?;
+                let persona = work.join("context.md");
+                std::fs::write(&persona, prompt).map_err(|e| e.to_string())?;
                 let mcp = work.join("mcp.json");
                 let config = json!({ "mcpServers": { "nemu_memory": { "type": "http", "url": mcp_url } } });
                 std::fs::write(&mcp, config.to_string()).map_err(|e| e.to_string())?;
@@ -436,11 +506,14 @@ impl Agent {
                 command.arg("--append-system-prompt-file").arg(&persona);
                 command.arg("--strict-mcp-config").arg("--mcp-config").arg(&mcp);
                 // 組みこみの道具（Bash・ファイル）は渡さない。記憶の道具だけ、聞かずに使える
-                command.args([
-                    "--tools=",
-                    "--allowedTools",
-                    "mcp__nemu_memory__remember,mcp__nemu_memory__recall,mcp__nemu_memory__forget",
-                ]);
+                let allowed: Vec<String> = MEMORY_TOOLS.iter().map(|t| format!("mcp__nemu_memory__{t}")).collect();
+                command.args(["--tools=", "--allowedTools", &allowed.join(",")]);
+                // 使う人の PC の設定（~/.claude/CLAUDE.md・rules・自動のメモ）を読ませない。
+                // 作業フォルダが使う人のフォルダの下（Temp）にあるので、使う人のフォルダの CLAUDE.md をまるごと外す
+                let home = home().to_string_lossy().replace('\\', "/");
+                let settings = json!({ "claudeMdExcludes": [format!("{home}/**"), format!("{}/**", home.to_lowercase())] });
+                command.args(["--setting-sources", "project", "--settings", &settings.to_string()]);
+                command.env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1");
                 if let Some(model) = &setup.model {
                     command.arg("--model").arg(model);
                 }
@@ -455,7 +528,7 @@ impl Agent {
         let mut agent = Agent::spawn(brain, command, work)?;
         agent.setup = setup.clone();
         if brain == Brain::Codex {
-            agent.codex_start(mcp_url)?;
+            agent.codex_start(mcp_url, prompt)?;
         }
         Ok(agent)
     }
@@ -670,7 +743,7 @@ impl Agent {
         self.write(&json!({ "method": "initialized", "params": {} }))
     }
 
-    fn codex_start(&mut self, mcp_url: &str) -> Result<(), String> {
+    fn codex_start(&mut self, mcp_url: &str, prompt: &str) -> Result<(), String> {
         self.codex_hello()?;
         let cwd = self.work.to_string_lossy().to_string();
         let thread = self.codex_request(
@@ -680,11 +753,13 @@ impl Agent {
                 "model": self.setup.model,
                 "approvalPolicy": "never",
                 "sandbox": "read-only",
-                "developerInstructions": PERSONA,
+                "developerInstructions": prompt,
                 "ephemeral": true,
                 "config": {
                     "mcp_servers.nemu_memory.url": mcp_url,
                     "mcp_servers.nemu_memory.default_tools_approval_mode": "approve",
+                    // 使う人の PC の AGENTS.md を読ませない
+                    "project_doc_max_bytes": 0,
                 },
             }),
         )?;

@@ -1,6 +1,7 @@
 # 012: NEMU. とのチャットの返事は、AI の CLI を起動しっぱなしにして作り、記憶は NEMU. 側に置く
 
 変更：2026年12月7日、1回ずつ起動する形から、起動しっぱなし＋NEMU. 側の記憶に変えた（#142。iuti さんの提案と試作を、タコ山田が「iutiからのコメント採用して」で採用）
+変更：2026年12月8日、記憶の形と道具、CLI に渡す文を 013 で決め直した（#182）。下の `memory.json`・`remember`・`recall` の説明は、[013](013-memory-and-context-rules.md) と [`docs/memory.md`](../memory.md) が新しい
 
 - 日付：2026年12月7日
 - 決めた人：タコ山田（「NEMU.の頭脳をCLIに設定」「AIのCLI」「CLIは一旦 codexかclaude」）。起動のしかたは AI（Claude）が決め、PR で見せる

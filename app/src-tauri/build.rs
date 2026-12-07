@@ -17,6 +17,10 @@ fn main() {
             "chat_forget",
             "memory_list",
             "memory_forget",
+            "memory_edit",
+            "memory_export",
+            "memory_backups",
+            "memory_restore",
         ]),
     ))
     .expect("tauri-build に失敗した");

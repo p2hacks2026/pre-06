@@ -465,5 +465,19 @@ h2 { font-size: 17px; font-weight: 650; }
   background: #23243a;
   font-size: 14px;
 }
-.memory-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.memory-notes small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.memory-main { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.memory-text { min-width: 0; overflow-wrap: anywhere; }
+.memory-notes small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.memory-dormant { opacity: 0.55; }
+.memory-edit {
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: #1a1b2c;
+  color: inherit;
+  font: inherit;
+}
+.memory-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 8px; }
+.memory-backup { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.memory-backup select { max-width: 180px; }

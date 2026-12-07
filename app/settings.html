@@ -44,9 +44,17 @@
       <section class="panel" aria-labelledby="memory-title">
         <div class="panel-heading">
           <h2 id="memory-title">NEMU. の記憶</h2>
-          <p>NEMU. がチャットで覚えたことです。この PC の中だけにあります。いらないものは「忘れる」で消せます。チャットで「〜は忘れて」と言っても消えます。</p>
+          <p>NEMU. がチャットで覚えたことです。この PC の中だけにあります。まちがいは「直す」、いらないものは「忘れる」で本当に消せます。チャットで「〜は忘れて」と言っても消えます。パスワードや住所、病気のことなどは、はじめから覚えません。</p>
         </div>
         <div id="memory-list" class="memory-list"></div>
+        <div class="memory-actions">
+          <button id="memory-export" class="text-button" type="button">書き出す</button>
+          <button id="memory-forget-all" class="text-button" type="button">全部忘れる</button>
+          <label class="memory-backup">バックアップ
+            <select id="memory-backups" aria-label="戻すバックアップ"></select>
+          </label>
+          <button id="memory-restore" class="text-button" type="button">この日に戻す</button>
+        </div>
       </section>
 
       <section class="panel" aria-labelledby="motion-title">

@@ -3,7 +3,7 @@ import type { Stage } from "./stage";
 
 /**
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
- * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、S：スクロール）で、バックエンドと同じ指示を体に送る。
+ * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、S：スクロール、T：タイピング）で、バックエンドと同じ指示を体に送る。
  * Tauri のアプリでは、ウィンドウがキーもクリックも受け取らないので、タスクトレイのメニュー「動きを見る」から出す（src-tauri/src/tray.rs）
  */
 export function setupMotionDemo(
@@ -13,6 +13,8 @@ export function setupMotionDemo(
   stage: Stage,
 ) {
   let scrollDown = false;
+  const words = ["明日の天気", "NEMU.", "おいしいプリン 近く"];
+  let word = 0;
   const motions: { key: string; label: string; command: () => BodyCommand }[] = [
     {
       key: "w",
@@ -32,6 +34,7 @@ export function setupMotionDemo(
       // 押すたびに下・上を交互に
       command: () => ({ type: "scroll", direction: (scrollDown = !scrollDown) ? "down" : "up" }),
     },
+    { key: "t", label: "タイピング", command: () => ({ type: "typeText", text: words[word++ % words.length] }) },
   ];
 
   for (const m of motions) {

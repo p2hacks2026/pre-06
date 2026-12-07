@@ -42,6 +42,11 @@ const TAP_BACK = 0.22;
 /** スクロール：1回なでる時間（秒）と、長さを指定しなかったときの長さ（秒） */
 const SCROLL_STROKE = 0.36;
 const SCROLL_TIME = 1.8;
+/** タイピング：1文字を打つ間隔（秒。少しばらつかせる）と、手を出す・戻す時間（秒） */
+const KEY_INTERVAL = 0.13;
+const TYPE_READY = 0.3;
+/** キーを打った手が、はねて戻るまでの時間（秒） */
+const KEY_BOUNCE = 0.1;
 /** 体の前で手を動かすとき（場所のないポチ、スクロール）、手が見えるよう横を向く角度（ラジアン） */
 const HANDS_TURN = 0.55;
 /** 腕を下ろした形（z の角度。右腕はプラス、左腕はマイナス） */
@@ -93,8 +98,25 @@ export class Nemu {
     onDone?: (interrupted: boolean) => void;
   } | null = null;
   /** スクロール。down が true なら下へ（手を下へなでる） */
-  private scrolling: { t: number; time: number; down: boolean; onDone?: (interrupted: boolean) => void } | null =
-    null;
+  private scrolling: {
+    t: number;
+    time: number;
+    down: boolean;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /** タイピング。shown はもう打った文字数、next は次の文字を打つ時刻（秒） */
+  private typing: {
+    t: number;
+    text: string;
+    shown: number;
+    next: number;
+    /** 左右どちらの手で打っているか（1 文字ごとに替える） */
+    hand: number;
+    /** 最後に文字を打った時刻（秒） */
+    lastKey: number;
+    onKey?: (typed: string) => void;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
   /** 体の前で手を動かしている度合い（0〜1）。横を向く角度に使う */
   private handsFront = 0;
   /** ひざを曲げている度合い（0〜1）。しゃがむときにだんだん変わる */
@@ -146,6 +168,11 @@ export class Nemu {
   get topY(): number {
     const hand = this.reach > 0 ? this.shoulder + this.armLength * this.reach : 0;
     return this.stage.floorY - (Math.max(this.height, hand) + this.lift) * PX_PER_METER;
+  }
+
+  /** 体の前の手より少し下の高さ（ウィンドウの上からの CSS ピクセル）。打った文字などを手もとに出すのに使う */
+  get handY(): number {
+    return this.stage.floorY - (this.shoulder * 0.55 - this.drop + this.lift) * PX_PER_METER;
   }
 
   /** 押している途中か。このあいだは、クリックを下のアプリに通す（押す場所に NEMU. の手が重なるため） */
@@ -240,6 +267,30 @@ export class Nemu {
     s?.onDone?.(true);
   }
 
+  /**
+   * text をキーボードで打っているように手を動かす（本当には打たない）。1文字打つたびに onKey(それまでに打った文字) を呼ぶ。
+   * x があれば、先にその真下まで歩く（検索欄の下へ行って打つ）。打ち終わったら onDone(false)。
+   * 終わる前に次の typeText が来たら、前は onDone(true)
+   */
+  typeText(
+    text: string,
+    x?: number,
+    onKey?: (typed: string) => void,
+    onDone?: (interrupted: boolean) => void,
+  ) {
+    const prev = this.typing;
+    this.typing = null;
+    prev?.onDone?.(true);
+    const start = () => {
+      this.typing = { t: 0, text, shown: 0, next: TYPE_READY, hand: 0, lastKey: -1, onKey, onDone };
+    };
+    if (x !== undefined && Math.abs(this.clampX(x) - this.x) > 4) {
+      this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : start()));
+    } else {
+      start();
+    }
+  }
+
   /** その場で小さくはねる */
   hop() {
     this.hopT = 0;
@@ -304,7 +355,7 @@ export class Nemu {
     this.updateJump(dt);
     this.pointArm(this.updatePress(dt), this.reach);
     let front = this.updateScroll(dt);
-    front = Math.max(front, this.updateTap(dt));
+    front = Math.max(front, this.updateTap(dt), this.updateTyping(dt));
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
     if (this.hopT >= 0) {
       this.hopT += dt;
@@ -544,6 +595,44 @@ export class Nemu {
     r.z += (0.35 - r.z) * k;
     this.pose.rightLowerArm?.multiplyScalar(1 - k);
     return 1;
+  }
+
+  /** タイピングの動き。体の前で手を動かしている度合い（0〜1）を返す */
+  private updateTyping(dt: number): number {
+    const p = this.typing;
+    if (!p) return 0;
+    p.t += dt;
+    const chars = [...p.text];
+    if (p.shown < chars.length && p.t >= p.next) {
+      p.shown++;
+      p.hand = 1 - p.hand;
+      p.lastKey = p.t;
+      p.next = p.t + KEY_INTERVAL * (0.7 + Math.random() * 0.6);
+      p.onKey?.(chars.slice(0, p.shown).join(""));
+    }
+    // 打ち終わったら（最後の文字から1文字分たったら）、手を戻す
+    const back = p.shown >= chars.length ? (p.t - p.next) / TYPE_READY : 0;
+    if (back >= 1) {
+      this.typing = null;
+      p.onDone?.(false);
+      return 0;
+    }
+    const k = Math.min(1, p.t / TYPE_READY, 1 - Math.max(0, back));
+    // 両手を体の前に出し、ひじを曲げて、キーボードの上に置く
+    addRotation(this.pose, "rightUpperArm", -0.45 * k, 0, 0.12 * k);
+    addRotation(this.pose, "leftUpperArm", -0.45 * k, 0, -0.12 * k);
+    addRotation(this.pose, "rightLowerArm", 0, 1.4 * k, 0);
+    addRotation(this.pose, "leftLowerArm", 0, -1.4 * k, 0);
+    // キーを打った直後に、打った手をはねさせる
+    const since = p.t - p.lastKey;
+    if (since < KEY_BOUNCE) {
+      const bounce = Math.sin((since / KEY_BOUNCE) * Math.PI) * k;
+      addRotation(this.pose, p.hand ? "rightLowerArm" : "leftLowerArm", -0.35 * bounce, 0, 0);
+    }
+    // 手もとを見る
+    addRotation(this.pose, "head", 0.3 * k, 0, 0);
+    addRotation(this.pose, "spine", 0.05 * k, 0, 0);
+    return k;
   }
 
   /** スクロールの動き。体の前で手を動かしている度合い（0〜1）を返す */

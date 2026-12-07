@@ -1,5 +1,5 @@
 import { connectBackend } from "./backend";
-import { Bubble } from "./bubble";
+import { Bubble, Typed } from "./bubble";
 import { ClickThrough } from "./click-through";
 import type { BodyCommand } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
@@ -22,6 +22,7 @@ document.body.classList.toggle("in-browser", backend.name === "browser");
 const stage = new Stage(canvas);
 const nemu = new Nemu(stage);
 const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
+const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
 
 // ---- 舞台：床の高さをバックエンドに聞く ----
@@ -68,6 +69,17 @@ function handle(command: BodyCommand) {
           if (command.id != null) void backend.send({ type: "touched", id: command.id });
         },
         done,
+      );
+      break;
+    case "typeText":
+      nemu.typeText(
+        command.text,
+        command.x,
+        (typed) => keyboard.show(typed),
+        (interrupted) => {
+          keyboard.hide();
+          done(interrupted);
+        },
       );
       break;
     case "scroll":
@@ -158,6 +170,7 @@ function frame(now: number) {
   nemu.update(dt);
   stage.follow(nemu.x, nemu.topY);
   bubble.place(nemu.x, nemu.headY - 12);
+  keyboard.place(nemu.x, nemu.handY);
   stage.render();
   clickThrough.update();
   if (import.meta.env.DEV) renderStatus(now);

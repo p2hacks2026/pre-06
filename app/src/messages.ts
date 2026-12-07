@@ -24,6 +24,11 @@ export type BodyCommand =
    * 手がいちばん出たときに touched、戻ったら done を返す
    */
   | { type: "tap"; id?: number; x?: number; y?: number }
+  /**
+   * text をキーボードで打っているように手を動かす（本当には打たない）。手もとに、打った文字が1文字ずつ出る。
+   * x があれば、先にその真下まで歩く（検索欄の下へ行って打つ）。y はまだ使っていない。打ち終わったら done を返す
+   */
+  | { type: "typeText"; id?: number; text: string; x?: number; y?: number }
   /** seconds 秒（省くと 1.8 秒）、スクロールしているように手を動かす。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**

@@ -36,6 +36,11 @@ export class Bubble {
     this.el.style.transform = `translate(${left}px, ${top}px)`;
   }
 
+  /** いま出ているか */
+  get shown() {
+    return !this.el.hidden;
+  }
+
   private finish(interrupted: boolean) {
     window.clearTimeout(this.timer);
     this.el.hidden = true;

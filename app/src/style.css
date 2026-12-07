@@ -75,6 +75,68 @@ body.in-browser {
   transform: translateX(-50%) rotate(225deg);
 }
 
+/* 頭の上の、いま何をしているかの印（#163）。位置は agent-state.ts の StateMark が動かす。カーソルを重ねると右にひとことが出る */
+#agent-state {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+#agent-state[hidden] {
+  display: none;
+}
+
+#agent-state .mark {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 2px solid #fffafc;
+  border-radius: 50%;
+  background: #6d4fb8;
+  color: #fffafc;
+  font: 800 22px/1 "Segoe UI Emoji", "Yu Gothic UI", Meiryo, sans-serif;
+  box-shadow: 0 3px 10px rgb(45 25 62 / 30%);
+}
+
+#agent-state .label {
+  display: none;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: rgb(30 24 44 / 85%);
+  color: #fffafc;
+  font: 600 14px/1.4 "Yu Gothic UI", Meiryo, sans-serif;
+  white-space: nowrap;
+}
+
+#agent-state.hover .label {
+  display: block;
+}
+
+#agent-state[data-state="thinking"] .mark { background: #6d4fb8; animation: state-pulse 1.4s ease-in-out infinite; }
+#agent-state[data-state="working"] .mark { background: #2f8fb0; }
+#agent-state[data-state="working"] .mark { animation: state-spin 2.4s linear infinite; }
+#agent-state[data-state="waiting"] .mark { background: #e0a020; color: #3a2410; animation: state-pulse 0.9s ease-in-out infinite; }
+#agent-state[data-state="done"] .mark { background: #3aa26b; }
+#agent-state[data-state="trouble"] .mark { background: #d4566e; }
+
+@keyframes state-pulse {
+  0%, 100% { scale: 1; }
+  50% { scale: 1.12; }
+}
+
+@keyframes state-spin {
+  to { rotate: 1turn; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #agent-state .mark { animation: none !important; }
+}
+
 /* 確かめるときの表示（npm run app・npm run dev のときだけ出る） */
 #status {
   position: absolute;

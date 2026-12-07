@@ -51,6 +51,11 @@ export type BodyCommand =
   | { type: "release"; id: number }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
   | { type: "say"; id?: number; text: string; emotion?: Emotion }
+  /**
+   * いま何をしているか（#163）を、体の動きと頭の上の印で見せる。text はカーソルを重ねたときに出すひとこと（省くと state ごとの決まり文句）。
+   * done と trouble は、しばらくたつと自分で idle に戻る。ほかの動き（歩く・押すなど）のあいだは、状態の動きを止めてその動きを優先する
+   */
+  | { type: "status"; state: AgentState; text?: string }
   /** 表示中のキャラのサンプルからセリフを一つ選んで出す */
   | { type: "saySample" }
   /** キャラを替える。character は app/src/characters/index.ts の一覧の id（"nemu"・"dummy"・"slime"） */
@@ -66,6 +71,9 @@ export type BodyCommand =
  * どちらも、いちばん高いところで touched を返し、着地して向き直ったら done を返す（release は待たない）
  */
 export type PressStyle = "stretch" | "leap";
+
+/** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
+export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";
 
 /** 体 → バックエンド：体で起きたこと */
 export type BodyEvent =

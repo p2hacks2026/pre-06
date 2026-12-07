@@ -13,7 +13,7 @@ use tauri::{
     App, AppHandle, Manager, Wry,
 };
 
-use crate::messages::{send_to_body, BodyCommand, FollowMode, PressStyle, ScrollDirection};
+use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, FollowMode, PressStyle, ScrollDirection};
 
 /// 「歩く」を選ぶたびに、左と右へ交互に歩く
 static WALK_LEFT: AtomicBool = AtomicBool::new(true);
@@ -105,6 +105,12 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-type", "タイピング", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-say", "セリフを試す", true, None::<&str>)?,
+            &MenuItem::with_id(app, "state-thinking", "状態：考え中", true, None::<&str>)?,
+            &MenuItem::with_id(app, "state-working", "状態：作業中", true, None::<&str>)?,
+            &MenuItem::with_id(app, "state-waiting", "状態：確認待ち", true, None::<&str>)?,
+            &MenuItem::with_id(app, "state-done", "状態：できた", true, None::<&str>)?,
+            &MenuItem::with_id(app, "state-trouble", "状態：困った", true, None::<&str>)?,
+            &MenuItem::with_id(app, "state-idle", "状態：なし", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(
                 app,
@@ -241,6 +247,12 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
             },
         ),
         "motion-say" => send_to_body(app, BodyCommand::SaySample),
+        "state-thinking" => show_state(app, AgentState::Thinking, None),
+        "state-working" => show_state(app, AgentState::Working, None),
+        "state-waiting" => show_state(app, AgentState::Waiting, None),
+        "state-done" => show_state(app, AgentState::Done, None),
+        "state-trouble" => show_state(app, AgentState::Trouble, None),
+        "state-idle" => show_state(app, AgentState::Idle, None),
         "follow-chase" => follow(app, FollowMode::Chase),
         "follow-become" => follow(app, FollowMode::Become),
         "follow-off" => follow(app, FollowMode::Off),

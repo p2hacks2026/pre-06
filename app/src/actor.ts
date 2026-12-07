@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { CharacterBody, Leap, Motion } from "./character";
-import type { Emotion, PressStyle } from "./messages";
+import type { AgentState, Emotion, PressStyle } from "./messages";
 import { clamp, PX_PER_METER, Stage } from "./stage";
 
 // アプリ側の共通の口。指示（歩く・押す・しゃべる・表情など）を受け取り、いつ・どこへ・何をしているかを決める。
@@ -111,6 +111,10 @@ export class Actor {
   /** よける動き。notice はカーソルに気づいて見ている、walk は歩いてよけている、rest はよけ終わって一息 */
   private dodge: { phase: "notice" | "walk" | "rest"; t: number; to: number } | null = null;
   private hopT = -1; // -1 ははねていない
+  /** いま何をしているか（#163）と、その状態になってからの時間、状態のゆれの強さ（0〜1） */
+  private state: AgentState = "idle";
+  private stateT = 0;
+  private stateAmount = 0;
   /** ジャンプ。t はジャンプを始めてからの時間（秒） */
   private jumping: {
     t: number;
@@ -487,6 +491,51 @@ export class Actor {
     this.emotion = emotion;
   }
 
+  /** いま何をしているか（#163）。体ぜんたいのゆれで見せる（キャラによらない）。頭の上の印は main.ts の StateMark */
+  setState(state: AgentState) {
+    if (state === this.state) return;
+    this.state = state;
+    this.stateT = 0;
+    if (state === "done") this.hop();
+  }
+
+  /**
+   * 状態ごとの、体ぜんたいのゆれ（足もとを軸に傾ける・小さくはねる）。
+   * ほかの動きをしているあいだは、押す場所がずれないように、ゆれを止める
+   */
+  private updateState(dt: number, busy: boolean) {
+    this.stateT += dt;
+    const target = busy || this.state === "idle" ? 0 : 1;
+    this.stateAmount += (target - this.stateAmount) * Math.min(1, dt * 4);
+    const a = this.stateAmount;
+    const t = this.stateT;
+    let lean = 0; // 前（画面のこちら）へ傾ける。マイナスでうしろへ
+    let tilt = 0; // 横へ傾ける
+    let bob = 0; // はねる高さ（メートル）
+    switch (this.state) {
+      case "thinking": // 首をかしげるように、ゆっくり左右へ
+        tilt = Math.sin(t * 1.4) * 0.07;
+        break;
+      case "working": // せかせかと小さくはねる
+        bob = Math.abs(Math.sin(t * 7)) * 0.025;
+        tilt = Math.sin(t * 3.5) * 0.015;
+        break;
+      case "waiting": // こちらをのぞきこむように前へ。ときどき左右に
+        lean = 0.1 + Math.sin(t * 2) * 0.02;
+        tilt = Math.sin(t * 0.9) * 0.03;
+        break;
+      case "trouble": // しょんぼりうしろへ、小さくふるえる
+        lean = -0.06;
+        tilt = Math.sin(t * 22) * 0.01;
+        break;
+      case "done":
+      case "idle":
+        break;
+    }
+    this.root.rotation.set(lean * a, 0, tilt * a);
+    return bob * a;
+  }
+
   update(dt: number) {
     this.time += dt;
     const before = this.x;
@@ -552,9 +601,15 @@ export class Actor {
             : null,
       emotion: this.emotion,
     };
+    const busy =
+      !!(this.walk || jump || press || leap || tap || typing || scroll) ||
+      this.held > 0.01 ||
+      this.floating > 0.01 ||
+      this.crouchAmount > 0.01;
+    const stateBob = this.updateState(dt, busy);
     const body = this.body;
     body.pose(m);
-    this.lift = this.lift + body.rise + hop;
+    this.lift = this.lift + body.rise + hop + stateBob;
 
     const feet = this.stage.toWorld(this.x, this.groundY);
     const { x: lastX, y: lastY } = this.root.position;

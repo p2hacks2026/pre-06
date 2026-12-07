@@ -19,7 +19,7 @@ use tauri::AppHandle;
 
 use crate::chrome::{hidden, Chrome};
 use crate::hand::{self, Job, Request};
-use crate::messages::{Emotion, ScrollDirection};
+use crate::messages::{show_state, AgentState, Emotion, ScrollDirection};
 use crate::perform::{self, Performer};
 use crate::screen::{Item, Screen, Wheel};
 
@@ -70,10 +70,17 @@ pub fn start(app: &AppHandle, brain: Brain, task: &str) {
     RUNNING.store(true, Ordering::Relaxed);
     STOP.store(false, Ordering::Relaxed);
     let task = task.to_string();
+    let app = app.clone();
+    show_state(&app, AgentState::Working, Some(&format!("AI に任せた作業：{task}")));
     std::thread::spawn(move || {
         let result = run(&performer, brain, &task);
         hand::disconnect();
         RUNNING.store(false, Ordering::Relaxed);
+        match &result {
+            _ if STOP.load(Ordering::Relaxed) => show_state(&app, AgentState::Idle, None),
+            Ok(_) => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
+            Err(e) => show_state(&app, AgentState::Trouble, Some(e)),
+        }
         match result {
             Ok(answer) => performer.say(&answer, Emotion::Happy),
             Err(e) => performer.say(&format!("うまくいかなかった…（{e}）"), Emotion::Sad),

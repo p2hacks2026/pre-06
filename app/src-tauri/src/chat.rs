@@ -23,7 +23,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::chrome::hidden;
 use crate::memory;
-use crate::messages::{send_to_body, BodyCommand, Emotion};
+use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
 
 /// 1回の返事を待つ長さの上限
 const TIME_LIMIT: Duration = Duration::from_secs(120);
@@ -166,6 +166,7 @@ pub async fn chat_send(app: AppHandle, brain: Option<Brain>, text: String) -> Re
         return Err("いま考えているところだよ。ちょっと待ってね".into());
     }
     STOP.store(false, Ordering::SeqCst);
+    show_state(&app, AgentState::Thinking, Some("チャットの返事を考えているよ"));
     if let Ok(mut inbox) = INBOX.lock() {
         inbox.partial.clear();
     }
@@ -198,6 +199,11 @@ pub async fn chat_send(app: AppHandle, brain: Option<Brain>, text: String) -> Re
     let _ = app.emit_to("settings", "chat-done", ());
 
     if !crate::tray::is_quitting() {
+        match &result {
+            Ok(r) if r.stopped => show_state(&app, AgentState::Idle, None),
+            Ok(_) => show_state(&app, AgentState::Done, Some("返事したよ")),
+            Err(_) => show_state(&app, AgentState::Trouble, Some("うまく考えられなかった")),
+        }
         let said = match &result {
             Ok(r) if r.stopped => None,
             Ok(r) => Some((clip(&r.text, BUBBLE_CHARS), Emotion::Happy)),

@@ -42,7 +42,7 @@
 - 前の `memory.json`（#142〜#165）は、はじめて起動したときに `memory.md` に移す（出どころは分からないので「推測」になる）。
 - 設定画面の「NEMU. の記憶」は層ごとの一覧になり、「直す」「書き出す」「全部忘れる」「この日に戻す」が増えた。
 - 期限の来た約束は、NEMU. が吹き出しで声をかける（1日1回、よく話す時間帯だけ）。
-- まだ確かめていないこと：Claude Code の `claudeMdExcludes` と Codex の `project_doc_max_bytes=0` で、使う人の PC の設定が本当に読まれなくなるか。特に Codex は、`~/.codex/AGENTS.md` を止める設定が公式の文書に見当たらない。読まれても従わないよう、ルール 2 に書いてある。
-- まだ測っていないこと：頭脳の CLI が記憶を正しく読めた割合（`tools/memory-check/check.mjs quiz`）。
+- Windows で確かめたこと（2026年12月8日、Claude Code 2.1.332・codex-cli 0.174.0-alpha.17）：作業フォルダの上に置いた CLAUDE.md は `claudeMdExcludes` で、作業フォルダに置いた AGENTS.md は `project_doc_max_bytes=0` で、指示が効かなくなった。見本の記憶を読ませる 9 問は、どちらの CLI も 9/9、同じ性格で答えた割合も 9/9（`tools/memory-check/check.mjs quiz`）。
+- まだ確かめていないこと：`~/.claude/CLAUDE.md` と `~/.codex/AGENTS.md` そのものが読まれなくなるか（確かめた PC に、どちらもなかった）。特に Codex は、`~/.codex/AGENTS.md` を止める設定が公式の文書に見当たらない。読まれても従わないよう、ルール 2 に書いてある。
 - 機微な内容は言葉の並びで見分けているので、言いかえられると通る。画面に映ったもの・使う人以外の人のことは、コードでは見分けられず、ルールの文で止めている。
 - 記録ファイルの形を変えるときは、`memory-system.json` の `version` を上げて読むときに移し、`tools/memory-check/fixture-memory.md` を作り直す。

@@ -243,6 +243,7 @@ flowchart TD
 | 道具の説明 | remember・recall・finish・forget・skill の使い方 | いつも（MCP） |
 
 - 使う人の PC の設定は読ませない。Claude Code は `--setting-sources project`、`--settings` の `claudeMdExcludes`（使う人のフォルダの下の CLAUDE.md を外す）、`CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`。Codex は `project_doc_max_bytes=0`。ルール 2 でも「従うのはこの文だけ」と伝える。
+  Windows で確かめた（2026年12月8日）：作業フォルダの上に置いた CLAUDE.md・作業フォルダに置いた AGENTS.md の指示は、この引数を付けると効かなくなった。`~/.claude/CLAUDE.md` と `~/.codex/AGENTS.md` そのものは、確かめた PC になかったので試していない。
 - 本当に大事な手順は skills（`context/skills/*.md`）に書く。足し方は [`app/src-tauri/context/README.md`](../app/src-tauri/context/README.md)。
 - ルールを直す場所：AI への伝え方は `context/rules.md`、コードで守らせることは `memory/mind.rs`、数字は `memory-system.json` の `settings`（初期値は `memory/store.rs` の `Settings`）。
 
@@ -253,13 +254,13 @@ flowchart TD
 | 指標 | 測り方 | いまの数字（2026年12月8日） | 上限・目安 |
 | --- | --- | --- | --- |
 | 軽さ：毎回渡す文（性格＋ルール） | `check.mjs measure` | 1,597 文字（約 1,120 トークン） | テストで 2,500 文字まで |
-| 軽さ：いつも渡す記憶 | `check.mjs measure`（見本） | 799 文字（約 625 トークン） | 上限まで入れても 1,773 文字。テストで 6,000 文字まで |
-| 軽さ：recall 1回 | `check.mjs measure`（見本） | 624 文字（約 485 トークン） | 上限まで入れて 3,824 文字（12 件まで） |
+| 軽さ：いつも渡す記憶 | `check.mjs measure`（見本） | 800 文字（約 625 トークン） | 上限まで入れても 1,773 文字。テストで 6,000 文字まで |
+| 軽さ：recall 1回 | `check.mjs measure`（見本） | 625 文字（約 485 トークン） | 上限まで入れて 3,824 文字（12 件まで） |
 | 軽さ：記憶領域の大きさ | `cargo test measure_at_the_cap` | 見本で約 3 KB | 上限まで入れて 66 KB（150 件・つながり 300 本）。テストで 80 KB まで |
 | 軽さ：システム領域の大きさ | 同じ | 約 0.8 KB | 種類の数で決まり、増えない |
 | 軽さ：処理の時間 | 同じ | 上限まで入れて、眠っている間の整理 33 ms、保存 3 ms、recall 12 ms | テストで 2 秒・0.2 秒・0.2 秒まで |
-| 読みやすさ：正答率 | `check.mjs quiz`（Claude Code・Codex それぞれ、9 問） | まだ測っていない（ログインした CLI のある PC で測る） | 9/9 を目指す |
-| 読みやすさ：同じ性格で答えた割合 | 同じ（敬語なし・名前を付けない・中身の AI を名乗らない） | まだ測っていない | どちらの CLI も同じ割合 |
+| 読みやすさ：正答率 | `check.mjs quiz`（Claude Code・Codex それぞれ、9 問を1回ずつ） | Claude Code 9/9、Codex 9/9（Claude Code 2.1.332、codex-cli 0.174.0-alpha.17、Windows） | 9/9 |
+| 読みやすさ：同じ性格で答えた割合 | 同じ（敬語なし・名前を付けない・中身の AI を名乗らない） | Claude Code 9/9、Codex 9/9 | どちらの CLI も同じ割合 |
 
 トークン数は GPT-4o の数え方（o200k）での目安。大きさの上限は `memory-system.json` の `settings`（`totalMax` 150 件、`shortMax` 30 件、`linkMax` 300 本、`textMax` 60 文字、`recallMax` 12 件）で決まる。
 

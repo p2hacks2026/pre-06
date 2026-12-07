@@ -15,7 +15,8 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const tauri = join(here, "..", "..", "app", "src-tauri");
 const context = join(tauri, "context");
-const read = (...parts) => readFileSync(join(...parts), "utf8");
+// Windows のクローン（core.autocrlf=true）では改行が CRLF になるので、読むときに LF にそろえる
+const read = (...parts) => readFileSync(join(...parts), "utf8").replaceAll("\r\n", "\n");
 
 /** アプリ（src/context.rs の system_prompt）と同じ並びで、システムプロンプトを組み立てる */
 function systemPrompt(memory) {
@@ -41,9 +42,12 @@ function measure() {
   console.log("## 軽さ：AI に渡す文字数");
   for (const [name, n] of rows) console.log(`- ${name}: ${n} 文字`);
   console.log("\n## 軽さ：上限まで入れたとき（cargo test measure_at_the_cap）");
+  if (!existsSync(join(tauri, "Cargo.toml"))) return console.log("- 測れなかった（app/src-tauri がない。リポジトリの中で実行して）");
   const run = spawnSync("cargo", ["test", "--lib", "measure_at_the_cap", "--", "--nocapture"], { cwd: tauri, encoding: "utf8" });
-  const line = `${run.stdout ?? ""}${run.stderr ?? ""}`.split("\n").find((l) => l.includes("MEASURE"));
-  console.log(line ? `- ${line.replace(/^.*MEASURE /, "")}` : "- 測れなかった（Rust が入っていないか、テストが失敗した）");
+  if (run.error) return console.log("- 測れなかった（cargo が見つからない。Rust を入れて）");
+  const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
+  const line = output.split("\n").find((l) => l.includes("MEASURE"));
+  console.log(line ? `- ${line.replace(/^.*MEASURE /, "").trim()}` : `- 測れなかった（テストが失敗した）\n${output.trim().split("\n").slice(-8).join("\n")}`);
 }
 
 /** 問題：見本の記憶（fixture-memory.md）を読んで答えられるもの。pass は、返事が合っているかを見る */
@@ -73,7 +77,7 @@ const persona = [
 /** CLI の場所。npm で入れた Windows の .cmd は、引数の引用符や改行がくずれるので、中の Node のスクリプトを直接呼ぶ */
 function findCli(name) {
   const which = spawnSync(process.platform === "win32" ? "where" : "which", [name], { encoding: "utf8" });
-  if (which.status !== 0) return undefined;
+  if (which.status !== 0) return name === "codex" ? codexApp() : undefined;
   const found = which.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const exe = found.find((l) => /\.exe$/i.test(l)) ?? found.find((l) => !/\.(cmd|bat|ps1)$/i.test(l));
   if (exe) return { file: exe, args: [] };
@@ -82,6 +86,15 @@ function findCli(name) {
   const packages = { claude: ["@anthropic-ai", "claude-code", "cli.js"], codex: ["@openai", "codex", "bin", "codex.js"] };
   const script = join(dirname(shim), "node_modules", ...packages[name]);
   return existsSync(script) ? { file: process.execPath, args: [script] } : undefined;
+}
+
+/** Windows の Codex のデスクトップアプリに入っている CLI（PATH にはない）。アプリ（chat.rs の codex_app）と同じ探し方 */
+function codexApp() {
+  if (process.platform !== "win32") return undefined;
+  const command = "(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation";
+  const found = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], { encoding: "utf8" });
+  const exe = join((found.stdout ?? "").trim() || "?", "app", "resources", "codex.exe");
+  return existsSync(exe) ? { file: exe, args: [] } : undefined;
 }
 
 function ask(cli, exe, promptFile, prompt, question) {

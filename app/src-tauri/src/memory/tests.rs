@@ -453,9 +453,9 @@ fn fixture_is_current() {
     if std::env::var("UPDATE_FIXTURE").is_ok() {
         std::fs::write(&path, &text).unwrap();
     }
-    assert_eq!(
-        std::fs::read_to_string(&path).unwrap_or_default(),
-        text,
-        "UPDATE_FIXTURE=1 で作り直して"
-    );
+    // Windows のクローンでは改行が CRLF になることがあるので、LF にそろえて比べる
+    let saved = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
+    assert_eq!(saved, text, "UPDATE_FIXTURE=1 で作り直して");
 }

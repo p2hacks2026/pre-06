@@ -56,6 +56,8 @@ const CHASE_STOP = 70;
 const POINT_ANGLE = (Math.PI * 3) / 4;
 const POINT_GAP = 0;
 const FLOAT_FOLLOW = 9;
+/** つかんでからこれだけ動かしたら、クリックでなくドラッグとみなす（CSS ピクセル） */
+const DRAG_START = 6;
 /** 腕を下ろした形（z の角度。右腕はプラス、左腕はマイナス） */
 const ARM_DOWN = 1.2;
 
@@ -92,7 +94,20 @@ export class Nemu {
   private yaw = 0;
   private walkDir = 0;
   /** ジャンプ。t はジャンプを始めてからの時間（秒） */
-  private jumping: { t: number; onDone?: (interrupted: boolean) => void } | null = null;
+  private jumping: {
+    t: number;
+    /** 別の高さへ跳び移るとき：跳ぶ前と着く先の、足もとの高さ（CSS ピクセル）。跳んでいる時間（秒） */
+    fromY?: number;
+    toY?: number;
+    air: number;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。null なら床（タスクバーの上） */
+  private ground: number | null = null;
+  /** つかまれている（ドラッグされている）とき：つかんだ場所と足もとの差（CSS ピクセル）と、動かした量 */
+  private drag: { offX: number; offY: number; moved: number } | null = null;
+  /** つかまれている度合い（0〜1）。ぶらさがる形に使う */
+  private held = 0;
   /** しゃがむ。t はしゃがみ始めてからの時間、hold はしゃがんでいる長さ（秒） */
   private crouching: { t: number; hold: number; onDone?: (interrupted: boolean) => void } | null = null;
   /** ポチ（クリック）。x・y があればそこへ手を向け、なければ体の前を押す */
@@ -167,18 +182,18 @@ export class Nemu {
 
   /** 頭の上の高さ（ウィンドウの上からの CSS ピクセル） */
   get headY(): number {
-    return this.stage.floorY - (this.height - this.drop + this.lift) * PX_PER_METER;
+    return this.groundY - (this.height - this.drop + this.lift) * PX_PER_METER;
   }
 
   /** 体と伸ばした手のいちばん上（ウィンドウの上からの CSS ピクセル）。キャンバスをここまで写す */
   get topY(): number {
     const hand = this.reach > 0 ? this.shoulder + this.armLength * this.reach : 0;
-    return this.stage.floorY - (Math.max(this.height, hand) + this.lift) * PX_PER_METER;
+    return this.groundY - (Math.max(this.height, hand) + this.lift) * PX_PER_METER;
   }
 
   /** 体の前の手より少し下の高さ（ウィンドウの上からの CSS ピクセル）。打った文字などを手もとに出すのに使う */
   get handY(): number {
-    return this.stage.floorY - (this.shoulder * 0.55 - this.drop + this.lift) * PX_PER_METER;
+    return this.groundY - (this.shoulder * 0.55 - this.drop + this.lift) * PX_PER_METER;
   }
 
   /**
@@ -215,7 +230,7 @@ export class Nemu {
    */
   isNear(x: number, y: number): boolean {
     const h = this.height * PX_PER_METER;
-    return Math.abs(x - this.x) < h * 0.6 && y > this.headY - h * 0.3 && y < this.stage.floorY + 10;
+    return Math.abs(x - this.x) < h * 0.6 && y > this.headY - h * 0.3 && y < this.groundY + 10;
   }
 
   /** public/models/nemu.vrm があれば出す。なければ仮の体のまま */
@@ -235,7 +250,7 @@ export class Nemu {
   /**
    * x の真下まで床の上を移動する。着いたら onArrive(false) を呼ぶ。
    * 着く前に次の walkTo が来たら、前の移動は onArrive(true)（途中で止められた）で終わる。
-   * 歩くあいだは、進む向きへ体を回し、足を運ぶ
+   * 歩くあいだは、進む向きへ体を回し、足を運ぶ。いま立っている高さのまま歩く（高さを変えるのは moveTo）
    */
   walkTo(x: number, onArrive?: (interrupted: boolean) => void) {
     this.walk?.onArrive?.(true);
@@ -331,8 +346,73 @@ export class Nemu {
    */
   jump(onDone?: (interrupted: boolean) => void) {
     const j = this.jumping;
-    this.jumping = { t: 0, onDone };
+    this.jumping = { t: 0, air: JUMP_AIR, onDone };
     j?.onDone?.(true);
+  }
+
+  /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。床より下にはならない */
+  get groundY(): number {
+    return Math.min(this.ground ?? this.stage.floorY, this.stage.floorY);
+  }
+
+  /**
+   * 画面の中の (x, y) へ移動する：いまの高さのまま x の真下（真上）まで歩き、y の高さへ跳び移る（上へも下へも）。
+   * y は足もとの高さ（ウィンドウの上からの CSS ピクセル）。床より下なら床に下りる。着いて立ったら onDone(false)。
+   * 着く前に次の moveTo・walkTo・jump が来たら、onDone(true)
+   */
+  moveTo(x: number, y: number, onDone?: (interrupted: boolean) => void) {
+    const leap = () => {
+      const from = this.groundY;
+      // 頭が画面の上に出ない高さまで
+      const to = clamp(y, this.height * PX_PER_METER + 10, this.stage.floorY);
+      if (Math.abs(to - from) < 4) {
+        onDone?.(false);
+        return;
+      }
+      const meters = Math.abs(to - from) / PX_PER_METER;
+      const j = this.jumping;
+      this.jumping = { t: 0, fromY: from, toY: to, air: JUMP_AIR + 0.2 * Math.sqrt(meters), onDone };
+      j?.onDone?.(true);
+    };
+    this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : leap()));
+  }
+
+  /** つかまれているか。このあいだは、NEMU. の外でもクリックを受け取る（つかんだまま動かすため） */
+  get holding(): boolean {
+    return this.drag !== null;
+  }
+
+  /** (x, y)（CSS ピクセル）で NEMU. をつかむ。歩いている途中なら止める */
+  grab(x: number, y: number) {
+    const w = this.walk;
+    this.walk = null;
+    w?.onArrive?.(true);
+    this.atHome = false;
+    this.drag = { offX: x - this.x, offY: y - this.groundY, moved: 0 };
+  }
+
+  /** つかんだまま (x, y) へ動かす。動かした量（CSS ピクセル）を返す */
+  dragTo(x: number, y: number): number {
+    const d = this.drag;
+    if (!d) return 0;
+    const nx = this.clampX(x - d.offX);
+    const ny = Math.min(Math.max(y - d.offY, this.height * PX_PER_METER), this.stage.floorY);
+    d.moved += Math.hypot(nx - this.x, ny - this.groundY);
+    this.x = nx;
+    this.ground = ny;
+    return d.moved;
+  }
+
+  /** はなす。はなした高さに立つ（床の近くなら床に下りる）。動かしていなければ false（クリックだった） */
+  letGo(): boolean {
+    const d = this.drag;
+    this.drag = null;
+    if (!d) return false;
+    if (this.stage.floorY - this.groundY < 12) this.ground = null;
+    if (d.moved < DRAG_START) return false;
+    // 着地して、ひざで受けとめる
+    this.jumping = { t: JUMP_CROUCH + JUMP_AIR, air: JUMP_AIR };
+    return true;
   }
 
   /**
@@ -380,9 +460,10 @@ export class Nemu {
     this.lift = 0;
     this.drop = 0;
 
-    // 浮いて動くときは、足を運ばない
-    this.updateWalk(dt, this.floating > 0.3 ? 0 : this.x - before);
+    // 浮いて動くとき・つかまれているときは、足を運ばない
+    this.updateWalk(dt, this.floating > 0.3 || this.drag ? 0 : this.x - before);
     this.updateFloat();
+    this.updateHeld(this.x - before, dt);
     this.updateCrouch(dt);
     this.updateJump(dt);
     this.pointArm(this.updatePress(dt), this.reach);
@@ -409,7 +490,7 @@ export class Nemu {
     if (!this.vrm) this.root.rotation.y += Math.sin(this.time * 0.7) * 0.15 * (1 - this.walkWeight) * (1 - this.reach);
 
     applyPose(this.rig, pose);
-    const feet = this.stage.toWorld(this.x, this.stage.floorY);
+    const feet = this.stage.toWorld(this.x, this.groundY);
     this.root.position.set(feet.x, feet.y + this.lift - this.drop, 0);
 
     if (this.vrm) {
@@ -429,6 +510,9 @@ export class Nemu {
 
   /** マウスカーソルを追いかける・カーソルになる。動く場所を決める（ポーズは updateFloat と lookAtCursor） */
   private updateFollow(dt: number) {
+    // つかまれているときは、ほかのことをしない
+    this.held += ((this.drag ? 1 : 0) - this.held) * Math.min(1, dt * 10);
+    if (this.drag) return;
     const c = this.cursor;
     const become = this.follow === "become" && c !== null && !this.press;
     this.floating += ((become ? 1 : 0) - this.floating) * Math.min(1, dt * 6);
@@ -440,7 +524,7 @@ export class Nemu {
       const reach = this.armLength * PX_PER_METER + POINT_GAP;
       const tx = c.x - Math.cos(POINT_ANGLE) * reach + this.shoulderX * PX_PER_METER;
       const feetY = c.y + Math.sin(POINT_ANGLE) * reach + this.shoulder * PX_PER_METER;
-      const lift = Math.max(0, (this.stage.floorY - feetY) / PX_PER_METER);
+      const lift = Math.max(0, (this.groundY - feetY) / PX_PER_METER);
       const k = Math.min(1, dt * FLOAT_FOLLOW);
       this.x += (tx - this.x) * k;
       this.floatLift += (lift - this.floatLift) * k;
@@ -456,6 +540,17 @@ export class Nemu {
       const far = Math.abs(dx) > CHASE_START;
       if (!this.walk ? far : Math.abs(this.walk.to - this.clampX(to)) > 80) this.walkTo(to);
     }
+  }
+
+  /** つかまれているときのポーズ：両腕を上げ、足をぶらさげ、動かした向きと逆に体がゆれる */
+  private updateHeld(moved: number, dt: number) {
+    if (this.held < 0.01) return;
+    const k = this.held;
+    addRotation(this.pose, "rightUpperArm", 0, 0, -1.5 * k);
+    addRotation(this.pose, "leftUpperArm", 0, 0, 1.5 * k);
+    bendLegs(this.pose, this.rig, 0.3 * k); // 宙に浮いているので、腰は下げない
+    const speed = dt > 0 ? moved / dt / PX_PER_METER : 0;
+    addRotation(this.pose, "hips", 0, 0, clamp(-speed * 0.08, -0.4, 0.4) * k);
   }
 
   /** カーソルになっているときのポーズ：浮かび、指さす腕をカーソルへ向け、足をぶらさげる */
@@ -544,16 +639,26 @@ export class Nemu {
       bend = 0.55 * k;
       addRotation(this.pose, "rightUpperArm", 0.6 * k, 0, 0);
       addRotation(this.pose, "leftUpperArm", 0.6 * k, 0, 0);
-    } else if (j.t < JUMP_CROUCH + JUMP_AIR) {
-      // 跳ぶ。放物線で上がって下りる。上では少しひざをたたむ
-      const k = (j.t - JUMP_CROUCH) / JUMP_AIR;
-      this.lift += 4 * JUMP_HEIGHT * k * (1 - k);
+    } else if (j.t < JUMP_CROUCH + j.air) {
+      // 跳ぶ。放物線で上がって下りる。上では少しひざをたたむ。別の高さへ跳び移るときは、足もとの高さも移していく
+      const k = (j.t - JUMP_CROUCH) / j.air;
+      if (j.fromY !== undefined && j.toY !== undefined) {
+        const e = k * k * (3 - 2 * k);
+        this.ground = j.fromY + (j.toY - j.fromY) * e;
+        this.lift += 4 * (JUMP_HEIGHT * 0.6) * k * (1 - k);
+      } else {
+        this.lift += 4 * JUMP_HEIGHT * k * (1 - k);
+      }
       bend = 0.35 * Math.sin(k * Math.PI);
       arms = Math.sin(k * Math.PI);
       grounded = false;
     } else {
       // 着地して、ひざで受けとめてから立つ
-      const k = Math.min(1, (j.t - JUMP_CROUCH - JUMP_AIR) / JUMP_LAND);
+      if (j.toY !== undefined) {
+        this.ground = j.toY >= this.stage.floorY - 1 ? null : j.toY;
+        j.fromY = j.toY = undefined;
+      }
+      const k = Math.min(1, (j.t - JUMP_CROUCH - j.air) / JUMP_LAND);
       bend = 0.5 * Math.sin((1 - k) * Math.PI * 0.5) * (1 - k * 0.2);
       if (k >= 1) {
         this.jumping = null;
@@ -605,7 +710,7 @@ export class Nemu {
     }
 
     // 押す場所の床からの高さ（メートル）。手の届く高さ（肩＋腕）より上なら、足りない分だけ跳ぶ
-    const above = (this.stage.floorY - p.y) / PX_PER_METER;
+    const above = (this.groundY - p.y) / PX_PER_METER;
     const jump = Math.max(0, above - (this.shoulder + this.armLength));
     this.lift += jump * this.reach;
     // 肩から押す場所への向き
@@ -669,7 +774,7 @@ export class Nemu {
     addRotation(this.pose, "spine", 0.08 * k, 0, 0);
     if (p.x !== undefined && p.y !== undefined) {
       const dx = (p.x - this.x) / PX_PER_METER;
-      const dy = (this.stage.floorY - p.y) / PX_PER_METER - this.shoulder;
+      const dy = (this.groundY - p.y) / PX_PER_METER - this.shoulder;
       this.pointArm(Math.atan2(dy, dx), k);
       return 0;
     }

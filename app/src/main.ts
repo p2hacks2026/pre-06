@@ -52,6 +52,9 @@ function handle(command: BodyCommand) {
     case "walkTo":
       nemu.walkTo(command.x, done);
       break;
+    case "moveTo":
+      nemu.moveTo(command.x, command.y, done);
+      break;
     case "jump":
       nemu.jump(done);
       break;
@@ -116,17 +119,25 @@ await backend.onCommand(handle);
 window.nemu = { send: handle };
 setupMotionDemo(document.querySelector<HTMLDivElement>("#motion-demo")!, handle, () => nemu.x, stage);
 
-// ---- NEMU. をクリック ----
-let pressed = false;
+// ---- NEMU. をクリック・ドラッグ ----
+// 押して動かさずに離したらクリック、動かしたらドラッグ（離した場所に置く）
 canvas.addEventListener("pointerdown", (e) => {
-  pressed = e.button === 0 && clickThrough.hit;
+  if (e.button !== 0 || !clickThrough.hit) return;
+  canvas.setPointerCapture(e.pointerId);
+  nemu.grab(e.clientX, e.clientY);
 });
-canvas.addEventListener("pointerup", () => {
-  if (!pressed) return;
-  pressed = false;
-  nemu.hop();
-  void backend.send({ type: "clicked" });
+canvas.addEventListener("pointermove", (e) => {
+  if (nemu.holding) nemu.dragTo(e.clientX, e.clientY);
 });
+const release = () => {
+  if (!nemu.holding) return;
+  if (!nemu.letGo()) {
+    nemu.hop();
+    void backend.send({ type: "clicked" });
+  }
+};
+canvas.addEventListener("pointerup", release);
+canvas.addEventListener("pointercancel", release);
 
 // 開発中は、右クリックのメニューから開発者ツールを開けるように残す
 if (!import.meta.env.DEV) {

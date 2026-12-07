@@ -22,14 +22,14 @@ const PRESS_LAND = 0.49;
  * stretch：背伸び（つま先立ちを POP_COUNT 回すばやくくり返す）→ 届かない → かがんでジャンプ。leap：最初から深くかがんで大きく跳ぶ
  */
 const LEAP_TURN = 0.4; // 後ろを向く・向き直る
-const LEAP_REACH = 0.7; // 手を前へ出してから、押す場所へ向けて斜め上へ伸ばす
+const LEAP_REACH = 0.7; // 手を前へ出してから、まっすぐ上へ伸ばす
 const POP_COUNT = 3; // つま先立ちの回数
 const POP_TIME = 0.5; // つま先立ち 1 回（すばやく上がり、少しこらえて下り、ひと息つく）
 const POP_RISE = 0.07; // つま先立ちで上がる高さ
-const LEAP_GIVEUP = 0.5; // 届かず、手を少し下ろして見上げる
-const LEAP_CROUCH = { stretch: 0.28, leap: 0.45 }; // かがむ（はずみをつける）
+const LEAP_GIVEUP = 0.6; // 届かず、体をまっすぐに戻して腕を引っ込める
+const LEAP_CROUCH = { stretch: 0.32, leap: 0.45 }; // ひざを曲げてかがむ（はずみをつける）
 const LEAP_PUSH = { stretch: 0.12, leap: 0.16 }; // 曲げたひざを伸ばして床をける（まだ足は床についている）
-const LEAP_LAND = { stretch: 0.38, leap: 0.5 }; // 着地してひざで受けとめ、立つ
+const LEAP_LAND = { stretch: 0.6, leap: 0.75 }; // 着地して、ひざを大きめに曲げていって受けとめ、立つ
 const LEAP_MIN = { stretch: 0.15, leap: 0.5 }; // 少なくとも跳ぶ高さ。leap は「最初から大きく」
 const GRAVITY = 9.8; // 跳ぶ・落ちる速さは重力に合わせる（メートル/秒²）
 /** release が来なくても、押したまま待つのはここまで（秒） */

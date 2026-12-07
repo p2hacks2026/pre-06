@@ -243,6 +243,69 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 Ok(format!("「{key}」を押した。\n{after}"))
             }),
         ),
+        Job::See => (
+            "see",
+            screen.see().map(|(jpeg, width, height)| {
+                hand::pack_image(
+                    &jpeg,
+                    &format!(
+                        "いまのウィンドウの画像（幅 {width}・高さ {height}）。click_at の x・y は、この画像の左上からのピクセルで入れる。\n"
+                    ),
+                )
+            }),
+        ),
+        Job::ClickAt { x, y, kind, irreversible, say } => (
+            "click_at",
+            screen.shot_point(x, y).and_then(|at| {
+                if confirm::needed(performer.app(), "", irreversible)
+                    && !ask_user(performer, "ここを押していい？")
+                {
+                    return Ok(format!("使う人が「やめて」と言ったので、({x}, {y}) は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}", look(screen)?));
+                }
+                speak(performer, say);
+                let before = screen.title();
+                if behind {
+                    if let Done::NeedsMouse = screen.click_quietly(at, kind)? {
+                        return Ok(format!("({x}, {y}) は{NO_MOUSE}\n{}", look(screen)?));
+                    }
+                } else {
+                    performer.press(at, || match screen.click_with_mouse_as(at, kind) {
+                        Ok(()) => Ok(()),
+                        Err(_) => screen.click_quietly(at, kind).map(|_| ()),
+                    })?;
+                }
+                settle(500);
+                Ok(format!(
+                    "({x}, {y}) を押した。押せたかは see で確かめる。\n{}",
+                    look_settled(screen, &before)?
+                ))
+            }),
+        ),
+        Job::TypeHere { text, submit, irreversible, say } => (
+            "type_here",
+            {
+                speak(performer, say);
+                let declined = submit
+                    && confirm::needed(performer.app(), "", irreversible)
+                    && !ask_user(performer, &format!("「{}」を送っていい？", clip(&text, 20)));
+                let before = screen.title();
+                if !behind {
+                    perform::tap(performer.app());
+                }
+                screen.type_here(&text, submit && !declined, !behind).and_then(|done| {
+                    if done == Done::NeedsMouse {
+                        return Ok(format!("文字を入れるのは{NO_MOUSE}\n{}", look(screen)?));
+                    }
+                    settle(300);
+                    let after = look_settled(screen, &before)?;
+                    Ok(if declined {
+                        format!("「{text}」を入れたが、使う人が「やめて」と言ったので Enter は押さなかった。ここでやめて、そう答える。\n{after}")
+                    } else {
+                        format!("「{text}」を入れた{}。入ったかは see で確かめる。\n{after}", if submit { "（Enter も押した）" } else { "" })
+                    })
+                })
+            },
+        ),
         Job::Click { id, irreversible, say } => (
             "click",
             screen.locate(id).and_then(|item| {
@@ -559,7 +622,7 @@ fn describe(title: &str, items: &[Item]) -> String {
 fn prompt(task: &str) -> String {
     format!(
         "あなたは NEMU.。使う人のデスクトップに住んでいるキャラクターで、使う人のかわりにパソコンを操作する。\n\
-         操作には nemu の道具（list_windows・open_app・read_screen・click・type_text・press_key・scroll・find_files・open_files）だけを使う。シェルは使わない。\n\
+         操作には nemu の道具（list_windows・open_app・read_screen・see・click・click_at・type_text・type_here・press_key・scroll・find_files・open_files）だけを使う。シェルは使わない。\n\
          \n\
          やること：{task}\n\
          \n\
@@ -568,9 +631,10 @@ fn prompt(task: &str) -> String {
          - やることに名前が出てくるアプリ（MusicBee・メモ帳など）は、そのアプリを使う。一覧になければ open_app で開く。\n\
          - 0 番の NEMU. 専用の Chrome は、Web のページを見る・操作するときだけ選ぶ（選ぶと開く）。アプリでできることに Chrome を使わない。\n\
          - 番号を選んで click・type_text・press_key・scroll で1つずつ操作する。どれも操作のあとの画面の一覧を返すので、それを見て次を決める（ふつうは読み直さなくてよい）。\n\
-         - 画面の一覧に押すものがほとんど出てこないアプリ（音楽プレーヤーなど）は、press_key のキーで操作する。再生・一時停止・次の曲・前の曲・音量は、メディアキー（play_pause・next_track・prev_track・volume_up・volume_down）で、どのウィンドウからでも効く。\n\
+         - read_screen の一覧に、押したいもの・入れたいところが出てこないとき（画面を自分で描くアプリ：音楽プレーヤー・ゲーム・お絵かきアプリなど）は、see でウィンドウの画像を見て、click_at で画像の座標を押し、type_here で文字を入れる。押したあとは see で結果を確かめる。\n\
+         - 画面の一覧に押すものがほとんど出てこないアプリ（音楽プレーヤーなど）は、press_key のキーでも操作できる。再生・一時停止・次の曲・前の曲・音量は、メディアキー（play_pause・next_track・prev_track・volume_up・volume_down）で、どのウィンドウからでも効く。\n\
          - 音楽をかける頼みで、曲・アルバム・アーティストの指定がなければ、すぐ press_key の play_pause を押す（いまの曲の続きが流れる）。\n\
-         - 曲・アルバム・アーティストの指定があって、画面で選べないときは、find_files でそのフォルダかファイルを探し、open_files でプレーヤーに渡す。見つからなければ、play_pause で続きを流し、選べなかったことを答えに書く。\n\
+         - 曲・アルバム・アーティストの指定があって、画面（一覧と see の画像）で選べないときは、find_files でそのフォルダかファイルを探し、open_files でプレーヤーに渡す。見つからなければ、play_pause で続きを流し、選べなかったことを答えに書く。\n\
          - 音を出すアプリは、画面の一覧の最後に「音：」の行が出る。音楽をかけたら、音が出ているかを確かめてから終わる。出ていなければ play_pause を1回押して、もう一度確かめる（押しすぎると止まるので、何度も押さない）。\n\
          - 探しているものが一覧にないときは、スクロールする前に read_screen で1回だけ読み直す（読み込みが遅れて、一覧にまだ出ていないことがある）。\n\
          - Chrome で検索するときや URL を開くときは、アドレスバー（textbox）に type_text で言葉か URL を入れて submit を true にする。\n\
@@ -599,7 +663,7 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, Str
             command.args([
                 "--tools=",
                 "--allowedTools",
-                "mcp__nemu__list_windows,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll,mcp__nemu__find_files,mcp__nemu__open_files",
+                "mcp__nemu__list_windows,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll,mcp__nemu__find_files,mcp__nemu__open_files,mcp__nemu__see,mcp__nemu__click_at,mcp__nemu__type_here",
             ]);
             command
         }

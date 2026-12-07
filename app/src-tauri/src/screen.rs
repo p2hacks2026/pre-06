@@ -61,6 +61,19 @@ pub enum Done {
     Added,
 }
 
+/// 画像の座標で押すときの押し方（`click_at`）
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClickKind {
+    Left,
+    Double,
+    Right,
+}
+
+/// AI に見せる画像の長いほうの辺の最大（大きいと AI に渡すのが重くなる）
+#[cfg_attr(not(windows), allow(dead_code))]
+const SHOT_MAX: u32 = 1280;
+
 /// スクロールの向き
 #[derive(Debug, Clone, Copy)]
 pub enum Wheel {
@@ -395,6 +408,8 @@ mod windows_impl {
         cdp: Option<Cdp>,
         /// ウィンドウを選んだか（はじめは何も選んでいない。AI が `list_windows` で選ぶ）
         chosen: bool,
+        /// 最後に撮ったウィンドウの画像の、画面での左上と縮めた割合（画像の座標 ÷ 割合 ＋ 左上 ＝ 画面の座標）
+        shot_frame: Option<(i32, i32, f64)>,
     }
 
     impl Screen {
@@ -432,6 +447,7 @@ mod windows_impl {
                 listed: Vec::new(),
                 cdp: None,
                 chosen: false,
+                shot_frame: None,
             })
         }
 
@@ -662,6 +678,7 @@ mod windows_impl {
             self.pid = pid;
             self.chosen = true;
             self.last.clear();
+            self.shot_frame = None;
             Ok(())
         }
 
@@ -785,6 +802,99 @@ mod windows_impl {
                 .map_err(err);
             let _ = input.move_mouse(previous.0, previous.1, Coordinate::Abs);
             clicked
+        }
+
+        /// いまのウィンドウの画像を撮って、JPEG にして返す（長いほうの辺が SHOT_MAX まで）。幅・高さも返す。
+        /// ほかのウィンドウの後ろにあっても、そのウィンドウだけを撮る（PrintWindow）。最小化していたら元の大きさに戻す
+        pub fn see(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
+            if !self.chosen {
+                return Err("まだウィンドウを選んでいない。list_windows で一覧を見て、read_screen の window に番号を入れる".into());
+            }
+            let hwnd = self.hwnd()?;
+            if restore(hwnd) {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+            let (image, left, top) = capture(hwnd)?;
+            let (w, h) = image.dimensions();
+            let scale = (f64::from(super::SHOT_MAX) / f64::from(w.max(h))).min(1.0);
+            let image = if scale < 1.0 {
+                let (nw, nh) = ((f64::from(w) * scale).round() as u32, (f64::from(h) * scale).round() as u32);
+                image::imageops::resize(&image, nw.max(1), nh.max(1), image::imageops::FilterType::Triangle)
+            } else {
+                image
+            };
+            let mut jpeg = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 75)
+                .encode_image(&image)
+                .map_err(err)?;
+            self.shot_frame = Some((left, top, scale));
+            Ok((jpeg, image.width(), image.height()))
+        }
+
+        /// 最後に `see` で撮った画像の座標（x, y）が、画面のどこか
+        pub fn shot_point(&self, x: f64, y: f64) -> Result<Point, String> {
+            let (left, top, scale) = self.shot_frame.ok_or("先に see でウィンドウの画像を見て、その画像の座標を入れる")?;
+            Ok(Point {
+                x: left + (x / scale).round() as i32,
+                y: top + (y / scale).round() as i32,
+            })
+        }
+
+        /// 画面の `at` を、本物のマウスを使わずに押す（そのウィンドウにクリックの知らせを直接送る。ほかのウィンドウの後ろにあっても届く）。
+        /// 知らせを受け取らないアプリもある
+        pub fn click_quietly(&mut self, at: Point, kind: super::ClickKind) -> Result<Done, String> {
+            let hwnd = self.hwnd()?;
+            self.last.clear();
+            Ok(if post_click(hwnd, at, kind) { Done::Quietly } else { Done::NeedsMouse })
+        }
+
+        /// 画面の `at` を本物のマウスで押す（ダブルクリック・右クリックも）。押す前に、その点がいまのウィンドウの上かを確かめる
+        pub fn click_with_mouse_as(&self, at: Point, kind: super::ClickKind) -> Result<(), String> {
+            self.front()?;
+            self.check_point(at)?;
+            let mut input = Enigo::new(&Settings::default()).map_err(err)?;
+            let previous = input.location().map_err(err)?;
+            let button = if kind == super::ClickKind::Right { Button::Right } else { Button::Left };
+            let clicked = input.move_mouse(at.x, at.y, Coordinate::Abs).and_then(|_| {
+                input.button(button, Direction::Click)?;
+                if kind == super::ClickKind::Double {
+                    input.button(button, Direction::Click)?;
+                }
+                Ok(())
+            });
+            let _ = input.move_mouse(previous.0, previous.1, Coordinate::Abs);
+            clicked.map_err(err)
+        }
+
+        /// いまのウィンドウのフォーカスのあるところに、文字を入れる（画面の一覧に出ない入れるところ用。`click_at` で押したあとに使う）。
+        /// `real` が false なら文字の知らせを送り、true なら前に出して本物のキーボードで打つ。`submit` なら最後に Enter
+        pub fn type_here(&mut self, text: &str, submit: bool, real: bool) -> Result<Done, String> {
+            use super::BaseKey;
+            if !self.chosen {
+                return Err("まだウィンドウを選んでいない。list_windows で選んでから入れる".into());
+            }
+            self.last.clear();
+            if real {
+                self.front()?;
+                let mut input = Enigo::new(&Settings::default()).map_err(err)?;
+                input.text(text).map_err(err)?;
+                if submit {
+                    input.key(Key::Return, Direction::Click).map_err(err)?;
+                }
+                return Ok(Done::Quietly);
+            }
+            let typed = text.chars().all(|c| post_key(&self.window, BaseKey::Char(c)));
+            let entered = !submit || post_key(&self.window, BaseKey::Named(0x0D));
+            Ok(if typed && entered { Done::Quietly } else { Done::NeedsMouse })
+        }
+
+        /// いまのウィンドウのハンドル
+        fn hwnd(&self) -> Result<windows::Win32::Foundation::HWND, String> {
+            let handle = self.window.get_native_window_handle().map_err(err)?;
+            if handle.is_invalid() {
+                return Err("ウィンドウのハンドルがない".into());
+            }
+            Ok(handle.into())
         }
 
         /// `id` のもの（入れられるもの）に、本物のキーボードを使わずに文字を入れる（Enter は押さない。押すのは `submit`）。
@@ -1246,6 +1356,103 @@ mod windows_impl {
             .collect()
     }
 
+    /// ウィンドウだけを撮る（ほかのウィンドウの後ろにあっても）。画像と、画面での左上を返す
+    fn capture(hwnd: windows::Win32::Foundation::HWND) -> Result<(image::RgbImage, i32, i32), String> {
+        use windows::Win32::Foundation::RECT;
+        use windows::Win32::Graphics::Gdi::{
+            CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject,
+            BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        };
+        use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+        // ウィンドウの中身を、Chrome・ストアのアプリのように GPU で描くものも撮る
+        const PW_RENDERFULLCONTENT: u32 = 2;
+        let mut rect = RECT::default();
+        unsafe { GetWindowRect(hwnd, &mut rect) }.map_err(err)?;
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        if w <= 0 || h <= 0 {
+            return Err("ウィンドウの大きさが 0（最小化している？）".into());
+        }
+        let mut bgra = vec![0u8; (w * h * 4) as usize];
+        let printed = unsafe {
+            let screen = GetDC(None);
+            let dc = CreateCompatibleDC(Some(screen));
+            let bitmap = CreateCompatibleBitmap(screen, w, h);
+            let old = SelectObject(dc, bitmap.into());
+            let printed = PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
+            let mut info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    // マイナスで、上の行から並べる
+                    biHeight: -h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            SelectObject(dc, old);
+            let lines = GetDIBits(dc, bitmap, 0, h as u32, Some(bgra.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
+            let _ = DeleteObject(bitmap.into());
+            let _ = DeleteDC(dc);
+            ReleaseDC(None, screen);
+            printed && lines == h
+        };
+        if !printed {
+            return Err("ウィンドウの画像を撮れなかった".into());
+        }
+        let rgb: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+        let image = image::RgbImage::from_raw(w as u32, h as u32, rgb).ok_or("画像を作れなかった")?;
+        Ok((image, rect.left, rect.top))
+    }
+
+    /// 画面の `at` にある、`top` の中のいちばん奥の子ウィンドウに、クリックの知らせを送る。送れたら true
+    fn post_click(top: windows::Win32::Foundation::HWND, at: Point, kind: super::ClickKind) -> bool {
+        use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+        use windows::Win32::Graphics::Gdi::ScreenToClient;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            ChildWindowFromPointEx, PostMessageW, CWP_SKIPDISABLED, CWP_SKIPINVISIBLE, CWP_SKIPTRANSPARENT, WM_LBUTTONDBLCLK,
+            WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP,
+        };
+        const MK_LBUTTON: usize = 0x1;
+        const MK_RBUTTON: usize = 0x2;
+        let client = |hwnd: HWND| {
+            let mut p = POINT { x: at.x, y: at.y };
+            let _ = unsafe { ScreenToClient(hwnd, &mut p) };
+            p
+        };
+        let mut target = top;
+        for _ in 0..20 {
+            let child = unsafe {
+                ChildWindowFromPointEx(target, client(target), CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT)
+            };
+            if child.is_invalid() || child == target {
+                break;
+            }
+            target = child;
+        }
+        let p = client(target);
+        let spot = LPARAM((((p.y as u16) as isize) << 16) | (p.x as u16) as isize);
+        let post = |message, keys: usize| unsafe { PostMessageW(Some(target), message, WPARAM(keys), spot).is_ok() };
+        match kind {
+            super::ClickKind::Left => {
+                post(WM_MOUSEMOVE, 0) && post(WM_LBUTTONDOWN, MK_LBUTTON) && post(WM_LBUTTONUP, 0)
+            }
+            super::ClickKind::Double => {
+                post(WM_MOUSEMOVE, 0)
+                    && post(WM_LBUTTONDOWN, MK_LBUTTON)
+                    && post(WM_LBUTTONUP, 0)
+                    && post(WM_LBUTTONDBLCLK, MK_LBUTTON)
+                    && post(WM_LBUTTONUP, 0)
+            }
+            super::ClickKind::Right => {
+                post(WM_MOUSEMOVE, 0) && post(WM_RBUTTONDOWN, MK_RBUTTON) && post(WM_RBUTTONUP, 0)
+            }
+        }
+    }
+
     /// 最小化したウィンドウを、前に出さずに（フォーカスを取らずに）元の大きさに戻す。戻したら true
     fn restore(hwnd: windows::Win32::Foundation::HWND) -> bool {
         use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_SHOWNOACTIVATE};
@@ -1460,6 +1667,21 @@ mod stub {
         }
         pub fn sound(&self) -> Option<bool> {
             None
+        }
+        pub fn see(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn shot_point(&self, _x: f64, _y: f64) -> Result<Point, String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn click_quietly(&mut self, _at: Point, _kind: super::ClickKind) -> Result<Done, String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn click_with_mouse_as(&self, _at: Point, _kind: super::ClickKind) -> Result<(), String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn type_here(&mut self, _text: &str, _submit: bool, _real: bool) -> Result<Done, String> {
+            Err(ONLY_WINDOWS.into())
         }
         pub fn press_key(&mut self, _spec: &super::KeySpec, _real: bool) -> Result<Done, String> {
             Err(ONLY_WINDOWS.into())
@@ -1801,6 +2023,18 @@ mod probe {
             }
         }
 
+        println!("== 4b. 画像で見る：電卓を撮る（後ろにあっても撮れるか）→ %TEMP%\\nemu-probe-see-calc.jpg に保存");
+        let windows = screen.windows(&[]).unwrap_or_default();
+        if let Some(w) = windows.iter().find(|w| w.title.contains("電卓") || w.title.to_lowercase().contains("calculator")) {
+            let id = w.id;
+            let _ = screen.switch(id, &[]);
+            if let Some((jpeg, width, height)) = step("撮る", || screen.see()) {
+                let path = std::env::temp_dir().join("nemu-probe-see-calc.jpg");
+                let _ = std::fs::write(&path, &jpeg);
+                println!("  {width}×{height}、{} KB", jpeg.len() / 1024);
+            }
+        }
+
         println!("== 5. MusicBee（開いていれば）：再生・一時停止をやり方ごとに試す。音が変わったら同じやり方で戻す");
         let sessions = smtc_sessions();
         println!("  Windows の再生コントロールに出ているアプリ：{sessions:?}（4=再生中、5=一時停止、3=停止）");
@@ -1838,6 +2072,17 @@ mod probe {
                     .press_key(&super::parse_key("play_pause").unwrap(), false)
                     .map(|d| format!("{d:?}"))
             });
+        }
+        println!("== 6. MusicBee を画像で見る → %TEMP%\\nemu-probe-see-musicbee.jpg に保存（中身は出さない）");
+        let windows = screen.windows(&[]).unwrap_or_default();
+        if let Some(w) = windows.iter().find(|w| w.app.to_lowercase().contains("musicbee")) {
+            let id = w.id;
+            let _ = screen.switch(id, &[]);
+            if let Some((jpeg, width, height)) = step("撮る", || screen.see()) {
+                let path = std::env::temp_dir().join("nemu-probe-see-musicbee.jpg");
+                let _ = std::fs::write(&path, &jpeg);
+                println!("  {width}×{height}、{} KB", jpeg.len() / 1024);
+            }
         }
         let _ = Done::Quietly;
     }

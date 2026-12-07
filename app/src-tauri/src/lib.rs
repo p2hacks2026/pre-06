@@ -17,7 +17,8 @@ pub fn run() {
             brain::body_event,
             stage::stage_info,
             settings::open_settings,
-            settings::play_motion
+            settings::play_motion,
+            settings::set_shadow
         ])
         .setup(|app| {
             let window = app

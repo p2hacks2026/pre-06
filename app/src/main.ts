@@ -8,6 +8,7 @@ import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
 import type { BodyCommand } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
+import { Shadow } from "./shadow";
 import { PX_PER_METER, Stage } from "./stage";
 
 declare global {
@@ -27,6 +28,7 @@ document.body.classList.toggle("in-browser", backend.name === "browser");
 const stage = new Stage(canvas);
 // キャラを読むまでは仮の体
 const nemu = new Actor(stage, createPlaceholderBody());
+const shadow = new Shadow(stage);
 const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
@@ -75,6 +77,14 @@ async function useCharacter(id: string) {
   }
   nemu.setBody(body);
   localStorage.setItem(CHARACTER_KEY, def.id);
+}
+
+// ---- 影をつける・消す。選んだものは、次に起動したときも同じ（はじめはつける） ----
+const SHADOW_KEY = "nemu.shadow";
+function useShadow(on: boolean) {
+  shadow.enabled = on;
+  localStorage.setItem(SHADOW_KEY, on ? "on" : "off");
+  void backend.send({ type: "shadow", on });
 }
 
 // ---- バックエンドからの指示 ----
@@ -153,6 +163,9 @@ function handle(command: BodyCommand) {
     case "setCharacter":
       useCharacter(command.character).catch(console.error);
       break;
+    case "setShadow":
+      useShadow(command.on);
+      break;
     case "quit":
       // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
       if (!opening) break;
@@ -169,7 +182,14 @@ function handle(command: BodyCommand) {
 }
 await backend.onCommand(handle);
 window.nemu = { send: handle };
-setupMotionDemo(document.querySelector<HTMLDivElement>("#motion-demo")!, handle, () => nemu.x, stage, CHARACTERS);
+setupMotionDemo(
+  document.querySelector<HTMLDivElement>("#motion-demo")!,
+  handle,
+  () => nemu.x,
+  () => shadow.enabled,
+  stage,
+  CHARACTERS,
+);
 
 // ---- NEMU. をクリック・ドラッグ ----
 // 押して動かさずに離したらクリック、動かしたらドラッグ（離した場所に置く）
@@ -244,6 +264,7 @@ function frame(now: number) {
   last = now;
   nemu.update(dt);
   stage.follow(nemu.x, nemu.topY);
+  shadow.update(nemu.x, nemu.groundY, nemu.liftHeight);
   bubble.place(nemu.x, nemu.headY - 12);
   keyboard.place(nemu.x, nemu.handY);
   stage.render();
@@ -254,6 +275,7 @@ function frame(now: number) {
 }
 
 await useCharacter(localStorage.getItem(CHARACTER_KEY) ?? DEFAULT_CHARACTER);
+useShadow(localStorage.getItem(SHADOW_KEY) !== "off");
 await clickThrough.start();
 await backend.onCursor((x, y, inside) => nemu.setCursor(inside ? { x, y } : null));
 const rise = Math.max(0, stage.floorY - nemu.topY) + 8;

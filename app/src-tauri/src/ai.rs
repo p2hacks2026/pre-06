@@ -108,7 +108,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
         if STOP.load(Ordering::Relaxed) {
             let _ = child.kill();
             log.write("stopped", "");
-            return Ok("やめたよ".into());
+            return Ok("止めたよ".into());
         }
         if since.elapsed() > TIME_LIMIT {
             let _ = child.kill();
@@ -137,7 +137,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
         }
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             log.write("ai_finished", &format!("{status} {} s", since.elapsed().as_secs()));
-            return Ok(answer(brain, &work, &log_path, status.success()));
+            return answer(brain, &work, &log_path, status.success());
         }
     }
 }
@@ -283,18 +283,28 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path, log_path: &Path) -> 
     Ok(child)
 }
 
-/// AI の最後の答え（NEMU. が言う）。見つからなければ、ログの場所を伝える
-fn answer(brain: Brain, work: &Path, log_path: &Path, success: bool) -> String {
+/// AI の最後の答え（NEMU. が言う）。AI が失敗して終わったら、わけを短く返す（くわしくはログ）
+fn answer(brain: Brain, work: &Path, log_path: &Path, success: bool) -> Result<String, String> {
     let file = match brain {
         Brain::Claude => work.join("out.txt"),
         Brain::Codex => work.join("answer.txt"),
     };
     let text = std::fs::read_to_string(file).unwrap_or_default();
     let last = text.lines().map(str::trim).filter(|l| !l.is_empty()).next_back();
-    match (success, last) {
-        (true, Some(line)) => clip(line, 60),
-        _ => format!("{}が止まっちゃった（{}）", brain.label(), log_path.display()),
+    if let (true, Some(line)) = (success, last) {
+        return Ok(clip(line, 60));
     }
+    // ログイン切れは、AI の出力かエラー出力（ログ）に出る
+    let said = format!(
+        "{}\n{}",
+        std::fs::read_to_string(work.join("out.txt")).unwrap_or_default(),
+        std::fs::read_to_string(log_path).unwrap_or_default()
+    )
+    .to_lowercase();
+    if ["login", "log in", "ログイン", "unauthorized", "401"].iter().any(|w| said.contains(w)) {
+        return Err(format!("{}にログインし直してね", brain.label()));
+    }
+    Err(format!("{}が途中で止まっちゃった。ログは %TEMP% の nemu-ai-…log", brain.label()))
 }
 
 /// PATH の中から探す。なければ `extra` の場所を見る

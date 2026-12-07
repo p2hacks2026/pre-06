@@ -13,7 +13,7 @@
   - 専用の Chrome は Chrome DevTools Protocol（`--remote-debugging-port`）で押す・入れる・スクロールする（`app/src-tauri/src/cdp.rs`）。ウィンドウが前に出ていなくても届く。
   - ほかのアプリ（NEMU. 自身を除く全部）は、UI Automation のパターン（Invoke・Toggle・SelectionItem・ExpandCollapse・LegacyIAccessible・Value・Scroll）で操作する。Enter はそのウィンドウに `PostMessage` で送る。
   - はじめに専用の Chrome を開かない。AI が `list_windows` で頼みごとに合うアプリを選ぶ（0 番が専用の Chrome で、選んだときに開く）。道具に「アプリを開く（`open_app`）」「キーを押す（`press_key`）」を足した（こうのすけ「MusicBee を使わせようとしたら、毎回 Chrome を開こうとしてくる」）。
-  - 画面を自分で描くアプリ（MusicBee など）は、UI Automation の一覧にボタンがほとんど出ない。どのアプリでも操作できるように、道具に「ウィンドウの画像を見る（`see`。PrintWindow で、後ろにあっても撮る）」「画像の座標を押す（`click_at`。そのウィンドウにクリックの知らせを直接送る）」「カーソルの位置に文字を入れる（`type_here`）」を足した（こうのすけ「MusicBee にだけ適応できてもあんま意味なくて、もっと汎用的に」）。あわせて、音を出すアプリは一覧に「音：」の行を出し（音量メーター）、ファイルを探してアプリに渡す道具（`find_files`・`open_files`）を足した。
+  - 画面を自分で描くアプリ（MusicBee など）は、UI Automation の一覧にボタンがほとんど出ない。どのアプリでも操作できるように、道具に「ウィンドウの画像を見る（`see`。PrintWindow で、後ろにあっても撮る）」「画像の座標を押す（`click_at`。その点にボタンなどの部品があれば UI Automation のパターンで押し、なければそのウィンドウにクリックの知らせを直接送る。ストアのアプリ（電卓など）はクリックの知らせを受け取らないため）」「カーソルの位置に文字を入れる（`type_here`）」を足した（こうのすけ「MusicBee にだけ適応できてもあんま意味なくて、もっと汎用的に」）。あわせて、音を出すアプリは一覧に「音：」の行を出し（音量メーター）、ファイルを探してアプリに渡す道具（`find_files`・`open_files`）を足した。
   - 頼みごとはチャットの頭脳が自分で判断して任せる（`memory.rs` の道具 `use_pc`）。
   - 本物のマウスで全身を使って押すモード、触らせないアプリ、作業中の画面は、フロントエンドの PR（#189）で足す。
   - 触れるアプリが全部に広がったので、AI が取り消せないと言った操作（道具の `irreversible`）は、使う人に聞けるようになる（#164 の確認カード）まではしない。

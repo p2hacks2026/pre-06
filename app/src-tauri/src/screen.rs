@@ -19,6 +19,9 @@ pub struct Item {
     /// 真ん中の点（画面の物理ピクセル）
     #[serde(skip)]
     pub at: Point,
+    /// ページの中のものか（false なら、Chrome 自身のボタン・タブ・アドレスバー）
+    #[serde(skip)]
+    pub in_page: bool,
 }
 
 /// スクロールの向き
@@ -68,6 +71,8 @@ mod windows_impl {
         pid: u32,
         window: UIElement,
         condition: UICondition,
+        /// ページの中身（Document）を探す条件
+        document: UICondition,
         /// 最後に読んだ要素（`Item::id` の順）
         last: Vec<(UIElement, Item)>,
     }
@@ -97,11 +102,15 @@ mod windows_impl {
             let condition = automation
                 .create_and_condition(onscreen, kinds.expect("KINDS は空でない"))
                 .map_err(err)?;
+            let document = automation
+                .create_property_condition(UIProperty::ControlType, Variant::from(ControlType::Document as i32), None)
+                .map_err(err)?;
             Ok(Self {
                 automation,
                 pid,
                 window,
                 condition,
+                document,
                 last: Vec::new(),
             })
         }
@@ -118,6 +127,13 @@ mod windows_impl {
                 self.window = find_window(&self.automation, self.pid)?;
             }
             let frame = self.window.get_bounding_rectangle().map_err(err)?;
+            // ページの中身の範囲（最初の Document がいまのタブのページ）
+            let page = self
+                .window
+                .find_first(TreeScope::Descendants, &self.document)
+                .ok()
+                .and_then(|d| d.get_bounding_rectangle().ok())
+                .filter(|r| r.get_width() > 0 && r.get_height() > 0);
             let found = self
                 .window
                 .find_all(TreeScope::Descendants, &self.condition)
@@ -156,6 +172,7 @@ mod windows_impl {
                     name,
                     value,
                     at: center(&rect),
+                    in_page: page.as_ref().is_some_and(|p| inside(p, &rect)),
                 };
                 last.push((element, item));
             }

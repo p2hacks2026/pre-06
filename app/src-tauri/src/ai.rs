@@ -209,28 +209,45 @@ fn look(screen: &mut Screen) -> Result<String, String> {
     Ok(describe(&screen.title(), &items))
 }
 
-/// ページが変わりきるまで待ってから読む（一覧が2回続けて同じになるまで。長くても SETTLE_LIMIT）。
-/// 読み込み中の一覧を返すと、AI が結果が見えていないと思って、いらないスクロールや読み直しをするため
+/// ページが変わりきるまで待ってから読む。ページの中のものが1つ以上あり、SETTLE_QUIET のあいだ変わらなくなるまで（長くても SETTLE_LIMIT）。
+/// 読み込み中の一覧を返すと、AI が結果が見えていないと思って、いらないスクロールや読み直しをするため。
+/// 実機で、読み込みの途中に 0.3 秒ほど一覧が変わらないときがあったので、短い間で「落ち着いた」としない
 fn look_settled(screen: &mut Screen) -> Result<String, String> {
     let until = Instant::now() + SETTLE_LIMIT;
     let mut title = screen.title();
     let mut items = screen.read()?;
-    while Instant::now() < until {
-        settle(300);
-        let next_title = screen.title();
-        let next = screen.read()?;
-        let same = next_title == title && next == items;
-        title = next_title;
-        items = next;
-        if same && !items.is_empty() {
+    let mut quiet_since = Instant::now();
+    loop {
+        let ready = items.iter().any(|i| i.in_page) && quiet_since.elapsed() >= SETTLE_QUIET;
+        if ready || Instant::now() >= until {
             break;
         }
+        settle(250);
+        let next_title = screen.title();
+        let next = screen.read()?;
+        if next_title != title || page_part(&next) != page_part(&items) {
+            quiet_since = Instant::now();
+        }
+        title = next_title;
+        items = next;
     }
     Ok(describe(&title, &items))
 }
 
+/// 落ち着いたかを比べるところ：ページの中のものの種類・名前・文字だけ。
+/// Chrome 自身のもの（タブの名前に「メモリ使用量 - 121 MB」が入るなど）と、位置（画像が読み込まれてずれる）は比べない
+fn page_part(items: &[Item]) -> Vec<(&str, &str, Option<&str>)> {
+    items
+        .iter()
+        .filter(|i| i.in_page)
+        .map(|i| (i.kind, i.name.as_str(), i.value.as_deref()))
+        .collect()
+}
+
+/// ページが変わらないまま、この長さがたったら落ち着いたとする
+const SETTLE_QUIET: Duration = Duration::from_millis(1000);
 /// ページが変わりきるのを待つ長さの上限
-const SETTLE_LIMIT: Duration = Duration::from_secs(4);
+const SETTLE_LIMIT: Duration = Duration::from_secs(5);
 
 /// AI が操作といっしょに頼んだセリフを言う
 fn speak(performer: &Performer, say: Option<String>) {

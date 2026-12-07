@@ -1,6 +1,13 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { VRM, VRMExpressionTextureTransformBind, VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
+import {
+  VRM,
+  VRMExpressionTextureTransformBind,
+  VRMLoaderPlugin,
+  VRMSpringBoneCollider,
+  VRMSpringBoneColliderShapePlane,
+  VRMUtils,
+} from "@pixiv/three-vrm";
 import type { Motion } from "../character";
 import { clamp } from "../stage";
 import { Coat } from "./coat";
@@ -16,6 +23,8 @@ const SWAY = 0.25;
 /** ゆれに伝える速さの上限（メートル/秒。横、縦）。つかんで急に動かしたときに、髪や服が暴れないようにする */
 const SWAY_MAX_X = 1;
 const SWAY_MAX_Y = 2;
+/** 服のゆれを受けとめる足場の面は、足場よりこれだけ上（メートル）。ゆれの骨より外にある布の厚みの分 */
+const FLOOR_ABOVE = 0.05;
 /** まばたき：1回の長さ（秒） */
 const BLINK_TIME = 0.16;
 /** 2D の顔で、半目の絵に切り替える表情の名前（VRM の決まった表情にはないので、NEMU. のモデルに足してある） */
@@ -80,6 +89,27 @@ function vrmModel(loaded: VRM): HumanoidModel {
   /** 髪や服のゆれ（spring bone）の基準。体といっしょに横へ動かした分は、ゆれに伝わらない */
   const swayCenter = new THREE.Object3D();
   for (const joint of loaded.springBoneManager?.joints ?? []) joint.center ??= swayCenter;
+  /**
+   * 足場（床）。腰から下がる服のゆれ（コートのすそなど）が、しゃがんだときに足場を突きぬけないよう、足場の上で受けとめる。
+   * 髪など、背骨より上から下がるものには付けない（腹ばいで足場のふちから頭を出すと、髪はふちより下へ垂れる）
+   */
+  const floor = new VRMSpringBoneCollider(
+    new VRMSpringBoneColliderShapePlane({ offset: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0) }),
+  );
+  loaded.scene.add(floor);
+  const hipsBone = h.getRawBoneNode("hips");
+  const spineBone = h.getRawBoneNode("spine");
+  const under = (bone: THREE.Object3D, top: THREE.Object3D | null) => {
+    for (let o: THREE.Object3D | null = bone; o; o = o.parent) if (o === top) return true;
+    return false;
+  };
+  for (const joint of loaded.springBoneManager?.joints ?? []) {
+    if (under(joint.bone, hipsBone) && !under(joint.bone, spineBone)) {
+      joint.colliderGroups = [...joint.colliderGroups, { colliders: [floor], name: "floor" }];
+    }
+  }
+  const floorAt = new THREE.Vector3();
+  const upright = new THREE.Quaternion();
   let nextBlink = 2;
 
   /** 表情とまばたき */
@@ -109,7 +139,7 @@ function vrmModel(loaded: VRM): HumanoidModel {
     shoulder: shoulder ? shoulder.y : height * 0.82,
     armLength: shoulder && hand ? shoulder.distanceTo(hand) * 1.15 : height * 0.38,
     shoulderX: shoulder && hips ? Math.abs(shoulder.x - hips.x) : height * 0.1,
-    settle(m, dx, dy) {
+    settle(m, dx, dy, floorY) {
       updateFace(m);
       // しゃがむ・腹ばいになるあいだは、コートを腕に合わせない（形は立った姿勢で作ってある）
       coat?.update(m.dt, m.low ? 1 - m.low.squat : 1);
@@ -118,6 +148,13 @@ function vrmModel(loaded: VRM): HumanoidModel {
       swayCenter.position.x += dx - clamp(dx * SWAY, -SWAY_MAX_X * dt, SWAY_MAX_X * dt);
       swayCenter.position.y += dy - clamp(dy, -SWAY_MAX_Y * dt, SWAY_MAX_Y * dt);
       swayCenter.updateMatrixWorld();
+      // 足場を、体の入れ物から見た高さ（floorY）に、水平に置く（体を回したり傾けたりしても、足場は動かない）
+      const scene = loaded.scene;
+      scene.updateWorldMatrix(true, false);
+      floorAt.set(0, floorY + FLOOR_ABOVE, 0);
+      scene.parent?.localToWorld(floorAt);
+      floor.position.copy(scene.worldToLocal(floorAt));
+      floor.quaternion.copy(scene.getWorldQuaternion(upright).invert());
       // ゆれの計算は、骨の長さを前のコマの位置から測る。体を動かしたあとで位置をそろえておかないと、速く動いたときに長さがくるう
       loaded.scene.updateWorldMatrix(true, true);
       loaded.update(dt);

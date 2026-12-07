@@ -91,9 +91,20 @@ const ARM_STRETCH = 0.93;
 /**
  * 腹ばい：腰の骨の床からの高さ（belly。おなかの厚みの半分。メートル）、背中をそらす角度（arch。spine・chest それぞれ）、
  * 下をのぞく首の角度（head）、顔を見せるために首を使う人のほうへ回す角度（face）、体を後ろへずらす長さ（back。頭が描く範囲から出ないように）、
- * 身をのりだすとき前へ出る長さ（lean）と、胸を下げる角度（dip。spine・chest の合計）
+ * 身をのりだすとき前へ出る長さ（lean）と、胸を下げる角度（dip。spine・chest の合計）、
+ * ひざから下をゆっくり交互に上げ下げする角度（sway。ラジアン）と速さ（swaySpeed。ラジアン/秒）
  */
-const PRONE = { belly: 0.1, arch: -0.12, head: 0.3, face: 0.3, back: 0.08, lean: 0.1, dip: 0.55 };
+const PRONE = {
+  belly: 0.1,
+  arch: -0.12,
+  head: 0.3,
+  face: 0.3,
+  back: 0.08,
+  lean: 0.1,
+  dip: 0.55,
+  sway: 0.07,
+  swaySpeed: 2,
+};
 
 /** 人型のモデル。VRM（vrm.ts）か仮の体（placeholder.ts）から作る */
 export interface HumanoidModel {
@@ -108,7 +119,7 @@ export interface HumanoidModel {
   /** 止まっているとき、ゆっくり左右に向きを変える（顔の表情がない仮の体を、生きているように見せる） */
   idleSway?: boolean;
   /** 骨にポーズを当て、足もとの位置に置いたあとに呼ぶ（表情、服、ゆれもの） */
-  settle?(m: Motion, dx: number, dy: number): void;
+  settle?(m: Motion, dx: number, dy: number, floor: number): void;
   /** 置いた直後に1回呼ぶ（ゆれものを、いまの位置で止めておく） */
   reset?(): void;
   dispose(): void;
@@ -344,7 +355,8 @@ export class HumanoidBody implements CharacterBody {
   }
 
   settle(m: Motion, dx: number, dy: number) {
-    this.model.settle?.(m, dx, dy);
+    // 足場の高さ：アプリは、体を足もとから lift だけ上げ、drop だけ下げて置く
+    this.model.settle?.(m, dx, dy, -(m.lift + this.rise + m.hop - this.drop));
   }
 
   reset() {
@@ -740,12 +752,11 @@ export class HumanoidBody implements CharacterBody {
       addRotation(pose, "spine", (PRONE.arch + PRONE.dip * 0.6 * lean) * p, 0, 0);
       addRotation(pose, "chest", (PRONE.arch + PRONE.dip * 0.4 * lean) * p, 0, 0);
       addRotation(pose, "head", (PRONE.head - 0.25 * lean) * p, -l.side * PRONE.face * p, 0);
-      // 足はひざから下を交互にぱたぱたさせる（手を伸ばしてこらえるほど速く、大きく）
-      const busy = Math.max(l.flutter, lean);
-      const kick = Math.sin(time * (5 + 9 * busy));
-      const amp = (0.35 + 0.75 * busy) * p * l.squat;
-      addRotation(pose, "leftLowerLeg", amp * Math.max(0, kick), 0, 0);
-      addRotation(pose, "rightLowerLeg", amp * Math.max(0, -kick), 0, 0);
+      // 足は、ひざから下を、ゆっくり、ほんの少しだけ交互に上げ下げする（ばたばたさせない）
+      const sway = Math.sin(time * PRONE.swaySpeed);
+      const amp = PRONE.sway * p * l.squat;
+      addRotation(pose, "leftLowerLeg", amp * (1 + sway), 0, 0);
+      addRotation(pose, "rightLowerLeg", amp * (1 - sway), 0, 0);
       // 足の甲を床につける（つま先を伸ばす）
       addRotation(pose, "leftFoot", 0.6 * p, 0, 0);
       addRotation(pose, "rightFoot", 0.6 * p, 0, 0);
@@ -844,10 +855,13 @@ export class HumanoidBody implements CharacterBody {
     }
     if (l.kind === "squat") {
       const kNear = at(`${near}LowerLeg`);
-      if (!kNear) return;
-      // 奥の腕：手前のひざの前へ回して、ひざを抱える
-      const hug = kNear.clone().addScaledVector(front, 0.07).add(v(0, -0.02, 0.02));
-      this.reachArm(far, hug, v(0, -1, -0.2).addScaledVector(front, -0.3), l.squat, up);
+      const fFar = at(`${far}Foot`);
+      if (!kNear || !fFar) return;
+      // 奥の腕：奥の足の外側へ下ろして、指先を床につく（体の前へ回すと、そでが体に重なって見える）
+      const out = v(front.z, 0, -front.x).multiplyScalar(far === "left" ? 1 : -1); // 体の、奥の腕の側
+      const down = fFar.clone().addScaledVector(out, 0.1).addScaledVector(front, 0.04);
+      down.y = 0.03;
+      this.reachArm(far, down, out.clone().multiplyScalar(0.6).addScaledVector(front, -1), l.squat, up);
       // 手前の腕：ひざの上に置いた手を、押す場所へ、つんと出す
       const rest = kNear.clone().add(v(0, 0.08, 0.07));
       const hand = rest.lerp(target, l.reach);

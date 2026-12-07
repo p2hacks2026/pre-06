@@ -246,7 +246,9 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       const swing = (side: "right" | "left", w: number) => {
         const front = (side === "right" ? 1 : -1) * turn; // この腕の肩が前へ出ている度合い
         const x = (front > 0 ? 0.25 : 0.1) * front;
-        addRotation(pose, `${side}UpperArm`, x * w, 0, (side === "right" ? -1 : 1) * 0.08 * Math.abs(turn) * w);
+        // 外へも少し開く。向きを変える途中（turn が 0 を通るとき）も、手が腰のポーチに触れない分だけ開いたままにする
+        const open = 0.03 * a + 0.06 * Math.abs(turn);
+        addRotation(pose, `${side}UpperArm`, x * w, 0, (side === "right" ? -1 : 1) * open * w);
       };
       // 見る側の足に体重を乗せる（プラスの turn で、体の左を見る）
       stand(Math.sign(turn), Math.abs(turn));

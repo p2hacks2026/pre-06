@@ -298,8 +298,8 @@ mod windows_impl {
         document: UICondition,
         /// 最後に読んだ要素（`Item::id` の順）
         last: Vec<(UIElement, Item)>,
-        /// 最後に一覧にしたウィンドウ（`Window::id` の順）
-        listed: Vec<(UIElement, Window)>,
+        /// 最後に一覧にしたウィンドウ（`Window::id` の順）と、そのハンドル・プロセス
+        listed: Vec<(TopWindow, Window)>,
         /// 専用の Chrome への DevTools Protocol の接続
         cdp: Option<Cdp>,
         /// ウィンドウを選んだか（はじめは何も選んでいない。AI が `list_windows` で選ぶ）
@@ -367,7 +367,7 @@ mod windows_impl {
         /// 開いたアプリの名前とウィンドウのタイトルを返す
         pub fn open_app(&mut self, name: &str, blocked: &[String]) -> Result<String, String> {
             self.windows(blocked)?;
-            let before: Vec<u32> = self.listed.iter().filter_map(|(e, _)| e.get_process_id().ok()).collect();
+            let before: Vec<u32> = self.listed.iter().map(|(t, _)| t.pid).collect();
             // 開き方は3つ：スタートメニュー・デスクトップのショートカット → スタートメニューのアプリ一覧（ストアのアプリもふくむ）
             // → 名前のまま（notepad・calc のように、Windows が名前で見つけられるもの）
             let stem = if let Some(shortcut) = super::find_shortcut(&super::shortcut_dirs(), name) {
@@ -399,7 +399,7 @@ mod windows_impl {
                 let hit = self.listed.iter().find(|(_, w)| matches(w)).or_else(|| {
                     self.listed
                         .iter()
-                        .find(|(e, _)| e.get_process_id().is_ok_and(|pid| !before.contains(&pid)))
+                        .find(|(t, _)| !before.contains(&t.pid))
                 });
                 if let Some((_, w)) = hit {
                     let w = w.clone();
@@ -436,38 +436,25 @@ mod windows_impl {
         /// デスクトップに出ているウィンドウの一覧。`blocked` のアプリ（実行ファイルの名前）と NEMU. 自身は入れない。
         /// 0 番はいつも NEMU. 専用の Chrome（まだ開いていなければ、選んだときに開く）
         pub fn windows(&mut self, blocked: &[String]) -> Result<Vec<Window>, String> {
-            let root = self.automation.get_root_element().map_err(err)?;
-            let tops = root
-                .find_all(TreeScope::Children, &self.automation.create_true_condition().map_err(err)?)
-                .map_err(err)?;
+            // ウィンドウは Win32 で数える。UI Automation で1つずつ聞くと、固まりかけのアプリ（LINE など）に待たされて、
+            // 実機で一覧に数秒かかり、アプリを開いて待つあいだ（何度も一覧にする）が 20 秒を超えた
             let mut listed = Vec::new();
-            for element in tops {
-                let Ok(pid) = element.get_process_id() else { continue };
-                if pid == std::process::id() || (self.chrome_pid != 0 && pid == self.chrome_pid) {
+            for top in top_windows() {
+                if top.pid == std::process::id() || (self.chrome_pid != 0 && top.pid == self.chrome_pid) {
                     continue;
                 }
-                let title = element.get_name().unwrap_or_default().trim().to_string();
-                let visible = element
-                    .get_bounding_rectangle()
-                    .is_ok_and(|r| r.get_width() > 0 && r.get_height() > 0)
-                    && !element.is_offscreen().unwrap_or(true);
-                // 最小化したウィンドウも一覧に出す（選んだときに元の大きさに戻して読む）
-                let minimized = !visible && is_minimized(&element);
-                if title.is_empty() || !(visible || minimized) {
-                    continue;
-                }
-                let app = process_name(pid);
+                let app = process_name(top.pid);
                 if is_blocked(&app, blocked) {
                     continue;
                 }
                 let window = Window {
                     id: listed.len() + 1,
                     app,
-                    title: clip(&title, 80),
+                    title: clip(&top.title, 80),
                     nemu_chrome: false,
-                    minimized,
+                    minimized: top.minimized,
                 };
-                listed.push((element, window));
+                listed.push((top, window));
             }
             let chrome = Window {
                 id: 0,
@@ -491,7 +478,7 @@ mod windows_impl {
 
         /// `windows` の一覧の `id` のウィンドウを、これから読む・操作する
         pub fn switch(&mut self, id: usize, blocked: &[String]) -> Result<(), String> {
-            let (element, window) = self
+            let (top, window) = self
                 .listed
                 .iter()
                 .find(|(_, w)| w.id == id)
@@ -499,14 +486,15 @@ mod windows_impl {
             if is_blocked(&window.app, blocked) {
                 return Err("そのアプリは、使う人が「触らせない」にしている".into());
             }
-            let pid = element.get_process_id().map_err(err)?;
-            let element = element.clone();
+            let (hwnd, pid) = (top.hwnd, top.pid);
             // 最小化していたら、前に出さずに元の大きさに戻す（最小化したままでは中を読めない）
-            if is_minimized(&element) {
-                restore(&element);
+            if restore(hwnd) {
                 std::thread::sleep(std::time::Duration::from_millis(400));
             }
-            self.window = element;
+            self.window = self
+                .automation
+                .element_from_handle(hwnd.into())
+                .map_err(|_| "そのウィンドウはもうない（閉じられた？）。list_windows で一覧を読み直して".to_string())?;
             self.pid = pid;
             self.chosen = true;
             self.last.clear();
@@ -1026,22 +1014,77 @@ mod windows_impl {
         None
     }
 
-    /// 最小化されているウィンドウか
-    fn is_minimized(window: &UIElement) -> bool {
-        use windows::Win32::UI::WindowsAndMessaging::IsIconic;
-        window
-            .get_native_window_handle()
-            .is_ok_and(|h| !h.is_invalid() && unsafe { IsIconic(h.into()) }.as_bool())
+    /// いちばん上のウィンドウ
+    pub(super) struct TopWindow {
+        pub hwnd: windows::Win32::Foundation::HWND,
+        pub pid: u32,
+        pub title: String,
+        pub minimized: bool,
     }
 
-    /// 最小化したウィンドウを、前に出さずに（フォーカスを取らずに）元の大きさに戻す
-    fn restore(window: &UIElement) {
-        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
-        if let Ok(h) = window.get_native_window_handle() {
-            if !h.is_invalid() {
-                let _ = unsafe { ShowWindow(h.into(), SW_SHOWNOACTIVATE) };
-            }
+    /// デスクトップに出ている（最小化をふくむ）タイトルのある、いちばん上のウィンドウ。前にあるものから順に。
+    /// 見えないもの・隠れている（cloaked。ほかの仮想デスクトップ、止まっているストアのアプリ）もの・ツールのウィンドウは入れない
+    pub(super) fn top_windows() -> Vec<TopWindow> {
+        use windows::core::BOOL;
+        use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+        use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+            GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+        };
+        unsafe extern "system" fn collect(hwnd: HWND, all: LPARAM) -> BOOL {
+            // SAFETY: `all` は下の `EnumWindows` に渡した `Vec<HWND>` を指す
+            unsafe { (*(all.0 as *mut Vec<HWND>)).push(hwnd) };
+            true.into()
         }
+        let mut all: Vec<HWND> = Vec::new();
+        unsafe {
+            let _ = EnumWindows(Some(collect), LPARAM(&mut all as *mut Vec<HWND> as isize));
+        }
+        all.into_iter()
+            .filter_map(|hwnd| unsafe {
+                if !IsWindowVisible(hwnd).as_bool() || GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 {
+                    return None;
+                }
+                let mut cloaked = 0u32;
+                let read = DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWA_CLOAKED,
+                    &mut cloaked as *mut u32 as *mut std::ffi::c_void,
+                    std::mem::size_of::<u32>() as u32,
+                );
+                if read.is_ok() && cloaked != 0 {
+                    return None;
+                }
+                let minimized = IsIconic(hwnd).as_bool();
+                let mut rect = RECT::default();
+                let sized = GetWindowRect(hwnd, &mut rect).is_ok() && rect.right > rect.left && rect.bottom > rect.top;
+                if !minimized && !sized {
+                    return None;
+                }
+                let mut buffer = [0u16; 512];
+                let length = GetWindowTextW(hwnd, &mut buffer);
+                let title = String::from_utf16_lossy(&buffer[..length.max(0) as usize]).trim().to_string();
+                if title.is_empty() {
+                    return None;
+                }
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                Some(TopWindow { hwnd, pid, title, minimized })
+            })
+            .collect()
+    }
+
+    /// 最小化したウィンドウを、前に出さずに（フォーカスを取らずに）元の大きさに戻す。戻したら true
+    fn restore(hwnd: windows::Win32::Foundation::HWND) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_SHOWNOACTIVATE};
+        unsafe {
+            if !IsIconic(hwnd).as_bool() {
+                return false;
+            }
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        true
     }
 
     /// Windows の再生コントロール（SMTC。音楽・動画のアプリが Windows に「いま再生中」を知らせるしくみ）で、
@@ -1472,7 +1515,9 @@ mod probe {
         let mut screen = Screen::new().expect("UI Automation を使えない");
 
         println!("== 1. いま開いているウィンドウを読む（読むだけ。0 個なら少し待って読み直すようにした）");
+        let since = Instant::now();
         let windows = screen.windows(&[]).expect("ウィンドウの一覧を読めない");
+        println!("  ウィンドウの一覧：{} 個、{} ms", windows.len(), since.elapsed().as_millis());
         println!("  最小化しているウィンドウ：{} 個（一覧に出るようにした）", windows.iter().filter(|w| w.minimized).count());
         for w in windows.iter().filter(|w| w.id != 0 && !w.minimized) {
             if screen.switch(w.id, &[]).is_err() {

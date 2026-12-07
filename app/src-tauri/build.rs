@@ -8,6 +8,8 @@ fn main() {
             "open_settings",
             "play_motion",
             "set_shadow",
+            "app_icon",
+            "set_app_icon",
             "chat_brains",
             "chat_send",
             "chat_status",

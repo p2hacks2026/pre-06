@@ -1,7 +1,7 @@
-//! 目と手の Windows 部分：NEMU. が開いた専用の Chrome の画面を UI Automation で読み、マウスとキーボードで操作する。
+//! 目とNEMU.の手のパーツの Windows 部分：NEMU. が開いた専用の Chrome の画面を UI Automation で読み、マウスとキーボードで操作する。
 //! 読めるもの・押せるものは、その Chrome のウィンドウの中だけ（使う人のほかのアプリには触らない）。
 //! UI Automation は `uiautomation`、マウスとキーボードは `enigo`（#36 の試作 `prototypes/ai-action/` と同じ）。
-//! UI Automation の要素はスレッドをまたげないので、`Screen` は作ったスレッドの中だけで使う（`hand.rs` の手のスレッド）。
+//! UI Automation の要素はスレッドをまたげないので、`Screen` は作ったスレッドの中だけで使う（`hand.rs` のNEMU.の手のパーツのスレッド）。
 
 use crate::perform::Point;
 
@@ -333,7 +333,7 @@ mod windows_impl {
     }
 }
 
-/// Windows のほかでは、ビルドできるようにするだけ（手は動かない）
+/// Windows のほかでは、ビルドできるようにするだけ（NEMU.の手のパーツは動かない）
 #[cfg(not(windows))]
 mod stub {
     use super::{Item, Point, Wheel};

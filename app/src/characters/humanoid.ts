@@ -738,7 +738,7 @@ export class HumanoidBody implements CharacterBody {
     if (c.screen) {
       // 画面の中の場所は、体の後ろ側（画面の奥）にあるとして、そちらへ顔を向ける。
       // 体が正面を向いていて首だけでは向けないあいだは、見上げるだけにする
-      const want = Math.atan2(dx, -GAZE_DEPTH) - this.yaw;
+      const want = Math.atan2(dx, -GAZE_DEPTH) - this.yaw - m.spin;
       const yaw = Math.atan2(Math.sin(want), Math.cos(want)); // -π〜π
       const reachable = clamp((2.4 - Math.abs(yaw)) / 0.6, 0, 1);
       addRotation(
@@ -750,8 +750,8 @@ export class HumanoidBody implements CharacterBody {
       );
       return;
     }
-    // 体が回っている分は差し引く
-    const yaw = clamp(Math.atan2(dx, 1.2), -0.9, 0.9) - this.yaw;
+    // 体が回っている分（使う人が回した分も）は差し引く
+    const yaw = clamp(Math.atan2(dx, 1.2), -0.9, 0.9) - this.yaw - m.spin;
     addRotation(this.pose_, "head", -clamp(Math.atan2(dy, 1.5), -0.5, 0.6), clamp(yaw, -0.9, 0.9), 0);
   }
 

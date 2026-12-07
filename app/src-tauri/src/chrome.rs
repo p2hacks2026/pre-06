@@ -1,4 +1,4 @@
-//! 手：専用の Chrome を開き、押す場所を Windows UI Automation で探して、押す。
+//! NEMU.の手のパーツ：専用の Chrome を開き、押す場所を Windows UI Automation で探して、押す。
 //! UI Automation とクリックは PowerShell のスクリプト（`app/src-tauri/scripts/chrome.ps1`）で行う。
 //! #85 のモック v2 から移した。決めた理由は `docs/decisions/007-press-with-ui-automation.md`。
 

@@ -9,8 +9,13 @@
 3. このリポジトリを clone する
 
    ```bash
+   git lfs install
    git clone https://github.com/p2hacks2026/pre-06
    ```
+
+   - `git lfs install` は、PC ごとに1回だけ。NEMU. の3Dモデルを [Git LFS](https://git-lfs.com/) で持っているため（Windows の Git には、はじめから入っている。Mac は `brew install git-lfs` で入れる）。
+   - もう clone してある人は、`git lfs install` のあと、リポジトリの中で `git lfs pull` を1回実行する。
+   - しないと、`app/public/models/nemu.vrm` が小さなテキストのままになり、NEMU. の代わりに仮の体（青い体）が出る。
 
 4. 使う AI エージェントに、レビュー依頼ボット NEMU の URL（[オンボーディング資料](https://docs.google.com/document/d/1jLe_ruW2LBqkQz65b_q1X2vk4htblE3KC_srrVf6pqE/edit)にある）を1回登録する。登録の仕方は [NEMU の README](https://github.com/noriakiumei/OyasumiDopaTec._2026P2HACKS/blob/main/tools/review-bot/README.md)
 

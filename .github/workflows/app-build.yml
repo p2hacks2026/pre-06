@@ -42,6 +42,24 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v7
+      # NEMU. のモデル（Git LFS）を取る。LFS のダウンロードは月 10 GiB までで、組織の全リポジトリで分け合うので、
+      # 取ったものをキャッシュに残し、モデルが変わったときだけ LFS から取る（checkout の lfs: true は毎回取るので使わない）
+      - name: LFS のファイルの一覧を作る（キャッシュの名前に使う）
+        id: lfs
+        shell: bash
+        working-directory: .
+        run: echo "key=$(git lfs ls-files --long | cut -d' ' -f1 | sort | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: .git/lfs
+          key: lfs-${{ steps.lfs.outputs.key }}
+      - name: モデルを取り出す
+        shell: bash
+        working-directory: .
+        run: |
+          git lfs install --local
+          git lfs pull
+          git lfs ls-files --size
       - uses: actions/setup-node@v7
         with:
           node-version: lts/* # docs/setup.md で入れるもの（OpenJS.NodeJS.LTS）と同じ
@@ -53,6 +71,15 @@ jobs:
           workspaces: app/src-tauri
       - run: npm ci
       - run: npm run tauri build
+      - name: モデルがアプリに入ったか確かめる
+        shell: bash
+        run: |
+          ls -l dist/models/nemu.vrm src-tauri/target/release/bundle/nsis/*-setup.exe
+          # LFS のファイルを取れていないと、中身は小さなテキスト（ポインター）のまま。そのときは仮の体が出てしまうので止める
+          if [ "$(head -c 4 dist/models/nemu.vrm)" != "glTF" ]; then
+            echo "::error::app/public/models/nemu.vrm が VRM ではない（Git LFS から取れていない）"
+            exit 1
+          fi
       - id: upload
         uses: actions/upload-artifact@v7
         with:

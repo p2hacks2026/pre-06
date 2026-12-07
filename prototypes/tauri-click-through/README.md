@@ -17,7 +17,7 @@ npm run app
 
 最初の起動は Rust のビルドで数分かかる。2回目からは速い。
 
-VRM を出したいときは、`public/models/nemu.vrm` に置くか、起動中の NEMU. の上に VRM ファイルをドラッグ＆ドロップする。VRM がないときは、仮の体（青いカプセルと頭）が出る。VRM ファイルはリポジトリに入れない。
+VRM を出したいときは、`public/models/nemu.vrm` に置くか、起動中の NEMU. の上に VRM ファイルをドラッグ＆ドロップする。VRM がないときは、仮の体（青いカプセルと頭）が出る。この試作には VRM ファイルを入れていない。NEMU. のモデルは、アプリ本体の [`app/public/models/nemu.vrm`](../../app/public/models/nemu.vrm)（Git LFS）にあるので、それをコピーして使う。
 
 ## 確かめること
 

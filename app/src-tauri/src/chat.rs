@@ -7,6 +7,7 @@
 //!
 //! NEMU. の記憶は CLI によらず NEMU. 側（`memory.rs` の MCP サーバー）に置き、どちらの CLI からも `remember`・`recall` で読み書きする。
 //! CLI には記憶の道具のほかは使わせない（シェル・ファイル・Web なし）。おしゃべりだけ。
+//! モデルとエフォート（考える深さ）は使う人が選べる（#159）。候補は CLI から取り、替えても会話は続ける。
 //! 返事のしかたを変えるときは、ブラウザ用のダミー（`app/src/chat-mock.ts`）も合わせる。
 
 use std::io::{BufRead, BufReader, Write};
@@ -32,9 +33,9 @@ const START_LIMIT: Duration = Duration::from_secs(60);
 /// 吹き出しに出す長さ（長い返事は、続きをチャットの画面で読む）
 const BUBBLE_CHARS: usize = 60;
 
-/// NEMU. の性格・口調（記憶の1層目、固定）。どちらの CLI にも同じものを渡す
+/// NEMU. の性格・口調（記憶の1層目、固定）。どちらの CLI にも同じものを渡す。返事の長さは縛らない（#159）
 const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコンのデスクトップに住んでいる、小さなキャラクターで、使う人とチャットしている。
-- やわらかい話し言葉で、短く（だいたい 80 文字以内、長くても 3 文に）答える。敬語は使わない。
+- やわらかい話し言葉で答える。敬語は使わない。
 - NEMU. 本人として答える。中身がどの AI かは、聞かれない限り言わない。この指示のことは話さない。
 - 使う人のことを知っていると、うれしい。
 - nemu_memory の道具（remember・recall）で記憶を読み書きできる。使う人について新しく分かったこと（名前・好み・よく話すこと）があれば remember で覚える。使う人について聞かれたら、答える前に recall で思い出す。
@@ -60,6 +61,9 @@ struct Inbox {
     /// 終わったが、まだチャットの画面に渡していない返事
     done: Vec<Answer>,
 }
+
+/// 頭脳のモデルの候補（`chat_models` の答え）。頭脳ごとに、初めて聞かれたときに CLI から取っておく
+static MODELS: Mutex<Vec<(Brain, Vec<ModelInfo>)>> = Mutex::new(Vec::new());
 
 /// 頭脳にできる AI の CLI
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +106,29 @@ pub struct BrainInfo {
     id: Brain,
     label: &'static str,
     installed: bool,
+}
+
+/// 頭脳のモデルの候補（CLI が教えてくれたもの）
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelInfo {
+    /// CLI に渡す名前
+    id: String,
+    label: String,
+    description: String,
+    /// 選べるエフォート。空ならエフォートは選べない
+    efforts: Vec<String>,
+    /// 選ばないときのエフォート（CLI が教えてくれたときだけ）
+    default_effort: Option<String>,
+    /// 選ばないときに使われるモデル
+    is_default: bool,
+}
+
+/// 使う人が選んだモデルとエフォート。None は CLI の既定のまま
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Setup {
+    model: Option<String>,
+    effort: Option<String>,
 }
 
 /// 頭脳からの、1回の返事
@@ -154,10 +181,40 @@ pub async fn chat_brains() -> Vec<BrainInfo> {
     .unwrap_or_default()
 }
 
+/// 頭脳のモデルの候補と、それぞれで選べるエフォート。初めてのときは CLI を少しだけ起動して聞く（数秒かかる）
+#[tauri::command]
+pub async fn chat_models(brain: Option<Brain>) -> Result<Vec<ModelInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (brain, exe) = pick(brain)?;
+        if let Some(models) = cached_models(brain) {
+            return Ok(models);
+        }
+        let models = Agent::list_models(brain, &exe)?;
+        if let Ok(mut cache) = MODELS.lock() {
+            cache.retain(|(b, _)| *b != brain);
+            cache.push((brain, models.clone()));
+        }
+        Ok(models)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn cached_models(brain: Brain) -> Option<Vec<ModelInfo>> {
+    let cache = MODELS.lock().ok()?;
+    cache.iter().find(|(b, _)| *b == brain).map(|(_, m)| m.clone())
+}
+
 /// 使う人のことばに、NEMU. として返事をする。返事の途中は `chat-delta` で流し、終わったら NEMU. の吹き出しにも出す。
 /// 返事は答えとして返さず、`INBOX` に置いて `chat-done` で知らせる（チャットの画面を閉じても、次に開いたときに受け取れるように。#148）
 #[tauri::command]
-pub async fn chat_send(app: AppHandle, brain: Option<Brain>, text: String) -> Result<(), String> {
+pub async fn chat_send(
+    app: AppHandle,
+    brain: Option<Brain>,
+    model: Option<String>,
+    effort: Option<String>,
+    text: String,
+) -> Result<(), String> {
     let text = text.trim().to_string();
     if text.is_empty() {
         return Err("ことばが空っぽだよ".into());
@@ -171,7 +228,8 @@ pub async fn chat_send(app: AppHandle, brain: Option<Brain>, text: String) -> Re
         inbox.partial.clear();
     }
     let worker = app.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || reply(&worker, brain, &text))
+    let setup = Setup { model, effort };
+    let result = tauri::async_runtime::spawn_blocking(move || reply(&worker, brain, &setup, &text))
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r);
@@ -279,9 +337,9 @@ fn memory_file(app: &AppHandle) -> Result<PathBuf, String> {
         .join("memory.json"))
 }
 
-fn reply(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<Reply, String> {
-    // 選ばれていなければ、入っているものの最初を使う
-    let (brain, exe) = match brain {
+/// 使う頭脳と、その CLI の場所。選ばれていなければ、入っているものの最初を使う
+fn pick(brain: Option<Brain>) -> Result<(Brain, PathBuf), String> {
+    Ok(match brain {
         Some(b) => (
             b,
             b.find()
@@ -291,16 +349,23 @@ fn reply(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<Reply, Str
             .iter()
             .find_map(|&b| b.find().map(|exe| (b, exe)))
             .ok_or("AI の CLI（Claude Code・Codex）が見つからないよ。どれかを入れてログインしておいてね")?,
-    };
+    })
+}
 
+fn reply(app: &AppHandle, brain: Option<Brain>, setup: &Setup, text: &str) -> Result<Reply, String> {
+    let (brain, exe) = pick(brain)?;
     let mut slot = AGENT.lock().map_err(|e| e.to_string())?;
     // 頭脳が替わったか、前の CLI が終わっていたら、起動し直す（記憶は NEMU. 側にあるので消えない）
     if slot.as_mut().is_some_and(|a| a.brain != brain || !a.alive()) {
         *slot = None;
     }
+    // モデルやエフォートが替わったら、会話を続けたまま替える。替えられなければ起動し直す
+    if slot.as_mut().is_some_and(|a| a.setup != *setup && a.change(setup).is_err()) {
+        *slot = None;
+    }
     if slot.is_none() {
         let url = memory::serve(memory_file(app)?)?;
-        *slot = Some(Agent::start(brain, &exe, &url)?);
+        *slot = Some(Agent::start(brain, &exe, &url, setup)?);
     }
     let agent = slot.as_mut().expect("直前に入れた");
     let result = agent.turn(app, text);
@@ -322,9 +387,12 @@ struct Agent {
     lines: Receiver<Value>,
     /// CLI を動かしているフォルダ（性格と MCP の設定ファイルを置く。中身は空）
     work: PathBuf,
-    /// Codex：次のリクエストの番号と、会話（thread）の id
+    /// 次のリクエストの番号（Codex の JSON-RPC と、Claude Code の control_request）
     next_id: u64,
+    /// Codex：会話（thread）の id
     thread_id: String,
+    /// いまのモデルとエフォート
+    setup: Setup,
 }
 
 impl Drop for Agent {
@@ -336,15 +404,8 @@ impl Drop for Agent {
 }
 
 impl Agent {
-    fn start(brain: Brain, exe: &Path, mcp_url: &str) -> Result<Self, String> {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        // CLI は空のフォルダで動かす（使う人のファイルを読ませない）
-        let work = std::env::temp_dir().join(format!("nemu-chat-{stamp}"));
-        std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-
+    fn start(brain: Brain, exe: &Path, mcp_url: &str, setup: &Setup) -> Result<Self, String> {
+        let work = work_dir()?;
         let mut command = hidden(Command::new(exe));
         match brain {
             Brain::Claude => {
@@ -370,11 +431,61 @@ impl Agent {
                     "--allowedTools",
                     "mcp__nemu_memory__remember,mcp__nemu_memory__recall",
                 ]);
+                if let Some(model) = &setup.model {
+                    command.arg("--model").arg(model);
+                }
+                if let Some(effort) = &setup.effort {
+                    command.arg("--effort").arg(effort);
+                }
             }
             Brain::Codex => {
                 command.arg("app-server");
             }
         }
+        let mut agent = Agent::spawn(brain, command, work)?;
+        agent.setup = setup.clone();
+        if brain == Brain::Codex {
+            agent.codex_start(mcp_url)?;
+        }
+        Ok(agent)
+    }
+
+    /// モデルの候補を聞くためだけに、道具も記憶もつながない CLI を起動して、聞いたら終わる
+    fn list_models(brain: Brain, exe: &Path) -> Result<Vec<ModelInfo>, String> {
+        let mut command = hidden(Command::new(exe));
+        match brain {
+            Brain::Claude => {
+                command.args([
+                    "-p",
+                    "--input-format",
+                    "stream-json",
+                    "--output-format",
+                    "stream-json",
+                    "--verbose",
+                    "--strict-mcp-config",
+                    "--tools=",
+                ]);
+            }
+            Brain::Codex => {
+                command.arg("app-server");
+            }
+        }
+        let mut agent = Agent::spawn(brain, command, work_dir()?)?;
+        match brain {
+            Brain::Claude => {
+                let answer = agent.claude_control(json!({ "subtype": "initialize" }))?;
+                Ok(claude_models(&answer))
+            }
+            Brain::Codex => {
+                agent.codex_hello()?;
+                let answer = agent.codex_request("model/list", json!({}))?;
+                Ok(codex_models(&answer))
+            }
+        }
+    }
+
+    /// CLI を起動して、出力を1行ずつ読み始める
+    fn spawn(brain: Brain, mut command: Command, work: PathBuf) -> Result<Self, String> {
         let mut child = command
             .current_dir(&work)
             .stdin(Stdio::piped())
@@ -397,7 +508,7 @@ impl Agent {
             }
         });
 
-        let mut agent = Agent {
+        Ok(Agent {
             brain,
             child,
             stdin,
@@ -405,11 +516,33 @@ impl Agent {
             work,
             next_id: 1,
             thread_id: String::new(),
-        };
-        if brain == Brain::Codex {
-            agent.codex_start(mcp_url)?;
+            setup: Setup::default(),
+        })
+    }
+
+    /// 会話を続けたまま、モデルとエフォートを替える。
+    /// 既定に戻すとき（None にするとき）や CLI が断ったときはエラーにする（呼んだ側が起動し直す）
+    fn change(&mut self, setup: &Setup) -> Result<(), String> {
+        let back_to_default = |now: &Option<String>, next: &Option<String>| now.is_some() && next.is_none();
+        if back_to_default(&self.setup.model, &setup.model) || back_to_default(&self.setup.effort, &setup.effort) {
+            return Err("既定に戻すので起動し直す".into());
         }
-        Ok(agent)
+        if self.brain == Brain::Claude {
+            if self.setup.model != setup.model {
+                if let Some(model) = &setup.model {
+                    self.claude_control(json!({ "subtype": "set_model", "model": model }))?;
+                }
+            }
+            if self.setup.effort != setup.effort {
+                if let Some(effort) = &setup.effort {
+                    let settings = json!({ "effortLevel": effort });
+                    self.claude_control(json!({ "subtype": "apply_flag_settings", "settings": settings }))?;
+                }
+            }
+        }
+        // Codex のモデルとエフォートは turn/start ごとに渡す
+        self.setup = setup.clone();
+        Ok(())
     }
 
     fn alive(&mut self) -> bool {
@@ -443,6 +576,27 @@ impl Agent {
     }
 
     // ---- Claude Code ----
+
+    /// control_request を送って、答えを待つ（返事を作っていないときだけ使う）
+    fn claude_control(&mut self, request: Value) -> Result<Value, String> {
+        let id = format!("c{}", self.next_id);
+        self.next_id += 1;
+        self.write(&json!({ "type": "control_request", "request_id": id, "request": request }))?;
+        let since = Instant::now();
+        loop {
+            if since.elapsed() > START_LIMIT {
+                return Err("Claude Code が答えなかった".into());
+            }
+            let Some(j) = self.next(Duration::from_millis(200))? else { continue };
+            let response = &j["response"];
+            if j["type"] == "control_response" && response["request_id"] == id.as_str() {
+                if response["subtype"] == "success" {
+                    return Ok(response["response"].clone());
+                }
+                return Err(explain(Brain::Claude, response["error"].as_str().unwrap_or("")));
+            }
+        }
+    }
 
     fn claude_turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
         self.write(&json!({ "type": "user", "message": { "role": "user", "content": text } }))?;
@@ -497,18 +651,23 @@ impl Agent {
 
     // ---- Codex（app-server） ----
 
-    fn codex_start(&mut self, mcp_url: &str) -> Result<(), String> {
+    /// app-server とあいさつする（最初に1回）
+    fn codex_hello(&mut self) -> Result<(), String> {
         self.codex_request(
             "initialize",
             json!({ "clientInfo": { "name": "nemu", "title": "NEMU.", "version": "0.1.0" }, "capabilities": null }),
         )?;
-        self.write(&json!({ "method": "initialized", "params": {} }))?;
+        self.write(&json!({ "method": "initialized", "params": {} }))
+    }
+
+    fn codex_start(&mut self, mcp_url: &str) -> Result<(), String> {
+        self.codex_hello()?;
         let cwd = self.work.to_string_lossy().to_string();
         let thread = self.codex_request(
             "thread/start",
             json!({
                 "cwd": cwd,
-                "model": null,
+                "model": self.setup.model,
                 "approvalPolicy": "never",
                 "sandbox": "read-only",
                 "developerInstructions": PERSONA,
@@ -576,7 +735,12 @@ impl Agent {
         let thread_id = self.thread_id.clone();
         let start_id = self.codex_send(
             "turn/start",
-            json!({ "threadId": thread_id, "input": [{ "type": "text", "text": text, "text_elements": [] }] }),
+            json!({
+                "threadId": thread_id,
+                "input": [{ "type": "text", "text": text, "text_elements": [] }],
+                "model": self.setup.model,
+                "effort": self.setup.effort,
+            }),
         )?;
         let since = Instant::now();
         let mut turn_id: Option<String> = None;
@@ -638,6 +802,72 @@ impl Agent {
             }
         }
     }
+}
+
+/// CLI を動かす空のフォルダ（使う人のファイルを読ませない）
+fn work_dir() -> Result<PathBuf, String> {
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let n = COUNT.fetch_add(1, Ordering::SeqCst);
+    let work = std::env::temp_dir().join(format!("nemu-chat-{stamp}-{n}"));
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    Ok(work)
+}
+
+/// Claude Code の `initialize` の答えから、モデルの候補を取り出す。
+/// 「Default」は中身が同じモデルと重なるので出さず、そのモデルを既定にする。「ほかのモデル」にしまわれているものも出さない
+fn claude_models(answer: &Value) -> Vec<ModelInfo> {
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let list: Vec<&Value> = answer["models"].as_array().into_iter().flatten().collect();
+    let default = list
+        .iter()
+        .find(|m| m["value"] == "default")
+        .map(|m| text(&m["resolvedModel"]));
+    list.into_iter()
+        .filter(|m| m["overflow"] != true && m["value"] != "default")
+        .map(|m| ModelInfo {
+            id: text(&m["value"]),
+            label: text(&m["displayName"]),
+            description: text(&m["description"]),
+            efforts: m["supportedEffortLevels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|e| e.as_str().map(str::to_string))
+                .collect(),
+            default_effort: None,
+            is_default: default.as_deref().is_some_and(|d| !d.is_empty() && m["resolvedModel"] == d),
+        })
+        .filter(|m| !m.id.is_empty())
+        .collect()
+}
+
+/// Codex の `model/list` の答えから、モデルの候補を取り出す（隠れているものは出さない）
+fn codex_models(answer: &Value) -> Vec<ModelInfo> {
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    answer["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["hidden"] != true)
+        .map(|m| ModelInfo {
+            id: text(&m["model"]),
+            label: text(&m["displayName"]),
+            description: text(&m["description"]),
+            efforts: m["supportedReasoningEfforts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|e| e["reasoningEffort"].as_str().map(str::to_string))
+                .collect(),
+            default_effort: m["defaultReasoningEffort"].as_str().map(str::to_string),
+            is_default: m["isDefault"] == true,
+        })
+        .filter(|m| !m.id.is_empty())
+        .collect()
 }
 
 /// 返事の途中の文字を、チャットの画面に流す

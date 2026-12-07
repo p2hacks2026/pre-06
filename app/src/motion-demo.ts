@@ -3,7 +3,7 @@ import type { Stage } from "./stage";
 
 /**
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
- * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、S：スクロール、T：タイピング、F：マウスを追いかける、M：カーソルになる）で、バックエンドと同じ指示を体に送る。
+ * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、S：スクロール、T：タイピング、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する）で、バックエンドと同じ指示を体に送る。
  * Tauri のアプリでは、ウィンドウがキーもクリックも受け取らないので、タスクトレイのメニュー「動きを見る」から出す（src-tauri/src/tray.rs）
  */
 export function setupMotionDemo(
@@ -13,6 +13,14 @@ export function setupMotionDemo(
   stage: Stage,
 ) {
   let scrollDown = false;
+  /** 「移動する」で回る場所（画面の幅・高さに対する割合。1 より下は床） */
+  const spots = [
+    [0.3, 0.45],
+    [0.55, 0.25],
+    [0.75, 0.6],
+    [0.6, 2],
+  ];
+  let spot = 0;
   /** マウスとのかかわり方。同じボタンをもう一度押すとやめる */
   let follow: "chase" | "become" | "off" = "off";
   const words = ["明日の天気", "NEMU.", "おいしいプリン 近く"];
@@ -25,6 +33,15 @@ export function setupMotionDemo(
       command: () => {
         const x = nemuX() > stage.width / 2 ? stage.width * 0.3 : stage.width - 200;
         return { type: "walkTo", x, y: 0 };
+      },
+    },
+    {
+      key: "g",
+      label: "移動する",
+      // 画面の中の3か所と床を順に回る
+      command: () => {
+        const [fx, fy] = spots[spot++ % spots.length];
+        return { type: "moveTo", x: stage.width * fx, y: stage.height * fy };
       },
     },
     { key: "j", label: "ジャンプ", command: () => ({ type: "jump" }) },

@@ -24,8 +24,16 @@ pub enum Emotion {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum BodyCommand {
-    /// (x, y) の真下まで床の上を歩いて移動する（`y` はまだ使っていない。画面の中の移動は #22）
+    /// (x, y) の真下（真上）まで、いま立っている高さのまま歩く（`y` は使わない。高さを変えるのは `MoveTo`）
     WalkTo {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        x: f64,
+        y: f64,
+    },
+    /// 画面の中の (x, y) へ移動する：いまの高さのまま x まで歩き、y の高さへ跳び移る。
+    /// `y` は足もとの高さ。床より下なら床に下りる。着いて立ったら `Done` を返す
+    MoveTo {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
         x: f64,

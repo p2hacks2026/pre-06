@@ -11,6 +11,8 @@ const LOWER_ARM = 0.26;
 const SHOULDER_X = 0.27; // 体の真ん中から肩まで
 const HEAD_UP = 0.74; // 腰から頭の真ん中まで
 const HEAD_R = 0.24;
+/** 背の高さ。VRM もこの高さにそろえて出す */
+export const PLACEHOLDER_HEIGHT = HIP + HEAD_UP + HEAD_R;
 
 export interface Placeholder {
   group: THREE.Group;
@@ -96,7 +98,7 @@ export function createPlaceholder(): Placeholder {
   return {
     group,
     rig: { bones, thigh: THIGH, shin: SHIN },
-    height: HIP + HEAD_UP + HEAD_R,
+    height: PLACEHOLDER_HEIGHT,
     shoulder: HIP + SHOULDER_UP,
     armLength: UPPER_ARM + LOWER_ARM + 0.04,
     shoulderX: SHOULDER_X,

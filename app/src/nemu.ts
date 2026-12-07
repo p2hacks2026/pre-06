@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { VRM, VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
+import { VRM, VRMExpressionTextureTransformBind, VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
+import { Coat } from "./coat";
 import type { Emotion } from "./messages";
 import { addRotation, applyPose, bendLegs, BONES, type BoneName, type Pose, type Rig, walkPose } from "./motion";
-import { createPlaceholder } from "./placeholder";
+import { createPlaceholder, PLACEHOLDER_HEIGHT } from "./placeholder";
 import { clamp, PX_PER_METER, Stage } from "./stage";
 
 /** 移動の速さ（CSS ピクセル/秒） */
@@ -74,6 +75,16 @@ const FLOAT_FOLLOW = 9;
 const DRAG_START = 6;
 /** 腕を下ろした形（z の角度。右腕はプラス、左腕はマイナス） */
 const ARM_DOWN = 1.2;
+/** 横に移動したとき、髪や服のゆれに伝える割合。1 だと、歩いているあいだコートのすそが真後ろへ流れたままになる */
+const SWAY = 0.25;
+/** ゆれに伝える速さの上限（メートル/秒。横、縦）。つかんで急に動かしたときに、髪や服が暴れないようにする */
+const SWAY_MAX_X = 1;
+const SWAY_MAX_Y = 2;
+
+/** まばたき：1回の長さ（秒） */
+const BLINK_TIME = 0.16;
+/** 2D の顔で、半目の絵に切り替える表情の名前（VRM の決まった表情にはないので、NEMU. のモデルに足してある） */
+const HALF_CLOSED = "sleepy";
 
 const EMOTIONS = ["happy", "angry", "sad", "relaxed", "surprised"] as const;
 
@@ -85,6 +96,12 @@ export class Nemu {
   private readonly root = new THREE.Group();
   private readonly loader = new GLTFLoader();
   private vrm: VRM | null = null;
+  /** コートの形を腕に合わせる。コートの形が入っていない VRM なら null */
+  private coat: Coat | null = null;
+  /** 顔が 2D の絵の切り替えでできている VRM か */
+  private flatFace = false;
+  /** 髪や服のゆれ（spring bone）の基準。体といっしょに横へ動かした分は、ゆれに伝わらない */
+  private readonly swayCenter = new THREE.Object3D();
   private placeholder: THREE.Group | null = null;
   /** いま出している体の骨（VRM でも仮の体でも同じ形） */
   private rig: Rig = { bones: {}, thigh: 0.4, shin: 0.4 };
@@ -275,7 +292,7 @@ export class Nemu {
     try {
       this.useVrm(await this.loader.loadAsync("/models/nemu.vrm"));
     } catch {
-      // VRM を置いていない
+      // VRM を読めない（Git LFS から取っていないときは、小さなテキストのまま）。仮の体のままにする
     }
   }
 
@@ -539,21 +556,42 @@ export class Nemu {
 
     applyPose(this.rig, pose);
     const feet = this.stage.toWorld(this.x, this.groundY);
+    const { x: lastX, y: lastY } = this.root.position;
     this.root.position.set(feet.x, feet.y + this.lift - this.drop, 0);
 
     if (this.vrm) {
-      const em = this.vrm.expressionManager;
-      if (em) {
-        // まばたき
-        if (this.time > this.nextBlink) {
-          const k = this.time - this.nextBlink;
-          em.setValue("blink", k < 0.08 ? k / 0.08 : Math.max(0, 1 - (k - 0.08) / 0.08));
-          if (k > 0.16) this.nextBlink = this.time + 2 + Math.random() * 3;
-        }
-        for (const name of EMOTIONS) em.setValue(name, name === this.emotion ? 1 : 0);
-      }
+      this.updateFace(this.vrm);
+      this.coat?.update(dt);
+      // 体が動いた分のうち、ゆれに伝えない分だけ、ゆれの基準も動かす
+      const dx = this.root.position.x - lastX;
+      const dy = this.root.position.y - lastY;
+      this.swayCenter.position.x += dx - clamp(dx * SWAY, -SWAY_MAX_X * dt, SWAY_MAX_X * dt);
+      this.swayCenter.position.y += dy - clamp(dy, -SWAY_MAX_Y * dt, SWAY_MAX_Y * dt);
+      this.swayCenter.updateMatrixWorld();
+      // ゆれの計算は、骨の長さを前のコマの位置から測る。体を動かしたあとで位置をそろえておかないと、速く動いたときに長さがくるう
+      this.root.updateMatrixWorld(true);
       this.vrm.update(dt);
     }
+  }
+
+  /** 表情とまばたき */
+  private updateFace(vrm: VRM) {
+    const em = vrm.expressionManager;
+    if (!em) return;
+    for (const name of EMOTIONS) em.setValue(name, name === this.emotion ? 1 : 0);
+
+    const t = this.time - this.nextBlink; // まばたきを始めてからの時間
+    const closed = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
+    if (t > BLINK_TIME) this.nextBlink = this.time + 2 + Math.random() * 3;
+    if (!this.flatFace) {
+      em.setValue("blink", closed);
+      return;
+    }
+    // 2D の顔は、開き → 半目 → 閉じ → 半目 → 開きの絵を1枚ずつ出す。
+    // 2枚の絵を同時に選ぶと別の絵が出るので、表情で目の絵を替えているあいだは、まばたきしない
+    const k = this.emotion === "neutral" ? closed : 0;
+    em.setValue("blink", k > 0.6 ? 1 : 0);
+    em.setValue(HALF_CLOSED, k > 0.1 && k <= 0.6 ? 1 : 0);
   }
 
   /** マウスカーソルを追いかける・カーソルになる。動く場所を決める（ポーズは updateFloat と lookAtCursor） */
@@ -997,6 +1035,7 @@ export class Nemu {
       this.root.remove(this.vrm.scene);
       VRMUtils.deepDispose(this.vrm.scene);
       this.vrm = null;
+      this.coat = null;
     }
     if (this.placeholder) {
       this.root.remove(this.placeholder);
@@ -1026,11 +1065,12 @@ export class Nemu {
     VRMUtils.combineSkeletons(loaded.scene);
     VRMUtils.rotateVRM0(loaded); // VRM 0.x は向きが逆なので合わせる
 
-    // T ポーズのまま測る
+    // T ポーズのまま測る。どのモデルも、仮の体と同じ背の高さにそろえる（動きの大きさは、この背の高さに合わせてある）
     const h = loaded.humanoid;
     loaded.scene.updateMatrixWorld(true);
     const top = new THREE.Box3().setFromObject(loaded.scene).max.y;
-    this.height = Number.isFinite(top) && top > 0.2 ? top : 1.6;
+    this.height = PLACEHOLDER_HEIGHT;
+    if (Number.isFinite(top) && top > 0.2) scaleVrm(loaded, PLACEHOLDER_HEIGHT / top);
     const at = (bone: BoneName | "rightHand" | "rightFoot") => {
       const node = h.getNormalizedBoneNode(bone);
       return node ? new THREE.Vector3().setFromMatrixPosition(node.matrixWorld) : null;
@@ -1058,7 +1098,15 @@ export class Nemu {
     };
 
     this.vrm = loaded;
+    this.coat = Coat.from(loaded);
+    this.flatFace =
+      loaded.expressionManager
+        ?.getExpression("blink")
+        ?.binds.some((bind) => bind instanceof VRMExpressionTextureTransformBind) ?? false;
+    for (const joint of loaded.springBoneManager?.joints ?? []) joint.center ??= this.swayCenter;
     this.root.add(loaded.scene);
+    this.root.updateMatrixWorld(true);
+    loaded.springBoneManager?.reset();
   }
 }
 
@@ -1066,4 +1114,21 @@ export class Nemu {
 function smooth(t: number): number {
   const u = clamp(t, 0, 1);
   return u * u * (3 - 2 * u);
+}
+
+/** VRM の大きさを変える。髪や服のゆれ（spring bone）の長さ・力は倍率が自動でかからないので、いっしょに変える */
+function scaleVrm(vrm: VRM, scale: number) {
+  vrm.scene.scale.multiplyScalar(scale);
+  vrm.scene.updateMatrixWorld(true);
+  const springs = vrm.springBoneManager;
+  if (!springs) return;
+  for (const { settings } of springs.joints) {
+    settings.hitRadius *= scale;
+    settings.stiffness *= scale;
+    settings.gravityPower *= scale;
+  }
+  for (const { shape } of springs.colliders) {
+    if ("radius" in shape && typeof shape.radius === "number") shape.radius *= scale;
+  }
+  springs.setInitState();
 }

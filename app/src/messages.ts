@@ -39,7 +39,7 @@ export type BodyCommand =
    * "become"：カーソルのところへ浮かび、指先をカーソルにつけていっしょに動く（そのあいだクリックは下に通す）。"off"：やめる
    */
   | { type: "followCursor"; mode: "chase" | "become" | "off" }
-  /** seconds 秒（省くと 1.8 秒）、後ろを向いて画面を見ながら、スクロールしているように手を動かす。direction は "down"（下へ）か "up"（上へ） */
+  /** seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**
    * (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。

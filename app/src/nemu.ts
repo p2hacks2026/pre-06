@@ -39,8 +39,8 @@ const CROUCH_TURN = 0.6;
 const TAP_OUT = 0.14;
 const TAP_HOLD = 0.08;
 const TAP_BACK = 0.22;
-/** スクロール：1回なでる時間（秒）と、長さを指定しなかったときの長さ（秒） */
-const SCROLL_STROKE = 0.36;
+/** スクロール：シャッターを1回動かす時間（秒）と、長さを指定しなかったときの長さ（秒） */
+const SCROLL_STROKE = 0.9;
 const SCROLL_TIME = 1.8;
 /** タイピング：1文字を打つ間隔（秒。少しばらつかせる）と、手を出す・戻す時間（秒） */
 const KEY_INTERVAL = 0.13;
@@ -49,8 +49,8 @@ const TYPE_READY = 0.3;
 const KEY_BOUNCE = 0.1;
 /** 体の前で手を動かすとき（場所のないポチ、タイピング）、手が見えるよう横を向く角度（ラジアン） */
 const HANDS_TURN = 0.55;
-/** スクロールのとき、画面を見るために後ろを向く角度（ラジアン。π で真後ろ）。少し斜めにして、なでる手を見せる */
-const SCROLL_TURN = Math.PI * 0.85;
+/** スクロールのとき、画面を見るために後ろを向く角度（ラジアン。π で真後ろ）。少し斜めにして、腕と脚の動きを見せる */
+const SCROLL_TURN = Math.PI * 0.88;
 /** マウスを追いかける：カーソルとの横の距離がこれより離れたら歩き出す。カーソルのこれだけ手前で止まる（CSS ピクセル） */
 const CHASE_START = 110;
 const CHASE_STOP = 70;
@@ -320,7 +320,7 @@ export class Nemu {
   }
 
   /**
-   * seconds 秒（省くと 1.8 秒）、後ろを向いて画面を見ながら手をなでるように動かして、スクロールしているように見せる。
+   * seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身を使って、スクロールしているように見せる。
    * down が true なら下へ、false なら上へ。終わったら onDone(false)。終わる前に次の scroll が来たら、前は onDone(true)
    */
   scroll(down: boolean, seconds = SCROLL_TIME, onDone?: (interrupted: boolean) => void) {
@@ -863,8 +863,9 @@ export class Nemu {
   }
 
   /**
-   * スクロールの動き。後ろを向いて画面を見ながら、右手を顔の高さに上げて上下になでる。
-   * 後ろを向いている度合い（0〜1）を返す（向きを変えるのは update）
+   * スクロールの動き。後ろを向いて、シャッターを開け閉めするように全身を使う。
+   * 下へ（down）は、両手を頭の上でつかんで、しゃがみながら引き下ろす。上へ（up）は、しゃがんでつかんで、立ち上がりながら押し上げる。
+   * 1回動かしたら、手をもとの高さに戻してつかみ直し、くり返す。後ろを向いている度合い（0〜1）を返す（向きを変えるのは update）
    */
   private updateScroll(dt: number): number {
     const s = this.scrolling;
@@ -875,20 +876,27 @@ export class Nemu {
       s.onDone?.(false);
       return 0;
     }
-    // 始めと終わりは、手を出す・戻す
-    const k = Math.min(1, s.t / 0.2, (s.time - s.t) / 0.25);
-    // 1回なでるあいだ：はじめの 4 割ですばやくなで、残りでゆっくり戻す
+    // 始めと終わりは、構える・戻る
+    const k = Math.min(1, s.t / 0.25, (s.time - s.t) / 0.3);
+    // 1回のあいだ：はじめの 6 割で力をこめて動かし（だんだん速く、最後はゆっくり）、残りでつかみ直しに戻る
     const u = (s.t % SCROLL_STROKE) / SCROLL_STROKE;
-    const stroke = u < 0.4 ? u / 0.4 : 1 - (u - 0.4) / 0.6; // 0（なで始め）〜1（なで終わり）
-    const sweep = (s.down ? stroke : 1 - stroke) - 0.5; // マイナスで手が上、プラスで下
-    // 右手を顔の高さ（画面のほう）に上げ、ひじを曲げて、手首から先を上下に動かす。
-    // 後ろを向いているので、斜め後ろから、上げた手がなでるのが見える
-    // （腕を真下に下ろしてから、x で前へ振り上げる）
-    addRotation(this.pose, "rightUpperArm", (-1.9 + 0.35 * sweep) * k, 0, (Math.PI / 2 - ARM_DOWN) * k);
-    addRotation(this.pose, "rightLowerArm", 0, 0.5 * k, 0);
-    // 顔を少し上げて、画面を見る。なでるのに合わせて、目線も少し上下する
-    addRotation(this.pose, "head", (-0.22 + 0.08 * sweep) * k, 0, 0);
-    addRotation(this.pose, "spine", -0.04 * k, 0, 0);
+    const move = u < 0.6 ? smooth(u / 0.6) : 1 - smooth((u - 0.6) / 0.4);
+    // 手の高さ（0 = ひざの前、1 = 頭の上）。下へは高いところから、上へは低いところから動かす
+    const high = s.down ? 1 - move : move;
+    const h = high * k + (1 - k) * 0.5;
+    // 両腕：低いときは前に下ろしてつかみ、高いときは頭の上へまっすぐ伸ばす
+    const up = 2.55 * h; // 腕を下ろした形から振り上げる角度
+    addRotation(this.pose, "rightUpperArm", -0.7 * (1 - h) * k, 0, -up * k);
+    addRotation(this.pose, "leftUpperArm", -0.7 * (1 - h) * k, 0, up * k);
+    // ひじは、低いときに少し曲げて手を前に出す
+    addRotation(this.pose, "rightLowerArm", 0, 0.5 * (1 - h) * k, 0);
+    addRotation(this.pose, "leftLowerArm", 0, -0.5 * (1 - h) * k, 0);
+    // 手が低いほど、ひざを曲げてしゃがむ。高いときは背伸びして、少しそる
+    this.drop += bendLegs(this.pose, this.rig, 0.75 * (1 - h) * k);
+    this.lift += 0.03 * Math.max(0, h - 0.85) * k;
+    addRotation(this.pose, "spine", -0.12 * h * k, 0, 0);
+    // 手もと（シャッター）を見る：高いときは見上げる
+    addRotation(this.pose, "head", (0.15 - 0.45 * h) * k, 0, 0);
     return k;
   }
 
@@ -965,4 +973,10 @@ export class Nemu {
     this.vrm = loaded;
     this.root.add(loaded.scene);
   }
+}
+
+/** 0〜1 を、動き始めと止まる前がゆっくりになるように曲げる */
+function smooth(t: number): number {
+  const u = clamp(t, 0, 1);
+  return u * u * (3 - 2 * u);
 }

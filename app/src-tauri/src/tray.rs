@@ -155,7 +155,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         ],
     )?;
     let tray = TrayIconBuilder::with_id(crate::app_icon::TRAY_ID)
-        .icon(crate::app_icon::image(&crate::app_icon::current(app.handle()))?)
+        .icon(crate::app_icon::image(&crate::app_icon::current(
+            app.handle(),
+        ))?)
         .tooltip("NEMU.")
         .menu(&menu)
         .show_menu_on_left_click(true)

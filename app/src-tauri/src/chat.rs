@@ -52,7 +52,7 @@ impl Brain {
                 &["claude.exe", "claude.cmd", "claude"],
                 vec![home().join(".local").join("bin").join("claude.exe")],
             ),
-            Brain::Codex => (&["codex.exe", "codex.cmd", "codex"], Vec::new()),
+            Brain::Codex => (&["codex.exe", "codex.cmd", "codex"], codex_app()),
         };
         let path = std::env::var_os("PATH").unwrap_or_default();
         std::env::split_paths(&path)
@@ -271,6 +271,29 @@ fn prompt(text: &str, history: &[Turn]) -> String {
     }
     p.push_str(&format!("\n使う人: {text}\nNEMU.:"));
     p
+}
+
+/// Codex のデスクトップアプリに入っている CLI の場所（PR #137 の `ai.rs` と同じ探し方。両方マージされたらまとめる）
+fn codex_app() -> Vec<PathBuf> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let Ok(output) = hidden(Command::new("powershell.exe"))
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation",
+        ])
+        .output()
+    else {
+        return Vec::new();
+    };
+    let dir = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if dir.is_empty() {
+        return Vec::new();
+    }
+    vec![PathBuf::from(dir).join(r"app\resources\codex.exe")]
 }
 
 fn home() -> PathBuf {

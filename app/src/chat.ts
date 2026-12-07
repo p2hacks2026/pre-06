@@ -134,7 +134,10 @@ async function send(text: string) {
 /** 入力欄の高さを、中の文字に合わせる（5 行まで） */
 function fitInput() {
   input.style.height = "auto";
-  input.style.height = `${Math.min(input.scrollHeight, 120)}px`;
+  // scrollHeight は枠線をふくまないので、上下の枠線（1px ずつ）を足す。足さないとスクロールバーが出る
+  const height = input.scrollHeight + 2;
+  input.style.height = `${Math.min(height, 120)}px`;
+  input.style.overflowY = height > 120 ? "auto" : "hidden";
 }
 
 form.addEventListener("submit", (event) => {

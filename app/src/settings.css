@@ -309,6 +309,7 @@ h2 { font-size: 17px; font-weight: 650; }
   border-radius: 20px;
   background: #262738;
   resize: none;
+  overflow-y: hidden;
 }
 .composer textarea:focus { outline: none; border-color: #9674ce; }
 .send {

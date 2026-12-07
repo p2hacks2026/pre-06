@@ -1,0 +1,28 @@
+# 用語集（docs/glossary.md）を変える PR で、「定義済み」「使わない」の行に出どころがあるかを確かめる（#82、旧 #78）。
+# AI は使わず、変更前と変更後の文字を比べるだけ。中身は tools/glossary-check/check.py。
+
+name: 用語集のチェック
+
+on:
+  pull_request:
+    paths:
+      - docs/glossary.md
+      - tools/glossary-check/**
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 変更前と変更後を比べる
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git show "$BASE_SHA:docs/glossary.md" > "$RUNNER_TEMP/glossary-before.md" 2>/dev/null || rm -f "$RUNNER_TEMP/glossary-before.md"
+          python3 tools/glossary-check/check.py "$RUNNER_TEMP/glossary-before.md" docs/glossary.md

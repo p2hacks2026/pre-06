@@ -416,6 +416,7 @@ mod windows_impl {
         /// まだどのウィンドウも選んでいない状態で始める
         pub fn new() -> Result<Self, String> {
             let automation = UIAutomation::new().map_err(err)?;
+            keep_focus(&automation);
             let window = automation.get_root_element().map_err(err)?;
             let onscreen = automation
                 .create_property_condition(UIProperty::IsOffscreen, Variant::from(false), None)
@@ -1146,6 +1147,15 @@ mod windows_impl {
         };
         unsafe { SHQueryUserNotificationState() }
             .is_ok_and(|state| [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&state))
+    }
+
+    /// パターンで押したときに、相手にフォーカスを移さない（はじめは移す設定で、裏で押した電卓が毎回前に出てきた）
+    fn keep_focus(automation: &UIAutomation) {
+        use windows::core::Interface;
+        use windows::Win32::UI::Accessibility::IUIAutomation2;
+        if let Ok(automation) = automation.as_ref().cast::<IUIAutomation2>() {
+            let _ = unsafe { automation.SetAutoSetFocus(false) };
+        }
     }
 
     /// 本物のマウスを使わずに押す。押せたら true。

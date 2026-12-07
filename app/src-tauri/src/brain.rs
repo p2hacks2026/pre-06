@@ -15,7 +15,10 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         match event {
             // 起動中に終了が選ばれた場合は、体の準備ができた時点でも指示を送る。
             BodyEvent::Ready => send_to_body(&app, BodyCommand::Quit),
-            BodyEvent::QuitFinished => app.exit(0),
+            BodyEvent::QuitFinished => {
+                crate::chat::shutdown();
+                app.exit(0)
+            }
             _ => {}
         }
         return;

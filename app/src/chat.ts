@@ -1,13 +1,17 @@
 // NEMU. とのチャットの画面（#139）。右クリックで開くウィンドウ（settings.html）の最初の画面。
-// 返事を作るのはバックエンドの src-tauri/src/chat.rs（#138）。ブラウザで開いたとき（npm run dev）は chat-mock.ts が返事をする。
-// やりとりは localStorage に残し、次に開いたときも続きから見られる。
+// 返事を作るのはバックエンドの src-tauri/src/chat.rs（#138・#142）。返事は少しずつ届き（chat-delta）、途中で止められる。
+// ブラウザで開いたとき（npm run dev）は chat-mock.ts が返事をする。
+// やりとりは localStorage に残し、次に開いたときも続きから見られる（頭脳の CLI は起動しっぱなしで、会話を覚えている）。
 
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { mockBrains, mockReply } from "./chat-mock";
+import { listen } from "@tauri-apps/api/event";
+import { mockBrains, mockReply, mockStop } from "./chat-mock";
 
 /** 頭脳にできる AI の CLI（chat.rs の Brain と同じ） */
 export type BrainInfo = { id: string; label: string; installed: boolean };
-type Turn = { from: "user" | "nemu"; text: string; failed?: boolean };
+type Turn = { from: "user" | "nemu"; text: string; failed?: boolean; stopped?: boolean };
+/** chat.rs の Reply と同じ */
+type Reply = { text: string; stopped: boolean };
 
 const HISTORY_KEY = "nemu.chat.history";
 const BRAIN_KEY = "nemu.chat.brain";
@@ -25,6 +29,8 @@ const brainList = document.querySelector<HTMLElement>("#brains")!;
 let history: Turn[] = load();
 let brains: BrainInfo[] = [];
 let waiting = false;
+/** 返事の途中まで届いた文字 */
+let partial = "";
 
 function load(): Turn[] {
   try {
@@ -51,6 +57,12 @@ function bubble(turn: Turn): HTMLLIElement {
   }
   const text = document.createElement("p");
   text.textContent = turn.text;
+  if (turn.stopped) {
+    const note = document.createElement("small");
+    note.className = "stopped-note";
+    note.textContent = "（ここで止めたよ）";
+    text.append(note);
+  }
   item.append(text);
   return item;
 }
@@ -61,7 +73,10 @@ function render() {
     list.append(bubble({ from: "nemu", text: "やあ、NEMU. だよ。なにか話しかけてね！" }));
   }
   for (const turn of history) list.append(bubble(turn));
-  if (waiting) {
+  if (waiting && partial) {
+    // 返事の途中。届いたところまで出す
+    list.append(bubble({ from: "nemu", text: partial }));
+  } else if (waiting) {
     const item = bubble({ from: "nemu", text: "" });
     item.classList.add("thinking");
     item.querySelector("p")!.innerHTML = "<span></span><span></span><span></span>";
@@ -103,32 +118,49 @@ function showBrains() {
   }
 }
 
+/** 送るボタンと止めるボタンを切り替える */
+function showWaiting(on: boolean) {
+  waiting = on;
+  sendButton.textContent = on ? "■" : "➤";
+  sendButton.setAttribute("aria-label", on ? "返事を止める" : "送る");
+  sendButton.classList.toggle("stop", on);
+}
+
 async function send(text: string) {
-  const past = history.filter((t) => !t.failed);
   history.push({ from: "user", text });
   save();
-  waiting = true;
-  sendButton.disabled = true;
+  partial = "";
+  showWaiting(true);
   render();
   try {
-    const answer = desktop
-      ? await invoke<string>("chat_send", {
-          brain: chosenBrain()?.id ?? null,
-          text,
-          history: past.map(({ from, text }) => ({ from, text })),
-        })
-      : await mockReply(text);
-    history.push({ from: "nemu", text: answer });
+    const reply = desktop
+      ? await invoke<Reply>("chat_send", { brain: chosenBrain()?.id ?? null, text })
+      : await mockReply(text, (delta) => onDelta(delta));
+    if (reply.text || !reply.stopped) {
+      history.push({ from: "nemu", text: reply.text, stopped: reply.stopped });
+    }
   } catch (error) {
     console.error(error);
     history.push({ from: "nemu", text: error instanceof Error ? error.message : String(error), failed: true });
   } finally {
-    waiting = false;
-    sendButton.disabled = false;
+    partial = "";
+    showWaiting(false);
     save();
     render();
     input.focus();
   }
+}
+
+function onDelta(text: string) {
+  if (!waiting) return;
+  partial += text;
+  render();
+}
+
+/** 返事の途中で止める */
+function stop() {
+  if (desktop) void invoke("chat_stop").catch(console.error);
+  else mockStop();
 }
 
 /** 入力欄の高さを、中の文字に合わせる（5 行まで） */
@@ -142,8 +174,12 @@ function fitInput() {
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (waiting) {
+    stop();
+    return;
+  }
   const text = input.value.trim();
-  if (!text || waiting) return;
+  if (!text) return;
   input.value = "";
   fitInput();
   void send(text);
@@ -157,14 +193,16 @@ input.addEventListener("keydown", (event) => {
   }
 });
 
-/** チャットの記録を消す（設定画面のボタン） */
-export function clearChat() {
+/** チャットの記録と NEMU. の記憶を消す（設定画面のボタン）。消せなかったらエラーを投げる */
+export async function clearChat() {
+  if (desktop) await invoke("chat_forget");
   history = [];
   save();
   render();
 }
 
 export async function setupChat() {
+  if (desktop) await listen<{ text: string }>("chat-delta", (event) => onDelta(event.payload.text));
   render();
   input.focus();
   brains = desktop ? await invoke<BrainInfo[]>("chat_brains").catch(() => []) : mockBrains();

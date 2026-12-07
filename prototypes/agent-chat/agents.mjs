@@ -12,12 +12,28 @@ function launch(name, args) {
   let exe = name;
   let shell = false;
   if (process.platform === "win32") {
-    const found = execFileSync("where.exe", [name], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
-    exe = found.find((p) => p.endsWith(".exe")) ?? found[0];
+    exe = findOnWindows(name);
     shell = !exe.endsWith(".exe");
   }
   // 引数には空白や日本語を入れない（shell 経由でも崩れないように）
   return spawn(exe, args, { stdio: ["pipe", "pipe", "pipe"], shell, windowsHide: true });
+}
+
+/** PATH から探す。なければ、インストーラーが入れる場所（PATH に入っていないことがある）を見る */
+function findOnWindows(name) {
+  let found = [];
+  try {
+    found = execFileSync("where.exe", [name], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
+  } catch {
+    // 見つからないと where.exe は失敗する
+  }
+  const extra = {
+    // Claude Code のネイティブインストーラー
+    claude: [path.join(os.homedir(), ".local", "bin", "claude.exe")],
+  }[name] ?? [];
+  const exe = found.find((p) => p.endsWith(".exe")) ?? found[0] ?? extra.find((p) => fs.existsSync(p));
+  if (!exe) throw new Error(`${name} が見つからない。入れてログインしておいてね`);
+  return exe;
 }
 
 /** 1 行 1 JSON を読む */

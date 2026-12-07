@@ -1,34 +1,53 @@
 name: 機能
-description: 作る機能を1つ書く
+description: 作る機能を1つ書く（AI が1つのセッションで、読む・作る・確かめるまで終えられる量）。参考資料なので、合わない欄は空けたり書き換えたりしてよい
 labels: ["機能"]
 body:
-  - type: textarea
-    id: why
+  - type: markdown
     attributes:
-      label: コンセプトのどの部分を実現するためか
-      description: 02_要件 から一言で
-    validations:
-      required: true
+      value: |
+        要件はコピーせず、ドライブの「02_要件」の該当箇所へリンクする。AI が下書きした Issue は、チームで中身を確かめてから作る。
   - type: textarea
-    id: what
+    id: summary
     attributes:
-      label: やること
-    validations:
-      required: true
+      label: 概要（何をしたいか）
+      description: 箇条書きで1〜3行
   - type: textarea
-    id: done
+    id: background
     attributes:
-      label: 完了条件
-      description: どうなったら終わりか。確認方法も書く
-    validations:
-      required: true
+      label: 背景（なぜこの機能が必要か）
+      description: 要件のどこを実現するか。該当箇所へのリンクを貼る
+  - type: dropdown
+    id: rank
+    attributes:
+      label: 要件のランク
+      description: 02_要件 に書いてあるランク
+      options:
+        - S（MVP）
+        - A
+        - B
+        - まだ決まっていない
+  - type: checkboxes
+    id: requirements
+    attributes:
+      label: 要件定義
+      description: 02_要件 にまだない機能なら、要件定義に新しく追記して、その箇所へのリンクを「背景」に貼る
+      options:
+        - label: 02_要件 に書いてある（または新しく追記した）
+  - type: textarea
+    id: checklist
+    attributes:
+      label: チェック項目
+      description: どうなったら終わりか。確かめ方も書く。小さな検証や決めることもここに入れる（決めることは PR で見せて人が決める）
+      value: |
+        - [ ] 
   - type: input
     id: depends
     attributes:
       label: 先に終わっている必要がある Issue
-      description: "Depends on #5 の形で書く。なければ空欄"
+      description: "Depends on #5 の形で書く（Issue マップと NEMU が読む）。なければ「なし」"
       placeholder: "Depends on #"
   - type: textarea
     id: notes
     attributes:
-      label: メモ（Figma の画面、参考リンクなど）
+      label: 参考
+      description: Figma の画面、試作、関係する Issue、決まった経緯など。なければ空欄

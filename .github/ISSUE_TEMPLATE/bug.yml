@@ -1,20 +1,31 @@
 name: 不具合
-description: 動かない・おかしいところを書く
+description: 動かない・おかしいところを書く。参考資料なので、合わない欄は空けたり書き換えたりしてよい
 labels: ["不具合"]
 body:
   - type: textarea
     id: what
     attributes:
       label: 起きていること
-    validations:
-      required: true
   - type: textarea
     id: steps
     attributes:
       label: 再現手順
-    validations:
-      required: true
+      value: |
+        1. 
+        2. 
+        3. 
   - type: textarea
     id: expected
     attributes:
       label: 本来どうなるべきか
+  - type: input
+    id: environment
+    attributes:
+      label: 起きた環境
+      description: OS、ブランチ・PR の番号やビルド。分からなければ空欄
+      placeholder: "Windows 11 / main の最新"
+  - type: textarea
+    id: evidence
+    attributes:
+      label: スクリーンショット・動画・ログ
+      description: あれば貼る

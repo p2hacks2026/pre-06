@@ -1,0 +1,149 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { VRM, VRMExpressionTextureTransformBind, VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
+import type { Motion } from "../character";
+import { clamp } from "../stage";
+import { Coat } from "./coat";
+import { HumanoidBody, type HumanoidModel } from "./humanoid";
+import { BONES, type BoneName, type Rig } from "./motion";
+import { PLACEHOLDER_HEIGHT } from "./placeholder";
+
+// VRM のキャラ。骨は VRM の humanoid の正規化した骨をそのまま使い、人型の体（humanoid.ts）で動かす。
+// モデルに入っていれば、コートの形（coat.ts）、2D の顔のまばたき、髪や服のゆれ（spring bone）も動かす。
+
+/** 横に移動したとき、髪や服のゆれに伝える割合。1 だと、歩いているあいだコートのすそが真後ろへ流れたままになる */
+const SWAY = 0.25;
+/** ゆれに伝える速さの上限（メートル/秒。横、縦）。つかんで急に動かしたときに、髪や服が暴れないようにする */
+const SWAY_MAX_X = 1;
+const SWAY_MAX_Y = 2;
+/** まばたき：1回の長さ（秒） */
+const BLINK_TIME = 0.16;
+/** 2D の顔で、半目の絵に切り替える表情の名前（VRM の決まった表情にはないので、NEMU. のモデルに足してある） */
+const HALF_CLOSED = "sleepy";
+
+const EMOTIONS = ["happy", "angry", "sad", "relaxed", "surprised"] as const;
+
+/** VRM を読んで、人型の体にする。url か、ドラッグ＆ドロップされたファイル */
+export async function loadVrmBody(source: string | File): Promise<HumanoidBody> {
+  const loader = new GLTFLoader();
+  loader.register((parser) => new VRMLoaderPlugin(parser));
+  const gltf =
+    typeof source === "string"
+      ? await loader.loadAsync(source)
+      : await loader.parseAsync(await source.arrayBuffer(), "");
+  const vrm = (gltf.userData as { vrm?: VRM }).vrm;
+  if (!vrm) throw new Error("VRM ではないファイルです");
+  return new HumanoidBody(vrmModel(vrm));
+}
+
+function vrmModel(loaded: VRM): HumanoidModel {
+  VRMUtils.removeUnnecessaryVertices(loaded.scene);
+  VRMUtils.combineSkeletons(loaded.scene);
+  VRMUtils.rotateVRM0(loaded); // VRM 0.x は向きが逆なので合わせる
+
+  // T ポーズのまま測る。どのモデルも、仮の体と同じ背の高さにそろえる（動きの大きさは、この背の高さに合わせてある）
+  const h = loaded.humanoid;
+  loaded.scene.updateMatrixWorld(true);
+  const top = new THREE.Box3().setFromObject(loaded.scene).max.y;
+  const height = PLACEHOLDER_HEIGHT;
+  if (Number.isFinite(top) && top > 0.2) scaleVrm(loaded, PLACEHOLDER_HEIGHT / top);
+  const at = (bone: BoneName | "rightHand" | "rightFoot") => {
+    const node = h.getNormalizedBoneNode(bone);
+    return node ? new THREE.Vector3().setFromMatrixPosition(node.matrixWorld) : null;
+  };
+  // 肩の高さと、腕（上腕＋前腕＋手）の長さ。骨の位置から測る。測れなければ背の高さからの目安
+  const shoulder = at("rightUpperArm");
+  const hand = at("rightHand");
+  const hips = at("hips");
+  // もも・すねの長さ
+  const hip = at("rightUpperLeg");
+  const knee = at("rightLowerLeg");
+  const ankle = at("rightFoot");
+  const legs = hip && knee && ankle;
+  const bones: Rig["bones"] = {};
+  for (const name of BONES) {
+    bones[name] = h.getNormalizedBoneNode(name) ?? undefined;
+  }
+  const rig: Rig = {
+    bones,
+    thigh: legs ? hip.distanceTo(knee) : height * 0.25,
+    shin: legs ? knee.distanceTo(ankle) : height * 0.25,
+  };
+
+  /** コートの形を腕に合わせる。コートの形が入っていない VRM なら null */
+  const coat = Coat.from(loaded);
+  /** 顔が 2D の絵の切り替えでできている VRM か */
+  const flatFace =
+    loaded.expressionManager
+      ?.getExpression("blink")
+      ?.binds.some((bind) => bind instanceof VRMExpressionTextureTransformBind) ?? false;
+  /** 髪や服のゆれ（spring bone）の基準。体といっしょに横へ動かした分は、ゆれに伝わらない */
+  const swayCenter = new THREE.Object3D();
+  for (const joint of loaded.springBoneManager?.joints ?? []) joint.center ??= swayCenter;
+  let nextBlink = 2;
+
+  /** 表情とまばたき */
+  const updateFace = (m: Motion) => {
+    const em = loaded.expressionManager;
+    if (!em) return;
+    for (const name of EMOTIONS) em.setValue(name, name === m.emotion ? 1 : 0);
+
+    const t = m.time - nextBlink; // まばたきを始めてからの時間
+    const closed = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
+    if (t > BLINK_TIME) nextBlink = m.time + 2 + Math.random() * 3;
+    if (!flatFace) {
+      em.setValue("blink", closed);
+      return;
+    }
+    // 2D の顔は、開き → 半目 → 閉じ → 半目 → 開きの絵を1枚ずつ出す。
+    // 2枚の絵を同時に選ぶと別の絵が出るので、表情で目の絵を替えているあいだは、まばたきしない
+    const k = m.emotion === "neutral" ? closed : 0;
+    em.setValue("blink", k > 0.6 ? 1 : 0);
+    em.setValue(HALF_CLOSED, k > 0.1 && k <= 0.6 ? 1 : 0);
+  };
+
+  return {
+    object: loaded.scene,
+    rig,
+    height,
+    shoulder: shoulder ? shoulder.y : height * 0.82,
+    armLength: shoulder && hand ? shoulder.distanceTo(hand) * 1.15 : height * 0.38,
+    shoulderX: shoulder && hips ? Math.abs(shoulder.x - hips.x) : height * 0.1,
+    settle(m, dx, dy) {
+      updateFace(m);
+      coat?.update(m.dt);
+      // 体が動いた分のうち、ゆれに伝えない分だけ、ゆれの基準も動かす
+      const dt = m.dt;
+      swayCenter.position.x += dx - clamp(dx * SWAY, -SWAY_MAX_X * dt, SWAY_MAX_X * dt);
+      swayCenter.position.y += dy - clamp(dy, -SWAY_MAX_Y * dt, SWAY_MAX_Y * dt);
+      swayCenter.updateMatrixWorld();
+      // ゆれの計算は、骨の長さを前のコマの位置から測る。体を動かしたあとで位置をそろえておかないと、速く動いたときに長さがくるう
+      loaded.scene.updateWorldMatrix(true, true);
+      loaded.update(dt);
+    },
+    reset() {
+      loaded.scene.updateWorldMatrix(true, true);
+      loaded.springBoneManager?.reset();
+    },
+    dispose() {
+      VRMUtils.deepDispose(loaded.scene);
+    },
+  };
+}
+
+/** VRM の大きさを変える。髪や服のゆれ（spring bone）の長さ・力は倍率が自動でかからないので、いっしょに変える */
+function scaleVrm(vrm: VRM, scale: number) {
+  vrm.scene.scale.multiplyScalar(scale);
+  vrm.scene.updateMatrixWorld(true);
+  const springs = vrm.springBoneManager;
+  if (!springs) return;
+  for (const { settings } of springs.joints) {
+    settings.hitRadius *= scale;
+    settings.stiffness *= scale;
+    settings.gravityPower *= scale;
+  }
+  for (const { shape } of springs.colliders) {
+    if ("radius" in shape && typeof shape.radius === "number") shape.radius *= scale;
+  }
+  springs.setInitState();
+}

@@ -3,7 +3,7 @@
 //! 押す前に使う人の承認は取らない（こうのすけ 12/7「いちいち聞かなくていい」）。止めたいときは NEMU. をクリックする（`ai.rs`）。
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -62,9 +62,12 @@ impl Performer {
         let press = next_id();
         send_to_body(&self.app, BodyCommand::PressAt { id: Some(press), x, y, style: None });
         self.wait(Duration::from_secs(10), |e| match e {
-            BodyEvent::Touched { id } if *id == press => Some(()),
+            BodyEvent::Touched { id } if *id == press => Some(Ok(())),
+            BodyEvent::Done { id, interrupted: true } if *id == press => {
+                Some(Err("押す途中で止められた".to_string()))
+            }
             _ => None,
-        })?;
+        })??;
         let clicked = click();
         send_to_body(&self.app, BodyCommand::Release { id: press });
         // 押せなかったときも、着地してから伝える
@@ -118,7 +121,15 @@ impl Performer {
                 seconds: Some(1.2),
             },
         );
-        std::thread::sleep(SCROLL_GRAB);
+        if self
+            .wait_until(SCROLL_GRAB, |e| match e {
+                BodyEvent::Done { id: done, interrupted: true } if *done == id => Some(()),
+                _ => None,
+            })?
+            .is_some()
+        {
+            return Err("スクロールする前に止められた".into());
+        }
         let scrolled = scrolling();
         self.wait(Duration::from_secs(10), |e| match e {
             BodyEvent::Done { id: done, .. } if *done == id => Some(()),
@@ -159,17 +170,27 @@ impl Performer {
     fn wait<T>(
         &self,
         timeout: Duration,
-        mut pick: impl FnMut(&BodyEvent) -> Option<T>,
+        pick: impl FnMut(&BodyEvent) -> Option<T>,
     ) -> Result<T, String> {
+        self.wait_until(timeout, pick)?
+            .ok_or_else(|| "体から返事がこなかった".to_string())
+    }
+
+    fn wait_until<T>(
+        &self,
+        timeout: Duration,
+        mut pick: impl FnMut(&BodyEvent) -> Option<T>,
+    ) -> Result<Option<T>, String> {
         let until = Instant::now() + timeout;
         loop {
             let left = until.saturating_duration_since(Instant::now());
-            let event = self
-                .rx
-                .recv_timeout(left)
-                .map_err(|_| "体から返事がこなかった".to_string())?;
+            let event = match self.rx.recv_timeout(left) {
+                Ok(event) => event,
+                Err(RecvTimeoutError::Timeout) => return Ok(None),
+                Err(RecvTimeoutError::Disconnected) => return Err("体から返事がこなかった".into()),
+            };
             if let Some(value) = pick(&event) {
-                return Ok(value);
+                return Ok(Some(value));
             }
         }
     }

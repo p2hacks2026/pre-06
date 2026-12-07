@@ -201,6 +201,7 @@ export class Actor {
   private press: {
     x: number;
     y: number;
+    id?: number;
     style?: PressStyle;
     phase: "rise" | "hold" | "land";
     t: number;
@@ -397,17 +398,18 @@ export class Actor {
     onTouch?: () => void,
     onDone?: (interrupted: boolean) => void,
     style?: PressStyle,
+    id?: number,
   ) {
-    this.startMotion(onDone, () => this.startPress(x, y, onTouch, onDone, style));
+    this.startMotion(onDone, () => this.startPress(x, y, onTouch, onDone, style, id));
   }
 
   private startPress(
-    x: number, y: number, onTouch?: () => void, onDone?: (interrupted: boolean) => void, style?: PressStyle,
+    x: number, y: number, onTouch?: () => void, onDone?: (interrupted: boolean) => void, style?: PressStyle, id?: number,
   ) {
     // 跳んで押す動きは、いま立っているところから手が届かない高さのときだけ。届く高さなら、ふつうに押す
     if (style && this.leapNeed(y) < LEAP_MIN) style = undefined;
     const start = () => {
-      this.press = { x, y, style, phase: "rise", t: 0, released: false, onTouch, onDone };
+      this.press = { x, y, id, style, phase: "rise", t: 0, released: false, onTouch, onDone };
     };
     this.gaze = style ? { x, y } : null;
     // 押す部分（人型なら左腕。画面の右の肩）が押す場所の真下に来るところまで歩く。
@@ -422,8 +424,8 @@ export class Actor {
   }
 
   /** pressAt で押したまま待っている手を戻し、着地する */
-  release() {
-    if (this.press) this.press.released = true;
+  release(id?: number) {
+    if (this.press && this.press.id === id) this.press.released = true;
   }
 
   /**

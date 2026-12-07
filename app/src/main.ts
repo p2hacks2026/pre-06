@@ -166,6 +166,7 @@ function handle(command: BodyCommand) {
         },
         done,
         command.style,
+        command.id,
       );
       break;
     case "pressSample": {
@@ -174,7 +175,7 @@ function handle(command: BodyCommand) {
       break;
     }
     case "release":
-      nemu.release();
+      nemu.release(command.id);
       break;
     case "say":
       // 前のセリフの終わりの処理（表情を戻す）が先に走るので、表情は show のあとで変える

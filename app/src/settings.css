@@ -356,3 +356,24 @@ h2 { font-size: 17px; font-weight: 650; }
 .send.stop { color: #f4f1fb; background: linear-gradient(155deg, #5a4a86, #43376a); }
 .stopped-note { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
 .memory-note { margin-bottom: 4px; color: var(--muted); font-size: 12px; }
+
+/* 設定の画面の「アプリのアイコン」 */
+.app-icon-heading { display: grid; gap: 2px; margin: 14px 0 8px; font-size: 14px; }
+.app-icon-heading small { color: var(--muted); font-size: 12px; }
+.app-icons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.app-icon {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  font-size: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: linear-gradient(155deg, #303145, #242534);
+  cursor: pointer;
+}
+.app-icon:has(input:checked) { border-color: var(--violet); }
+.app-icon:has(input:disabled) { opacity: 0.55; cursor: default; }
+.app-icon:has(input:focus-visible) { outline: 2px solid var(--violet); outline-offset: 2px; }
+.app-icon input { position: absolute; opacity: 0; pointer-events: none; }
+.app-icon img { width: 48px; height: 48px; }

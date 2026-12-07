@@ -2,6 +2,7 @@
 //! NEMU. のウィンドウはタスクバーに出ないので、終わるときはここのメニューから終了する。
 //! AI に任せる（`ai.rs`）、操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
 //! キャラの切り替えと、影をつける・消すのも、ここのメニューから。
+//! アイコンは設定の画面で選んだもの（`app_icon.rs`）。
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -153,7 +154,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &quit,
         ],
     )?;
-    let mut tray = TrayIconBuilder::new()
+    let tray = TrayIconBuilder::with_id(crate::app_icon::TRAY_ID)
+        .icon(crate::app_icon::image(&crate::app_icon::current(app.handle()))?)
         .tooltip("NEMU.")
         .menu(&menu)
         .show_menu_on_left_click(true)
@@ -182,9 +184,6 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                 }
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
     tray.build(app)?;
     Ok(())
 }

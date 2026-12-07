@@ -1,4 +1,5 @@
 mod ai;
+mod app_icon;
 mod brain;
 mod chat;
 mod chrome;
@@ -25,6 +26,8 @@ pub fn run() {
             settings::open_settings,
             settings::play_motion,
             settings::set_shadow,
+            app_icon::app_icon,
+            app_icon::set_app_icon,
             chat::chat_brains,
             chat::chat_send,
             chat::chat_stop,

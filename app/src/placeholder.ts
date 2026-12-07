@@ -8,6 +8,7 @@ const HIP = THIGH + SHIN; // 腰の高さ
 const SHOULDER_UP = 0.46; // 腰から肩まで
 const UPPER_ARM = 0.26;
 const LOWER_ARM = 0.26;
+const SHOULDER_X = 0.27; // 体の真ん中から肩まで
 const HEAD_UP = 0.74; // 腰から頭の真ん中まで
 const HEAD_R = 0.24;
 
@@ -18,6 +19,8 @@ export interface Placeholder {
   height: number;
   shoulder: number;
   armLength: number;
+  /** 肩が体の真ん中から横にずれている長さ（メートル） */
+  shoulderX: number;
 }
 
 /**
@@ -75,7 +78,7 @@ export function createPlaceholder(): Placeholder {
     ["right", -1],
     ["left", 1],
   ] as const) {
-    const upper = joint(spine, sign * 0.27, SHOULDER_UP, `${side}UpperArm`);
+    const upper = joint(spine, sign * SHOULDER_X, SHOULDER_UP, `${side}UpperArm`);
     limb(upper, UPPER_ARM, 0.06, sign > 0 ? "+x" : "-x");
     const lower = joint(upper, sign * UPPER_ARM, 0, `${side}LowerArm`);
     limb(lower, LOWER_ARM, 0.055, sign > 0 ? "+x" : "-x", skin);
@@ -96,5 +99,6 @@ export function createPlaceholder(): Placeholder {
     height: HIP + HEAD_UP + HEAD_R,
     shoulder: HIP + SHOULDER_UP,
     armLength: UPPER_ARM + LOWER_ARM + 0.04,
+    shoulderX: SHOULDER_X,
   };
 }

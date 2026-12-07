@@ -10,7 +10,7 @@
 
 | 向き | 通り道 | いまある種類 |
 | --- | --- | --- |
-| バックエンド → 体（NEMU. にしてほしいこと） | Tauri のイベント `body-command` | `walkTo`（x, y の真下まで歩く）、`jump`（その場でジャンプする）、`crouch`（しゃがんで立つ。`seconds` で長さ）、`tap`（ポチ：すばやく手を出して戻す。本当にはクリックしない）、`scroll`（スクロールしているように手を動かす）、`typeText`（キーボードで打っているように手を動かし、手もとに打った文字を出す。本当には打たない）、`pressAt`（x, y に手を伸ばして押す。[007](007-press-with-ui-automation.md)）、`release`（押したまま待つ手を戻す）、`say`（セリフと気持ち） |
+| バックエンド → 体（NEMU. にしてほしいこと） | Tauri のイベント `body-command` | `walkTo`（x, y の真下まで歩く）、`jump`（その場でジャンプする）、`crouch`（しゃがんで立つ。`seconds` で長さ）、`tap`（ポチ：すばやく手を出して戻す。本当にはクリックしない）、`scroll`（スクロールしているように手を動かす）、`followCursor`（マウスカーソルを追いかける `chase`・カーソルになる `become`・やめる `off`）、`typeText`（キーボードで打っているように手を動かし、手もとに打った文字を出す。本当には打たない）、`pressAt`（x, y に手を伸ばして押す。[007](007-press-with-ui-automation.md)）、`release`（押したまま待つ手を戻す）、`say`（セリフと気持ち） |
 | 体 → バックエンド（体で起きたこと） | Tauri のコマンド `body_event` | `ready`（準備ができた）、`clicked`（NEMU. がクリックされた）、`touched`（`pressAt` で手が届いた、`tap` で手がいちばん出た）、`done`（指示が終わった。途中で止められたかどうか付き） |
 
 ```json

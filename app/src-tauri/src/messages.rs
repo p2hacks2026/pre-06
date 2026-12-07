@@ -64,6 +64,8 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         y: Option<f64>,
     },
+    /// マウスカーソルとのかかわり方を変える（追いかける・カーソルになる・やめる）
+    FollowCursor { mode: FollowMode },
     /// `seconds` 秒（省くと 1.8 秒）、スクロールしているように手を動かす
     Scroll {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -100,6 +102,18 @@ pub enum BodyCommand {
 pub enum ScrollDirection {
     Up,
     Down,
+}
+
+/// マウスカーソルとのかかわり方
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FollowMode {
+    /// カーソルの下へ歩いて追いかけ、カーソルを見る
+    Chase,
+    /// カーソルのところへ浮かび、指先をカーソルにつけていっしょに動く
+    Become,
+    /// やめる
+    Off,
 }
 
 /// 体 → バックエンド：体で起きたこと

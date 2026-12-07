@@ -49,6 +49,13 @@ const TYPE_READY = 0.3;
 const KEY_BOUNCE = 0.1;
 /** 体の前で手を動かすとき（場所のないポチ、スクロール）、手が見えるよう横を向く角度（ラジアン） */
 const HANDS_TURN = 0.55;
+/** マウスを追いかける：カーソルとの横の距離がこれより離れたら歩き出す。カーソルのこれだけ手前で止まる（CSS ピクセル） */
+const CHASE_START = 110;
+const CHASE_STOP = 70;
+/** カーソルになる：指さす向き（ラジアン。左上）と、指先とカーソルのすきま（CSS ピクセル）、ついていく速さ（1/秒） */
+const POINT_ANGLE = (Math.PI * 3) / 4;
+const POINT_GAP = 0;
+const FLOAT_FOLLOW = 9;
 /** 腕を下ろした形（z の角度。右腕はプラス、左腕はマイナス） */
 const ARM_DOWN = 1.2;
 
@@ -117,6 +124,13 @@ export class Nemu {
     onKey?: (typed: string) => void;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
+  /** マウスカーソルとのかかわり方。chase は追いかける、become はカーソルになる（指先がカーソルにつく） */
+  private follow: "chase" | "become" | null = null;
+  /** マウスカーソルの位置（ウィンドウの左上からの CSS ピクセル）。ウィンドウの外なら null */
+  private cursor: { x: number; y: number } | null = null;
+  /** カーソルになって浮いている度合い（0〜1）と、床から浮いている高さ（メートル） */
+  private floating = 0;
+  private floatLift = 0;
   /** 体の前で手を動かしている度合い（0〜1）。横を向く角度に使う */
   private handsFront = 0;
   /** ひざを曲げている度合い（0〜1）。しゃがむときにだんだん変わる */
@@ -138,6 +152,8 @@ export class Nemu {
   /** 肩の高さと腕の長さ（メートル。モデルに合わせて決める） */
   private shoulder = 1.05;
   private armLength = 0.55;
+  /** 肩が体の真ん中から横にずれている長さ（メートル） */
+  private shoulderX = 0.2;
   private lift = 0; // 床からの高さ（メートル）
   private emotion: Emotion = "neutral";
   private time = 0;
@@ -175,9 +191,32 @@ export class Nemu {
     return this.stage.floorY - (this.shoulder * 0.55 - this.drop + this.lift) * PX_PER_METER;
   }
 
-  /** 押している途中か。このあいだは、クリックを下のアプリに通す（押す場所に NEMU. の手が重なるため） */
-  get pressing(): boolean {
-    return this.press !== null;
+  /**
+   * クリックを下のアプリに通すか。押している途中（押す場所に NEMU. の手が重なる）と、
+   * カーソルになっているあいだ（いつもカーソルのそばにいる）は、NEMU. の上でもクリックを通す
+   */
+  get passesClicks(): boolean {
+    return this.press !== null || this.follow === "become";
+  }
+
+  /** マウスカーソルの位置を知らせる。ウィンドウの外なら null */
+  setCursor(p: { x: number; y: number } | null) {
+    this.cursor = p;
+  }
+
+  /**
+   * マウスカーソルとのかかわり方を決める。"chase" はカーソルの下へ歩いて追いかけ、カーソルを見る。
+   * "become" はカーソルのところへ浮かんでいき、指先をカーソルにつけて、いっしょに動く。null でやめる（その場に下りる）
+   */
+  setFollow(mode: "chase" | "become" | null) {
+    this.follow = mode;
+    this.atHome = false;
+    if (mode === "become") {
+      // 歩いている途中なら止める
+      const w = this.walk;
+      this.walk = null;
+      w?.onArrive?.(true);
+    }
   }
 
   /**
@@ -338,6 +377,7 @@ export class Nemu {
     } else if (this.atHome) {
       this.x = Math.max(this.stage.width - 200, this.stage.width / 2);
     }
+    this.updateFollow(dt);
     this.x = this.clampX(this.x);
 
     // ---- ポーズを組み立てる：腕を下ろした形に、歩く・しゃがむ・ジャンプ・押す動きを重ねる ----
@@ -350,7 +390,9 @@ export class Nemu {
     this.lift = 0;
     this.drop = 0;
 
-    this.updateWalk(dt, this.x - before);
+    // 浮いて動くときは、足を運ばない
+    this.updateWalk(dt, this.floating > 0.3 ? 0 : this.x - before);
+    this.updateFloat();
     this.updateCrouch(dt);
     this.updateJump(dt);
     this.pointArm(this.updatePress(dt), this.reach);
@@ -372,6 +414,7 @@ export class Nemu {
         : this.walkDir * WALK_TURN * this.walkWeight +
           (CROUCH_TURN * this.crouchAmount + HANDS_TURN * this.handsFront) * still;
     this.yaw += (turn - this.yaw) * Math.min(1, dt * 10);
+    this.lookAtCursor();
     this.root.rotation.y = this.yaw;
     if (!this.vrm) this.root.rotation.y += Math.sin(this.time * 0.7) * 0.15 * (1 - this.walkWeight) * (1 - this.reach);
 
@@ -392,6 +435,57 @@ export class Nemu {
       }
       this.vrm.update(dt);
     }
+  }
+
+  /** マウスカーソルを追いかける・カーソルになる。動く場所を決める（ポーズは updateFloat と lookAtCursor） */
+  private updateFollow(dt: number) {
+    const c = this.cursor;
+    const become = this.follow === "become" && c !== null && !this.press;
+    this.floating += ((become ? 1 : 0) - this.floating) * Math.min(1, dt * 6);
+    if (this.floating < 0.01) this.floating = 0;
+
+    if (become) {
+      // 指先（肩から POINT_ANGLE の向きに腕の長さ）がカーソルのすぐ右下にくる場所へ、浮かんでいく
+      // 指さすのは右腕（画面の左の肩）。肩は体の真ん中から shoulderX だけ左にある
+      const reach = this.armLength * PX_PER_METER + POINT_GAP;
+      const tx = c.x - Math.cos(POINT_ANGLE) * reach + this.shoulderX * PX_PER_METER;
+      const feetY = c.y + Math.sin(POINT_ANGLE) * reach + this.shoulder * PX_PER_METER;
+      const lift = Math.max(0, (this.stage.floorY - feetY) / PX_PER_METER);
+      const k = Math.min(1, dt * FLOAT_FOLLOW);
+      this.x += (tx - this.x) * k;
+      this.floatLift += (lift - this.floatLift) * k;
+      return;
+    }
+    // 下りる
+    this.floatLift += (0 - this.floatLift) * Math.min(1, dt * 4);
+
+    if (this.follow === "chase" && c && !this.press && !this.typing) {
+      // カーソルが離れたら、カーソルの少し手前まで歩く。歩いている途中は、行き先が大きくずれたときだけ決め直す
+      const dx = c.x - this.x;
+      const to = c.x - Math.sign(dx) * CHASE_STOP;
+      const far = Math.abs(dx) > CHASE_START;
+      if (!this.walk ? far : Math.abs(this.walk.to - this.clampX(to)) > 80) this.walkTo(to);
+    }
+  }
+
+  /** カーソルになっているときのポーズ：浮かび、指さす腕をカーソルへ向け、足をぶらさげる */
+  private updateFloat() {
+    this.lift += this.floatLift;
+    if (this.floating <= 0) return;
+    this.pointArm(POINT_ANGLE, this.floating);
+    // 足は少し曲げてぶらさげる（宙に浮いているので、腰は下げない）
+    bendLegs(this.pose, this.rig, 0.25 * this.floating * Math.min(1, this.floatLift / 0.1));
+  }
+
+  /** 追いかけているときは、頭をカーソルのほうへ向ける */
+  private lookAtCursor() {
+    const c = this.cursor;
+    if (!c || this.follow !== "chase") return;
+    const dx = (c.x - this.x) / PX_PER_METER;
+    const dy = (this.headY + 40 - c.y) / PX_PER_METER; // 頭よりカーソルが上ならプラス
+    // 体が回っている分は差し引く
+    const yaw = clamp(Math.atan2(dx, 1.2), -0.9, 0.9) - this.yaw;
+    addRotation(this.pose, "head", -clamp(Math.atan2(dy, 1.5), -0.5, 0.6), clamp(yaw, -0.9, 0.9), 0);
   }
 
   /** 歩く動き。moved はこのフレームで横に動いた量（CSS ピクセル） */
@@ -686,6 +780,7 @@ export class Nemu {
     this.height = p.height;
     this.shoulder = p.shoulder;
     this.armLength = p.armLength;
+    this.shoulderX = p.shoulderX;
     this.root.add(p.group);
   }
 
@@ -711,6 +806,8 @@ export class Nemu {
     const hand = at("rightHand");
     this.shoulder = shoulder ? shoulder.y : this.height * 0.82;
     this.armLength = shoulder && hand ? shoulder.distanceTo(hand) * 1.15 : this.height * 0.38;
+    const hips = at("hips");
+    this.shoulderX = shoulder && hips ? Math.abs(shoulder.x - hips.x) : this.height * 0.1;
     // もも・すねの長さ
     const hip = at("rightUpperLeg");
     const knee = at("rightLowerLeg");

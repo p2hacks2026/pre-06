@@ -10,7 +10,7 @@ use tauri::{
     App, AppHandle, Manager,
 };
 
-use crate::messages::{send_to_body, BodyCommand, ScrollDirection};
+use crate::messages::{send_to_body, BodyCommand, FollowMode, ScrollDirection};
 
 /// 「歩く」を選ぶたびに、左と右へ交互に歩く
 static WALK_LEFT: AtomicBool = AtomicBool::new(true);
@@ -35,6 +35,28 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(app, "motion-tap", "ポチ（クリック）", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-type", "タイピング", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(
+                app,
+                "follow-chase",
+                "マウスを追いかける",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "follow-become",
+                "マウスカーソルになる",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "follow-off",
+                "マウスとあそぶのをやめる",
+                true,
+                None::<&str>,
+            )?,
         ],
     )?;
     let menu = Menu::with_items(
@@ -81,6 +103,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                     y: None,
                 },
             ),
+            "follow-chase" => follow(app, FollowMode::Chase),
+            "follow-become" => follow(app, FollowMode::Become),
+            "follow-off" => follow(app, FollowMode::Off),
             "quit" => app.exit(0),
             _ => {}
         });
@@ -89,6 +114,10 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+fn follow(app: &AppHandle, mode: FollowMode) {
+    send_to_body(app, BodyCommand::FollowCursor { mode });
 }
 
 /// 画面の左の 3 割のところと、右の端の近く（最初に立っている場所）へ、交互に歩く

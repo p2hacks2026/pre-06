@@ -13,6 +13,7 @@ declare global {
 }
 
 const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
+const viewport = document.querySelector<HTMLDivElement>("#stage-viewport")!;
 const statusEl = document.querySelector<HTMLDivElement>("#status")!;
 
 const backend = await connectBackend();
@@ -38,6 +39,7 @@ async function fadeOut() {
 // ---- 舞台：床の高さをバックエンドに聞く ----
 async function syncStage() {
   stage.setFloor((await backend.stageInfo()).floorY);
+  viewport.style.setProperty("--floor-inset", `${stage.height - stage.floorY}px`);
 }
 window.addEventListener("resize", () => void syncStage());
 await syncStage();
@@ -145,16 +147,24 @@ function frame(now: number) {
   stage.follow(nemu.x, nemu.topY);
   bubble.place(nemu.x, nemu.headY - 12);
   stage.render();
-  clickThrough.update(!quitting);
+  // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
+  clickThrough.update(!quitting && opening?.playState === "finished");
   if (import.meta.env.DEV) renderStatus(now);
   requestAnimationFrame(frame);
 }
 
 await nemu.loadDefault();
 await clickThrough.start();
-opening = canvas.animate([{ opacity: 0 }, { opacity: 1 }], {
-  duration: reducedMotion.matches ? 0 : 420,
-  easing: "ease-out",
-});
+const rise = Math.max(0, stage.floorY - nemu.topY) + 8;
+viewport.classList.add("opening");
+opening = canvas.animate(
+  [
+    { translate: `0 ${rise}px`, easing: "ease-out" },
+    { translate: "0 -18px", offset: 0.72, easing: "ease-in" },
+    { translate: "0 0" },
+  ],
+  { duration: reducedMotion.matches ? 0 : 620 },
+);
+opening.onfinish = () => viewport.classList.remove("opening");
 requestAnimationFrame(frame);
 await backend.send({ type: "ready" });

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NEMU. の設定</title>
+    <link rel="stylesheet" href="/src/settings.css" />
+  </head>
+  <body>
+    <main class="settings">
+      <header class="settings-heading">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <h1>NEMU. の設定</h1>
+      </header>
+
+      <section class="panel" aria-labelledby="motion-title">
+        <div class="panel-heading">
+          <h2 id="motion-title">NEMU. の動き</h2>
+          <p>ボタンを押して、デスクトップ上の NEMU. の動きを試せます。</p>
+        </div>
+        <div id="motions" class="actions"></div>
+      </section>
+
+      <section class="panel pointer-panel" aria-labelledby="pointer-title">
+        <h2 id="pointer-title">マウスとあそぶ</h2>
+        <div id="pointer-actions" class="actions"></div>
+      </section>
+
+      <footer class="settings-footer">
+        <p id="motion-status" role="status"></p>
+      </footer>
+    </main>
+    <script type="module" src="/src/settings.ts"></script>
+  </body>
+</html>

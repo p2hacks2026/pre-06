@@ -9,5 +9,8 @@ export default defineConfig({
     // Rust のビルドで書き換わるファイルまで見張ると、エラーが出て重くなる
     watch: { ignored: ["**/src-tauri/**"] },
   },
-  build: { target: "es2022" },
+  build: {
+    target: "es2022",
+    rolldownOptions: { input: ["index.html", "settings.html"] },
+  },
 });

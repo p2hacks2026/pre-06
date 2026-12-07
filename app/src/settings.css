@@ -1,0 +1,105 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", "Yu Gothic UI", system-ui, sans-serif;
+  color: #f4f1fb;
+  background: #181923;
+  --muted: #b9b6cb;
+  --violet: #c5a7ff;
+  --cyan: #90dff1;
+  --edge: #38394d;
+  --raised: inset 0 1px 0 #ffffff12, 0 8px 16px #08091163;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button { font: inherit; }
+
+.settings {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 26px 28px 14px;
+}
+
+.settings-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #f5edff, #c2a2ff 52%, #8153ea);
+  box-shadow: 0 0 24px #a479ff72;
+}
+
+h1, h2, p { margin: 0; }
+h1 { font-size: 27px; font-weight: 700; }
+h2 { font-size: 17px; font-weight: 650; }
+
+.panel {
+  margin-bottom: 16px;
+  padding: 17px;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: linear-gradient(155deg, #292b3a, #20212e 67%);
+  box-shadow: var(--raised);
+}
+
+.panel-heading { margin-bottom: 12px; }
+.panel-heading p {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.action {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 6px 10px;
+  text-align: left;
+  color: inherit;
+  font-size: 13px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: linear-gradient(155deg, #303145, #242534);
+  box-shadow: inset 0 1px 0 #ffffff0a, 0 3px 7px #0a0a1455;
+  cursor: pointer;
+}
+
+.action-symbol {
+  display: grid;
+  flex: 0 0 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: #222332;
+  color: var(--violet);
+  font-size: 17px;
+}
+
+.action:hover:not(:disabled) { border-color: #9674ce; }
+.action:active:not(:disabled) {
+  background: #252236;
+  box-shadow: inset 0 2px 5px #0e0c19b0;
+}
+.action:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+.action:disabled { cursor: default; }
+.pointer-panel h2 { margin-bottom: 12px; }
+.pointer-panel .action-symbol { color: var(--cyan); }
+
+.settings-footer {
+  color: var(--muted);
+  min-height: 21px;
+  font-size: 13px;
+}

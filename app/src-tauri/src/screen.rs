@@ -842,15 +842,15 @@ mod windows_impl {
             self.last.clear();
             // その点にボタンなどの部品があれば、UI Automation のパターンで押す。
             // ストアのアプリ（電卓など）は、クリックの知らせを送っても受け取らないため（実機で確かめた）
-            if kind == super::ClickKind::Left && self.press_part_at(hwnd, at) {
+            if kind == super::ClickKind::Left && self.press_part_at(at) {
                 return Ok(Done::Quietly);
             }
             Ok(if post_click(hwnd, at, kind) { Done::Quietly } else { Done::NeedsMouse })
         }
 
-        /// 画面の `at` にある、`hwnd` のウィンドウの中のボタン・リンク・項目などを、パターンで押す。押せたら true
-        fn press_part_at(&self, hwnd: windows::Win32::Foundation::HWND, at: Point) -> bool {
-            use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOT};
+        /// 画面の `at` にある、いまのウィンドウの中のボタン・リンク・項目などを、パターンで押す。押せたら true。
+        /// 画面のいちばん手前ではなく、いまのウィンドウの部品から探すので、ほかのウィンドウに隠れていても押せる
+        fn press_part_at(&self, at: Point) -> bool {
             const PRESSABLE: [ControlType; 10] = [
                 ControlType::Button,
                 ControlType::SplitButton,
@@ -863,13 +863,22 @@ mod windows_impl {
                 ControlType::CheckBox,
                 ControlType::RadioButton,
             ];
-            let Ok(element) = in_pixels(|| self.automation.element_from_point(uiautomation::types::Point::new(at.x, at.y)))
-            else {
+            let Ok(parts) = in_pixels(|| self.window.find_all(TreeScope::Descendants, &self.condition)) else {
                 return false;
             };
-            // ほかのウィンドウの部品は押さない（ストアのアプリの中身は、別のプロセスの子ウィンドウになっている）
-            let inside = nearest_hwnd(&self.automation, &element).is_some_and(|h| unsafe { GetAncestor(h, GA_ROOT) } == hwnd);
-            inside && element.get_control_type().is_ok_and(|c| PRESSABLE.contains(&c)) && invoke(&element)
+            // `at` が入る部品のうち、いちばん小さいもの（一覧の項目の中のボタンなら、ボタンのほう）
+            let part = in_pixels(|| {
+                parts
+                    .into_iter()
+                    .filter(|e| e.get_control_type().is_ok_and(|c| PRESSABLE.contains(&c)))
+                    .filter_map(|e| {
+                        let r = e.get_bounding_rectangle().ok()?;
+                        let inside = at.x >= r.get_left() && at.x < r.get_right() && at.y >= r.get_top() && at.y < r.get_bottom();
+                        inside.then(|| (i64::from(r.get_width()) * i64::from(r.get_height()), e))
+                    })
+                    .min_by_key(|(area, _)| *area)
+            });
+            part.is_some_and(|(_, e)| invoke(&e))
         }
 
         /// 画面の `at` を本物のマウスで押す（ダブルクリック・右クリックも）。押す前に、その点がいまのウィンドウの上かを確かめる

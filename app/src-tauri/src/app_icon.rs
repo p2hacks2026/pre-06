@@ -2,6 +2,9 @@
 //! 変わるのはタスクトレイと設定のウィンドウのアイコン。インストーラーや exe のアイコンは
 //! ビルドで決まるので、いつも C（`icons/` の各サイズ）のまま。
 //! 選んだものは、アプリの設定フォルダの `app-icon.txt` に残し、次に起動したときも使う。
+//! A〜D のアイコンは仮のもので、あとでデザインを直す予定。直すときは `icons/choices/<id>.svg` を直し、
+//! 各サイズ（`icons/choices/<id>.png`、`app/public/app-icons/<id>.png`、C なら `icons/` の各サイズ）を書き出し直す。
+//! インストーラーとアンインストーラーのアイコンも `icons/icon.ico`（`tauri.conf.json` の `bundle.windows.nsis`）。
 
 use std::fs;
 use std::path::PathBuf;

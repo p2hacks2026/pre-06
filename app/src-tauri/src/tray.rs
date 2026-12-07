@@ -1,6 +1,7 @@
 //! タスクトレイのアイコン。
 //! NEMU. のウィンドウはタスクバーに出ないので、終わるときはここのメニューから終了する。
 //! 操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
+//! キャラの切り替えも、ここのメニューから。
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -19,6 +20,9 @@ static WALK_LEFT: AtomicBool = AtomicBool::new(true);
 static NEXT_SPOT: AtomicUsize = AtomicUsize::new(0);
 /// 「画面の中を移動する」で回る場所（画面の幅・高さに対する割合。高さが 1 より大きいのは床）
 const SPOTS: [(f64, f64); 4] = [(0.3, 0.45), (0.55, 0.25), (0.75, 0.6), (0.6, 2.0)];
+
+/// 「キャラを替える」に出すキャラ（id と名前）。id は `app/src/characters/index.ts` の一覧と同じにする
+const CHARACTERS: [(&str, &str); 2] = [("nemu", "NEMU."), ("dummy", "仮の体")];
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
@@ -85,9 +89,25 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             )?,
         ],
     )?;
+    let characters = Submenu::with_id(app, "characters", "キャラを替える", true)?;
+    for (id, name) in CHARACTERS {
+        characters.append(&MenuItem::with_id(
+            app,
+            format!("character-{id}"),
+            name,
+            true,
+            None::<&str>,
+        )?)?;
+    }
     let menu = Menu::with_items(
         app,
-        &[&motions, &demo, &PredefinedMenuItem::separator(app)?, &quit],
+        &[
+            &motions,
+            &characters,
+            &demo,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
     )?;
     let mut tray = TrayIconBuilder::new()
         .tooltip("NEMU.")
@@ -135,7 +155,16 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             "follow-chase" => follow(app, FollowMode::Chase),
             "follow-become" => follow(app, FollowMode::Become),
             "follow-off" => follow(app, FollowMode::Off),
-            _ => {}
+            id => {
+                if let Some(character) = id.strip_prefix("character-") {
+                    send_to_body(
+                        app,
+                        BodyCommand::SetCharacter {
+                            character: character.into(),
+                        },
+                    );
+                }
+            }
         });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());

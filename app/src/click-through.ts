@@ -1,5 +1,5 @@
 import type { Backend } from "./backend";
-import type { Nemu } from "./nemu";
+import type { Actor } from "./actor";
 import type { Stage } from "./stage";
 
 /**
@@ -22,7 +22,7 @@ export class ClickThrough {
 
   constructor(
     private readonly stage: Stage,
-    private readonly nemu: Nemu,
+    private readonly nemu: Actor,
     private readonly backend: Backend,
   ) {}
 

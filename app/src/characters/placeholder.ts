@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import type { BoneName, Rig } from "./motion";
+import { HumanoidBody } from "./humanoid";
+import type { BoneName } from "./motion";
 
 /** 仮の体の大きさ（メートル） */
 const THIGH = 0.31;
@@ -14,23 +15,12 @@ const HEAD_R = 0.24;
 /** 背の高さ。VRM もこの高さにそろえて出す */
 export const PLACEHOLDER_HEIGHT = HIP + HEAD_UP + HEAD_R;
 
-export interface Placeholder {
-  group: THREE.Group;
-  rig: Rig;
-  /** 背の高さ、肩の高さ、腕の長さ（メートル） */
-  height: number;
-  shoulder: number;
-  armLength: number;
-  /** 肩が体の真ん中から横にずれている長さ（メートル） */
-  shoulderX: number;
-}
-
 /**
- * VRM がないときの仮の体。骨（関節）があり、VRM と同じ動きのコードで動く。
+ * 仮の体。骨（関節）があり、VRM と同じ動きのコード（humanoid.ts）で動く。
  * 骨の決まりは motion.ts の Rig と同じ（T ポーズで回転 0、正面は +z）。
- * NEMU. の3Dモデル（#4）ができたら、public/models/nemu.vrm を置けばそちらが出る
+ * キャラの一覧（index.ts）で「仮の体」として選べる。NEMU. の VRM を読めないときも、これが出る
  */
-export function createPlaceholder(): Placeholder {
+export function createPlaceholderBody(): HumanoidBody {
   const body = new THREE.MeshStandardMaterial({ color: 0x8fb8ff, roughness: 0.6 });
   const skin = new THREE.MeshStandardMaterial({ color: 0xffe0c8, roughness: 0.7 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x334466, roughness: 0.4 });
@@ -95,12 +85,19 @@ export function createPlaceholder(): Placeholder {
     shin.add(foot);
   }
 
-  return {
-    group,
+  return new HumanoidBody({
+    object: group,
     rig: { bones, thigh: THIGH, shin: SHIN },
     height: PLACEHOLDER_HEIGHT,
     shoulder: HIP + SHOULDER_UP,
     armLength: UPPER_ARM + LOWER_ARM + 0.04,
     shoulderX: SHOULDER_X,
-  };
+    idleSway: true,
+    dispose() {
+      group.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.geometry.dispose();
+      });
+      for (const m of [body, skin, dark]) m.dispose();
+    },
+  });
 }

@@ -10,6 +10,11 @@ const VIEW_HEIGHT = 560;
 const BELOW_FLOOR = 20;
 /** 高く跳んだとき、NEMU. のいちばん上からこれだけ上まで写す（CSS ピクセル） */
 const TOP_MARGIN = 20;
+/**
+ * この濃さ（不透明度 0〜255）より濃いピクセルを「何か描かれている」とみなし、クリックを受け取る。
+ * 影（shadow.ts）はこれより薄いので、影の上のクリックは下のアプリに通す
+ */
+const HIT_ALPHA = 100;
 
 export function clamp(v: number, min: number, max: number): number {
   return Math.min(Math.max(v, min), max);
@@ -25,7 +30,7 @@ export function clamp(v: number, min: number, max: number): number {
  */
 export class Stage {
   readonly scene = new THREE.Scene();
-  private readonly renderer: THREE.WebGLRenderer;
+  readonly renderer: THREE.WebGLRenderer;
   private readonly camera = new THREE.OrthographicCamera(0, 1, 1, 0, 0.1, 100);
   private readonly pixel = new Uint8Array(4);
   private floor: number | null = null;
@@ -89,7 +94,7 @@ export class Stage {
   }
 
   /**
-   * 画面の位置に何か描かれているか（透明でないか）。キャンバスの外は、いつも透明。
+   * 画面の位置に何か描かれているか（透明でないか）。キャンバスの外は、いつも透明。影は描かれていないとみなす。
    * 描いた絵はフレームが終わると消えるので、render() の直後に呼ぶ。
    */
   isOpaqueAt(x: number, y: number): boolean {
@@ -101,7 +106,7 @@ export class Stage {
       return false;
     }
     gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.pixel);
-    return this.pixel[3] > 10;
+    return this.pixel[3] > HIT_ALPHA;
   }
 
   private resize() {

@@ -107,6 +107,7 @@ nemu.send({ type: "typeText", text: "明日の天気", x: 500 }); // x の真下
 nemu.send({ type: "pressAt", id: 1, x: 300, y: 40 }); // (300, 40) まで歩いて、ジャンプして押す（本当にはクリックしない）
 nemu.send({ type: "pressAt", x: 300, y: 40, style: "stretch" }); // 後ろを向いて背伸びし、届かないのでジャンプして押す（"leap" なら最初から大ジャンプ）
 nemu.send({ type: "setCharacter", character: "slime" }); // キャラを替える（"nemu"・"dummy"・"slime"）
+nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける）
 ```
 
 ## ファイルの場所
@@ -125,6 +126,7 @@ nemu.send({ type: "setCharacter", character: "slime" }); // キャラを替え�
 | `src/characters/placeholder.ts` | 仮の体（VRM と同じ骨を持つ）。VRM を読めないときも、これが出る |
 | `src/characters/slime.ts` | スライム。骨も手足もないキャラの例 |
 | `src/motion-demo.ts` | 動きを1つずつ出すデモのボタンとキー（ブラウザのとき） |
+| `src/shadow.ts` | 影。キャラの形の影を、うしろのデスクトップに落とす（オンオフはトレイと設定画面） |
 | `src/bubble.ts` | 吹き出し |
 | `src/click-through.ts` | マウスが NEMU. の上にあるときだけ、クリックを受け取る |
 | `src/messages.ts` | 体とバックエンドのあいだのメッセージの形 |
@@ -136,13 +138,13 @@ nemu.send({ type: "setCharacter", character: "slime" }); // キャラを替え�
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 承認を待つ → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 手。専用の Chrome を開き、押す場所を UI Automation で探して押す |
-| `src-tauri/src/tray.rs` | タスクトレイのアイコン、デモの開始、動きを1つずつ出す、キャラを替える、終了 |
+| `src-tauri/src/tray.rs` | タスクトレイのアイコン、デモの開始、動きを1つずつ出す、キャラを替える、影をつける、終了 |
 
 決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）・007（押す場所の取り方と押し方）・010（キャラの差し替え）。
 
 ## 足すときに気をつけること
 
 - メッセージの種類を足すときは、`src/messages.ts`・`src-tauri/src/messages.rs` と、受け取る側（`src/main.ts` の `handle`、`src-tauri/src/brain.rs`、`src/backend-mock.ts`）を一緒に直す。
-- フロントエンドから呼ぶ Rust のコマンドを足すときは、`src-tauri/src/lib.rs`・`src-tauri/build.rs`・`src-tauri/capabilities/default.json` の3か所に足す。足さないと、呼んだときに「許可されていない」のエラーになる。
+- フロントエンドから呼ぶ Rust のコマンドを足すときは、`src-tauri/src/lib.rs`・`src-tauri/build.rs`・`src-tauri/capabilities/default.json`（設定画面から呼ぶものは `settings.json`）の3か所に足す。足さないと、呼んだときに「許可されていない」のエラーになる。
 - 3D が描かれるのは、NEMU. のまわりのキャンバス（`src/stage.ts` の `VIEW_WIDTH`×`VIEW_HEIGHT`）の中だけ。体から大きくはみ出すもの（遠くまで伸ばす手、離れた場所に出す効果）を足すときは、この大きさを広げる。吹き出しのような HTML の部品は、ウィンドウのどこにでも出せる。
 - 拡大率や解像度を変えたら、NEMU. を起動し直す（動いたまま追いかける処理は入れていない）。

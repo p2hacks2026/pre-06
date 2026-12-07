@@ -96,6 +96,51 @@ h2 { font-size: 17px; font-weight: 650; }
 .action:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
 .action:disabled { cursor: default; }
 .pointer-panel h2 { margin-bottom: 12px; }
+.panel-title { margin-bottom: 10px; }
+
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: linear-gradient(155deg, #303145, #242534);
+  font-size: 14px;
+  cursor: pointer;
+}
+.toggle-text { display: grid; gap: 2px; }
+.toggle-text small { color: var(--muted); font-size: 12px; }
+
+.toggle input {
+  appearance: none;
+  flex: 0 0 auto;
+  position: relative;
+  width: 44px;
+  height: 24px;
+  margin: 0;
+  border-radius: 12px;
+  background: #222332;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.toggle input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: translate 0.15s, background 0.15s;
+}
+.toggle input:checked { background: #6d4fb8; }
+.toggle input:checked::after { translate: 20px 0; background: #f4f1fb; }
+.toggle input:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+.toggle input:disabled { cursor: default; opacity: 0.6; }
 .pointer-panel .action-symbol { color: var(--cyan); }
 
 .settings-footer {

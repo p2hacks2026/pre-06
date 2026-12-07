@@ -5,6 +5,7 @@ import type { Stage } from "./stage";
 /**
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
  * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、U：背伸びしてジャンプで押す、L：大ジャンプで押す、S：スクロール、T：タイピング、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する）で、バックエンドと同じ指示を体に送る。
+ * 影は H のキーかボタンでつける・消す。
  * キャラは、数字のキー（1：NEMU.、2：仮の体、3：スライム。並びは characters/index.ts の一覧）かボタンで替える。
  * Tauri のアプリでは、ウィンドウがキーもクリックも受け取らないので、タスクトレイのメニュー「動きを見る」から出す（src-tauri/src/tray.rs）
  */
@@ -12,6 +13,7 @@ export function setupMotionDemo(
   el: HTMLElement,
   send: (command: BodyCommand) => void,
   nemuX: () => number,
+  shadowOn: () => boolean,
   stage: Stage,
   characters: CharacterDef[],
 ) {
@@ -78,6 +80,7 @@ export function setupMotionDemo(
       command: () => ({ type: "followCursor", mode: (follow = follow === "become" ? "off" : "become") }),
     },
     { key: "t", label: "タイピング", command: () => ({ type: "typeText", text: words[word++ % words.length] }) },
+    { key: "h", label: "影", command: () => ({ type: "setShadow", on: !shadowOn() }) },
     ...characters.map((c, i) => ({
       key: String(i + 1),
       label: c.name,

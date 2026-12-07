@@ -53,6 +53,8 @@ export type BodyCommand =
   | { type: "say"; id?: number; text: string; emotion?: Emotion }
   /** キャラを替える。character は app/src/characters/index.ts の一覧の id（"nemu"・"dummy"・"slime"） */
   | { type: "setCharacter"; character: string }
+  /** 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ */
+  | { type: "setShadow"; on: boolean }
   /** 終了のセリフを出してから姿を消す */
   | { type: "quit" };
 
@@ -73,5 +75,7 @@ export type BodyEvent =
   | { type: "done"; id: number; interrupted: boolean }
   /** pressAt で手が押す場所に届いた（バックエンドはここでクリックを送る）。tap で手がいちばん出た */
   | { type: "touched"; id: number }
+  /** 影をつけた・消した（起動したときと、setShadow で変えたとき）。タスクトレイのメニューのチェックを合わせる */
+  | { type: "shadow"; on: boolean }
   /** 終了の演出が終わった */
   | { type: "quitFinished" };

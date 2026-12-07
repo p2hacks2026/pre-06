@@ -7,6 +7,7 @@ fn main() {
             "stage_info",
             "open_settings",
             "play_motion",
+            "set_shadow",
         ]),
     ))
     .expect("tauri-build に失敗した");

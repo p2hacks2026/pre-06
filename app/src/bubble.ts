@@ -27,9 +27,8 @@ export class Bubble {
     const height = this.el.offsetHeight;
     const left = Math.max(margin, Math.min(x - width / 2, window.innerWidth - width - margin));
     const above = y - height;
-    const top = above >= margin
-      ? above
-      : Math.max(margin, Math.min(y + 24, window.innerHeight - height - margin));
+    const preferredTop = above >= margin ? above : y + 24;
+    const top = Math.max(margin, Math.min(preferredTop, window.innerHeight - height - margin));
     this.el.style.transform = `translate(${left}px, ${top}px)`;
   }
 

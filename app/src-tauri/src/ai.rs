@@ -204,6 +204,28 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                     .and_then(|opened| Ok(format!("開いた：{opened}\n{}", look_settled(screen, "")?)))
             },
         ),
+        Job::FindFiles { query, folder } => ("find_files", find_files(performer, &query, folder.as_deref())),
+        Job::OpenFiles { paths, app, say } => (
+            "open_files",
+            {
+                let paths: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
+                if let Some(bad) = paths.iter().find(|p| crate::screen::is_program(p)) {
+                    Err(format!("「{}」はプログラムなので開かない", bad.display()))
+                } else if let Some(missing) = paths.iter().find(|p| !p.exists()) {
+                    Err(format!("「{}」が見つからない。find_files で探して", missing.display()))
+                } else {
+                    speak(performer, say);
+                    let files = crate::screen::media_files(&paths);
+                    screen
+                        .open_files(&files, app.as_deref(), &confirm::blocked_apps(performer.app()))
+                        .and_then(|opened| {
+                            settle(1500);
+                            let after = if screen.title().is_empty() { String::new() } else { look_settled(screen, "")? };
+                            Ok(format!("{opened}。\n{after}"))
+                        })
+                }
+            },
+        ),
         Job::Key { key, say } => (
             "press_key",
             crate::screen::parse_key(&key).and_then(|spec| {
@@ -422,7 +444,40 @@ fn look(screen: &mut Screen) -> Result<String, String> {
     let items = screen.read()?;
     let title = screen.title();
     preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
-    Ok(describe(&title, &items))
+    Ok(describe(&title, &items) + &sound(screen))
+}
+
+/// 音を出すアプリなら、いま鳴っているかの1行（音楽をかけたあとに、本当に鳴ったかを AI が確かめるため）
+fn sound(screen: &Screen) -> String {
+    match screen.sound() {
+        Some(true) => "音：このアプリからいま音が出ている\n".into(),
+        Some(false) => "音：このアプリからいま音は出ていない\n".into(),
+        None => String::new(),
+    }
+}
+
+/// ファイルを探して、AI に返す一覧にする
+fn find_files(performer: &Performer, query: &str, folder: Option<&str>) -> Result<String, String> {
+    use tauri::Manager;
+    let roots: Vec<std::path::PathBuf> = match folder.map(str::trim).filter(|f| !f.is_empty()) {
+        Some(folder) => vec![std::path::PathBuf::from(folder)],
+        None => {
+            let path = performer.app().path();
+            [path.audio_dir(), path.video_dir(), path.desktop_dir(), path.document_dir(), path.download_dir()]
+                .into_iter()
+                .flatten()
+                .collect()
+        }
+    };
+    let found = crate::screen::find_files(&roots, query, 30);
+    if found.is_empty() {
+        return Ok(format!("「{query}」は見つからなかった（探したところ：{}）", roots.iter().map(|r| r.display().to_string()).collect::<Vec<_>>().join("、")));
+    }
+    let mut text = format!("「{query}」で見つかったもの：\n");
+    for path in found {
+        text.push_str(&format!("{}{}\n", path.display(), if path.is_dir() { "（フォルダ）" } else { "" }));
+    }
+    Ok(text)
 }
 
 /// ページが変わりきるまで待ってから読む。ページの中のものが1つ以上あり、しばらく変わらなくなるまで（長くても SETTLE_LIMIT）。
@@ -452,7 +507,7 @@ fn look_settled(screen: &mut Screen, before: &str) -> Result<String, String> {
         items = next;
     }
     preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
-    Ok(describe(&title, &items))
+    Ok(describe(&title, &items) + &sound(screen))
 }
 
 /// 落ち着いたかを比べるところ：ページの中のものの種類・名前・文字だけ。
@@ -504,7 +559,7 @@ fn describe(title: &str, items: &[Item]) -> String {
 fn prompt(task: &str) -> String {
     format!(
         "あなたは NEMU.。使う人のデスクトップに住んでいるキャラクターで、使う人のかわりにパソコンを操作する。\n\
-         操作には nemu の道具（list_windows・open_app・read_screen・click・type_text・press_key・scroll）だけを使う。シェルやファイルは使わない。\n\
+         操作には nemu の道具（list_windows・open_app・read_screen・click・type_text・press_key・scroll・find_files・open_files）だけを使う。シェルは使わない。\n\
          \n\
          やること：{task}\n\
          \n\
@@ -514,6 +569,9 @@ fn prompt(task: &str) -> String {
          - 0 番の NEMU. 専用の Chrome は、Web のページを見る・操作するときだけ選ぶ（選ぶと開く）。アプリでできることに Chrome を使わない。\n\
          - 番号を選んで click・type_text・press_key・scroll で1つずつ操作する。どれも操作のあとの画面の一覧を返すので、それを見て次を決める（ふつうは読み直さなくてよい）。\n\
          - 画面の一覧に押すものがほとんど出てこないアプリ（音楽プレーヤーなど）は、press_key のキーで操作する。再生・一時停止・次の曲・前の曲・音量は、メディアキー（play_pause・next_track・prev_track・volume_up・volume_down）で、どのウィンドウからでも効く。\n\
+         - 音楽をかける頼みで、曲・アルバム・アーティストの指定がなければ、すぐ press_key の play_pause を押す（いまの曲の続きが流れる）。\n\
+         - 曲・アルバム・アーティストの指定があって、画面で選べないときは、find_files でそのフォルダかファイルを探し、open_files でプレーヤーに渡す。見つからなければ、play_pause で続きを流し、選べなかったことを答えに書く。\n\
+         - 音を出すアプリは、画面の一覧の最後に「音：」の行が出る。音楽をかけたら、音が出ているかを確かめてから終わる。出ていなければ play_pause を1回押して、もう一度確かめる（押しすぎると止まるので、何度も押さない）。\n\
          - 探しているものが一覧にないときは、スクロールする前に read_screen で1回だけ読み直す（読み込みが遅れて、一覧にまだ出ていないことがある）。\n\
          - Chrome で検索するときや URL を開くときは、アドレスバー（textbox）に type_text で言葉か URL を入れて submit を true にする。\n\
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
@@ -541,7 +599,7 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, Str
             command.args([
                 "--tools=",
                 "--allowedTools",
-                "mcp__nemu__list_windows,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll",
+                "mcp__nemu__list_windows,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll,mcp__nemu__find_files,mcp__nemu__open_files",
             ]);
             command
         }

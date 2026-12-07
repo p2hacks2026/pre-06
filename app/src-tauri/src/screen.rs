@@ -244,6 +244,97 @@ pub fn shortcut_dirs() -> Vec<std::path::PathBuf> {
     dirs
 }
 
+/// 音楽・動画のファイルの拡張子（`open_files` でフォルダを渡されたとき、中のこれだけを渡す）
+const MEDIA_EXTENSIONS: [&str; 16] = [
+    "mp3", "flac", "m4a", "aac", "wav", "ogg", "opus", "wma", "alac", "ape", "aiff", "mp4", "m4v", "mkv", "webm", "mov",
+];
+
+/// 開かせない種類のファイル（プログラム・スクリプト・ショートカット）
+const PROGRAM_EXTENSIONS: [&str; 14] =
+    ["exe", "bat", "cmd", "com", "ps1", "vbs", "js", "jse", "wsf", "msi", "lnk", "scr", "reg", "hta"];
+
+fn extension(path: &std::path::Path) -> String {
+    path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// プログラム・スクリプトなど、開くと何かが動いてしまうファイルか
+pub fn is_program(path: &std::path::Path) -> bool {
+    PROGRAM_EXTENSIONS.contains(&extension(path).as_str())
+}
+
+/// `roots` の下から、名前（root からの道のり）に `query` の言葉がぜんぶ入っているファイル・フォルダを探す（大文字小文字は区別しない）。
+/// 浅いもの・フォルダを先に、`limit` 個まで。隠しフォルダ（. で始まる）には入らない。数えすぎないよう、見るのは 5 万個まで
+pub fn find_files(roots: &[std::path::PathBuf], query: &str, limit: usize) -> Vec<std::path::PathBuf> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let mut found: Vec<(usize, bool, std::path::PathBuf)> = Vec::new();
+    let mut seen = 0usize;
+    for root in roots {
+        let mut queue = std::collections::VecDeque::from([(root.clone(), 0usize)]);
+        while let Some((dir, depth)) = queue.pop_front() {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                seen += 1;
+                if seen > 50_000 {
+                    break;
+                }
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+                let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().to_lowercase();
+                // 言葉がぜんぶ入っていて、最後の言葉はこのものの名前に入っている（親のフォルダだけに合うものは、親を返す）
+                let last = words.last().map(String::as_str).unwrap_or("");
+                if words.iter().all(|w| relative.contains(w.as_str())) && name.to_lowercase().contains(last) {
+                    found.push((depth, !is_dir, path.clone()));
+                }
+                if is_dir && depth < 8 {
+                    queue.push_back((path, depth + 1));
+                }
+            }
+        }
+    }
+    found.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
+    found.into_iter().take(limit).map(|(_, _, p)| p).collect()
+}
+
+/// 渡すファイルにする。フォルダは、中（3 段下まで）の音楽・動画のファイルを名前の順に。なければフォルダのまま。多くても 500 個
+pub fn media_files(paths: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    fn walk(dir: &std::path::Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                if depth < 3 {
+                    walk(&path, depth + 1, out);
+                }
+            } else if MEDIA_EXTENSIONS.contains(&extension(&path).as_str()) {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    for path in paths {
+        if path.is_dir() {
+            let mut inside = Vec::new();
+            walk(path, 0, &mut inside);
+            if inside.is_empty() {
+                files.push(path.clone());
+            }
+            files.extend(inside);
+        } else {
+            files.push(path.clone());
+        }
+    }
+    files.truncate(500);
+    files
+}
+
 #[cfg(windows)]
 pub use windows_impl::{fullscreen_app_running, Screen};
 
@@ -408,6 +499,79 @@ mod windows_impl {
                 }
             }
             Err(format!("「{stem}」を開いたが、ウィンドウが見つからなかった。list_windows で探して"))
+        }
+
+        /// `files` を、`app`（アプリの名前。なければファイルごとに決まっているアプリ）で開く。
+        /// app が開いていればその実行ファイルに、なければスタートメニュー・デスクトップのショートカットに渡す。
+        /// 開いたら、そのアプリのウィンドウに切りかえる
+        pub fn open_files(&mut self, files: &[std::path::PathBuf], app: Option<&str>, blocked: &[String]) -> Result<String, String> {
+            use std::os::windows::ffi::OsStrExt;
+            let Some(app) = app.map(str::trim).filter(|a| !a.is_empty()) else {
+                for file in files.iter().take(5) {
+                    if !shell_open(file.as_os_str()) {
+                        return Err(format!("「{}」を開けなかった", file.display()));
+                    }
+                }
+                return Ok(format!("{} 個のファイルを開いた", files.len().min(5)));
+            };
+            if is_blocked(app, blocked) {
+                return Err("そのアプリは、使う人が「触らせない」にしている".into());
+            }
+            self.windows(blocked)?;
+            let want = app.to_lowercase();
+            let want = want.trim_end_matches(".exe");
+            let running = self
+                .listed
+                .iter()
+                .find(|(_, w)| w.app.to_lowercase().trim_end_matches(".exe").contains(want))
+                .map(|(t, _)| process_path(t.pid))
+                .filter(|p| !p.is_empty());
+            // ファイルの数が多いと、コマンドの長さ（32,767 文字）を超えるので、収まるところまで
+            let mut args: Vec<&std::path::PathBuf> = Vec::new();
+            let mut length = 0usize;
+            for file in files {
+                length += file.as_os_str().encode_wide().count() + 3;
+                if length > 30_000 {
+                    break;
+                }
+                args.push(file);
+            }
+            if let Some(exe) = running {
+                crate::chrome::hidden(std::process::Command::new(&exe))
+                    .args(&args)
+                    .spawn()
+                    .map_err(|e| format!("{app} にファイルを渡せなかった: {e}"))?;
+            } else {
+                let shortcut = super::find_shortcut(&super::shortcut_dirs(), app)
+                    .ok_or_else(|| format!("「{app}」が開いていなくて、スタートメニューにも見つからない"))?;
+                let params = args.iter().map(|a| format!("\"{}\"", a.display())).collect::<Vec<_>>().join(" ");
+                if !shell_open_with(shortcut.as_os_str(), std::ffi::OsStr::new(&params)) {
+                    return Err(format!("「{}」を開けなかった", shortcut.display()));
+                }
+            }
+            // アプリのウィンドウに切りかえる（出るまで少し待つ）
+            for _ in 0..10 {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                self.windows(blocked)?;
+                let hit = self
+                    .listed
+                    .iter()
+                    .find(|(_, w)| w.app.to_lowercase().trim_end_matches(".exe").contains(want))
+                    .map(|(_, w)| w.id);
+                if let Some(id) = hit {
+                    self.switch(id, blocked)?;
+                    break;
+                }
+            }
+            Ok(format!("{} 個のファイルを {app} に渡した", args.len()))
+        }
+
+        /// いま選んでいるアプリが音を出しているか（0.6 秒測る）。音を出すアプリでなければ（音のセッションがなければ）None
+        pub fn sound(&self) -> Option<bool> {
+            if !self.chosen {
+                return None;
+            }
+            loudness(self.pid, 6).map(|v| v > 0.001)
         }
 
         /// 専用の Chrome を DevTools Protocol で動かせるようにする
@@ -917,17 +1081,24 @@ mod windows_impl {
     /// ファイル（ショートカット）やアプリを、エクスプローラーでダブルクリックしたときと同じように開く。開けたら true。
     /// 使う人の作業のじゃまをしないよう、なるべくフォーカスを取らずに出す（アプリによっては前に出る）
     fn shell_open(target: &std::ffi::OsStr) -> bool {
+        shell_open_with(target, std::ffi::OsStr::new(""))
+    }
+
+    /// `shell_open` に、渡すもの（コマンドの引数）をつけて開く
+    fn shell_open_with(target: &std::ffi::OsStr, params: &std::ffi::OsStr) -> bool {
         use std::os::windows::ffi::OsStrExt;
         use windows::core::{w, PCWSTR};
         use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE;
         let wide: Vec<u16> = target.encode_wide().chain(Some(0)).collect();
+        let params: Vec<u16> = params.encode_wide().chain(Some(0)).collect();
         // ShellExecute は STA のスレッドで呼ぶ決まり。UI Automation のスレッド（MTA）で呼ぶと、実機で 20 秒ほど止まった
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-            let done = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), None, None, SW_SHOWNOACTIVATE) };
+            let args = if params.len() > 1 { PCWSTR(params.as_ptr()) } else { PCWSTR::null() };
+            let done = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), args, None, SW_SHOWNOACTIVATE) };
             // 32 より大きければ開けた（ShellExecute の決まり）
             let _ = tx.send(done.0 as isize > 32);
             if com.is_ok() {
@@ -1138,8 +1309,48 @@ mod windows_impl {
         }
     }
 
+    /// そのプロセスの音の大きさ（0〜1）の、`samples` 回（0.1 秒ごと）測ったうちのいちばん大きい値。
+    /// 音のセッションがなければ（音を出すアプリでなければ）None。いまの出力先のスピーカー・ヘッドホンで測る
+    pub(super) fn loudness(pid: u32, samples: usize) -> Option<f32> {
+        use windows::core::Interface;
+        use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
+        use windows::Win32::Media::Audio::{
+            eMultimedia, eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator,
+        };
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+        let meters: Vec<IAudioMeterInformation> = unsafe {
+            let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+            let device = devices.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?;
+            let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None).ok()?;
+            let sessions = manager.GetSessionEnumerator().ok()?;
+            (0..sessions.GetCount().ok()?)
+                .filter_map(|i| sessions.GetSession(i).ok())
+                .filter(|c| c.cast::<IAudioSessionControl2>().is_ok_and(|c2| c2.GetProcessId().ok() == Some(pid)))
+                .filter_map(|c| c.cast::<IAudioMeterInformation>().ok())
+                .collect()
+        };
+        if meters.is_empty() {
+            return None;
+        }
+        let mut loudest = 0.0f32;
+        for i in 0..samples {
+            for m in &meters {
+                loudest = loudest.max(unsafe { m.GetPeakValue() }.unwrap_or(0.0));
+            }
+            if i + 1 < samples {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        Some(loudest)
+    }
+
     /// プロセスの実行ファイルの名前（chrome.exe など）。読めなければ空
     pub(super) fn process_name(pid: u32) -> String {
+        process_path(pid).rsplit(['\\', '/']).next().unwrap_or("").to_string()
+    }
+
+    /// プロセスの実行ファイルの場所。読めなければ空
+    fn process_path(pid: u32) -> String {
         use windows::core::PWSTR;
         use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Threading::{
@@ -1156,8 +1367,7 @@ mod windows_impl {
             if read.is_err() {
                 return String::new();
             }
-            let path = String::from_utf16_lossy(&buffer[..size as usize]);
-            path.rsplit(['\\', '/']).next().unwrap_or("").to_string()
+            String::from_utf16_lossy(&buffer[..size as usize])
         }
     }
 
@@ -1239,6 +1449,17 @@ mod stub {
         }
         pub fn open_app(&mut self, _name: &str, _blocked: &[String]) -> Result<String, String> {
             Err(ONLY_WINDOWS.into())
+        }
+        pub fn open_files(
+            &mut self,
+            _files: &[std::path::PathBuf],
+            _app: Option<&str>,
+            _blocked: &[String],
+        ) -> Result<String, String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn sound(&self) -> Option<bool> {
+            None
         }
         pub fn press_key(&mut self, _spec: &super::KeySpec, _real: bool) -> Result<Done, String> {
             Err(ONLY_WINDOWS.into())
@@ -1325,6 +1546,27 @@ mod tests {
     }
 
     #[test]
+    fn finds_music() {
+        let root = std::env::temp_dir().join(format!("nemu-find-{}", std::process::id()));
+        let album = root.join("Macico").join("はじめてのアルバム");
+        std::fs::create_dir_all(&album).unwrap();
+        for name in ["02 b.flac", "01 a.mp3", "cover.jpg"] {
+            std::fs::write(album.join(name), b"").unwrap();
+        }
+        let roots = [root.clone()];
+        // アーティストのフォルダが先（浅いもの・フォルダが先）
+        assert_eq!(super::find_files(&roots, "macico", 5)[0], root.join("Macico"));
+        // 言葉が2つなら、両方が道のりに入っていて、最後の言葉が名前に入っているもの
+        assert_eq!(super::find_files(&roots, "macico アルバム", 5), vec![album.clone()]);
+        assert!(super::find_files(&roots, "ない名前", 5).is_empty());
+        // フォルダを渡すと、中の音楽のファイルを名前の順に（画像は入れない）
+        assert_eq!(super::media_files(&[root.join("Macico")]), vec![album.join("01 a.mp3"), album.join("02 b.flac")]);
+        assert!(super::is_program(std::path::Path::new("a.EXE")));
+        assert!(!super::is_program(&album.join("01 a.mp3")));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn finds_shortcuts() {
         let dir = std::env::temp_dir().join(format!("nemu-shortcuts-{}", std::process::id()));
         let programs = dir.join("Programs").join("MusicBee");
@@ -1360,7 +1602,7 @@ mod probe {
     use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow};
 
-    use super::windows_impl::{process_name, send_media_key, smtc_command};
+    use super::windows_impl::{loudness, process_name, send_media_key, smtc_command};
     use super::{Done, Item, Screen};
 
     /// 使う人から見た状態（前にあるウィンドウとマウスの位置）
@@ -1413,40 +1655,8 @@ mod probe {
         window.get_native_window_handle().ok().filter(|h| !h.is_invalid()).map(Into::into)
     }
 
-    /// そのプロセスの音の大きさ（0〜1）の、1.5 秒のあいだのいちばん大きい値。音のセッションがなければ None
-    fn loudness(pid: u32) -> Option<f32> {
-        use windows::core::Interface;
-        use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
-        use windows::Win32::Media::Audio::{
-            eMultimedia, eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator,
-        };
-        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
-        let meters: Vec<IAudioMeterInformation> = unsafe {
-            let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-            let device = devices.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?;
-            let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None).ok()?;
-            let sessions = manager.GetSessionEnumerator().ok()?;
-            (0..sessions.GetCount().ok()?)
-                .filter_map(|i| sessions.GetSession(i).ok())
-                .filter(|c| c.cast::<IAudioSessionControl2>().is_ok_and(|c2| c2.GetProcessId().ok() == Some(pid)))
-                .filter_map(|c| c.cast::<IAudioMeterInformation>().ok())
-                .collect()
-        };
-        if meters.is_empty() {
-            return None;
-        }
-        let mut loudest = 0.0f32;
-        for _ in 0..15 {
-            for m in &meters {
-                loudest = loudest.max(unsafe { m.GetPeakValue() }.unwrap_or(0.0));
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        Some(loudest)
-    }
-
     fn sound(pid: u32) -> &'static str {
-        match loudness(pid) {
+        match loudness(pid, 15) {
             None => "音のセッションなし",
             Some(v) if v > 0.001 => "鳴っている",
             Some(_) => "鳴っていない",

@@ -24,6 +24,8 @@ pub enum Job {
     Scroll { down: bool, say: Option<String> },
     OpenApp { name: String, say: Option<String> },
     Key { key: String, say: Option<String> },
+    FindFiles { query: String, folder: Option<String> },
+    OpenFiles { paths: Vec<String>, app: Option<String>, say: Option<String> },
 }
 
 /// NEMU.の手のパーツのスレッドへの頼みと、返事の受け口
@@ -139,6 +141,24 @@ struct KeyArgs {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct FindArgs {
+    /// 探す言葉。スペースで区切ると、ぜんぶ入っているものを探す（例："macico"、"macico アルバムの名前"）
+    query: String,
+    /// 探すフォルダ（なければ、ミュージック・ビデオ・デスクトップ・ドキュメント・ダウンロード）
+    folder: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct OpenFilesArgs {
+    /// 開くファイルかフォルダの場所（find_files で見つけたもの）。フォルダなら、中の音楽・動画のファイルを名前の順に渡す
+    paths: Vec<String>,
+    /// 開くアプリの名前（例："MusicBee"）。なければ、ファイルごとに決まっているアプリで開く
+    app: Option<String>,
+    /// 開く前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
+    say: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct ScrollArgs {
     /// "down"（下へ）か "up"（上へ）
     direction: String,
@@ -200,6 +220,20 @@ impl Hand {
     )]
     async fn press_key(&self, Parameters(args): Parameters<KeyArgs>) -> Result<String, ErrorData> {
         ask(Job::Key { key: args.key, say: args.say }).await
+    }
+
+    #[tool(
+        description = "パソコンの中のファイル・フォルダを名前で探す（ミュージック・ビデオ・デスクトップ・ドキュメント・ダウンロードの中）。曲・アルバム・アーティストのフォルダや、開きたいファイルを見つけるのに使う。見つかった場所の一覧を返す。"
+    )]
+    async fn find_files(&self, Parameters(args): Parameters<FindArgs>) -> Result<String, ErrorData> {
+        ask(Job::FindFiles { query: args.query, folder: args.folder }).await
+    }
+
+    #[tool(
+        description = "ファイルやフォルダを、アプリ（例：MusicBee）に渡して開く。音楽プレーヤーにアルバムのフォルダや曲のファイルを渡すと、その曲がかかる（画面で曲を選べないプレーヤーで使う）。開いたあとの画面の一覧を返す。"
+    )]
+    async fn open_files(&self, Parameters(args): Parameters<OpenFilesArgs>) -> Result<String, ErrorData> {
+        ask(Job::OpenFiles { paths: args.paths, app: args.app, say: args.say }).await
     }
 
     #[tool(

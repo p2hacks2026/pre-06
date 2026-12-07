@@ -98,6 +98,8 @@ export interface CharacterBody {
   readonly drop: number;
   readonly rise: number;
   readonly top: number;
+  /** ポーズが直接変えるオブジェクト。割り込み時に表示中の形を保存するために使う */
+  readonly poseObjects?: readonly THREE.Object3D[];
   /** いまの動きに合わせて形（ポーズ）を決める */
   pose(m: Motion): void;
   /** 足もとの位置に置いたあとに呼ぶ。表情、服やゆれもの。dx・dy はこのフレームで体が動いた量（メートル） */

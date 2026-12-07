@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { CharacterBody, Motion } from "../character";
 import { clamp, PX_PER_METER } from "../stage";
-import { addRotation, applyPose, bendLegs, type BoneName, type Pose, type Rig, walkPose } from "./motion";
+import { addRotation, applyPose, bendLegs, BONES, type BoneName, type Pose, type Rig, walkPose } from "./motion";
 
 // 人型のキャラの体：アプリから受け取った Motion を、VRM の humanoid と同じ決まりの骨の角度にする。
 // NEMU.（VRM）も仮の体も、この体で動く。骨の決まりと動きの部品は motion.ts。
@@ -94,6 +94,7 @@ export class HumanoidBody implements CharacterBody {
   readonly pressOffset: number;
   readonly pointer: { x: number; y: number };
   readonly handHeight: number;
+  readonly poseObjects: readonly THREE.Object3D[];
   drop = 0;
   rise = 0;
   top: number;
@@ -138,6 +139,7 @@ export class HumanoidBody implements CharacterBody {
   constructor(private readonly model: HumanoidModel) {
     this.object.add(model.object);
     this.rig = model.rig;
+    this.poseObjects = [this.object, ...BONES.flatMap((name) => this.rig.bones[name] ?? [])];
     this.height = model.height;
     this.shoulder = model.shoulder;
     this.armLength = model.armLength;

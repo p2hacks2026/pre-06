@@ -54,6 +54,7 @@ class SlimeBody implements CharacterBody {
 
   /** 伸び縮みと傾き。足もと（底の真ん中）を中心に変形する */
   private readonly squash = new THREE.Group();
+  readonly poseObjects = [this.object, this.squash];
   private readonly face = new THREE.Group();
   private readonly material: THREE.MeshStandardMaterial;
   private readonly eyes: { dot: THREE.Mesh; arc: THREE.Mesh }[] = [];

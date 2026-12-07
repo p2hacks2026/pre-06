@@ -14,6 +14,8 @@ const EDGE = 60;
 /** はねる時間（秒）と高さ（メートル） */
 const HOP_TIME = 0.45;
 const HOP_HEIGHT = 0.18;
+/** 割り込み前の表示から次のポーズへ移る時間（秒） */
+const TRANSITION_TIME = 0.12;
 /** 押すときの、手を伸ばす（ジャンプする）時間と着地する時間（秒）。#85 のモックと同じ */
 const PRESS_RISE = 0.58;
 const PRESS_LAND = 0.49;
@@ -39,6 +41,8 @@ const GRAVITY = 9.8; // 跳ぶ・落ちる速さは重力に合わせる（メ�
 const PRESS_HOLD_MAX = 5;
 /** release が来てから、最低これだけは押したままにする（秒）。すぐ戻ると押したように見えない */
 const PRESS_HOLD_MIN = 0.2;
+/** 押す場所で下のアプリにクリックを通す半径（CSS ピクセル） */
+const PRESS_CLICK_RADIUS = 24;
 /** ジャンプ：かがむ時間、跳んでいる時間、着地してから立つまでの時間（秒）と、跳ぶ高さ（メートル） */
 const JUMP_CROUCH = 0.16;
 const JUMP_AIR = 0.5;
@@ -211,6 +215,16 @@ export class Actor {
   private lift = 0; // 床からの高さ（メートル）
   private emotion: Emotion = "neutral";
   private time = 0;
+  private transition: {
+    elapsed: number;
+    offsetY: number;
+    pose: {
+      object: THREE.Object3D;
+      position: THREE.Vector3;
+      rotation: THREE.Quaternion;
+      scale: THREE.Vector3;
+    }[];
+  } | null = null;
 
   constructor(
     private readonly stage: Stage,
@@ -223,6 +237,7 @@ export class Actor {
 
   /** キャラの体を替える。前の体は捨てる。動きの途中でも、そのまま新しい体で続ける */
   setBody(body: CharacterBody) {
+    this.transition = null;
     this.root.remove(this.body.object);
     this.body.dispose();
     this.body = body;
@@ -259,12 +274,13 @@ export class Actor {
   }
 
   /**
-   * クリックを下のアプリに通すか。押している途中（押す場所に NEMU. の手が重なる）と、
-   * カーソルになっているあいだ（いつもカーソルのそばにいる）と、ほかのアプリで何かをドラッグしているあいだ
+   * クリックを下のアプリに通すか。押す場所の近くと、カーソルになっているあいだ、ほかのアプリで何かをドラッグしているあいだ
    * （NEMU. の上で離しても、下のアプリに落とせるように）は、NEMU. の上でもクリックを通す
    */
-  get passesClicks(): boolean {
-    return this.press !== null || this.follow === "become" || this.outsideDrag;
+  passesClicksAt(x: number, y: number): boolean {
+    const press = this.press;
+    return this.outsideDrag || (this.follow === "become" && !this.commandActive) ||
+      (press !== null && Math.hypot(x - press.x, y - press.y) <= PRESS_CLICK_RADIUS);
   }
 
   /** マウスカーソルの位置を知らせる。ウィンドウの外なら null */
@@ -285,14 +301,63 @@ export class Actor {
    * "become" はカーソルのところへ浮かんでいき、指先をカーソルにつけて、いっしょに動く。null でやめる（その場に下りる）
    */
   setFollow(mode: "chase" | "become" | null) {
+    if (this.follow === mode) return;
+    if (this.follow === "become" && this.floating > 0) {
+      this.beginTransition();
+      this.floatLift = this.floating = 0;
+    }
     this.follow = mode;
     this.atHome = false;
     if (mode === "become") {
-      // 歩いている途中なら止める
-      const w = this.walk;
-      this.walk = null;
-      w?.onArrive?.(true);
+      this.interruptMotion()();
     }
+  }
+
+  private beginTransition() {
+    if (this.time === 0) return;
+    this.transition = {
+      elapsed: 0,
+      offsetY: this.root.position.y - this.stage.toWorld(this.x, this.groundY).y,
+      pose: (this.body.poseObjects ?? [this.body.object]).map((object) => ({
+        object,
+        position: object.position.clone(),
+        rotation: object.quaternion.clone(),
+        scale: object.scale.clone(),
+      })),
+    };
+  }
+
+  /** 状態を先に片づけ、次の動きを設定してから中断を通知する。 */
+  private interruptMotion(): () => void {
+    if (this.busy || this.dodge || this.chase.phase !== "idle" || this.floating > 0 || this.held > 0) {
+      this.beginTransition();
+    }
+    const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.crouching?.onDone ??
+      this.scrolling?.onDone ?? this.tapping?.onDone ?? this.typing?.onDone;
+    this.walk = null;
+    this.press = null;
+    this.jumping = null;
+    this.crouching = null;
+    this.scrolling = null;
+    this.tapping = null;
+    this.typing = null;
+    this.dodge = null;
+    this.gaze = null;
+    this.chase = { phase: "idle", v: 0, t: 0 };
+    this.hopT = -1;
+    this.crouchAmount = this.floatLift = this.floating = 0;
+    return () => done?.(true);
+  }
+
+  /** つかまれている間は手動操作を優先する。追従は、指示された動きが終わってから再開する。 */
+  private startMotion(onDone: ((interrupted: boolean) => void) | undefined, start: () => void) {
+    if (this.drag) {
+      onDone?.(true);
+      return;
+    }
+    const notify = this.interruptMotion();
+    start();
+    notify();
   }
 
   /**
@@ -310,8 +375,10 @@ export class Actor {
    * 歩くあいだは、進む向きへ体を回し、足を運ぶ。いま立っている高さのまま歩く（高さを変えるのは moveTo）
    */
   walkTo(x: number, onArrive?: (interrupted: boolean) => void) {
-    this.walk?.onArrive?.(true);
-    this.dodge = null;
+    this.startMotion(onArrive, () => this.startWalk(x, onArrive));
+  }
+
+  private startWalk(x: number, onArrive?: (interrupted: boolean) => void) {
     this.atHome = false;
     const to = this.clampX(x);
     const time = Math.max(0.25, Math.abs(to - this.x) / WALK_SPEED);
@@ -331,9 +398,12 @@ export class Actor {
     onDone?: (interrupted: boolean) => void,
     style?: PressStyle,
   ) {
-    const p = this.press;
-    this.press = null;
-    p?.onDone?.(true);
+    this.startMotion(onDone, () => this.startPress(x, y, onTouch, onDone, style));
+  }
+
+  private startPress(
+    x: number, y: number, onTouch?: () => void, onDone?: (interrupted: boolean) => void, style?: PressStyle,
+  ) {
     // 跳んで押す動きは、いま立っているところから手が届かない高さのときだけ。届く高さなら、ふつうに押す
     if (style && this.leapNeed(y) < LEAP_MIN) style = undefined;
     const start = () => {
@@ -345,11 +415,7 @@ export class Actor {
     const offset = style ? (this.body.leapOffset ?? this.body.pressOffset) : this.body.pressOffset;
     const to = x - offset * PX_PER_METER;
     if (Math.abs(this.clampX(to) - this.x) > 4) {
-      this.walkTo(to, (interrupted) => {
-        if (!interrupted) return start();
-        this.gaze = null;
-        onDone?.(true);
-      });
+      this.startWalk(to, (interrupted) => (interrupted ? onDone?.(true) : start()));
     } else {
       start();
     }
@@ -366,9 +432,9 @@ export class Actor {
    * 手がいちばん出たときに onTouch、戻ったら onDone(false) を呼ぶ。終わる前に次の tap が来たら、前は onDone(true)
    */
   tap(x?: number, y?: number, onTouch?: () => void, onDone?: (interrupted: boolean) => void) {
-    const t = this.tapping;
-    this.tapping = { t: 0, x, y, touched: false, onTouch, onDone };
-    t?.onDone?.(true);
+    this.startMotion(onDone, () => {
+      this.tapping = { t: 0, x, y, touched: false, onTouch, onDone };
+    });
   }
 
   /**
@@ -376,9 +442,9 @@ export class Actor {
    * down が true なら下へ、false なら上へ。終わったら onDone(false)。終わる前に次の scroll が来たら、前は onDone(true)
    */
   scroll(down: boolean, seconds = SCROLL_TIME, onDone?: (interrupted: boolean) => void) {
-    const s = this.scrolling;
-    this.scrolling = { t: 0, time: Math.max(SCROLL_STROKE, seconds), down, onDone };
-    s?.onDone?.(true);
+    this.startMotion(onDone, () => {
+      this.scrolling = { t: 0, time: Math.max(SCROLL_STROKE, seconds), down, onDone };
+    });
   }
 
   /**
@@ -392,22 +458,23 @@ export class Actor {
     onKey?: (typed: string) => void,
     onDone?: (interrupted: boolean) => void,
   ) {
-    const prev = this.typing;
-    this.typing = null;
-    prev?.onDone?.(true);
     const start = () => {
       this.typing = { t: 0, text, shown: 0, next: TYPE_READY, hand: 0, lastKey: -1, onKey, onDone };
     };
-    if (x !== undefined && Math.abs(this.clampX(x) - this.x) > 4) {
-      this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : start()));
-    } else {
-      start();
-    }
+    this.startMotion(onDone, () => {
+      if (x !== undefined && Math.abs(this.clampX(x) - this.x) > 4) {
+        this.startWalk(x, (interrupted) => (interrupted ? onDone?.(true) : start()));
+      } else {
+        start();
+      }
+    });
   }
 
   /** その場で小さくはねる */
   hop() {
-    this.hopT = 0;
+    this.startMotion(undefined, () => {
+      this.hopT = 0;
+    });
   }
 
   /**
@@ -415,9 +482,9 @@ export class Actor {
    * 終わる前に次の jump が来たら、前のジャンプは onDone(true) で終わる
    */
   jump(onDone?: (interrupted: boolean) => void) {
-    const j = this.jumping;
-    this.jumping = { t: 0, air: JUMP_AIR, onDone };
-    j?.onDone?.(true);
+    this.startMotion(onDone, () => {
+      this.jumping = { t: 0, air: JUMP_AIR, onDone };
+    });
   }
 
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。床より下にはならない */
@@ -440,9 +507,7 @@ export class Actor {
         return;
       }
       const meters = Math.abs(to - from) / PX_PER_METER;
-      const j = this.jumping;
       this.jumping = { t: 0, fromY: from, toY: to, air: JUMP_AIR + 0.2 * Math.sqrt(meters), onDone };
-      j?.onDone?.(true);
     };
     this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : leap()));
   }
@@ -488,12 +553,11 @@ export class Actor {
 
   /** (x, y)（CSS ピクセル）で NEMU. をつかむ。歩いている途中なら止める */
   grab(x: number, y: number) {
-    const w = this.walk;
-    this.walk = null;
-    this.dodge = null;
-    w?.onArrive?.(true);
+    if (this.drag) return;
+    const notify = this.interruptMotion();
     this.atHome = false;
     this.drag = { offX: x - this.x, offY: y - this.groundY, moved: 0 };
+    notify();
   }
 
   /** つかんだまま (x, y) へ動かす。動かした量（CSS ピクセル）を返す */
@@ -511,8 +575,10 @@ export class Actor {
   /** はなす。はなした高さに立つ（床の近くなら床に下りる）。動かしていなければ false（クリックだった） */
   letGo(): boolean {
     const d = this.drag;
-    this.drag = null;
     if (!d) return false;
+    this.beginTransition();
+    this.drag = null;
+    this.held = 0;
     if (this.stage.floorY - this.groundY < 12) this.ground = null;
     if (d.moved < DRAG_START) return false;
     // 着地して、ひざで受けとめる
@@ -528,8 +594,9 @@ export class Actor {
     const c = this.crouching;
     // しゃがんでいる途中なら、下がる動きをやり直さない
     const t = c ? Math.min(c.t, CROUCH_DOWN) : 0;
-    this.crouching = { t, hold: Math.max(0, seconds), onDone };
-    c?.onDone?.(true);
+    this.startMotion(onDone, () => {
+      this.crouching = { t, hold: Math.max(0, seconds), onDone };
+    });
   }
 
   setEmotion(emotion: Emotion) {
@@ -595,7 +662,8 @@ export class Actor {
       typing,
       scroll,
       look:
-        c && (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest"))
+        c && !this.drag && !this.commandActive &&
+          (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest"))
           ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
           : this.gaze
             ? { ...this.gaze, feetX: this.x, groundY: this.groundY, screen: true }
@@ -609,7 +677,21 @@ export class Actor {
 
     const feet = this.stage.toWorld(this.x, this.groundY);
     const { x: lastX, y: lastY } = this.root.position;
-    this.root.position.set(feet.x, feet.y + this.lift - body.drop, 0);
+    let offsetY = this.lift - body.drop;
+    const transition = this.transition;
+    if (transition) {
+      transition.elapsed += dt;
+      const k = smooth(transition.elapsed / TRANSITION_TIME);
+      offsetY = THREE.MathUtils.lerp(transition.offsetY, offsetY, k);
+      for (const { object, position, rotation, scale } of transition.pose) {
+        object.position.lerp(position, 1 - k);
+        object.quaternion.slerp(rotation, 1 - k);
+        object.scale.lerp(scale, 1 - k);
+      }
+      if (k === 1) this.transition = null;
+    }
+    this.lift = offsetY + body.drop;
+    this.root.position.set(feet.x, feet.y + offsetY, 0);
     this.root.rotation.y = this.spin;
     body.settle(m, this.root.position.x - lastX, this.root.position.y - lastY);
   }
@@ -646,7 +728,7 @@ export class Actor {
     this.held += ((this.drag ? 1 : 0) - this.held) * Math.min(1, dt * 10);
     if (this.drag) return;
     const c = this.cursor;
-    const become = this.follow === "become" && c !== null && !this.press;
+    const become = this.follow === "become" && c !== null && !this.commandActive;
     this.floating += ((become ? 1 : 0) - this.floating) * Math.min(1, dt * 6);
     if (this.floating < 0.01) this.floating = 0;
 
@@ -664,7 +746,7 @@ export class Actor {
     this.floatLift += (0 - this.floatLift) * Math.min(1, dt * 4);
 
     // ドラッグしているあいだは、追いかけない（よけるほうを優先する）
-    if (this.follow === "chase" && c && !this.press && !this.typing && !this.walk && !this.outsideDrag && !this.dodge) {
+    if (this.follow === "chase" && c && !this.commandActive && !this.outsideDrag && !this.dodge) {
       this.updateChase(c.x, dt);
     } else {
       this.chase = { phase: "idle", v: 0, t: 0 };
@@ -715,16 +797,19 @@ export class Actor {
 
   /** ほかの指示の動きをしているか。このあいだは、よけない */
   private get busy(): boolean {
+    return this.drag !== null || this.follow === "become" || this.walk !== null || this.commandActive;
+  }
+
+  private get commandActive(): boolean {
     return (
-      this.drag !== null ||
-      this.follow === "become" ||
-      this.walk !== null ||
+      (this.walk !== null && !this.walk.dodge) ||
       this.press !== null ||
       this.typing !== null ||
       this.scrolling !== null ||
       this.tapping !== null ||
       this.jumping !== null ||
-      this.crouching !== null
+      this.crouching !== null ||
+      this.hopT >= 0
     );
   }
 
@@ -810,9 +895,6 @@ export class Actor {
         }
       }
       this.crouchAmount = target * target * (3 - 2 * target);
-    } else {
-      // 止められたときは、ゆっくり立つ
-      this.crouchAmount = Math.max(0, this.crouchAmount - dt / CROUCH_UP);
     }
   }
 

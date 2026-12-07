@@ -101,6 +101,8 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         emotion: Option<Emotion>,
     },
+    /// 終了のセリフを出してから姿を消す
+    Quit,
 }
 
 /// スクロールの向き
@@ -137,6 +139,8 @@ pub enum BodyEvent {
     Done { id: u32, interrupted: bool },
     /// `PressAt` で手が押す場所に届いた（バックエンドはここでクリックを送る）。`Tap` で手がいちばん出た
     Touched { id: u32 },
+    /// 終了の演出が終わった
+    QuitFinished,
 }
 
 /// 体に指示を送る

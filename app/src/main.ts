@@ -14,6 +14,7 @@ declare global {
 }
 
 const canvas = document.querySelector<HTMLCanvasElement>("#stage")!;
+const viewport = document.querySelector<HTMLDivElement>("#stage-viewport")!;
 const statusEl = document.querySelector<HTMLDivElement>("#status")!;
 
 const backend = await connectBackend();
@@ -24,10 +25,23 @@ const nemu = new Nemu(stage);
 const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+let opening: Animation | undefined;
+let quitting = false;
+
+async function fadeOut() {
+  await canvas.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: reducedMotion.matches ? 0 : 300,
+    easing: "ease-in",
+    fill: "forwards",
+  }).finished;
+  await backend.send({ type: "quitFinished" });
+}
 
 // ---- 舞台：床の高さをバックエンドに聞く ----
 async function syncStage() {
   stage.setFloor((await backend.stageInfo()).floorY);
+  viewport.style.setProperty("--floor-inset", `${stage.height - stage.floorY}px`);
 }
 window.addEventListener("resize", () => void syncStage());
 await syncStage();
@@ -44,8 +58,9 @@ function ripple(x: number, y: number) {
 
 // ---- バックエンドからの指示 ----
 function handle(command: BodyCommand) {
+  if (quitting) return;
+  const id = "id" in command ? command.id : undefined;
   const done = (interrupted: boolean) => {
-    const id = "id" in command ? command.id : undefined;
     if (id != null) void backend.send({ type: "done", id, interrupted });
   };
   switch (command.type) {
@@ -114,6 +129,16 @@ function handle(command: BodyCommand) {
       });
       nemu.setEmotion(command.emotion ?? "neutral");
       break;
+    case "quit":
+      // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
+      if (!opening) break;
+      quitting = true;
+      opening.finish();
+      if (nemu.holding) nemu.letGo();
+      nemu.setFollow(null);
+      nemu.setEmotion("sad");
+      bubble.show("消さないで〜", () => void fadeOut().catch(console.error));
+      break;
     default:
       command satisfies never;
   }
@@ -125,7 +150,7 @@ setupMotionDemo(document.querySelector<HTMLDivElement>("#motion-demo")!, handle,
 // ---- NEMU. をクリック・ドラッグ ----
 // 押して動かさずに離したらクリック、動かしたらドラッグ（離した場所に置く）
 canvas.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || !clickThrough.hit) return;
+  if (quitting || e.button !== 0 || !clickThrough.hit) return;
   canvas.setPointerCapture(e.pointerId);
   nemu.grab(e.clientX, e.clientY);
 });
@@ -187,7 +212,8 @@ function frame(now: number) {
   bubble.place(nemu.x, nemu.headY - 12);
   keyboard.place(nemu.x, nemu.handY);
   stage.render();
-  clickThrough.update();
+  // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
+  clickThrough.update(!quitting && opening?.playState === "finished");
   if (import.meta.env.DEV) renderStatus(now);
   requestAnimationFrame(frame);
 }
@@ -195,5 +221,16 @@ function frame(now: number) {
 await nemu.loadDefault();
 await clickThrough.start();
 await backend.onCursor((x, y, inside) => nemu.setCursor(inside ? { x, y } : null));
+const rise = Math.max(0, stage.floorY - nemu.topY) + 8;
+viewport.classList.add("opening");
+opening = canvas.animate(
+  [
+    { translate: `0 ${rise}px`, easing: "ease-out" },
+    { translate: "0 -18px", offset: 0.72, easing: "ease-in" },
+    { translate: "0 0" },
+  ],
+  { duration: reducedMotion.matches ? 0 : 620 },
+);
+opening.onfinish = () => viewport.classList.remove("opening");
 requestAnimationFrame(frame);
 await backend.send({ type: "ready" });

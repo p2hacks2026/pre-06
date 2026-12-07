@@ -15,6 +15,7 @@ export function connect(): Backend {
       toBody = handler;
     },
     async send(event) {
+      // quitFinished のあともブラウザのタブは開いたままにする。
       if (event.type === "clicked") {
         toBody({ type: "say", text: "！", emotion: "surprised" });
       }

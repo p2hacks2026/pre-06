@@ -13,12 +13,25 @@ body.in-browser {
   background: #dfe6ee;
 }
 
+#stage-viewport {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* 登場中は床より下の体を隠す。床の位置は main.ts で合わせる */
+#stage-viewport.opening {
+  bottom: var(--floor-inset);
+  overflow: clip;
+}
+
 /* 3D を描くキャンバス。大きさと位置は stage.ts が決める（NEMU. についていく） */
 #stage {
   position: absolute;
   left: 0;
   top: 0;
   display: block;
+  pointer-events: auto;
 }
 
 /* 吹き出し。left・top は NEMU. の頭の上に合わせて main.ts が動かす */

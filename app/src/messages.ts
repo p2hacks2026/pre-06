@@ -50,7 +50,9 @@ export type BodyCommand =
   /** pressAt で押したまま待っている体を、着地させる（バックエンドがクリックを送り終えたとき） */
   | { type: "release"; id: number }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
-  | { type: "say"; id?: number; text: string; emotion?: Emotion };
+  | { type: "say"; id?: number; text: string; emotion?: Emotion }
+  /** 終了のセリフを出してから姿を消す */
+  | { type: "quit" };
 
 /** 体 → バックエンド：体で起きたこと */
 export type BodyEvent =
@@ -61,4 +63,6 @@ export type BodyEvent =
   /** id の付いた指示が終わった。interrupted が true なら、次の指示が来て途中で止められた（着いていない） */
   | { type: "done"; id: number; interrupted: boolean }
   /** pressAt で手が押す場所に届いた（バックエンドはここでクリックを送る）。tap で手がいちばん出た */
-  | { type: "touched"; id: number };
+  | { type: "touched"; id: number }
+  /** 終了の演出が終わった */
+  | { type: "quitFinished" };

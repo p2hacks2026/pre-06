@@ -3,6 +3,7 @@
 //! 操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
@@ -18,6 +19,26 @@ static WALK_LEFT: AtomicBool = AtomicBool::new(true);
 static NEXT_SPOT: AtomicUsize = AtomicUsize::new(0);
 /// 「画面の中を移動する」で回る場所（画面の幅・高さに対する割合。高さが 1 より大きいのは床）
 const SPOTS: [(f64, f64); 4] = [(0.3, 0.45), (0.55, 0.25), (0.75, 0.6), (0.6, 2.0)];
+
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+pub fn is_quitting() -> bool {
+    QUITTING.load(Ordering::Relaxed)
+}
+
+fn request_quit(app: &AppHandle) {
+    if QUITTING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    send_to_body(app, BodyCommand::Quit);
+
+    // WebView が準備中だったり応答しなかったりしても終了できるようにする。
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(5));
+        app.exit(0);
+    });
+}
 
 pub fn setup(app: &App) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, "quit", "NEMU. を終了", true, None::<&str>)?;
@@ -73,6 +94,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id.as_ref() {
+            "quit" => request_quit(app),
+            _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
             "motion-walk" => walk(app),
             "motion-move" => move_around(app),
@@ -112,7 +135,6 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             "follow-chase" => follow(app, FollowMode::Chase),
             "follow-become" => follow(app, FollowMode::Become),
             "follow-off" => follow(app, FollowMode::Off),
-            "quit" => app.exit(0),
             _ => {}
         });
     if let Some(icon) = app.default_window_icon() {

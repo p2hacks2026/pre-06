@@ -24,14 +24,21 @@ body:
     id: rank
     attributes:
       label: 要件のランク
-      description: 02_要件 に書いてあるランク
+      description: 02_要件 に書いてあるランク。新しく作る機能は S にする
       options:
         - S（MVP）
-        - A
-        - B
-        - まだ決まっていない
+        - S 以外（02_要件のランクを参考に書く）
+      default: 0
     validations:
       required: true
+  - type: checkboxes
+    id: requirements
+    attributes:
+      label: 要件定義
+      description: 02_要件 にまだない機能なら、要件定義に新しく追記して、その箇所へのリンクを「背景」に貼る
+      options:
+        - label: 02_要件 に書いてある（または新しく追記した）
+          required: true
   - type: textarea
     id: checklist
     attributes:

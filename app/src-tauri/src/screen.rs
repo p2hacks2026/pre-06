@@ -415,8 +415,7 @@ mod windows_impl {
     impl Screen {
         /// まだどのウィンドウも選んでいない状態で始める
         pub fn new() -> Result<Self, String> {
-            let automation = UIAutomation::new().map_err(err)?;
-            keep_focus(&automation);
+            let automation = client()?;
             let window = automation.get_root_element().map_err(err)?;
             let onscreen = automation
                 .create_property_condition(UIProperty::IsOffscreen, Variant::from(false), None)
@@ -927,6 +926,15 @@ mod windows_impl {
             Ok(if typed && entered { Done::Quietly } else { Done::NeedsMouse })
         }
 
+        /// パターンで押したときに、相手にフォーカスを移す設定か（probe で確かめる用。読めなければ None）
+        #[cfg(test)]
+        pub fn auto_set_focus(&self) -> Option<bool> {
+            use windows::core::Interface;
+            use windows::Win32::UI::Accessibility::IUIAutomation2;
+            let newer = self.automation.as_ref().cast::<IUIAutomation2>().ok()?;
+            unsafe { newer.AutoSetFocus() }.ok().map(|on| on.as_bool())
+        }
+
         /// いまのウィンドウのハンドル
         fn hwnd(&self) -> Result<windows::Win32::Foundation::HWND, String> {
             let handle = self.window.get_native_window_handle().map_err(err)?;
@@ -1149,13 +1157,22 @@ mod windows_impl {
             .is_ok_and(|state| [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&state))
     }
 
-    /// パターンで押したときに、相手にフォーカスを移さない（はじめは移す設定で、裏で押した電卓が毎回前に出てきた）
-    fn keep_focus(automation: &UIAutomation) {
+    /// UI Automation のクライアントを作る。パターンで押したときに相手にフォーカスを移さない設定にする
+    /// （はじめは移す設定で、裏で押した電卓・エクスプローラーが前に出てきた。実機）。
+    /// その設定（AutoSetFocus）は Windows 8 からのクライアント（CUIAutomation8）にしかないので、そちらで作る
+    fn client() -> Result<UIAutomation, String> {
         use windows::core::Interface;
-        use windows::Win32::UI::Accessibility::IUIAutomation2;
-        if let Ok(automation) = automation.as_ref().cast::<IUIAutomation2>() {
-            let _ = unsafe { automation.SetAutoSetFocus(false) };
+        use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+        use windows::Win32::UI::Accessibility::{CUIAutomation8, IUIAutomation, IUIAutomation2};
+        // uiautomation の UIAutomation::new と同じ初期化（すでに同じ形で初期化済みなら、そのまま使える）
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().map_err(err)?;
+        let Ok(automation) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_ALL) }) else {
+            return UIAutomation::new_direct().map_err(err);
+        };
+        if let Ok(newer) = automation.cast::<IUIAutomation2>() {
+            let _ = unsafe { newer.SetAutoSetFocus(false) };
         }
+        Ok(UIAutomation::from(automation))
     }
 
     /// 本物のマウスを使わずに押す。押せたら true。
@@ -2197,6 +2214,7 @@ mod probe {
         };
         let id = w.id;
         println!("== {}（最小化：{}）", w.app, w.minimized);
+        println!("  押したときに相手にフォーカスを移す設定（AutoSetFocus）：{:?}（false なら移さない）", screen.auto_set_focus());
         step("選ぶ", || screen.switch(id, &[]));
         let save = |name: &str, jpeg: &[u8]| {
             let path = std::env::temp_dir().join(name);

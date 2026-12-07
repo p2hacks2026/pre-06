@@ -103,6 +103,8 @@ pub enum BodyCommand {
     },
     /// キャラを替える。`character` は `app/src/characters/index.ts` の一覧の id
     SetCharacter { character: String },
+    /// 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ
+    SetShadow { on: bool },
     /// 終了のセリフを出してから姿を消す
     Quit,
 }
@@ -141,6 +143,8 @@ pub enum BodyEvent {
     Done { id: u32, interrupted: bool },
     /// `PressAt` で手が押す場所に届いた（バックエンドはここでクリックを送る）。`Tap` で手がいちばん出た
     Touched { id: u32 },
+    /// 影をつけた・消した（起動したときと、`SetShadow` で変えたとき）。タスクトレイのメニューのチェックを合わせる
+    Shadow { on: bool },
     /// 終了の演出が終わった
     QuitFinished,
 }

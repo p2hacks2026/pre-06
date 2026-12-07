@@ -20,6 +20,11 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         }
         return;
     }
+    // 影のつけ外しは、デモが動いていてもメニューのチェックに映す
+    if let BodyEvent::Shadow { on } = event {
+        tray::show_shadow(&app, on);
+        return;
+    }
     // デモが動いているときのクリックは「承認」なので、「！」とは言わない
     if demo::deliver(&event) {
         return;
@@ -35,6 +40,9 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         ),
         // デモの外で押す動きを試したとき（開発者ツールから pressAt を送ったとき）は、本当には押さずにすぐ戻す
         BodyEvent::Touched { id } => send_to_body(&app, BodyCommand::Release { id }),
-        BodyEvent::Ready | BodyEvent::Done { .. } | BodyEvent::QuitFinished => {}
+        BodyEvent::Ready
+        | BodyEvent::Done { .. }
+        | BodyEvent::Shadow { .. }
+        | BodyEvent::QuitFinished => {}
     }
 }

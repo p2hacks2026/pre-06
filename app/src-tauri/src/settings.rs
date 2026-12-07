@@ -20,7 +20,7 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
 
     WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
         .title("NEMU. の設定")
-        .inner_size(760.0, 480.0)
+        .inner_size(760.0, 620.0)
         .min_inner_size(340.0, 300.0)
         .resizable(true)
         .maximizable(false)
@@ -36,5 +36,13 @@ pub fn play_motion(app: AppHandle, motion: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err("動きを再生できませんでした".into())
+    }
+}
+
+/// 設定画面の「影をつける」から、体の影をつける・消す
+#[tauri::command]
+pub fn set_shadow(app: AppHandle, on: bool) {
+    if !crate::tray::is_quitting() {
+        crate::messages::send_to_body(&app, crate::messages::BodyCommand::SetShadow { on });
     }
 }

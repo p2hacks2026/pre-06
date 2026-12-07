@@ -162,6 +162,7 @@ export class Actor {
   ) {
     stage.scene.add(this.root);
     this.root.add(body.object);
+    castShadow(body.object);
   }
 
   /** キャラの体を替える。前の体は捨てる。動きの途中でも、そのまま新しい体で続ける */
@@ -170,8 +171,14 @@ export class Actor {
     this.body.dispose();
     this.body = body;
     this.root.add(body.object);
+    castShadow(body.object);
     this.root.updateMatrixWorld(true);
     body.reset?.();
+  }
+
+  /** 床から浮いている高さ（メートル。ジャンプ・カーソルになって浮く分・体の動きで浮いた分の合計）。影を落とすのに使う */
+  get liftHeight(): number {
+    return this.lift;
   }
 
   /** 頭の上の高さ（ウィンドウの上からの CSS ピクセル） */
@@ -763,4 +770,11 @@ export class Actor {
 function smooth(t: number): number {
   const u = clamp(t, 0, 1);
   return u * u * (3 - 2 * u);
+}
+
+/** 体のメッシュがみな影を落とすようにする（影をつけていないあいだは、何もしない） */
+function castShadow(object: THREE.Object3D) {
+  object.traverse((o) => {
+    o.castShadow = true;
+  });
 }

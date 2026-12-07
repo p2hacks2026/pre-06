@@ -1,15 +1,15 @@
 //! タスクトレイのアイコン。
 //! NEMU. のウィンドウはタスクバーに出ないので、終わるときはここのメニューから終了する。
 //! 操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
-//! キャラの切り替えも、ここのメニューから。
+//! キャラの切り替えと、影をつける・消すのも、ここのメニューから。
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
-    App, AppHandle, Manager,
+    App, AppHandle, Manager, Wry,
 };
 
 use crate::messages::{send_to_body, BodyCommand, FollowMode, ScrollDirection};
@@ -27,6 +27,9 @@ const CHARACTERS: [(&str, &str); 3] = [
     ("dummy", "仮の体"),
     ("slime", "スライム"),
 ];
+
+/// メニューの「影をつける」。体が影をつけた・消したと知らせてきたら、チェックを合わせる
+struct ShadowItem(CheckMenuItem<Wry>);
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
@@ -103,11 +106,15 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             None::<&str>,
         )?)?;
     }
+    // 影をつけるかどうかは体が覚えている（次に起動したときも同じ）。はじめのチェックは体の知らせで合わせる
+    let shadow = CheckMenuItem::with_id(app, "shadow", "影をつける", true, true, None::<&str>)?;
+    app.manage(ShadowItem(shadow.clone()));
     let menu = Menu::with_items(
         app,
         &[
             &motions,
             &characters,
+            &shadow,
             &demo,
             &PredefinedMenuItem::separator(app)?,
             &quit,
@@ -121,6 +128,11 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             "quit" => request_quit(app),
             _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
+            // チェックはメニューが先に切り替えている。体に伝え、体からの知らせでチェックをもう一度合わせる
+            "shadow" => {
+                let on = app.state::<ShadowItem>().0.is_checked().unwrap_or(true);
+                send_to_body(app, BodyCommand::SetShadow { on });
+            }
             id => {
                 if let Some(character) = id.strip_prefix("character-") {
                     send_to_body(
@@ -139,6 +151,15 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+/// メニューの「影をつける」のチェックを、体の影に合わせる
+pub fn show_shadow(app: &AppHandle, on: bool) {
+    if let Some(item) = app.try_state::<ShadowItem>() {
+        if let Err(e) = item.0.set_checked(on) {
+            eprintln!("影のチェックを変えられなかった: {e}");
+        }
+    }
 }
 
 /// タスクトレイと設定画面から同じ動きを実行する。

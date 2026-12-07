@@ -48,6 +48,31 @@ function showActions(container: HTMLElement, actions: Motion[]) {
   }
 }
 
+// ---- 影をつける・消す。いまの状態は、NEMU. のウィンドウが localStorage に残したもの（main.ts の SHADOW_KEY） ----
+const SHADOW_KEY = "nemu.shadow";
+const shadowSwitch = document.querySelector<HTMLInputElement>("#shadow")!;
+function showShadow() {
+  shadowSwitch.checked = localStorage.getItem(SHADOW_KEY) !== "off";
+}
+showShadow();
+// タスクトレイのメニューで切り替えたときも合わせる
+window.addEventListener("storage", (event) => {
+  if (event.key === SHADOW_KEY) showShadow();
+});
+window.addEventListener("focus", showShadow);
+shadowSwitch.disabled = !desktop;
+shadowSwitch.addEventListener("change", async () => {
+  const on = shadowSwitch.checked;
+  try {
+    await invoke("set_shadow", { on });
+    status.textContent = on ? "影をつけました" : "影を消しました";
+  } catch (error) {
+    console.error(error);
+    shadowSwitch.checked = !on;
+    status.textContent = "影を切り替えられませんでした";
+  }
+});
+
 showActions(document.querySelector<HTMLElement>("#motions")!, motions);
 showActions(document.querySelector<HTMLElement>("#pointer-actions")!, pointerActions);
 if (desktop) {

@@ -811,14 +811,17 @@ fn work_dir() -> Result<PathBuf, String> {
     Ok(work)
 }
 
-/// Claude Code の `initialize` の答えから、モデルの候補を取り出す（「ほかのモデル」にしまわれているものは出さない）
+/// Claude Code の `initialize` の答えから、モデルの候補を取り出す。
+/// 「Default」は中身が同じモデルと重なるので出さず、そのモデルを既定にする。「ほかのモデル」にしまわれているものも出さない
 fn claude_models(answer: &Value) -> Vec<ModelInfo> {
     let text = |v: &Value| v.as_str().unwrap_or("").to_string();
-    answer["models"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|m| m["overflow"] != true)
+    let list: Vec<&Value> = answer["models"].as_array().into_iter().flatten().collect();
+    let default = list
+        .iter()
+        .find(|m| m["value"] == "default")
+        .map(|m| text(&m["resolvedModel"]));
+    list.into_iter()
+        .filter(|m| m["overflow"] != true && m["value"] != "default")
         .map(|m| ModelInfo {
             id: text(&m["value"]),
             label: text(&m["displayName"]),
@@ -830,7 +833,7 @@ fn claude_models(answer: &Value) -> Vec<ModelInfo> {
                 .filter_map(|e| e.as_str().map(str::to_string))
                 .collect(),
             default_effort: None,
-            is_default: m["value"] == "default",
+            is_default: default.as_deref().is_some_and(|d| !d.is_empty() && m["resolvedModel"] == d),
         })
         .filter(|m| !m.id.is_empty())
         .collect()

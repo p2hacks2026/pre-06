@@ -32,10 +32,9 @@ export async function mockModels(brain: string): Promise<ModelInfo[]> {
     description,
     efforts,
     defaultEffort: null,
-    isDefault: id === "default",
+    isDefault: id === "opus",
   });
   return [
-    model("default", "Default (recommended)", "Opus · ふだん使い"),
     model("opus", "Opus", "ふだん使い・むずかしいこと"),
     model("sonnet", "Sonnet", "いつもの作業"),
     model("haiku", "Haiku", "いちばん速い"),

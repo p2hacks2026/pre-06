@@ -152,12 +152,6 @@ async function modelsOf(brain: string): Promise<ModelInfo[] | string> {
   return list;
 }
 
-/** モデルの見出し。Claude Code の「Default」は、中身のモデル名を出す */
-function modelLabel(model: ModelInfo): string {
-  if (model.id === "default") return `既定（${model.description.split(" · ")[0]}）`;
-  return model.label;
-}
-
 /** 選んでいるモデル。選んでいなければ null（CLI の既定のまま） */
 function chosenModel(brain: string, list: ModelInfo[]): ModelInfo | undefined {
   const saved = localStorage.getItem(MODEL_KEY + brain);
@@ -183,7 +177,7 @@ function showPicker() {
   else {
     const model = chosenModel(brain.id, list);
     const effort = chosenSetup(brain.id).effort;
-    modelName.textContent = [model ? modelLabel(model) : brain.label, effort].filter(Boolean).join(" · ");
+    modelName.textContent = [model ? model.label : brain.label, effort].filter(Boolean).join(" · ");
   }
   modelButton.title = brain ? `頭脳：${brain.label}` : "";
   if (!modelMenu.hidden) renderMenu();
@@ -245,7 +239,7 @@ function renderMenu() {
     const model = chosenModel(brain.id, list);
     for (const m of list) {
       parts.push(
-        menuItem("menu-item", modelLabel(m), m.description, m.id === model?.id, () => {
+        menuItem("menu-item", m.label, m.description, m.id === model?.id, () => {
           localStorage.setItem(MODEL_KEY + brain.id, m.id);
           showPicker();
         }),

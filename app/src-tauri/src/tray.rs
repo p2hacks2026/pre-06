@@ -97,51 +97,64 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             "quit" => request_quit(app),
             _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
-            "motion-walk" => walk(app),
-            "motion-move" => move_around(app),
-            "motion-jump" => send_to_body(app, BodyCommand::Jump { id: None }),
-            "motion-crouch" => send_to_body(
-                app,
-                BodyCommand::Crouch {
-                    id: None,
-                    seconds: None,
-                },
-            ),
-            "motion-tap" => send_to_body(
-                app,
-                BodyCommand::Tap {
-                    id: None,
-                    x: None,
-                    y: None,
-                },
-            ),
-            "motion-scroll" => send_to_body(
-                app,
-                BodyCommand::Scroll {
-                    id: None,
-                    direction: ScrollDirection::Down,
-                    seconds: None,
-                },
-            ),
-            "motion-type" => send_to_body(
-                app,
-                BodyCommand::TypeText {
-                    id: None,
-                    text: "明日の天気".into(),
-                    x: None,
-                    y: None,
-                },
-            ),
-            "follow-chase" => follow(app, FollowMode::Chase),
-            "follow-become" => follow(app, FollowMode::Become),
-            "follow-off" => follow(app, FollowMode::Off),
-            _ => {}
+            id => {
+                play_motion(app, id);
+            }
         });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
     tray.build(app)?;
     Ok(())
+}
+
+/// タスクトレイと設定画面から同じ動きを実行する。
+pub fn play_motion(app: &AppHandle, id: &str) -> bool {
+    if is_quitting() {
+        return false;
+    }
+    match id {
+        "motion-walk" => walk(app),
+        "motion-move" => move_around(app),
+        "motion-jump" => send_to_body(app, BodyCommand::Jump { id: None }),
+        "motion-crouch" => send_to_body(
+            app,
+            BodyCommand::Crouch {
+                id: None,
+                seconds: None,
+            },
+        ),
+        "motion-tap" => send_to_body(
+            app,
+            BodyCommand::Tap {
+                id: None,
+                x: None,
+                y: None,
+            },
+        ),
+        "motion-scroll" => send_to_body(
+            app,
+            BodyCommand::Scroll {
+                id: None,
+                direction: ScrollDirection::Down,
+                seconds: None,
+            },
+        ),
+        "motion-type" => send_to_body(
+            app,
+            BodyCommand::TypeText {
+                id: None,
+                text: "明日の天気".into(),
+                x: None,
+                y: None,
+            },
+        ),
+        "follow-chase" => follow(app, FollowMode::Chase),
+        "follow-become" => follow(app, FollowMode::Become),
+        "follow-off" => follow(app, FollowMode::Off),
+        _ => return false,
+    }
+    true
 }
 
 fn follow(app: &AppHandle, mode: FollowMode) {

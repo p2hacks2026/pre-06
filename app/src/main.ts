@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { connectBackend } from "./backend";
 import { Bubble, Typed } from "./bubble";
 import { ClickThrough } from "./click-through";
@@ -167,7 +168,14 @@ const release = () => {
 canvas.addEventListener("pointerup", release);
 canvas.addEventListener("pointercancel", release);
 
-// 開発中は、右クリックのメニューから開発者ツールを開けるように残す
+if (backend.name === "tauri") {
+  canvas.addEventListener("contextmenu", (e) => {
+    if (import.meta.env.DEV && e.shiftKey) return;
+    if (quitting || !clickThrough.hit || !nemu.isNear(e.clientX, e.clientY)) return;
+    e.preventDefault();
+    void invoke("open_settings").catch(console.error);
+  });
+}
 if (!import.meta.env.DEV) {
   window.addEventListener("contextmenu", (e) => e.preventDefault());
 }

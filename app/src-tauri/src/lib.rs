@@ -3,6 +3,7 @@ mod chrome;
 mod cursor;
 mod demo;
 mod messages;
+mod settings;
 mod stage;
 mod tray;
 
@@ -14,7 +15,9 @@ pub fn run() {
         // フロントエンドから呼べるコマンド。足すときは build.rs と capabilities/default.json にも足す
         .invoke_handler(tauri::generate_handler![
             brain::body_event,
-            stage::stage_info
+            stage::stage_info,
+            settings::open_settings,
+            settings::play_motion
         ])
         .setup(|app| {
             let window = app

@@ -1,0 +1,39 @@
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+static OPENING: Mutex<()> = Mutex::new(());
+
+#[tauri::command]
+pub async fn open_settings(app: AppHandle) -> Result<(), String> {
+    if crate::tray::is_quitting() {
+        return Ok(());
+    }
+
+    // ウィンドウの取得と作成を順番に行い、続けて右クリックされても1枚だけ開く。
+    let _opening = OPENING.lock().map_err(|error| error.to_string())?;
+    if let Some(window) = app.get_webview_window("settings") {
+        return window
+            .unminimize()
+            .and_then(|_| window.set_focus())
+            .map_err(|error| error.to_string());
+    }
+
+    WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
+        .title("NEMU. の設定")
+        .inner_size(760.0, 560.0)
+        .resizable(false)
+        .maximizable(false)
+        .center()
+        .build()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn play_motion(app: AppHandle, motion: &str) -> Result<(), String> {
+    if crate::tray::play_motion(&app, motion) {
+        Ok(())
+    } else {
+        Err("動きを再生できませんでした".into())
+    }
+}

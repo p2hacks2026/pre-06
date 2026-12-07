@@ -1,5 +1,7 @@
 mod brain;
+mod chrome;
 mod cursor;
+mod demo;
 mod messages;
 mod stage;
 mod tray;

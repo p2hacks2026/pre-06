@@ -1,0 +1,30 @@
+# 007: 押す場所は Windows UI Automation で先に取り、PowerShell のスクリプトで押す
+
+- 日付：2026-12-07
+- 決めた人：未定（[#96](https://github.com/p2hacks2026/pre-06/issues/96) の PR のレビューで決める。案を出したのは AI）
+- もとにした資料：[#85](https://github.com/p2hacks2026/pre-06/issues/85) のモック v2（ドライブの「モック」の `NEMU-モック-v2.zip`）
+
+## 決めたこと
+
+- 押す場所（Chrome の「新しいタブ」ボタン、アドレスバー）は、押す前に Windows UI Automation で探し、画面の物理ピクセルの座標を取る。押す直前に、場所が変わっていないか・その点を受け取るのが Chrome かをもう一度確かめてから、マウスを動かして左クリックし、マウスを元の場所に戻す。
+- UI Automation とクリックは、#85 のモックのスクリプトを移した PowerShell（`app/src-tauri/scripts/chrome.ps1`）で行う。Rust（`app/src-tauri/src/chrome.rs`）はそれを呼び、JSON で結果を受け取る。
+- 操作する Chrome は、使う人の Chrome とは別のプロフィールで NEMU. が開く。使う人のログインや履歴には触らない。
+- 押す前に、使う人が NEMU. をクリックして承認する。承認がなければ押さない（60 秒でやめる）。
+- 文字を入れるときは、キーを1つずつ送らずに貼り付ける（日本語入力がオンでも同じ結果になるように）。使う人のクリップボードは、貼り付けたあとに元に戻す。
+
+## 理由
+
+- #85 で、このやり方が Windows の実機で動くことを確かめ済み。同じスクリプトを使えば、確かめた結果をそのまま引き継げる。
+- Rust から UI Automation を直接呼ぶ（`windows` クレート）より、足すものが少ない。Cargo の依存も増えない。
+- モックの Node のサーバー・HTTP のポーリング・Playwright は持ち込まない。`app/` の頭は Rust で、体とのやりとりは `body-command` と `body_event`（[005](005-body-messages.md)）なので、それに合わせた。
+
+## 検討したほかの案
+
+- Rust の `windows` クレートで UI Automation を直接呼ぶ：PowerShell を起動する時間（1 回 0.5〜1 秒）がなくなる。COM の扱いでコードが長くなり、#85 で確かめたものから離れる。遅さが気になったら、こちらに移す。
+- Playwright で Chrome を動かす（モック v2 と同じ）：Node のサーバーが要り、アプリに入れるとインストーラーが大きくなる。
+
+## 影響（変わること・注意すること）
+
+- 押すたびに PowerShell を起動するので、手が届いてからクリックまで 0.5〜1 秒かかる。そのあいだ、体は押したまま待つ（`pressAt` → `touched` → `release`）。
+- 探せるのは、いまは Chrome の「新しいタブ」とアドレスバーだけ（英語と日本語の表示名で探す）。押す場所を増やすときは、`chrome.ps1` の `$names` に足す。AI が画面を見て押す場所を決めるのは [#36](https://github.com/p2hacks2026/pre-06/issues/36)。
+- 押す場所に NEMU. の手が重なるので、押している途中は、クリックをいつも下のアプリに通す（`app/src/click-through.ts`）。

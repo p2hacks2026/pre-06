@@ -10,8 +10,8 @@
 
 | 向き | 通り道 | いまある種類 |
 | --- | --- | --- |
-| バックエンド → 体（NEMU. にしてほしいこと） | Tauri のイベント `body-command` | `walkTo`（x, y の真下まで移動する）、`say`（セリフと気持ち） |
-| 体 → バックエンド（体で起きたこと） | Tauri のコマンド `body_event` | `ready`（準備ができた）、`clicked`（NEMU. がクリックされた）、`done`（指示が終わった。途中で止められたかどうか付き） |
+| バックエンド → 体（NEMU. にしてほしいこと） | Tauri のイベント `body-command` | `walkTo`（x, y の真下まで移動する）、`pressAt`（x, y に手を伸ばして押す。[007](007-press-with-ui-automation.md)）、`release`（押したまま待つ手を戻す）、`say`（セリフと気持ち） |
+| 体 → バックエンド（体で起きたこと） | Tauri のコマンド `body_event` | `ready`（準備ができた）、`clicked`（NEMU. がクリックされた）、`touched`（`pressAt` で手が届いた）、`done`（指示が終わった。途中で止められたかどうか付き） |
 
 ```json
 { "type": "walkTo", "id": 1, "x": 820, "y": 140 }

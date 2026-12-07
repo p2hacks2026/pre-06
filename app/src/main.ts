@@ -39,6 +39,19 @@ function handle(command: BodyCommand) {
     case "walkTo":
       nemu.walkTo(command.x, done);
       break;
+    case "pressAt":
+      nemu.pressAt(
+        command.x,
+        command.y,
+        () => {
+          if (command.id != null) void backend.send({ type: "touched", id: command.id });
+        },
+        done,
+      );
+      break;
+    case "release":
+      nemu.release();
+      break;
     case "say":
       // 前のセリフの終わりの処理（表情を戻す）が先に走るので、表情は show のあとで変える
       bubble.show(command.text, (interrupted) => {
@@ -107,7 +120,7 @@ function frame(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   nemu.update(dt);
-  stage.follow(nemu.x);
+  stage.follow(nemu.x, nemu.topY);
   bubble.place(nemu.x, nemu.headY - 12);
   stage.render();
   clickThrough.update();

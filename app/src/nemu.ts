@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { VRM, VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import type { Emotion } from "./messages";
-import { PX_PER_METER, Stage } from "./stage";
+import { clamp, PX_PER_METER, Stage } from "./stage";
 
 /** 移動の速さ（CSS ピクセル/秒） */
 const WALK_SPEED = 500;
@@ -13,10 +13,6 @@ const HOP_TIME = 0.45;
 const HOP_HEIGHT = 0.18;
 
 const EMOTIONS = ["happy", "angry", "sad", "relaxed", "surprised"] as const;
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.min(Math.max(v, min), max);
-}
 
 /** NEMU. の体。舞台の床の上に立ち、指示された動きをする */
 export class Nemu {
@@ -31,8 +27,13 @@ export class Nemu {
   private height = 1.6;
   /** まだどこにも動かされていない（最初の場所にいる） */
   private atHome = true;
-  private walk: { from: number; to: number; t: number; time: number; onArrive?: () => void } | null =
-    null;
+  private walk: {
+    from: number;
+    to: number;
+    t: number;
+    time: number;
+    onArrive?: (interrupted: boolean) => void;
+  } | null = null;
   private hopT = -1; // -1 ははねていない
   private lift = 0; // 床からの高さ（メートル）
   private emotion: Emotion = "neutral";
@@ -73,9 +74,12 @@ export class Nemu {
     this.useVrm(await this.loader.parseAsync(await file.arrayBuffer(), ""));
   }
 
-  /** x の真下まで床の上を移動する。着いたら onArrive を呼ぶ。歩く動きは #26 で作る */
-  walkTo(x: number, onArrive?: () => void) {
-    this.walk?.onArrive?.(); // 前の移動は、ここで終わったことにする
+  /**
+   * x の真下まで床の上を移動する。着いたら onArrive(false) を呼ぶ。
+   * 着く前に次の walkTo が来たら、前の移動は onArrive(true)（途中で止められた）で終わる。歩く動きは #26 で作る
+   */
+  walkTo(x: number, onArrive?: (interrupted: boolean) => void) {
+    this.walk?.onArrive?.(true);
     this.atHome = false;
     const to = this.clampX(x);
     const time = Math.max(0.25, Math.abs(to - this.x) / WALK_SPEED);
@@ -101,7 +105,7 @@ export class Nemu {
       this.x = w.from + (w.to - w.from) * (k * k * (3 - 2 * k)); // 動き始めと止まる前をゆっくりに
       if (k >= 1) {
         this.walk = null;
-        w.onArrive?.();
+        w.onArrive?.(false);
       }
     } else if (this.atHome) {
       this.x = Math.max(this.stage.width - 200, this.stage.width / 2);

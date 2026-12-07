@@ -32,19 +32,20 @@ await syncStage();
 
 // ---- バックエンドからの指示 ----
 function handle(command: BodyCommand) {
-  const done = () => {
-    if (command.id != null) void backend.send({ type: "done", id: command.id });
+  const done = (interrupted: boolean) => {
+    if (command.id != null) void backend.send({ type: "done", id: command.id, interrupted });
   };
   switch (command.type) {
     case "walkTo":
       nemu.walkTo(command.x, done);
       break;
     case "say":
-      nemu.setEmotion(command.emotion ?? "neutral");
-      bubble.show(command.text, () => {
-        nemu.setEmotion("neutral");
-        done();
+      // 前のセリフの終わりの処理（表情を戻す）が先に走るので、表情は show のあとで変える
+      bubble.show(command.text, (interrupted) => {
+        if (!interrupted) nemu.setEmotion("neutral");
+        done(interrupted);
       });
+      nemu.setEmotion(command.emotion ?? "neutral");
       break;
     default:
       command satisfies never;

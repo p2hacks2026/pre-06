@@ -9,7 +9,7 @@ const VIEW_HEIGHT = 560;
 /** 描く範囲は、床のこれだけ下まで（CSS ピクセル） */
 const BELOW_FLOOR = 20;
 
-function clamp(v: number, min: number, max: number): number {
+export function clamp(v: number, min: number, max: number): number {
   return Math.min(Math.max(v, min), max);
 }
 

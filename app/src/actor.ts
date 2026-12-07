@@ -134,7 +134,7 @@ export class Actor {
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。null なら床（タスクバーの上） */
   private ground: number | null = null;
   /** つかまれている（ドラッグされている）とき：つかんだ場所と足もとの差（CSS ピクセル）と、動かした量 */
-  private drag: { offX: number; offY: number; moved: number } | null = null;
+  private drag: { offX: number; offY: number; moved: number; originalGround: number | null } | null = null;
   /** 使う人が回した向き（ラジアン）。足もとの真ん中を通る縦の軸で、体の入れ物ごと回す */
   private spin = 0;
   /** Ctrl＋ドラッグで回しているとき：前のカーソルの横の位置と、動かした量（CSS ピクセル） */
@@ -219,6 +219,7 @@ export class Actor {
   private transition: {
     elapsed: number;
     offsetY: number;
+    heightTime: number;
     pose: {
       object: THREE.Object3D;
       position: THREE.Vector3;
@@ -316,9 +317,12 @@ export class Actor {
 
   private beginTransition() {
     if (this.time === 0) return;
+    const offsetY = this.root.position.y - this.stage.toWorld(this.x, this.groundY).y;
     this.transition = {
       elapsed: 0,
-      offsetY: this.root.position.y - this.stage.toWorld(this.x, this.groundY).y,
+      offsetY,
+      // 高いところで止めたときは、ポーズを切り替えながら元の高さへゆっくり下りる。
+      heightTime: Math.max(TRANSITION_TIME, Math.sqrt((2 * Math.max(0, offsetY)) / GRAVITY)),
       pose: (this.body.poseObjects ?? [this.body.object]).map((object) => ({
         object,
         position: object.position.clone(),
@@ -330,8 +334,8 @@ export class Actor {
   }
 
   /** 状態を先に片づけ、次の動きを設定してから中断を通知する。 */
-  private interruptMotion(): () => void {
-    if (this.busy || this.dodge || this.chase.phase !== "idle" || this.floating > 0 || this.held > 0) {
+  private interruptMotion(forceTransition = false): () => void {
+    if (forceTransition || this.busy || this.dodge || this.chase.phase !== "idle" || this.floating > 0 || this.held > 0) {
       this.beginTransition();
     }
     const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.crouching?.onDone ??
@@ -554,12 +558,14 @@ export class Actor {
     this.spinBack = true;
   }
 
-  /** (x, y)（CSS ピクセル）で NEMU. をつかむ。歩いている途中なら止める */
+  /** (x, y)（CSS ピクセル）で NEMU. をつかむ。空中なら、表示されている高さで受け止める */
   grab(x: number, y: number) {
     if (this.drag) return;
-    const notify = this.interruptMotion();
+    const originalGround = this.ground;
+    this.ground = this.groundY - Math.max(0, this.lift) * PX_PER_METER;
+    const notify = this.interruptMotion(true);
     this.atHome = false;
-    this.drag = { offX: x - this.x, offY: y - this.groundY, moved: 0 };
+    this.drag = { offX: x - this.x, offY: y - this.groundY, moved: 0, originalGround };
     notify();
   }
 
@@ -579,11 +585,15 @@ export class Actor {
   letGo(): boolean {
     const d = this.drag;
     if (!d) return false;
-    this.beginTransition();
     this.drag = null;
     this.held = 0;
+    if (d.moved < DRAG_START) {
+      this.ground = d.originalGround;
+      this.beginTransition();
+      return false;
+    }
     if (this.stage.floorY - this.groundY < 12) this.ground = null;
-    if (d.moved < DRAG_START) return false;
+    this.beginTransition();
     // 着地して、ひざで受けとめる
     this.jumping = { t: JUMP_CROUCH + JUMP_AIR, air: JUMP_AIR };
     return true;
@@ -685,13 +695,14 @@ export class Actor {
     if (transition) {
       transition.elapsed += dt;
       const k = smooth(transition.elapsed / TRANSITION_TIME);
-      offsetY = THREE.MathUtils.lerp(transition.offsetY, offsetY, k);
+      const heightK = smooth(transition.elapsed / transition.heightTime);
+      offsetY = THREE.MathUtils.lerp(transition.offsetY, offsetY, heightK);
       for (const { object, position, rotation, scale } of transition.pose) {
         object.position.lerp(position, 1 - k);
         object.quaternion.slerp(rotation, 1 - k);
         object.scale.lerp(scale, 1 - k);
       }
-      if (k === 1) this.transition = null;
+      if (heightK === 1) this.transition = null;
     }
     this.lift = offsetY + body.drop;
     this.root.position.set(feet.x, feet.y + offsetY, 0);

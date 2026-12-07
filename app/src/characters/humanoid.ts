@@ -300,7 +300,6 @@ export class HumanoidBody implements CharacterBody {
     const about = this.facingScreen > 0.005 ? 1 : 0;
     this.stepTurn(dt, this.yaw - yawBefore, about * still * (1 - m.floating) * (1 - m.held));
     this.lookAtCursor(m);
-    this.object.rotation.y = this.yaw;
     this.applyLean();
     if (this.model.idleSway) {
       this.object.rotation.y +=
@@ -366,8 +365,8 @@ export class HumanoidBody implements CharacterBody {
    */
   private applyLean() {
     const o = this.object;
-    o.rotation.order = "ZYX";
-    o.rotation.z = -this.lean;
+    // クォータニオンで補間するとオイラー角の表現も変わるため、全軸を毎フレーム設定する。
+    o.rotation.set(0, this.yaw, -this.lean, "ZYX");
     const { x, y } = this.leanPivot;
     const c = Math.cos(this.lean);
     const sn = Math.sin(this.lean);

@@ -227,12 +227,12 @@ class SlimeBody implements CharacterBody {
     const still = 1 - w;
     const turn = p ? 0 : this.walkDir * WALK_TURN * w + (FRONT_TURN * this.front + Math.PI * this.facingScreen) * still;
     this.yaw += (turn - this.yaw) * Math.min(1, dt * 10);
-    this.object.rotation.y = this.yaw;
+    this.object.rotation.set(0, this.yaw, 0);
 
     // 体積を保つように、縦に伸びたら横は細く
     const sx = 1 / Math.sqrt(sy);
     this.squash.scale.set(sx, sy, sx);
-    this.squash.rotation.z = lean;
+    this.squash.rotation.set(0, 0, lean);
     this.top = HEIGHT * Math.max(1, sy);
 
     // 追いかけているときは、目をカーソルのほうへ寄せる

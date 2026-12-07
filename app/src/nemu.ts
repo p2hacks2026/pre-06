@@ -169,6 +169,8 @@ export class Nemu {
   private armLength = 0.55;
   /** 肩が体の真ん中から横にずれている長さ（メートル） */
   private shoulderX = 0.2;
+  /** pressAt で、押す肩から押す場所までの距離（メートル） */
+  private pressReach = 0;
   private lift = 0; // 床からの高さ（メートル）
   private emotion: Emotion = "neutral";
   private time = 0;
@@ -288,8 +290,10 @@ export class Nemu {
     const start = () => {
       this.press = { x, y, phase: "rise", t: 0, released: false, onTouch, onDone };
     };
-    if (Math.abs(this.clampX(x) - this.x) > 4) {
-      this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : start()));
+    // 押すのは左腕（画面の右の肩）。その肩が押す場所の真下に来るところまで歩く
+    const to = x - this.shoulderX * PX_PER_METER;
+    if (Math.abs(this.clampX(to) - this.x) > 4) {
+      this.walkTo(to, (interrupted) => (interrupted ? onDone?.(true) : start()));
     } else {
       start();
     }
@@ -476,7 +480,7 @@ export class Nemu {
     this.updateHeld(this.x - before, dt);
     this.updateCrouch(dt);
     this.updateJump(dt);
-    this.pointArm(this.updatePress(dt), this.reach);
+    this.pointArm(this.updatePress(dt), this.reach, "left", this.pressReach);
     let front = this.updateScroll(dt);
     front = Math.max(front, this.updateTap(dt), this.updateTyping(dt));
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
@@ -723,9 +727,10 @@ export class Nemu {
     const above = (this.groundY - p.y) / PX_PER_METER;
     const jump = Math.max(0, above - (this.shoulder + this.armLength));
     this.lift += jump * this.reach;
-    // 肩から押す場所への向き
-    const dx = (p.x - this.x) / PX_PER_METER;
+    // 左肩から押す場所への向きと距離。近ければ、ひじを曲げて指先をちょうど届かせる
+    const dx = (p.x - this.x) / PX_PER_METER - this.shoulderX;
     const dy = above - (this.shoulder + jump);
+    this.pressReach = Math.hypot(dx, dy);
     return Math.atan2(dy, dx);
   }
 
@@ -733,10 +738,10 @@ export class Nemu {
    * 押す場所の側の腕を、下ろした形から angle の向きへ、押す動きの進みに合わせて回す。
    * 画面の右（+x）なら左腕、左なら右腕を使う（体の前で腕が交差しないように）
    */
-  private pointArm(angle: number | null, k: number) {
+  private pointArm(angle: number | null, k: number, arm?: "left" | "right", distance?: number) {
     if (angle === null || k <= 0) return;
-    // 右か左か：角度が -π/2〜π/2 なら画面の右
-    const right = Math.cos(angle) >= 0;
+    // 右か左か：決まっていなければ、角度が -π/2〜π/2 なら画面の右
+    const right = arm ? arm === "left" : Math.cos(angle) >= 0;
     const bone = right ? "leftUpperArm" : "rightUpperArm";
     // 左腕は T ポーズで +x を向くので、z の角度がそのまま向き。右腕は -x を向くので π ずらす
     let target = right ? angle : angle - Math.PI;
@@ -748,7 +753,17 @@ export class Nemu {
     r.y *= 1 - k;
     r.z += (target - r.z) * k;
     const lower = this.pose[right ? "leftLowerArm" : "rightLowerArm"];
-    if (lower) lower.multiplyScalar(1 - k);
+    if (lower) {
+      lower.multiplyScalar(1 - k);
+      // 押す場所が腕の長さより近ければ、ひじを前に曲げて、画面の上で指先がちょうどそこに来るようにする
+      // （上腕と前腕は同じ長さとみなす。前腕を前に θ 曲げると、見かけの腕の長さは半分＋半分×cos θ）
+      if (distance !== undefined && distance < this.armLength) {
+        const half = this.armLength / 2;
+        const bend = Math.acos(clamp((distance - half) / half, 0, 1));
+        // 前に曲げるのは、左腕は y が負、右腕は正（walkPose と同じ）
+        lower.y += (right ? -bend : bend) * k;
+      }
+    }
     // ジャンプして押すときは、少しひざをたたむ
     // （宙に浮いているので、腰は下げない）
     const tuck = Math.min(1, this.lift / 0.3) * 0.3;

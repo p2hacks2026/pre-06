@@ -6,7 +6,7 @@
 ## 決めたこと
 
 - NEMU. のモデルは `app/public/models/nemu.vrm` に置き、Git LFS で持つ（`.gitattributes`）。それまでの「VRM ファイルはリポジトリに入れない」をやめる。
-- テクスチャは圧縮せず、作ったままのファイルを入れる（約 33 MiB）。
+- テクスチャは圧縮せず、作ったままのファイルを入れる（はじめのモデルは約 33 MiB、#112 で作り直したモデルは約 24 MiB）。
 - CI（`.github/workflows/app-build.yml`）は、LFS のファイルを GitHub Actions のキャッシュに残し、モデルが変わったときだけ LFS から取る。
 
 ## 理由

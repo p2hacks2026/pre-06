@@ -13,6 +13,7 @@ mod perform;
 mod routine;
 mod screen;
 mod settings;
+mod shortcut_icon;
 mod stage;
 mod tray;
 
@@ -56,6 +57,7 @@ pub fn run() {
             window.show()?;
             cursor::watch(window);
             tray::setup(app)?;
+            app_icon::setup(app.handle());
             routine::start(app.handle().clone());
             Ok(())
         })

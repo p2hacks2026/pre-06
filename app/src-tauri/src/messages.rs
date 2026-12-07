@@ -24,12 +24,63 @@ pub enum Emotion {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum BodyCommand {
-    /// (x, y) の真下まで床の上を移動する
+    /// (x, y) の真下（真上）まで、いま立っている高さのまま歩く（`y` は使わない。高さを変えるのは `MoveTo`）
     WalkTo {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
         x: f64,
         y: f64,
+    },
+    /// 画面の中の (x, y) へ移動する：いまの高さのまま x まで歩き、y の高さへ跳び移る。
+    /// `y` は足もとの高さ。床より下なら床に下りる。着いて立ったら `Done` を返す
+    MoveTo {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        x: f64,
+        y: f64,
+    },
+    /// その場でジャンプする。着地して立ったら `Done` を返す
+    Jump {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+    },
+    /// `seconds` 秒（省くと 1.5 秒）しゃがんで、立ち上がる。立ったら `Done` を返す
+    Crouch {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        seconds: Option<f64>,
+    },
+    /// ポチ：すばやく手を出して押し、戻す（クリックしているように見せるだけ）。
+    /// `x`・`y` があればその向きへ手を出し、なければ体の前を押す。手がいちばん出たときに `Touched`、戻ったら `Done` を返す
+    Tap {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
+    },
+    /// `text` をキーボードで打っているように手を動かす（本当には打たない）。手もとに打った文字が出る。
+    /// `x` があれば、先にその真下まで歩く。打ち終わったら `Done` を返す
+    TypeText {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
+    },
+    /// マウスカーソルとのかかわり方を変える（追いかける・カーソルになる・やめる）
+    FollowCursor { mode: FollowMode },
+    /// `seconds` 秒（省くと 1.8 秒）、スクロールしているように手を動かす
+    Scroll {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        direction: ScrollDirection,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        seconds: Option<f64>,
     },
     /// (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。
     /// 手が届いたら `BodyEvent::Touched` を返し、`Release` が来るまで押したまま待つ（5 秒たったら自分で戻る）。
@@ -54,6 +105,27 @@ pub enum BodyCommand {
     Quit,
 }
 
+/// スクロールの向き
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)] // 上へは、AI の操作に合わせる Phase（#14）で使う
+pub enum ScrollDirection {
+    Up,
+    Down,
+}
+
+/// マウスカーソルとのかかわり方
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FollowMode {
+    /// カーソルの下へ歩いて追いかけ、カーソルを見る
+    Chase,
+    /// カーソルのところへ浮かび、指先をカーソルにつけていっしょに動く
+    Become,
+    /// やめる
+    Off,
+}
+
 /// 体 → バックエンド：体で起きたこと
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -65,7 +137,7 @@ pub enum BodyEvent {
     /// `id` の付いた指示が終わった。
     /// `interrupted` が true なら、次の指示が来て途中で止められた（`WalkTo` なら着いていない）
     Done { id: u32, interrupted: bool },
-    /// `PressAt` で、手が押す場所に届いた。バックエンドはここでクリックを送る
+    /// `PressAt` で手が押す場所に届いた（バックエンドはここでクリックを送る）。`Tap` で手がいちばん出た
     Touched { id: u32 },
     /// 終了の演出が終わった
     QuitFinished,

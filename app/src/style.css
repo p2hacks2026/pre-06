@@ -65,3 +65,88 @@ body.in-browser {
 #status:empty {
   display: none;
 }
+
+/* タイピングのとき、手もとに出る検索欄。left・top は NEMU. の手もとに合わせて main.ts が動かす */
+#typed {
+  position: absolute;
+  transform: translate(-50%, 0);
+  min-width: 120px;
+  max-width: 300px;
+  padding: 4px 12px 4px 30px;
+  border: 2px solid #8fb8ff;
+  border-radius: 999px;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='6.5' cy='6.5' r='4.5' fill='none' stroke='%23667' stroke-width='2'/%3E%3Cpath d='M10 10l4 4' stroke='%23667' stroke-width='2'/%3E%3C/svg%3E")
+    no-repeat 9px center / 14px;
+  color: #222;
+  font: 16px/1.5 sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+  pointer-events: none;
+}
+
+/* 打っている場所（キャレット） */
+#typed::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 1px;
+  vertical-align: -2px;
+  background: #222;
+  animation: caret 0.8s steps(1) infinite;
+}
+
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* 押した場所に出る波紋（ポチ）。left・top が押した場所 */
+.ripple {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border: 3px solid #8fb8ff;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: ripple 0.45s ease-out forwards;
+}
+
+@keyframes ripple {
+  from {
+    transform: scale(0.3);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+/* 動きを1つずつ出すデモのボタン。ブラウザで開いたときだけ出す（Tauri ではタスクトレイのメニューから） */
+#motion-demo {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: none;
+  gap: 6px;
+}
+
+body.in-browser #motion-demo {
+  display: flex;
+}
+
+#motion-demo button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+  font: 14px/1.6 sans-serif;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+}

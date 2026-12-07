@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { VRM, VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import type { Emotion } from "./messages";
+import { addRotation, applyPose, bendLegs, BONES, type BoneName, type Pose, type Rig, walkPose } from "./motion";
+import { createPlaceholder } from "./placeholder";
 import { clamp, PX_PER_METER, Stage } from "./stage";
 
 /** 移動の速さ（CSS ピクセル/秒） */
@@ -18,6 +20,46 @@ const PRESS_LAND = 0.49;
 const PRESS_HOLD_MAX = 5;
 /** release が来てから、最低これだけは押したままにする（秒）。すぐ戻ると押したように見えない */
 const PRESS_HOLD_MIN = 0.2;
+/** 1歩の長さ（メートル）。歩く速さに合わせて足を運ぶ */
+const STEP = 0.5;
+/** 歩くとき、進む向きへ体を回す角度（ラジアン。π/2 で真横） */
+const WALK_TURN = 1.1;
+/** ジャンプ：かがむ時間、跳んでいる時間、着地してから立つまでの時間（秒）と、跳ぶ高さ（メートル） */
+const JUMP_CROUCH = 0.16;
+const JUMP_AIR = 0.5;
+const JUMP_LAND = 0.24;
+const JUMP_HEIGHT = 0.45;
+/** しゃがむ：下がる時間と立ち上がる時間（秒）、しゃがんでいる長さを指定しなかったときの長さ（秒） */
+const CROUCH_DOWN = 0.28;
+const CROUCH_UP = 0.32;
+const CROUCH_HOLD = 1.5;
+/** しゃがむとき、横を向く角度（ラジアン） */
+const CROUCH_TURN = 0.6;
+/** ポチ（クリック）：手を出す時間、止める時間、戻す時間（秒） */
+const TAP_OUT = 0.14;
+const TAP_HOLD = 0.08;
+const TAP_BACK = 0.22;
+/** スクロール：1回なでる時間（秒）と、長さを指定しなかったときの長さ（秒） */
+const SCROLL_STROKE = 0.36;
+const SCROLL_TIME = 1.8;
+/** タイピング：1文字を打つ間隔（秒。少しばらつかせる）と、手を出す・戻す時間（秒） */
+const KEY_INTERVAL = 0.13;
+const TYPE_READY = 0.3;
+/** キーを打った手が、はねて戻るまでの時間（秒） */
+const KEY_BOUNCE = 0.1;
+/** 体の前で手を動かすとき（場所のないポチ、スクロール）、手が見えるよう横を向く角度（ラジアン） */
+const HANDS_TURN = 0.55;
+/** マウスを追いかける：カーソルとの横の距離がこれより離れたら歩き出す。カーソルのこれだけ手前で止まる（CSS ピクセル） */
+const CHASE_START = 110;
+const CHASE_STOP = 70;
+/** カーソルになる：指さす向き（ラジアン。左上）と、指先とカーソルのすきま（CSS ピクセル）、ついていく速さ（1/秒） */
+const POINT_ANGLE = (Math.PI * 3) / 4;
+const POINT_GAP = 0;
+const FLOAT_FOLLOW = 9;
+/** つかんでからこれだけ動かしたら、クリックでなくドラッグとみなす（CSS ピクセル） */
+const DRAG_START = 6;
+/** 腕を下ろした形（z の角度。右腕はプラス、左腕はマイナス） */
+const ARM_DOWN = 1.2;
 
 const EMOTIONS = ["happy", "angry", "sad", "relaxed", "surprised"] as const;
 
@@ -30,6 +72,9 @@ export class Nemu {
   private readonly loader = new GLTFLoader();
   private vrm: VRM | null = null;
   private placeholder: THREE.Group | null = null;
+  /** いま出している体の骨（VRM でも仮の体でも同じ形） */
+  private rig: Rig = { bones: {}, thigh: 0.4, shin: 0.4 };
+  private readonly pose: Pose = {};
   /** モデルの背の高さ（メートル） */
   private height = 1.6;
   /** まだどこにも動かされていない（最初の場所にいる） */
@@ -42,6 +87,71 @@ export class Nemu {
     onArrive?: (interrupted: boolean) => void;
   } | null = null;
   private hopT = -1; // -1 ははねていない
+  /** 歩いている度合い（0〜1）と、足の運びの進み（ラジアン） */
+  private walkWeight = 0;
+  private stepPhase = 0;
+  /** 体の向き（ラジアン。0 が正面、プラスで画面の右を向く） */
+  private yaw = 0;
+  private walkDir = 0;
+  /** ジャンプ。t はジャンプを始めてからの時間（秒） */
+  private jumping: {
+    t: number;
+    /** 別の高さへ跳び移るとき：跳ぶ前と着く先の、足もとの高さ（CSS ピクセル）。跳んでいる時間（秒） */
+    fromY?: number;
+    toY?: number;
+    air: number;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。null なら床（タスクバーの上） */
+  private ground: number | null = null;
+  /** つかまれている（ドラッグされている）とき：つかんだ場所と足もとの差（CSS ピクセル）と、動かした量 */
+  private drag: { offX: number; offY: number; moved: number } | null = null;
+  /** つかまれている度合い（0〜1）。ぶらさがる形に使う */
+  private held = 0;
+  /** しゃがむ。t はしゃがみ始めてからの時間、hold はしゃがんでいる長さ（秒） */
+  private crouching: { t: number; hold: number; onDone?: (interrupted: boolean) => void } | null = null;
+  /** ポチ（クリック）。x・y があればそこへ手を向け、なければ体の前を押す */
+  private tapping: {
+    t: number;
+    x?: number;
+    y?: number;
+    touched: boolean;
+    onTouch?: () => void;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /** スクロール。down が true なら下へ（手を下へなでる） */
+  private scrolling: {
+    t: number;
+    time: number;
+    down: boolean;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /** タイピング。shown はもう打った文字数、next は次の文字を打つ時刻（秒） */
+  private typing: {
+    t: number;
+    text: string;
+    shown: number;
+    next: number;
+    /** 左右どちらの手で打っているか（1 文字ごとに替える） */
+    hand: number;
+    /** 最後に文字を打った時刻（秒） */
+    lastKey: number;
+    onKey?: (typed: string) => void;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /** マウスカーソルとのかかわり方。chase は追いかける、become はカーソルになる（指先がカーソルにつく） */
+  private follow: "chase" | "become" | null = null;
+  /** マウスカーソルの位置（ウィンドウの左上からの CSS ピクセル）。ウィンドウの外なら null */
+  private cursor: { x: number; y: number } | null = null;
+  /** カーソルになって浮いている度合い（0〜1）と、床から浮いている高さ（メートル） */
+  private floating = 0;
+  private floatLift = 0;
+  /** 体の前で手を動かしている度合い（0〜1）。横を向く角度に使う */
+  private handsFront = 0;
+  /** ひざを曲げている度合い（0〜1）。しゃがむときにだんだん変わる */
+  private crouchAmount = 0;
+  /** 腰が下がっている量（メートル） */
+  private drop = 0;
   /** 押す動き。phase は rise（手を伸ばす・跳ぶ）→ hold（押したまま）→ land（戻る） */
   private press: {
     x: number;
@@ -54,11 +164,13 @@ export class Nemu {
   } | null = null;
   /** 押す動きの進み（0 = 立っている、1 = 手が押す場所に届いている） */
   private reach = 0;
-  /** 仮の体の腕（肩を軸に回す） */
-  private arm: THREE.Group | null = null;
   /** 肩の高さと腕の長さ（メートル。モデルに合わせて決める） */
   private shoulder = 1.05;
   private armLength = 0.55;
+  /** 肩が体の真ん中から横にずれている長さ（メートル） */
+  private shoulderX = 0.2;
+  /** pressAt で、押す肩から押す場所までの距離（メートル） */
+  private pressReach = 0;
   private lift = 0; // 床からの高さ（メートル）
   private emotion: Emotion = "neutral";
   private time = 0;
@@ -72,18 +184,56 @@ export class Nemu {
 
   /** 頭の上の高さ（ウィンドウの上からの CSS ピクセル） */
   get headY(): number {
-    return this.stage.floorY - (this.height + this.lift) * PX_PER_METER;
+    return this.groundY - (this.height - this.drop + this.lift) * PX_PER_METER;
+  }
+
+  /** 右手の指先がいまある場所（ウィンドウの左上からの CSS ピクセル）。腕の骨がなければ null */
+  get fingertip(): { x: number; y: number } | null {
+    const arm = this.rig.bones.rightLowerArm;
+    if (!arm) return null;
+    arm.updateWorldMatrix(true, false);
+    // 前腕は T ポーズで -x（体の右）を向いている。その先、腕の長さの半分のところを指先とする
+    const tip = arm.localToWorld(new THREE.Vector3(-this.armLength / 2, 0, 0));
+    return { x: tip.x * PX_PER_METER, y: this.stage.height - tip.y * PX_PER_METER };
   }
 
   /** 体と伸ばした手のいちばん上（ウィンドウの上からの CSS ピクセル）。キャンバスをここまで写す */
   get topY(): number {
     const hand = this.reach > 0 ? this.shoulder + this.armLength * this.reach : 0;
-    return this.stage.floorY - (Math.max(this.height, hand) + this.lift) * PX_PER_METER;
+    return this.groundY - (Math.max(this.height, hand) + this.lift) * PX_PER_METER;
   }
 
-  /** 押している途中か。このあいだは、クリックを下のアプリに通す（押す場所に NEMU. の手が重なるため） */
-  get pressing(): boolean {
-    return this.press !== null;
+  /** 体の前の手より少し下の高さ（ウィンドウの上からの CSS ピクセル）。打った文字などを手もとに出すのに使う */
+  get handY(): number {
+    return this.groundY - (this.shoulder * 0.55 - this.drop + this.lift) * PX_PER_METER;
+  }
+
+  /**
+   * クリックを下のアプリに通すか。押している途中（押す場所に NEMU. の手が重なる）と、
+   * カーソルになっているあいだ（いつもカーソルのそばにいる）は、NEMU. の上でもクリックを通す
+   */
+  get passesClicks(): boolean {
+    return this.press !== null || this.follow === "become";
+  }
+
+  /** マウスカーソルの位置を知らせる。ウィンドウの外なら null */
+  setCursor(p: { x: number; y: number } | null) {
+    this.cursor = p;
+  }
+
+  /**
+   * マウスカーソルとのかかわり方を決める。"chase" はカーソルの下へ歩いて追いかけ、カーソルを見る。
+   * "become" はカーソルのところへ浮かんでいき、指先をカーソルにつけて、いっしょに動く。null でやめる（その場に下りる）
+   */
+  setFollow(mode: "chase" | "become" | null) {
+    this.follow = mode;
+    this.atHome = false;
+    if (mode === "become") {
+      // 歩いている途中なら止める
+      const w = this.walk;
+      this.walk = null;
+      w?.onArrive?.(true);
+    }
   }
 
   /**
@@ -92,7 +242,7 @@ export class Nemu {
    */
   isNear(x: number, y: number): boolean {
     const h = this.height * PX_PER_METER;
-    return Math.abs(x - this.x) < h * 0.6 && y > this.headY - h * 0.3 && y < this.stage.floorY + 10;
+    return Math.abs(x - this.x) < h * 0.6 && y > this.headY - h * 0.3 && y < this.groundY + 10;
   }
 
   /** public/models/nemu.vrm があれば出す。なければ仮の体のまま */
@@ -111,7 +261,8 @@ export class Nemu {
 
   /**
    * x の真下まで床の上を移動する。着いたら onArrive(false) を呼ぶ。
-   * 着く前に次の walkTo が来たら、前の移動は onArrive(true)（途中で止められた）で終わる。歩く動きは #26 で作る
+   * 着く前に次の walkTo が来たら、前の移動は onArrive(true)（途中で止められた）で終わる。
+   * 歩くあいだは、進む向きへ体を回し、足を運ぶ。いま立っている高さのまま歩く（高さを変えるのは moveTo）
    */
   walkTo(x: number, onArrive?: (interrupted: boolean) => void) {
     this.walk?.onArrive?.(true);
@@ -139,8 +290,10 @@ export class Nemu {
     const start = () => {
       this.press = { x, y, phase: "rise", t: 0, released: false, onTouch, onDone };
     };
-    if (Math.abs(this.clampX(x) - this.x) > 4) {
-      this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : start()));
+    // 押すのは左腕（画面の右の肩）。その肩が押す場所の真下に来るところまで歩く
+    const to = x - this.shoulderX * PX_PER_METER;
+    if (Math.abs(this.clampX(to) - this.x) > 4) {
+      this.walkTo(to, (interrupted) => (interrupted ? onDone?.(true) : start()));
     } else {
       start();
     }
@@ -151,9 +304,141 @@ export class Nemu {
     if (this.press) this.press.released = true;
   }
 
+  /**
+   * ポチ：すばやく手を出して押し、戻す（クリックしているように見せる。本当にはクリックしない）。
+   * x・y（CSS ピクセル）があればその向きへ手を出し、なければ体の前を押す。歩いて近づいたり、跳んだりはしない（それは pressAt）。
+   * 手がいちばん出たときに onTouch、戻ったら onDone(false) を呼ぶ。終わる前に次の tap が来たら、前は onDone(true)
+   */
+  tap(x?: number, y?: number, onTouch?: () => void, onDone?: (interrupted: boolean) => void) {
+    const t = this.tapping;
+    this.tapping = { t: 0, x, y, touched: false, onTouch, onDone };
+    t?.onDone?.(true);
+  }
+
+  /**
+   * seconds 秒（省くと 1.8 秒）、体の前で手をなでるように動かして、スクロールしているように見せる。
+   * down が true なら下へ、false なら上へ。終わったら onDone(false)。終わる前に次の scroll が来たら、前は onDone(true)
+   */
+  scroll(down: boolean, seconds = SCROLL_TIME, onDone?: (interrupted: boolean) => void) {
+    const s = this.scrolling;
+    this.scrolling = { t: 0, time: Math.max(SCROLL_STROKE, seconds), down, onDone };
+    s?.onDone?.(true);
+  }
+
+  /**
+   * text をキーボードで打っているように手を動かす（本当には打たない）。1文字打つたびに onKey(それまでに打った文字) を呼ぶ。
+   * x があれば、先にその真下まで歩く（検索欄の下へ行って打つ）。打ち終わったら onDone(false)。
+   * 終わる前に次の typeText が来たら、前は onDone(true)
+   */
+  typeText(
+    text: string,
+    x?: number,
+    onKey?: (typed: string) => void,
+    onDone?: (interrupted: boolean) => void,
+  ) {
+    const prev = this.typing;
+    this.typing = null;
+    prev?.onDone?.(true);
+    const start = () => {
+      this.typing = { t: 0, text, shown: 0, next: TYPE_READY, hand: 0, lastKey: -1, onKey, onDone };
+    };
+    if (x !== undefined && Math.abs(this.clampX(x) - this.x) > 4) {
+      this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : start()));
+    } else {
+      start();
+    }
+  }
+
   /** その場で小さくはねる */
   hop() {
     this.hopT = 0;
+  }
+
+  /**
+   * その場でジャンプする（かがむ → 跳ぶ → 着地してひざを曲げる → 立つ）。立ったら onDone(false) を呼ぶ。
+   * 終わる前に次の jump が来たら、前のジャンプは onDone(true) で終わる
+   */
+  jump(onDone?: (interrupted: boolean) => void) {
+    const j = this.jumping;
+    this.jumping = { t: 0, air: JUMP_AIR, onDone };
+    j?.onDone?.(true);
+  }
+
+  /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。床より下にはならない */
+  get groundY(): number {
+    return Math.min(this.ground ?? this.stage.floorY, this.stage.floorY);
+  }
+
+  /**
+   * 画面の中の (x, y) へ移動する：いまの高さのまま x の真下（真上）まで歩き、y の高さへ跳び移る（上へも下へも）。
+   * y は足もとの高さ（ウィンドウの上からの CSS ピクセル）。床より下なら床に下りる。着いて立ったら onDone(false)。
+   * 着く前に次の moveTo・walkTo・jump が来たら、onDone(true)
+   */
+  moveTo(x: number, y: number, onDone?: (interrupted: boolean) => void) {
+    const leap = () => {
+      const from = this.groundY;
+      // 頭が画面の上に出ない高さまで
+      const to = clamp(y, this.height * PX_PER_METER + 10, this.stage.floorY);
+      if (Math.abs(to - from) < 4) {
+        onDone?.(false);
+        return;
+      }
+      const meters = Math.abs(to - from) / PX_PER_METER;
+      const j = this.jumping;
+      this.jumping = { t: 0, fromY: from, toY: to, air: JUMP_AIR + 0.2 * Math.sqrt(meters), onDone };
+      j?.onDone?.(true);
+    };
+    this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : leap()));
+  }
+
+  /** つかまれているか。このあいだは、NEMU. の外でもクリックを受け取る（つかんだまま動かすため） */
+  get holding(): boolean {
+    return this.drag !== null;
+  }
+
+  /** (x, y)（CSS ピクセル）で NEMU. をつかむ。歩いている途中なら止める */
+  grab(x: number, y: number) {
+    const w = this.walk;
+    this.walk = null;
+    w?.onArrive?.(true);
+    this.atHome = false;
+    this.drag = { offX: x - this.x, offY: y - this.groundY, moved: 0 };
+  }
+
+  /** つかんだまま (x, y) へ動かす。動かした量（CSS ピクセル）を返す */
+  dragTo(x: number, y: number): number {
+    const d = this.drag;
+    if (!d) return 0;
+    const nx = this.clampX(x - d.offX);
+    const ny = Math.min(Math.max(y - d.offY, this.height * PX_PER_METER), this.stage.floorY);
+    d.moved += Math.hypot(nx - this.x, ny - this.groundY);
+    this.x = nx;
+    this.ground = ny;
+    return d.moved;
+  }
+
+  /** はなす。はなした高さに立つ（床の近くなら床に下りる）。動かしていなければ false（クリックだった） */
+  letGo(): boolean {
+    const d = this.drag;
+    this.drag = null;
+    if (!d) return false;
+    if (this.stage.floorY - this.groundY < 12) this.ground = null;
+    if (d.moved < DRAG_START) return false;
+    // 着地して、ひざで受けとめる
+    this.jumping = { t: JUMP_CROUCH + JUMP_AIR, air: JUMP_AIR };
+    return true;
+  }
+
+  /**
+   * seconds 秒しゃがんで、立ち上がる。立ったら onDone(false) を呼ぶ。
+   * 終わる前に次の crouch が来たら、前のしゃがむは onDone(true) で終わり、しゃがんだまま次の長さだけ続ける
+   */
+  crouch(seconds = CROUCH_HOLD, onDone?: (interrupted: boolean) => void) {
+    const c = this.crouching;
+    // しゃがんでいる途中なら、下がる動きをやり直さない
+    const t = c ? Math.min(c.t, CROUCH_DOWN) : 0;
+    this.crouching = { t, hold: Math.max(0, seconds), onDone };
+    c?.onDone?.(true);
   }
 
   setEmotion(emotion: Emotion) {
@@ -162,6 +447,7 @@ export class Nemu {
 
   update(dt: number) {
     this.time += dt;
+    const before = this.x;
 
     if (this.walk) {
       const w = this.walk;
@@ -175,18 +461,51 @@ export class Nemu {
     } else if (this.atHome) {
       this.x = Math.max(this.stage.width - 200, this.stage.width / 2);
     }
+    this.updateFollow(dt);
     this.x = this.clampX(this.x);
 
-    // 呼吸のようにゆっくり上下
-    this.lift = Math.sin(this.time * 2) * 0.01;
-    this.pointArm(this.updatePress(dt));
+    // ---- ポーズを組み立てる：腕を下ろした形に、歩く・しゃがむ・ジャンプ・押す動きを重ねる ----
+    const pose = this.pose;
+    for (const name of Object.keys(pose) as BoneName[]) pose[name]!.set(0, 0, 0);
+    addRotation(pose, "rightUpperArm", 0, 0, ARM_DOWN);
+    addRotation(pose, "leftUpperArm", 0, 0, -ARM_DOWN);
+    // 呼吸
+    addRotation(pose, "spine", Math.sin(this.time * 2) * 0.02, 0, 0);
+    this.lift = 0;
+    this.drop = 0;
+
+    // 浮いて動くとき・つかまれているときは、足を運ばない
+    this.updateWalk(dt, this.floating > 0.3 || this.drag ? 0 : this.x - before);
+    this.updateFloat();
+    this.updateHeld(this.x - before, dt);
+    this.updateCrouch(dt);
+    this.updateJump(dt);
+    this.pointArm(this.updatePress(dt), this.reach, "left", this.pressReach);
+    let front = this.updateScroll(dt);
+    front = Math.max(front, this.updateTap(dt), this.updateTyping(dt));
+    this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
     if (this.hopT >= 0) {
       this.hopT += dt;
       this.lift += Math.max(0, Math.sin((this.hopT / HOP_TIME) * Math.PI)) * HOP_HEIGHT;
       if (this.hopT > HOP_TIME) this.hopT = -1;
     }
-    const feet = this.stage.toWorld(this.x, this.stage.floorY);
-    this.root.position.set(feet.x, feet.y + this.lift, 0);
+
+    // 体の向き：歩くときは進む向きへ、押すときは正面へ。
+    // しゃがむときは曲げたひざが、体の前で手を動かすときは手が見えるよう、少し横を向く
+    const still = 1 - this.walkWeight;
+    const turn =
+      this.reach > 0
+        ? 0
+        : this.walkDir * WALK_TURN * this.walkWeight +
+          (CROUCH_TURN * this.crouchAmount + HANDS_TURN * this.handsFront) * still;
+    this.yaw += (turn - this.yaw) * Math.min(1, dt * 10);
+    this.lookAtCursor();
+    this.root.rotation.y = this.yaw;
+    if (!this.vrm) this.root.rotation.y += Math.sin(this.time * 0.7) * 0.15 * (1 - this.walkWeight) * (1 - this.reach);
+
+    applyPose(this.rig, pose);
+    const feet = this.stage.toWorld(this.x, this.groundY);
+    this.root.position.set(feet.x, feet.y + this.lift - this.drop, 0);
 
     if (this.vrm) {
       const em = this.vrm.expressionManager;
@@ -200,10 +519,172 @@ export class Nemu {
         for (const name of EMOTIONS) em.setValue(name, name === this.emotion ? 1 : 0);
       }
       this.vrm.update(dt);
-    } else if (this.placeholder) {
-      // 押しているあいだは、正面を向いたまま
-      this.placeholder.rotation.y = this.reach > 0 ? 0 : Math.sin(this.time * 0.7) * 0.15;
     }
+  }
+
+  /** マウスカーソルを追いかける・カーソルになる。動く場所を決める（ポーズは updateFloat と lookAtCursor） */
+  private updateFollow(dt: number) {
+    // つかまれているときは、ほかのことをしない
+    this.held += ((this.drag ? 1 : 0) - this.held) * Math.min(1, dt * 10);
+    if (this.drag) return;
+    const c = this.cursor;
+    const become = this.follow === "become" && c !== null && !this.press;
+    this.floating += ((become ? 1 : 0) - this.floating) * Math.min(1, dt * 6);
+    if (this.floating < 0.01) this.floating = 0;
+
+    if (become) {
+      // 指先（肩から POINT_ANGLE の向きに腕の長さ）がカーソルのすぐ右下にくる場所へ、浮かんでいく
+      // 指さすのは右腕（画面の左の肩）。肩は体の真ん中から shoulderX だけ左にある
+      const reach = this.armLength * PX_PER_METER + POINT_GAP;
+      const tx = c.x - Math.cos(POINT_ANGLE) * reach + this.shoulderX * PX_PER_METER;
+      const feetY = c.y + Math.sin(POINT_ANGLE) * reach + this.shoulder * PX_PER_METER;
+      const lift = Math.max(0, (this.groundY - feetY) / PX_PER_METER);
+      const k = Math.min(1, dt * FLOAT_FOLLOW);
+      this.x += (tx - this.x) * k;
+      this.floatLift += (lift - this.floatLift) * k;
+      return;
+    }
+    // 下りる
+    this.floatLift += (0 - this.floatLift) * Math.min(1, dt * 4);
+
+    if (this.follow === "chase" && c && !this.press && !this.typing) {
+      // カーソルが離れたら、カーソルの少し手前まで歩く。歩いている途中は、行き先が大きくずれたときだけ決め直す
+      const dx = c.x - this.x;
+      const to = c.x - Math.sign(dx) * CHASE_STOP;
+      const far = Math.abs(dx) > CHASE_START;
+      if (!this.walk ? far : Math.abs(this.walk.to - this.clampX(to)) > 80) this.walkTo(to);
+    }
+  }
+
+  /** つかまれているときのポーズ：両腕を上げ、足をぶらさげ、動かした向きと逆に体がゆれる */
+  private updateHeld(moved: number, dt: number) {
+    if (this.held < 0.01) return;
+    const k = this.held;
+    addRotation(this.pose, "rightUpperArm", 0, 0, -1.5 * k);
+    addRotation(this.pose, "leftUpperArm", 0, 0, 1.5 * k);
+    bendLegs(this.pose, this.rig, 0.3 * k); // 宙に浮いているので、腰は下げない
+    const speed = dt > 0 ? moved / dt / PX_PER_METER : 0;
+    addRotation(this.pose, "hips", 0, 0, clamp(-speed * 0.08, -0.4, 0.4) * k);
+  }
+
+  /** カーソルになっているときのポーズ：浮かび、指さす腕をカーソルへ向け、足をぶらさげる */
+  private updateFloat() {
+    this.lift += this.floatLift;
+    if (this.floating <= 0) return;
+    this.pointArm(POINT_ANGLE, this.floating);
+    // 足は少し曲げてぶらさげる（宙に浮いているので、腰は下げない）
+    bendLegs(this.pose, this.rig, 0.25 * this.floating * Math.min(1, this.floatLift / 0.1));
+  }
+
+  /** 追いかけているときは、頭をカーソルのほうへ向ける */
+  private lookAtCursor() {
+    const c = this.cursor;
+    if (!c || this.follow !== "chase") return;
+    const dx = (c.x - this.x) / PX_PER_METER;
+    const dy = (this.headY + 40 - c.y) / PX_PER_METER; // 頭よりカーソルが上ならプラス
+    // 体が回っている分は差し引く
+    const yaw = clamp(Math.atan2(dx, 1.2), -0.9, 0.9) - this.yaw;
+    addRotation(this.pose, "head", -clamp(Math.atan2(dy, 1.5), -0.5, 0.6), clamp(yaw, -0.9, 0.9), 0);
+  }
+
+  /** 歩く動き。moved はこのフレームで横に動いた量（CSS ピクセル） */
+  private updateWalk(dt: number, moved: number) {
+    const speed = dt > 0 ? Math.abs(moved) / dt / PX_PER_METER : 0; // メートル/秒
+    const target = speed > 0.15 ? 1 : 0;
+    this.walkWeight += (target - this.walkWeight) * Math.min(1, dt * 8);
+    if (Math.abs(moved) > 0.01) this.walkDir = Math.sign(moved);
+    if (this.walkWeight < 0.01) {
+      this.walkWeight = 0;
+      this.stepPhase = 0;
+      return;
+    }
+    // 1歩（STEP メートル）進むごとに、足の運びを π 進める。止まりかけたら、足をそろえる位置へ
+    if (target) {
+      this.stepPhase += (Math.PI * speed * dt) / STEP;
+    } else {
+      const rest = Math.round(this.stepPhase / Math.PI) * Math.PI;
+      this.stepPhase += (rest - this.stepPhase) * Math.min(1, dt * 10);
+    }
+    this.drop += walkPose(this.pose, this.stepPhase, this.walkWeight);
+  }
+
+  /** しゃがむ動き */
+  private updateCrouch(dt: number) {
+    const c = this.crouching;
+    let target = 0;
+    if (c) {
+      c.t += dt;
+      const up = c.t - CROUCH_DOWN - c.hold; // 立ち上がり始めてからの時間
+      if (up < 0) {
+        target = Math.min(1, c.t / CROUCH_DOWN);
+      } else {
+        target = Math.max(0, 1 - up / CROUCH_UP);
+        if (up >= CROUCH_UP) {
+          this.crouching = null;
+          c.onDone?.(false);
+        }
+      }
+      target = target * target * (3 - 2 * target);
+      this.crouchAmount = target;
+    } else {
+      // 止められたときは、ゆっくり立つ
+      this.crouchAmount = Math.max(0, this.crouchAmount - dt / CROUCH_UP);
+      target = this.crouchAmount;
+    }
+    if (target > 0) {
+      this.drop += bendLegs(this.pose, this.rig, target);
+      // ひざに手を近づける
+      addRotation(this.pose, "rightUpperArm", -0.5 * target, 0, -0.25 * target);
+      addRotation(this.pose, "leftUpperArm", -0.5 * target, 0, 0.25 * target);
+    }
+  }
+
+  /** ジャンプの動き */
+  private updateJump(dt: number) {
+    const j = this.jumping;
+    if (!j) return;
+    j.t += dt;
+    let bend: number;
+    let arms = 0; // 腕を上げる度合い（0〜1）
+    let grounded = true; // 足が床についているか（ついていれば、ひざを曲げた分だけ腰を下げる）
+    if (j.t < JUMP_CROUCH) {
+      // かがんで、腕を後ろに引く
+      const k = j.t / JUMP_CROUCH;
+      bend = 0.55 * k;
+      addRotation(this.pose, "rightUpperArm", 0.6 * k, 0, 0);
+      addRotation(this.pose, "leftUpperArm", 0.6 * k, 0, 0);
+    } else if (j.t < JUMP_CROUCH + j.air) {
+      // 跳ぶ。放物線で上がって下りる。上では少しひざをたたむ。別の高さへ跳び移るときは、足もとの高さも移していく
+      const k = (j.t - JUMP_CROUCH) / j.air;
+      if (j.fromY !== undefined && j.toY !== undefined) {
+        const e = k * k * (3 - 2 * k);
+        this.ground = j.fromY + (j.toY - j.fromY) * e;
+        this.lift += 4 * (JUMP_HEIGHT * 0.6) * k * (1 - k);
+      } else {
+        this.lift += 4 * JUMP_HEIGHT * k * (1 - k);
+      }
+      bend = 0.35 * Math.sin(k * Math.PI);
+      arms = Math.sin(k * Math.PI);
+      grounded = false;
+    } else {
+      // 着地して、ひざで受けとめてから立つ
+      if (j.toY !== undefined) {
+        this.ground = j.toY >= this.stage.floorY - 1 ? null : j.toY;
+        j.fromY = j.toY = undefined;
+      }
+      const k = Math.min(1, (j.t - JUMP_CROUCH - j.air) / JUMP_LAND);
+      bend = 0.5 * Math.sin((1 - k) * Math.PI * 0.5) * (1 - k * 0.2);
+      if (k >= 1) {
+        this.jumping = null;
+        j.onDone?.(false);
+        return;
+      }
+    }
+    // 腕を上げて、ばんざいに近い形へ
+    addRotation(this.pose, "rightUpperArm", 0, 0, -2.2 * arms);
+    addRotation(this.pose, "leftUpperArm", 0, 0, 2.2 * arms);
+    const drop = bendLegs(this.pose, this.rig, bend);
+    if (grounded) this.drop += drop;
   }
 
   /**
@@ -243,32 +724,153 @@ export class Nemu {
     }
 
     // 押す場所の床からの高さ（メートル）。手の届く高さ（肩＋腕）より上なら、足りない分だけ跳ぶ
-    const above = (this.stage.floorY - p.y) / PX_PER_METER;
+    const above = (this.groundY - p.y) / PX_PER_METER;
     const jump = Math.max(0, above - (this.shoulder + this.armLength));
     this.lift += jump * this.reach;
-    // 肩から押す場所への向き
-    const dx = (p.x - this.x) / PX_PER_METER;
+    // 左肩から押す場所への向きと距離。近ければ、ひじを曲げて指先をちょうど届かせる
+    const dx = (p.x - this.x) / PX_PER_METER - this.shoulderX;
     const dy = above - (this.shoulder + jump);
+    this.pressReach = Math.hypot(dx, dy);
     return Math.atan2(dy, dx);
   }
 
-  /** 腕を、下ろした形から angle の向きへ、押す動きの進みに合わせて回す */
-  private pointArm(angle: number | null) {
-    const k = angle === null ? 0 : this.reach;
-    const a = angle ?? -Math.PI / 2;
-    if (this.arm) {
-      // 仮の体の腕は、肩から真下に下がっている（回す角度 0 が真下、π が真上）
-      this.arm.rotation.z = (a + Math.PI / 2) * k;
-    }
-    if (this.vrm) {
-      // VRM の右腕は、T ポーズでは画面の左（-x）を向く。1.2 で下ろした形にしてある（useVrm）
-      const arm = this.vrm.humanoid.getNormalizedBoneNode("rightUpperArm");
-      if (arm) {
-        let target = a - Math.PI;
-        if (target < -Math.PI) target += Math.PI * 2;
-        arm.rotation.z = 1.2 + (target - 1.2) * k;
+  /**
+   * 押す場所の側の腕を、下ろした形から angle の向きへ、押す動きの進みに合わせて回す。
+   * 画面の右（+x）なら左腕、左なら右腕を使う（体の前で腕が交差しないように）
+   */
+  private pointArm(angle: number | null, k: number, arm?: "left" | "right", distance?: number) {
+    if (angle === null || k <= 0) return;
+    // 右か左か：決まっていなければ、角度が -π/2〜π/2 なら画面の右
+    const right = arm ? arm === "left" : Math.cos(angle) >= 0;
+    const bone = right ? "leftUpperArm" : "rightUpperArm";
+    // 左腕は T ポーズで +x を向くので、z の角度がそのまま向き。右腕は -x を向くので π ずらす
+    let target = right ? angle : angle - Math.PI;
+    if (target > Math.PI) target -= Math.PI * 2;
+    if (target < -Math.PI) target += Math.PI * 2;
+    const r = this.pose[bone]!;
+    // 腕を伸ばすあいだは、歩く・しゃがむで足した前後の振りを消す
+    r.x *= 1 - k;
+    r.y *= 1 - k;
+    r.z += (target - r.z) * k;
+    const lower = this.pose[right ? "leftLowerArm" : "rightLowerArm"];
+    if (lower) {
+      lower.multiplyScalar(1 - k);
+      // 押す場所が腕の長さより近ければ、ひじを前に曲げて、画面の上で指先がちょうどそこに来るようにする
+      // （上腕と前腕は同じ長さとみなす。前腕を前に θ 曲げると、見かけの腕の長さは半分＋半分×cos θ）
+      if (distance !== undefined && distance < this.armLength) {
+        const half = this.armLength / 2;
+        const bend = Math.acos(clamp((distance - half) / half, 0, 1));
+        // 前に曲げるのは、左腕は y が負、右腕は正（walkPose と同じ）
+        lower.y += (right ? -bend : bend) * k;
       }
     }
+    // ジャンプして押すときは、少しひざをたたむ
+    // （宙に浮いているので、腰は下げない）
+    const tuck = Math.min(1, this.lift / 0.3) * 0.3;
+    if (tuck > 0) bendLegs(this.pose, this.rig, tuck);
+  }
+
+  /** ポチの動き。体の前で手を出しているなら、その度合い（0〜1）を返す（横を向くのに使う） */
+  private updateTap(dt: number): number {
+    const p = this.tapping;
+    if (!p) return 0;
+    p.t += dt;
+    let k: number; // 手が出ている度合い
+    if (p.t < TAP_OUT) {
+      k = 1 - (1 - p.t / TAP_OUT) ** 2;
+    } else if (p.t < TAP_OUT + TAP_HOLD) {
+      k = 1;
+      if (!p.touched) {
+        p.touched = true;
+        p.onTouch?.();
+      }
+    } else {
+      const b = Math.min(1, (p.t - TAP_OUT - TAP_HOLD) / TAP_BACK);
+      k = 1 - b * b;
+      if (b >= 1) {
+        this.tapping = null;
+        p.onDone?.(false);
+        return 0;
+      }
+    }
+    // 押しているあいだ（pressAt）は、腕をそちらに使っているので重ねない
+    if (this.reach > 0) return 0;
+    // 体を少し前に倒して、押す勢いを見せる
+    addRotation(this.pose, "spine", 0.08 * k, 0, 0);
+    if (p.x !== undefined && p.y !== undefined) {
+      const dx = (p.x - this.x) / PX_PER_METER;
+      const dy = (this.groundY - p.y) / PX_PER_METER - this.shoulder;
+      this.pointArm(Math.atan2(dy, dx), k);
+      return 0;
+    }
+    // 場所がなければ、右手で体の前を押す（腕を前に上げ、ひじを伸ばす）
+    const r = this.pose.rightUpperArm!;
+    r.x += -1.35 * k;
+    r.z += (0.35 - r.z) * k;
+    this.pose.rightLowerArm?.multiplyScalar(1 - k);
+    return 1;
+  }
+
+  /** タイピングの動き。体の前で手を動かしている度合い（0〜1）を返す */
+  private updateTyping(dt: number): number {
+    const p = this.typing;
+    if (!p) return 0;
+    p.t += dt;
+    const chars = [...p.text];
+    if (p.shown < chars.length && p.t >= p.next) {
+      p.shown++;
+      p.hand = 1 - p.hand;
+      p.lastKey = p.t;
+      p.next = p.t + KEY_INTERVAL * (0.7 + Math.random() * 0.6);
+      p.onKey?.(chars.slice(0, p.shown).join(""));
+    }
+    // 打ち終わったら（最後の文字から1文字分たったら）、手を戻す
+    const back = p.shown >= chars.length ? (p.t - p.next) / TYPE_READY : 0;
+    if (back >= 1) {
+      this.typing = null;
+      p.onDone?.(false);
+      return 0;
+    }
+    const k = Math.min(1, p.t / TYPE_READY, 1 - Math.max(0, back));
+    // 両手を体の前に出し、ひじを曲げて、キーボードの上に置く
+    addRotation(this.pose, "rightUpperArm", -0.45 * k, 0, 0.12 * k);
+    addRotation(this.pose, "leftUpperArm", -0.45 * k, 0, -0.12 * k);
+    addRotation(this.pose, "rightLowerArm", 0, 1.4 * k, 0);
+    addRotation(this.pose, "leftLowerArm", 0, -1.4 * k, 0);
+    // キーを打った直後に、打った手をはねさせる
+    const since = p.t - p.lastKey;
+    if (since < KEY_BOUNCE) {
+      const bounce = Math.sin((since / KEY_BOUNCE) * Math.PI) * k;
+      addRotation(this.pose, p.hand ? "rightLowerArm" : "leftLowerArm", -0.35 * bounce, 0, 0);
+    }
+    // 手もとを見る
+    addRotation(this.pose, "head", 0.3 * k, 0, 0);
+    addRotation(this.pose, "spine", 0.05 * k, 0, 0);
+    return k;
+  }
+
+  /** スクロールの動き。体の前で手を動かしている度合い（0〜1）を返す */
+  private updateScroll(dt: number): number {
+    const s = this.scrolling;
+    if (!s) return 0;
+    s.t += dt;
+    if (s.t >= s.time) {
+      this.scrolling = null;
+      s.onDone?.(false);
+      return 0;
+    }
+    // 始めと終わりは、手を出す・戻す
+    const k = Math.min(1, s.t / 0.2, (s.time - s.t) / 0.25);
+    // 1回なでるあいだ：はじめの 4 割ですばやくなで、残りでゆっくり戻す
+    const u = (s.t % SCROLL_STROKE) / SCROLL_STROKE;
+    const stroke = u < 0.4 ? u / 0.4 : 1 - (u - 0.4) / 0.6; // 0（なで始め）〜1（なで終わり）
+    const sweep = (s.down ? stroke : 1 - stroke) - 0.5; // マイナスで手が上、プラスで下
+    // 右手を体の前に出し、ひじを曲げて、手首から先を上下に動かす
+    addRotation(this.pose, "rightUpperArm", (-0.75 + 0.35 * sweep) * k, 0, -0.45 * k);
+    addRotation(this.pose, "rightLowerArm", 0, 1.1 * k, 0);
+    // 手もとを見る
+    addRotation(this.pose, "head", 0.25 * k, 0, 0);
+    return k;
   }
 
   private clampX(x: number): number {
@@ -285,40 +887,21 @@ export class Nemu {
     if (this.placeholder) {
       this.root.remove(this.placeholder);
       this.placeholder = null;
-      this.arm = null;
     }
+    this.rig = { bones: {}, thigh: 0.4, shin: 0.4 };
   }
 
-  /** VRM がないときの仮の体（青いカプセルと頭） */
+  /** VRM がないときの仮の体（骨のある、青い体と頭） */
   private usePlaceholder() {
     this.clearModel();
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.28, 0.6, 8, 16),
-      new THREE.MeshStandardMaterial({ color: 0x8fb8ff, roughness: 0.6 }),
-    );
-    body.position.y = 0.6;
-    const head = new THREE.Mesh(
-      new THREE.SphereGeometry(0.26, 24, 16),
-      new THREE.MeshStandardMaterial({ color: 0xffe0c8, roughness: 0.7 }),
-    );
-    head.position.y = 1.32;
-    // 腕：肩を軸にして回せるよう、肩の位置に置いたグループに、下に垂れる棒を入れる
-    const arm = new THREE.Group();
-    arm.position.set(0.3, 1.0, 0.05);
-    const stick = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.06, 0.45, 4, 8),
-      new THREE.MeshStandardMaterial({ color: 0x8fb8ff, roughness: 0.6 }),
-    );
-    stick.position.y = -0.27;
-    arm.add(stick);
-    g.add(body, head, arm);
-    this.placeholder = g;
-    this.arm = arm;
-    this.height = 1.58;
-    this.shoulder = 1.0;
-    this.armLength = 0.55;
-    this.root.add(g);
+    const p = createPlaceholder();
+    this.placeholder = p.group;
+    this.rig = p.rig;
+    this.height = p.height;
+    this.shoulder = p.shoulder;
+    this.armLength = p.armLength;
+    this.shoulderX = p.shoulderX;
+    this.root.add(p.group);
   }
 
   private useVrm(gltf: { userData: { vrm?: VRM } }) {
@@ -328,23 +911,37 @@ export class Nemu {
     VRMUtils.removeUnnecessaryVertices(loaded.scene);
     VRMUtils.combineSkeletons(loaded.scene);
     VRMUtils.rotateVRM0(loaded); // VRM 0.x は向きが逆なので合わせる
-    // 腕を下ろす（初期の T ポーズのままだと横に広がる）
-    const h = loaded.humanoid;
-    h.getNormalizedBoneNode("leftUpperArm")?.rotation.set(0, 0, -1.2);
-    h.getNormalizedBoneNode("rightUpperArm")?.rotation.set(0, 0, 1.2);
 
+    // T ポーズのまま測る
+    const h = loaded.humanoid;
     loaded.scene.updateMatrixWorld(true);
     const top = new THREE.Box3().setFromObject(loaded.scene).max.y;
     this.height = Number.isFinite(top) && top > 0.2 ? top : 1.6;
-    // 肩の高さと、腕（上腕＋前腕＋手）の長さ。骨の位置から測る。測れなければ背の高さからの目安
-    const at = (bone: "rightUpperArm" | "rightHand") => {
+    const at = (bone: BoneName | "rightHand" | "rightFoot") => {
       const node = h.getNormalizedBoneNode(bone);
       return node ? new THREE.Vector3().setFromMatrixPosition(node.matrixWorld) : null;
     };
+    // 肩の高さと、腕（上腕＋前腕＋手）の長さ。骨の位置から測る。測れなければ背の高さからの目安
     const shoulder = at("rightUpperArm");
     const hand = at("rightHand");
     this.shoulder = shoulder ? shoulder.y : this.height * 0.82;
     this.armLength = shoulder && hand ? shoulder.distanceTo(hand) * 1.15 : this.height * 0.38;
+    const hips = at("hips");
+    this.shoulderX = shoulder && hips ? Math.abs(shoulder.x - hips.x) : this.height * 0.1;
+    // もも・すねの長さ
+    const hip = at("rightUpperLeg");
+    const knee = at("rightLowerLeg");
+    const ankle = at("rightFoot");
+    const legs = hip && knee && ankle;
+    const bones: Rig["bones"] = {};
+    for (const name of BONES) {
+      bones[name] = h.getNormalizedBoneNode(name) ?? undefined;
+    }
+    this.rig = {
+      bones,
+      thigh: legs ? hip.distanceTo(knee) : this.height * 0.25,
+      shin: legs ? knee.distanceTo(ankle) : this.height * 0.25,
+    };
 
     this.vrm = loaded;
     this.root.add(loaded.scene);

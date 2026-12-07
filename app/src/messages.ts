@@ -11,8 +11,36 @@ export type Emotion = "neutral" | "happy" | "angry" | "sad" | "relaxed" | "surpr
  * id を付けると、終わったときに体が { type: "done", id, interrupted } を返す。
  */
 export type BodyCommand =
-  /** (x, y) の真下まで床の上を移動する。いまは横にすべるだけで、y は使っていない */
+  /** (x, y) の真下（真上）まで、いま立っている高さのまま歩く。y は使わない（高さを変えるのは moveTo） */
   | { type: "walkTo"; id?: number; x: number; y: number }
+  /**
+   * 画面の中の (x, y) へ移動する：いまの高さのまま x の真下（真上）まで歩き、y の高さへ跳び移る。
+   * y は足もとの高さ。床（タスクバーの上）より下なら床に下りる。着いて立ったら done を返す
+   */
+  | { type: "moveTo"; id?: number; x: number; y: number }
+  /** その場でジャンプする。着地して立ったら done を返す */
+  | { type: "jump"; id?: number }
+  /** seconds 秒（省くと 1.5 秒）しゃがんで、立ち上がる。立ったら done を返す */
+  | { type: "crouch"; id?: number; seconds?: number }
+  /**
+   * ポチ：すばやく手を出して押し、戻す（クリックしているように見せるだけで、本当にはクリックしない）。
+   * x・y があればその向きへ手を出し、なければ体の前を押す。手がいちばん出たとき、押した場所（なければ指先）に波紋が出る。
+   * 歩いて近づいたり跳んだりはしない（それは pressAt）。
+   * 手がいちばん出たときに touched、戻ったら done を返す
+   */
+  | { type: "tap"; id?: number; x?: number; y?: number }
+  /**
+   * text をキーボードで打っているように手を動かす（本当には打たない）。手もとに、打った文字が1文字ずつ出る。
+   * x があれば、先にその真下まで歩く（検索欄の下へ行って打つ）。y はまだ使っていない。打ち終わったら done を返す
+   */
+  | { type: "typeText"; id?: number; text: string; x?: number; y?: number }
+  /**
+   * マウスカーソルとのかかわり方を変える。"chase"：カーソルの下へ歩いて追いかけ、カーソルを見る。
+   * "become"：カーソルのところへ浮かび、指先をカーソルにつけていっしょに動く（そのあいだクリックは下に通す）。"off"：やめる
+   */
+  | { type: "followCursor"; mode: "chase" | "become" | "off" }
+  /** seconds 秒（省くと 1.8 秒）、スクロールしているように手を動かす。direction は "down"（下へ）か "up"（上へ） */
+  | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**
    * (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。
    * 手が届いたら { type: "touched", id } を返し、release が来るまで押したまま待つ（5 秒たったら自分で戻る）。
@@ -34,7 +62,7 @@ export type BodyEvent =
   | { type: "clicked" }
   /** id の付いた指示が終わった。interrupted が true なら、次の指示が来て途中で止められた（着いていない） */
   | { type: "done"; id: number; interrupted: boolean }
-  /** pressAt で、手が押す場所に届いた。バックエンドはここでクリックを送る */
+  /** pressAt で手が押す場所に届いた（バックエンドはここでクリックを送る）。tap で手がいちばん出た */
   | { type: "touched"; id: number }
   /** 終了の演出が終わった */
   | { type: "quitFinished" };

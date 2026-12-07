@@ -1,7 +1,8 @@
 import { connectBackend } from "./backend";
-import { Bubble } from "./bubble";
+import { Bubble, Typed } from "./bubble";
 import { ClickThrough } from "./click-through";
 import type { BodyCommand } from "./messages";
+import { setupMotionDemo } from "./motion-demo";
 import { Nemu } from "./nemu";
 import { PX_PER_METER, Stage } from "./stage";
 
@@ -22,6 +23,7 @@ document.body.classList.toggle("in-browser", backend.name === "browser");
 const stage = new Stage(canvas);
 const nemu = new Nemu(stage);
 const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
+const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let opening: Animation | undefined;
@@ -44,6 +46,16 @@ async function syncStage() {
 window.addEventListener("resize", () => void syncStage());
 await syncStage();
 
+// ---- 押した場所に出る波紋（ポチ）。クリックは通すので、操作のじゃまはしない ----
+function ripple(x: number, y: number) {
+  const el = document.createElement("div");
+  el.className = "ripple";
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  document.body.append(el);
+  el.addEventListener("animationend", () => el.remove());
+}
+
 // ---- バックエンドからの指示 ----
 function handle(command: BodyCommand) {
   if (quitting) return;
@@ -55,11 +67,52 @@ function handle(command: BodyCommand) {
     case "walkTo":
       nemu.walkTo(command.x, done);
       break;
+    case "moveTo":
+      nemu.moveTo(command.x, command.y, done);
+      break;
+    case "jump":
+      nemu.jump(done);
+      break;
+    case "crouch":
+      nemu.crouch(command.seconds, done);
+      break;
+    case "tap":
+      nemu.tap(
+        command.x,
+        command.y,
+        () => {
+          // 場所の指定がなければ（体の前を押すだけのとき）、指先に出す
+          const at =
+            command.x !== undefined && command.y !== undefined ? { x: command.x, y: command.y } : nemu.fingertip;
+          if (at) ripple(at.x, at.y);
+          if (command.id != null) void backend.send({ type: "touched", id: command.id });
+        },
+        done,
+      );
+      break;
+    case "typeText":
+      nemu.typeText(
+        command.text,
+        command.x,
+        (typed) => keyboard.show(typed),
+        (interrupted) => {
+          keyboard.hide();
+          done(interrupted);
+        },
+      );
+      break;
+    case "followCursor":
+      nemu.setFollow(command.mode === "off" ? null : command.mode);
+      break;
+    case "scroll":
+      nemu.scroll(command.direction !== "up", command.seconds, done);
+      break;
     case "pressAt":
       nemu.pressAt(
         command.x,
         command.y,
         () => {
+          ripple(command.x, command.y);
           if (command.id != null) void backend.send({ type: "touched", id: command.id });
         },
         done,
@@ -81,6 +134,8 @@ function handle(command: BodyCommand) {
       if (!opening) break;
       quitting = true;
       opening.finish();
+      if (nemu.holding) nemu.letGo();
+      nemu.setFollow(null);
       nemu.setEmotion("sad");
       bubble.show("消さないで〜", () => void fadeOut().catch(console.error));
       break;
@@ -90,18 +145,27 @@ function handle(command: BodyCommand) {
 }
 await backend.onCommand(handle);
 window.nemu = { send: handle };
+setupMotionDemo(document.querySelector<HTMLDivElement>("#motion-demo")!, handle, () => nemu.x, stage);
 
-// ---- NEMU. をクリック ----
-let pressed = false;
+// ---- NEMU. をクリック・ドラッグ ----
+// 押して動かさずに離したらクリック、動かしたらドラッグ（離した場所に置く）
 canvas.addEventListener("pointerdown", (e) => {
-  pressed = e.button === 0 && clickThrough.hit;
+  if (quitting || e.button !== 0 || !clickThrough.hit) return;
+  canvas.setPointerCapture(e.pointerId);
+  nemu.grab(e.clientX, e.clientY);
 });
-canvas.addEventListener("pointerup", () => {
-  if (!pressed || quitting) return;
-  pressed = false;
-  nemu.hop();
-  void backend.send({ type: "clicked" });
+canvas.addEventListener("pointermove", (e) => {
+  if (nemu.holding) nemu.dragTo(e.clientX, e.clientY);
 });
+const release = () => {
+  if (!nemu.holding) return;
+  if (!nemu.letGo()) {
+    nemu.hop();
+    void backend.send({ type: "clicked" });
+  }
+};
+canvas.addEventListener("pointerup", release);
+canvas.addEventListener("pointercancel", release);
 
 // 開発中は、右クリックのメニューから開発者ツールを開けるように残す
 if (!import.meta.env.DEV) {
@@ -146,6 +210,7 @@ function frame(now: number) {
   nemu.update(dt);
   stage.follow(nemu.x, nemu.topY);
   bubble.place(nemu.x, nemu.headY - 12);
+  keyboard.place(nemu.x, nemu.handY);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
   clickThrough.update(!quitting && opening?.playState === "finished");
@@ -155,6 +220,7 @@ function frame(now: number) {
 
 await nemu.loadDefault();
 await clickThrough.start();
+await backend.onCursor((x, y, inside) => nemu.setCursor(inside ? { x, y } : null));
 const rise = Math.max(0, stage.floorY - nemu.topY) + 8;
 viewport.classList.add("opening");
 opening = canvas.animate(

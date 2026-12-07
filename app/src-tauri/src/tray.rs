@@ -1,17 +1,24 @@
 //! タスクトレイのアイコン。
 //! NEMU. のウィンドウはタスクバーに出ないので、終わるときはここのメニューから終了する。
-//! 操作のデモ（`demo.rs`）も、ここのメニューから始める。
+//! 操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
-    App, AppHandle,
+    App, AppHandle, Manager,
 };
 
-use crate::messages::{send_to_body, BodyCommand};
+use crate::messages::{send_to_body, BodyCommand, FollowMode, ScrollDirection};
+
+/// 「歩く」を選ぶたびに、左と右へ交互に歩く
+static WALK_LEFT: AtomicBool = AtomicBool::new(true);
+/// 「画面の中を移動する」で、次に行く場所の番号
+static NEXT_SPOT: AtomicUsize = AtomicUsize::new(0);
+/// 「画面の中を移動する」で回る場所（画面の幅・高さに対する割合。高さが 1 より大きいのは床）
+const SPOTS: [(f64, f64); 4] = [(0.3, 0.45), (0.55, 0.25), (0.75, 0.6), (0.6, 2.0)];
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
@@ -42,14 +49,92 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
-    let menu = Menu::with_items(app, &[&demo, &quit])?;
+    let motions = Submenu::with_items(
+        app,
+        "動きを見る",
+        true,
+        &[
+            &MenuItem::with_id(app, "motion-walk", "歩く", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-jump", "ジャンプする", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-move", "画面の中を移動する", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-crouch", "しゃがむ", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-tap", "ポチ（クリック）", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-type", "タイピング", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(
+                app,
+                "follow-chase",
+                "マウスを追いかける",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "follow-become",
+                "マウスカーソルになる",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "follow-off",
+                "マウスとあそぶのをやめる",
+                true,
+                None::<&str>,
+            )?,
+        ],
+    )?;
+    let menu = Menu::with_items(
+        app,
+        &[&motions, &demo, &PredefinedMenuItem::separator(app)?, &quit],
+    )?;
     let mut tray = TrayIconBuilder::new()
         .tooltip("NEMU.")
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "demo" if !is_quitting() => crate::demo::start(app),
             "quit" => request_quit(app),
+            _ if is_quitting() => {}
+            "demo" => crate::demo::start(app),
+            "motion-walk" => walk(app),
+            "motion-move" => move_around(app),
+            "motion-jump" => send_to_body(app, BodyCommand::Jump { id: None }),
+            "motion-crouch" => send_to_body(
+                app,
+                BodyCommand::Crouch {
+                    id: None,
+                    seconds: None,
+                },
+            ),
+            "motion-tap" => send_to_body(
+                app,
+                BodyCommand::Tap {
+                    id: None,
+                    x: None,
+                    y: None,
+                },
+            ),
+            "motion-scroll" => send_to_body(
+                app,
+                BodyCommand::Scroll {
+                    id: None,
+                    direction: ScrollDirection::Down,
+                    seconds: None,
+                },
+            ),
+            "motion-type" => send_to_body(
+                app,
+                BodyCommand::TypeText {
+                    id: None,
+                    text: "明日の天気".into(),
+                    x: None,
+                    y: None,
+                },
+            ),
+            "follow-chase" => follow(app, FollowMode::Chase),
+            "follow-become" => follow(app, FollowMode::Become),
+            "follow-off" => follow(app, FollowMode::Off),
             _ => {}
         });
     if let Some(icon) = app.default_window_icon() {
@@ -57,4 +142,52 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+fn follow(app: &AppHandle, mode: FollowMode) {
+    send_to_body(app, BodyCommand::FollowCursor { mode });
+}
+
+/// 画面の中の決まった場所を、選ぶたびに順に回る（最後は床に下りる）
+fn move_around(app: &AppHandle) {
+    let Some((width, height)) = css_size(app) else {
+        return;
+    };
+    let (fx, fy) = SPOTS[NEXT_SPOT.fetch_add(1, Ordering::Relaxed) % SPOTS.len()];
+    send_to_body(
+        app,
+        BodyCommand::MoveTo {
+            id: None,
+            x: width * fx,
+            y: height * fy,
+        },
+    );
+}
+
+/// NEMU. のウィンドウの大きさ（CSS ピクセル）
+fn css_size(app: &AppHandle) -> Option<(f64, f64)> {
+    let window = app.get_webview_window("main")?;
+    let size = window.inner_size().ok()?;
+    let scale = window.scale_factor().ok()?;
+    Some((
+        f64::from(size.width) / scale,
+        f64::from(size.height) / scale,
+    ))
+}
+
+/// 画面の左の 3 割のところと、右の端の近く（最初に立っている場所）へ、交互に歩く
+fn walk(app: &AppHandle) {
+    let Some((width, _)) = css_size(app) else {
+        return;
+    };
+    let left = WALK_LEFT.fetch_xor(true, Ordering::Relaxed);
+    let x = if left { width * 0.3 } else { width - 200.0 };
+    send_to_body(
+        app,
+        BodyCommand::WalkTo {
+            id: None,
+            x,
+            y: 0.0,
+        },
+    );
 }

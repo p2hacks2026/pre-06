@@ -29,6 +29,7 @@
 | NEMU. | デスクトップに出るキャラクターと、そのキャラクターを表示するアプリの説明に出てくる。 | [要件定義] 1章、[旧 Issue #77]。 |
 | 土台 | NEMU. を透明なウィンドウに出し、キャラクターの外側のクリックを下のアプリに届ける作業を指している箇所がある。 | [Issue #13]、[旧 Issue #77]。 |
 | 手 | AI から指示を受けてマウスやキーボードを動かす部分の説明に出てくる。 | [Issue #36]、[旧 Issue #77]。 |
+| ポチ | NEMU. がクリックしているように見せる動きの説明と、タスクトレイの動作メニューに出てくる。 | [Issue #18](https://github.com/p2hacks2026/pre-06/issues/18)（2026年12月7日更新）「『ポチ』とクリックしているように見える動き」、[PR #99](https://github.com/p2hacks2026/pre-06/pull/99)（2026年12月7日）「ポチ（クリック）」「すばやく手を出して戻す」。 |
 
 ## 使わない
 
@@ -45,6 +46,4 @@
 [12/6 議事録]: https://docs.google.com/document/d/1bCu1mB8Qxm-OcEjOGmZdJIIeSEKvPBGL8-63QrSDxqw/edit
 [Issue #13]: https://github.com/p2hacks2026/pre-06/issues/13
 [Issue #36]: https://github.com/p2hacks2026/pre-06/issues/36
-[PR #91]: https://github.com/p2hacks2026/pre-06/pull/91
-[技術提案]: https://docs.google.com/document/d/1z2FmgKF2khofi9DeniZWTOcpF1TzXLgcPmduleMFpDI/edit
 [PR #94 のレビュー]: https://github.com/p2hacks2026/pre-06/pull/94#pullrequestreview-6215821527

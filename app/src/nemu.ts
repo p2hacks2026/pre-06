@@ -52,6 +52,16 @@ const HANDS_TURN = 0.55;
 /** マウスを追いかける：カーソルとの横の距離がこれより離れたら歩き出す。カーソルのこれだけ手前で止まる（CSS ピクセル） */
 const CHASE_START = 110;
 const CHASE_STOP = 70;
+/**
+ * マウスを追いかけるときの速さ。人が何かに近づくときのように、
+ * 加速して上限の速さ（WALK_SPEED）で歩き、近づいたら減速して、カーソルの CHASE_PAUSE 手前でいったん止まる。
+ * CHASE_PAUSE_TIME だけ立ち止まってから、CHASE_CREEP の速さでゆっくり CHASE_STOP まで寄る
+ */
+const CHASE_ACCEL = 900; // 加速の度合い（CSS ピクセル/秒²）
+const CHASE_DECEL = 800; // 減速の度合い（CSS ピクセル/秒²）
+const CHASE_PAUSE = 170; // いったん止まる距離（CSS ピクセル）
+const CHASE_PAUSE_TIME = 0.45; // 立ち止まる時間（秒）
+const CHASE_CREEP = 70; // ゆっくり寄る速さ（CSS ピクセル/秒）
 /** カーソルになる：指さす向き（ラジアン。左上）と、指先とカーソルのすきま（CSS ピクセル）、ついていく速さ（1/秒） */
 const POINT_ANGLE = (Math.PI * 3) / 4;
 const POINT_GAP = 0;
@@ -143,6 +153,15 @@ export class Nemu {
   private follow: "chase" | "become" | null = null;
   /** マウスカーソルの位置（ウィンドウの左上からの CSS ピクセル）。ウィンドウの外なら null */
   private cursor: { x: number; y: number } | null = null;
+  /**
+   * 追いかける動き。idle は止まっている、approach は大きく近づく、pause は手前で立ち止まる、creep はゆっくり寄る。
+   * v は横の速さ（CSS ピクセル/秒。プラスで右）、t は立ち止まってからの時間（秒）
+   */
+  private chase: { phase: "idle" | "approach" | "pause" | "creep"; v: number; t: number } = {
+    phase: "idle",
+    v: 0,
+    t: 0,
+  };
   /** カーソルになって浮いている度合い（0〜1）と、床から浮いている高さ（メートル） */
   private floating = 0;
   private floatLift = 0;
@@ -547,13 +566,76 @@ export class Nemu {
     // 下りる
     this.floatLift += (0 - this.floatLift) * Math.min(1, dt * 4);
 
-    if (this.follow === "chase" && c && !this.press && !this.typing) {
-      // カーソルが離れたら、カーソルの少し手前まで歩く。歩いている途中は、行き先が大きくずれたときだけ決め直す
-      const dx = c.x - this.x;
-      const to = c.x - Math.sign(dx) * CHASE_STOP;
-      const far = Math.abs(dx) > CHASE_START;
-      if (!this.walk ? far : Math.abs(this.walk.to - this.clampX(to)) > 80) this.walkTo(to);
+    if (this.follow === "chase" && c && !this.press && !this.typing && !this.walk) {
+      this.updateChase(c.x, dt);
+    } else {
+      this.chase = { phase: "idle", v: 0, t: 0 };
     }
+  }
+
+  /**
+   * カーソルを追いかける。速さを持って動かし、加速 → 上限の速さ → 減速 → 手前で立ち止まる → ゆっくり寄る、の順に近づく。
+   * カーソルが途中で動いても、いまの速さを引き継いで行き先を変える
+   */
+  private updateChase(cx: number, dt: number) {
+    const ch = this.chase;
+    const dist = Math.abs(cx - this.x);
+    // 立ち止まる場所より十分遠くへカーソルが離れたら、もう一度大きく近づく
+    const far = dist > CHASE_PAUSE + 60;
+    switch (ch.phase) {
+      case "idle":
+        if (dist > CHASE_START) ch.phase = far ? "approach" : "creep";
+        break;
+      case "pause":
+        ch.t += dt;
+        if (far) ch.phase = "approach";
+        else if (ch.t >= CHASE_PAUSE_TIME) ch.phase = dist > CHASE_STOP + 4 ? "creep" : "idle";
+        break;
+      case "creep":
+        if (far) ch.phase = "approach";
+        break;
+    }
+    if (ch.phase === "idle" || ch.phase === "pause") {
+      this.chaseStep(this.x, 0, dt);
+      return;
+    }
+    const gap = ch.phase === "approach" ? CHASE_PAUSE : CHASE_STOP;
+    // カーソルのほうから近づいてきて、もう止まる距離より近いなら、後ずさりせずにその場で止まる
+    const to = dist <= gap ? this.x : this.clampX(cx - Math.sign(cx - this.x) * gap);
+    const left = this.chaseStep(to, ch.phase === "approach" ? WALK_SPEED : CHASE_CREEP, dt);
+    if (left < 2 && Math.abs(ch.v) < 40) {
+      ch.v = 0;
+      if (ch.phase === "approach") {
+        ch.phase = "pause";
+        ch.t = 0;
+      } else {
+        ch.phase = "idle";
+      }
+    }
+  }
+
+  /**
+   * to へ向けて、上限 max の速さで1コマ動く。止まるまでに要る距離を見て、行きすぎないように早めに減速する。
+   * 残りの距離（CSS ピクセル）を返す
+   */
+  private chaseStep(to: number, max: number, dt: number): number {
+    const ch = this.chase;
+    const d = to - this.x;
+    // 残りの距離で止まれる速さ（v² = 2 a d）より速くならないようにする
+    const want = Math.sign(d) * Math.min(max, Math.sqrt(2 * CHASE_DECEL * Math.abs(d)));
+    const speedUp = Math.abs(want) > Math.abs(ch.v) && Math.sign(want) === Math.sign(ch.v || want);
+    const rate = (speedUp ? CHASE_ACCEL : CHASE_DECEL) * dt;
+    ch.v += clamp(want - ch.v, -rate, rate);
+    let step = ch.v * dt;
+    // 近いときは、行きすぎないように残りの距離で止める
+    if (Math.sign(step) === Math.sign(d) && Math.abs(step) > Math.abs(d)) {
+      step = d;
+      ch.v = 0;
+    }
+    this.x = this.clampX(this.x + step);
+    if (ch.v !== 0 && this.clampX(this.x + Math.sign(ch.v)) === this.x) ch.v = 0; // 画面の端で止まった
+    this.atHome = false;
+    return Math.abs(to - this.x);
   }
 
   /** つかまれているときのポーズ：両腕を上げ、足をぶらさげ、動かした向きと逆に体がゆれる */

@@ -138,6 +138,8 @@ export class Actor {
   } | null = null;
   /** マウスカーソルとのかかわり方。chase は追いかける、become はカーソルになる（指先がカーソルにつく） */
   private follow: "chase" | "become" | null = null;
+  /** 後ろを向いて跳んで押すとき、近づくところから見続ける押す場所（CSS ピクセル） */
+  private gaze: { x: number; y: number } | null = null;
   /** マウスカーソルの位置（ウィンドウの左上からの CSS ピクセル）。ウィンドウの外なら null */
   private cursor: { x: number; y: number } | null = null;
   /**
@@ -284,10 +286,15 @@ export class Actor {
     const start = () => {
       this.press = { x, y, style, phase: "rise", t: 0, released: false, onTouch, onDone };
     };
+    this.gaze = style ? { x, y } : null;
     // 押す部分（人型なら左腕。画面の右の肩）が押す場所の真下に来るところまで歩く
     const to = x - this.body.pressOffset * PX_PER_METER;
     if (Math.abs(this.clampX(to) - this.x) > 4) {
-      this.walkTo(to, (interrupted) => (interrupted ? onDone?.(true) : start()));
+      this.walkTo(to, (interrupted) => {
+        if (!interrupted) return start();
+        this.gaze = null;
+        onDone?.(true);
+      });
     } else {
       start();
     }
@@ -495,7 +502,12 @@ export class Actor {
       tap,
       typing,
       scroll,
-      look: c && this.follow === "chase" ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY } : null,
+      look:
+        c && this.follow === "chase"
+          ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
+          : this.gaze
+            ? { ...this.gaze, feetX: this.x, groundY: this.groundY, screen: true }
+            : null,
       emotion: this.emotion,
     };
     const body = this.body;
@@ -755,6 +767,7 @@ export class Actor {
     // 終わった
     if (!p.touched) p.onTouch?.();
     this.press = null;
+    this.gaze = null;
     this.reach = 0;
     p.onDone?.(false);
     return null;

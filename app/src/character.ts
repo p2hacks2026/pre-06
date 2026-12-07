@@ -44,8 +44,11 @@ export interface Motion {
   typing: { k: number; hand: number; sinceKey: number } | null;
   /** スクロール：構えている度合いと、手の高さ（0 = ひざの前、1 = 頭の上） */
   scroll: { k: number; high: number } | null;
-  /** マウスを追いかけているとき、カーソルの場所（画面の CSS ピクセル）と、足もとの位置。見る向きに使う */
-  look: { x: number; y: number; feetX: number; groundY: number } | null;
+  /**
+   * 見る場所（画面の CSS ピクセル）と、足もとの位置。マウスを追いかけているときはカーソル。
+   * 後ろを向いて跳んで押すときは、近づくところから押し終わるまで押す場所（screen：画面の中、体の後ろ側にある）
+   */
+  look: { x: number; y: number; feetX: number; groundY: number; screen?: boolean } | null;
   emotion: Emotion;
 }
 

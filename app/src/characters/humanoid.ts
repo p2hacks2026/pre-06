@@ -16,6 +16,10 @@ const CROUCH_TURN = 0.6;
 const HANDS_TURN = 0.55;
 /** スクロールのとき、画面を見るために後ろを向く角度（ラジアン。π で真後ろ）。両手を左右そろえて見せるため、真後ろ */
 const SCROLL_TURN = Math.PI;
+/** その場で向きを変えるとき、1 歩で回る角度（ラジアン）。真後ろ（π）へは 3 歩で回る */
+const TURN_STEP = Math.PI / 3;
+/** 後ろを向いて押すとき、画面の中の押す場所を見る：目から画面までの距離（メートル） */
+const GAZE_DEPTH = 0.6;
 /** キーを打った手が、はねて戻るまでの時間（秒） */
 const KEY_BOUNCE = 0.1;
 /** カーソルになる：指さす向き（ラジアン。左上） */
@@ -62,6 +66,9 @@ export class HumanoidBody implements CharacterBody {
   private walkWeight = 0;
   private stepPhase = 0;
   private walkDir = 0;
+  /** その場で向きを変えるときの足踏みの度合い（0〜1）と、足の運びの進み（ラジアン。π で 1 歩） */
+  private turnWeight = 0;
+  private turnPhase = 0;
   /** 体の前で手を動かしている度合い（0〜1）。横を向く角度に使う */
   private handsFront = 0;
   /** スクロールで後ろを向いている度合い（0〜1） */
@@ -135,7 +142,9 @@ export class HumanoidBody implements CharacterBody {
         ? 0
         : this.walkDir * WALK_TURN * this.walkWeight +
           (CROUCH_TURN * m.crouch + HANDS_TURN * this.handsFront + SCROLL_TURN * this.facingScreen) * still;
+    const yawBefore = this.yaw;
     this.yaw += (turn - this.yaw) * Math.min(1, dt * 10);
+    this.stepTurn(dt, this.yaw - yawBefore, still * (1 - m.floating) * (1 - m.held));
     this.lookAtCursor(m);
     this.object.rotation.y = this.yaw;
     if (this.model.idleSway) {
@@ -187,6 +196,38 @@ export class HumanoidBody implements CharacterBody {
       this.stepPhase += (rest - this.stepPhase) * Math.min(1, dt * 10);
     }
     this.drop += walkPose(this.pose_, this.stepPhase, this.walkWeight);
+  }
+
+  /**
+   * その場で向きを変えるときの足踏み。人は体だけをひねらず、足を交互に上げて少しずつ向きを変える。
+   * turned はこのフレームで回った角度、still は歩いていない度合い（歩いているときは歩く足に任せる）
+   */
+  private stepTurn(dt: number, turned: number, still: number) {
+    const speed = dt > 0 ? Math.abs(turned) / dt : 0; // ラジアン/秒
+    const target = speed > 0.6 ? still : 0;
+    this.turnWeight += (target - this.turnWeight) * Math.min(1, dt * 12);
+    if (this.turnWeight < 0.01) {
+      this.turnWeight = 0;
+      this.turnPhase = 0;
+      return;
+    }
+    // TURN_STEP 回るごとに 1 歩。回り終わったら、足をそろえる位置へ
+    if (target) this.turnPhase += (Math.PI * Math.abs(turned)) / TURN_STEP;
+    else {
+      const rest = Math.ceil(this.turnPhase / Math.PI) * Math.PI;
+      this.turnPhase += (rest - this.turnPhase) * Math.min(1, dt * 10);
+    }
+    const s = Math.sin(this.turnPhase);
+    const w = this.turnWeight;
+    // 上げる足は、ももを少し前に上げて、ひざを曲げる（かかとが上がる）。もう片方の足で立つ
+    const left = Math.max(0, s) * w;
+    const right = Math.max(0, -s) * w;
+    addRotation(this.pose_, "leftUpperLeg", -0.35 * left, 0, 0);
+    addRotation(this.pose_, "leftLowerLeg", 0.75 * left, 0, 0);
+    addRotation(this.pose_, "rightUpperLeg", -0.35 * right, 0, 0);
+    addRotation(this.pose_, "rightLowerLeg", 0.75 * right, 0, 0);
+    // 足を上げるたびに、体が少し上下する
+    this.drop += 0.015 * Math.abs(s) * w;
   }
 
   /** つかまれているときのポーズ：両腕を上げ、足をぶらさげ、動かした向きと逆に体がゆれる */
@@ -262,7 +303,6 @@ export class HumanoidBody implements CharacterBody {
     let otherOut = 0; // もう片方の腕を横に開く（バランスをとる）
     let bend = 0; // ひざを曲げる度合い
     let grounded = true;
-    let head = 0; // 見上げる（マイナス）
     let tilt = 0; // 首を押す腕と反対へかしげる（頭やフードで腕が隠れないように。人も腕を上げると首をよける）
     let out = 0; // 押す腕を少し横へ開く
     let toes = 0; // つま先立ち（足首を伸ばす角度）
@@ -276,7 +316,6 @@ export class HumanoidBody implements CharacterBody {
         const e = ease(l.k);
         press = (Math.PI - 0.1) * e;
         otherOut = 0.35 * e;
-        head = -0.45 * e;
         tilt = 0.2 * e;
         out = 0.12 * e;
         spine = -0.06 * e;
@@ -287,31 +326,28 @@ export class HumanoidBody implements CharacterBody {
         press = Math.PI - 0.1 + 0.08 * l.pop;
         otherOut = 0.35 + 0.25 * l.pop;
         other = 0.4 * l.pop;
-        head = -0.5;
         tilt = 0.2;
         out = 0.12;
         toes = 0.5 * l.pop;
         spine = -0.08 - 0.06 * l.pop;
         break;
       case "giveup": {
-        // 届かない。腕を肩の高さくらいまで下ろし、見上げたまま少し肩を落とす
+        // 届かない。腕を肩の高さくらいまで下ろし、少し肩を落とす
         const e = ease(l.k);
         press = Math.PI - 0.1 - 1.0 * e;
         otherOut = 0.35 * (1 - e);
-        head = -0.5 + 0.1 * e;
         tilt = 0.2 * (1 - e);
         out = 0.12 * (1 - e);
         spine = -0.08 + 0.12 * e;
         break;
       }
       case "crouch": {
-        // かがんで、両腕を後ろへ引く（はずみをつける）。目は押す場所を見たまま
+        // かがんで、両腕を後ろへ引く（はずみをつける）
         const e = ease(l.k);
         const from = l.style === "stretch" ? Math.PI - 1.1 : 0;
         bend = (l.style === "leap" ? 0.85 : 0.6) * e;
         press = from + (-0.7 - from) * e;
         other = -0.7 * e;
-        head = (l.style === "stretch" ? -0.4 : 0) - 0.4 * e;
         break;
       }
       case "air": {
@@ -327,7 +363,6 @@ export class HumanoidBody implements CharacterBody {
         // もう片方の腕：一緒に振り上げてはずみをつけ、いちばん上の前から下ろしてバランスをとる
         other = u < 0.35 ? -0.7 + 3.0 * ease(u / 0.35) : 2.3 - 1.5 * ease((u - 0.35) / 0.65);
         otherOut = 0.3 * Math.sin(Math.PI * u);
-        head = -0.6 + 0.2 * Math.max(0, u - 0.6);
         tilt = 0.2 * Math.sin(Math.PI * u);
         out = 0.12 * Math.sin(Math.PI * u);
         // 床をけったつま先は、空中でも伸びたまま。着地の前に戻す
@@ -342,7 +377,6 @@ export class HumanoidBody implements CharacterBody {
         bend = depth * (k < 0.3 ? Math.sin((k / 0.3) * (Math.PI / 2)) : 1 - ease((k - 0.3) / 0.7));
         press = 2.2 * (1 - ease(Math.min(1, k / 0.4))) + 0.6 * Math.sin(Math.PI * k);
         other = 0.8 * (1 - k) + 0.3 * Math.sin(Math.PI * k);
-        head = -0.2 * (1 - k);
         break;
       }
       case "turnBack":
@@ -357,7 +391,8 @@ export class HumanoidBody implements CharacterBody {
     addRotation(pose, "rightLowerArm", 0, 0.25 * (1 - Math.min(1, Math.abs(press) / 2.5)) * arms, 0);
     const legs = bendLegs(pose, this.rig, bend);
     if (grounded) this.drop += legs;
-    addRotation(pose, "head", head * arms, 0, -tilt * arms);
+    // 見上げる向きは、押す場所を見続ける（lookAtCursor）。ここでは首をかしげるだけ
+    addRotation(pose, "head", 0, 0, -tilt * arms);
     addRotation(pose, "spine", spine * arms, 0, 0);
     addRotation(pose, "leftFoot", toes * arms, 0, 0);
     addRotation(pose, "rightFoot", toes * arms, 0, 0);
@@ -441,6 +476,21 @@ export class HumanoidBody implements CharacterBody {
     const headY = c.groundY - (this.height - this.drop + (m.lift + this.rise + m.hop)) * PX_PER_METER;
     const dx = (c.x - c.feetX) / PX_PER_METER;
     const dy = (headY + 40 - c.y) / PX_PER_METER; // 頭よりカーソルが上ならプラス
+    if (c.screen) {
+      // 画面の中の場所は、体の後ろ側（画面の奥）にあるとして、そちらへ顔を向ける。
+      // 体が正面を向いていて首だけでは向けないあいだは、見上げるだけにする
+      const want = Math.atan2(dx, -GAZE_DEPTH) - this.yaw;
+      const yaw = Math.atan2(Math.sin(want), Math.cos(want)); // -π〜π
+      const reachable = clamp((2.4 - Math.abs(yaw)) / 0.6, 0, 1);
+      addRotation(
+        this.pose_,
+        "head",
+        -clamp(Math.atan2(dy, GAZE_DEPTH), -0.3, 0.9),
+        clamp(yaw, -0.9, 0.9) * reachable,
+        0,
+      );
+      return;
+    }
     // 体が回っている分は差し引く
     const yaw = clamp(Math.atan2(dx, 1.2), -0.9, 0.9) - this.yaw;
     addRotation(this.pose_, "head", -clamp(Math.atan2(dy, 1.5), -0.5, 0.6), clamp(yaw, -0.9, 0.9), 0);

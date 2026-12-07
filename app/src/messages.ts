@@ -18,6 +18,15 @@ export type BodyCommand =
   /** seconds 秒（省くと 1.5 秒）しゃがんで、立ち上がる。立ったら done を返す */
   | { type: "crouch"; id?: number; seconds?: number }
   /**
+   * ポチ：すばやく手を出して押し、戻す（クリックしているように見せるだけで、本当にはクリックしない）。
+   * x・y があればその向きへ手を出し、なければ体の前を押す。手がいちばん出たとき、押した場所（なければ指先）に波紋が出る。
+   * 歩いて近づいたり跳んだりはしない（それは pressAt）。
+   * 手がいちばん出たときに touched、戻ったら done を返す
+   */
+  | { type: "tap"; id?: number; x?: number; y?: number }
+  /** seconds 秒（省くと 1.8 秒）、スクロールしているように手を動かす。direction は "down"（下へ）か "up"（上へ） */
+  | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
+  /**
    * (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。
    * 手が届いたら { type: "touched", id } を返し、release が来るまで押したまま待つ（5 秒たったら自分で戻る）。
    * 戻って着地したら done を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
@@ -36,5 +45,5 @@ export type BodyEvent =
   | { type: "clicked" }
   /** id の付いた指示が終わった。interrupted が true なら、次の指示が来て途中で止められた（着いていない） */
   | { type: "done"; id: number; interrupted: boolean }
-  /** pressAt で、手が押す場所に届いた。バックエンドはここでクリックを送る */
+  /** pressAt で手が押す場所に届いた（バックエンドはここでクリックを送る）。tap で手がいちばん出た */
   | { type: "touched"; id: number };

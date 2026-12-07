@@ -31,6 +31,16 @@ async function syncStage() {
 window.addEventListener("resize", () => void syncStage());
 await syncStage();
 
+// ---- 押した場所に出る波紋（ポチ）。クリックは通すので、操作のじゃまはしない ----
+function ripple(x: number, y: number) {
+  const el = document.createElement("div");
+  el.className = "ripple";
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  document.body.append(el);
+  el.addEventListener("animationend", () => el.remove());
+}
+
 // ---- バックエンドからの指示 ----
 function handle(command: BodyCommand) {
   const done = (interrupted: boolean) => {
@@ -46,11 +56,29 @@ function handle(command: BodyCommand) {
     case "crouch":
       nemu.crouch(command.seconds, done);
       break;
+    case "tap":
+      nemu.tap(
+        command.x,
+        command.y,
+        () => {
+          // 場所の指定がなければ（体の前を押すだけのとき）、指先に出す
+          const at =
+            command.x !== undefined && command.y !== undefined ? { x: command.x, y: command.y } : nemu.fingertip;
+          if (at) ripple(at.x, at.y);
+          if (command.id != null) void backend.send({ type: "touched", id: command.id });
+        },
+        done,
+      );
+      break;
+    case "scroll":
+      nemu.scroll(command.direction !== "up", command.seconds, done);
+      break;
     case "pressAt":
       nemu.pressAt(
         command.x,
         command.y,
         () => {
+          ripple(command.x, command.y);
           if (command.id != null) void backend.send({ type: "touched", id: command.id });
         },
         done,

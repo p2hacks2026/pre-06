@@ -53,6 +53,29 @@ body.in-browser {
   display: none;
 }
 
+/* 押した場所に出る波紋（ポチ）。left・top が押した場所 */
+.ripple {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border: 3px solid #8fb8ff;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: ripple 0.45s ease-out forwards;
+}
+
+@keyframes ripple {
+  from {
+    transform: scale(0.3);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
 /* 動きを1つずつ出すデモのボタン。ブラウザで開いたときだけ出す（Tauri ではタスクトレイのメニューから） */
 #motion-demo {
   position: absolute;

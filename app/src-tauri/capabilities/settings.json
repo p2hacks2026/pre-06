@@ -22,6 +22,7 @@
     "allow-ai-settings",
     "allow-set-full-access",
     "allow-set-blocked-apps",
+    "allow-set-background",
     "allow-ai-delegate",
     "core:event:allow-listen",
     "core:event:allow-unlisten",

@@ -10,6 +10,8 @@
 //! 名前が「読むだけ」の動詞（get・list・search など）で始まる道具は聞かずに使わせ、それ以外は聞く。
 //!
 //! 「全部任せる（フルアクセスモード）」をオンにすると、聞かずに進む（はじめはオフ）。
+//! 「裏操作モード」（#187）がオンなら、本物のマウス・キーボードを使わずに裏で操作し、NEMU. はその場で透明なパネルを指で押す。
+//! オフなら、NEMU. が全身で動いて本物のマウスで押す（はじめはオン）。
 //! オンオフはアプリのデータのフォルダの `ai-settings.json` に残す。
 
 use std::path::PathBuf;
@@ -45,18 +47,33 @@ const READ_VERBS: [&str; 14] = [
 static PENDING: Mutex<Option<(String, Sender<bool>)>> = Mutex::new(None);
 /// フルアクセスモード
 static FULL_ACCESS: AtomicBool = AtomicBool::new(false);
+/// 裏操作モード（#187）
+static BACKGROUND: AtomicBool = AtomicBool::new(true);
 /// 触らせないアプリ（実行ファイルの名前。#187）
 static BLOCKED_APPS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static LOADED: OnceLock<()> = OnceLock::new();
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiSettings {
     #[serde(default)]
     full_access: bool,
+    /// 裏操作モード（#187）。はじめはオン
+    #[serde(default = "on")]
+    background: bool,
     /// AI に読ませない・操作させないアプリ（chrome.exe のような実行ファイルの名前。#187）
     #[serde(default)]
     blocked_apps: Vec<String>,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        Self { full_access: false, background: true, blocked_apps: Vec::new() }
+    }
+}
+
+fn on() -> bool {
+    true
 }
 
 /// 名前から見て、取り消せない操作か
@@ -141,10 +158,26 @@ fn load(app: &AppHandle) {
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
         FULL_ACCESS.store(settings.full_access, Ordering::Relaxed);
+        BACKGROUND.store(settings.background, Ordering::Relaxed);
         if let Ok(mut blocked) = BLOCKED_APPS.lock() {
             *blocked = settings.blocked_apps;
         }
     });
+}
+
+/// 裏操作モードか（設定のオンオフ。NEMU. が見えないときも裏で操作するのは `ai.rs`）
+pub fn background(app: &AppHandle) -> bool {
+    load(app);
+    BACKGROUND.load(Ordering::Relaxed)
+}
+
+/// 裏操作モードのオンオフ（設定画面とトレイから）
+pub fn set_background_mode(app: &AppHandle, on: bool) -> Result<(), String> {
+    load(app);
+    BACKGROUND.store(on, Ordering::Relaxed);
+    crate::tray::show_background(app, on);
+    let _ = app.emit_to("settings", "ai-settings", ());
+    save(app)
 }
 
 /// 触らせないアプリ（#187）
@@ -166,6 +199,7 @@ fn save(app: &AppHandle) -> Result<(), String> {
 fn current() -> AiSettings {
     AiSettings {
         full_access: FULL_ACCESS.load(Ordering::Relaxed),
+        background: BACKGROUND.load(Ordering::Relaxed),
         blocked_apps: BLOCKED_APPS.lock().map(|b| b.clone()).unwrap_or_default(),
     }
 }
@@ -201,6 +235,12 @@ pub fn set_full_access(app: AppHandle, on: bool) -> Result<(), String> {
     load(&app);
     FULL_ACCESS.store(on, Ordering::Relaxed);
     save(&app)
+}
+
+/// 裏操作モードのオンオフ
+#[tauri::command]
+pub fn set_background(app: AppHandle, on: bool) -> Result<(), String> {
+    set_background_mode(&app, on)
 }
 
 /// 触らせないアプリを置きかえる（1つ1つは実行ファイルの名前。空の行は捨てる）

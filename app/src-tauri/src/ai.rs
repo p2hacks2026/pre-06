@@ -4,8 +4,8 @@
 //! 流れ：専用の Chrome を開く → NEMU.の手のパーツの MCP サーバーを立てる → `claude -p` か `codex exec` を起動する →
 //! AI が道具を呼ぶたびに、このスレッドで画面を読む・NEMU. が歩いて押す → AI が終わったら、答えを NEMU. が言う。
 //! 押す前に使う人の承認は取らない。止めたいときは NEMU. をクリックするか、トレイの「AI を止める」、作業中の画面の「代わりにやる」。
-//! 操作は本物のマウス・キーボードを使わないやり方を先に試す（#187、`screen.rs`）。それでできないときだけ、
-//! NEMU. が見えていれば（全画面のアプリが前にいなければ）本物のマウス・キーボードを使う。
+//! 裏操作モード（#187、はじめはオン）や NEMU. が見えないときは、本物のマウス・キーボードを使わずに裏で操作し（`screen.rs`）、
+//! NEMU. はその場で透明なパネルを指で押す。裏操作モードがオフなら、NEMU. が全身で動いて、本物のマウスで押す。
 //! Chrome 以外のアプリも、AI が `list_windows` で選べば操作する（設定画面の「触らせないアプリ」は除く）。
 //! 道具の呼び出しと時間と、AI に返した画面の一覧は、`%TEMP%\nemu-ai-<時刻>.log` に残す（#36 の「かかった時間」を測るため）。
 //! AI の CLI のエラー出力は、終わったあとに同じファイルの最後に足す。
@@ -150,6 +150,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     log.write("chrome_ready", "");
     preview::set_target(&screen.title(), &screen.app_name(), true);
     let _preview = preview::start(performer.app(), preview_cdp);
+    behind(performer);
 
     let url = hand::serve()?;
     let (jobs, inbox) = channel::<Request>();
@@ -213,6 +214,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
 
 /// 道具の呼び出し1つを行う。返すのは、ログに書く名前と、AI への返事（操作のあとの画面の一覧）
 fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, Result<String, String>) {
+    let behind = behind(performer);
     match job {
         Job::Windows => ("list_windows", list_windows(performer, screen)),
         Job::Read { window } => (
@@ -237,17 +239,22 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 }
                 speak(performer, say);
                 let before = screen.title();
-                let mut pressed = true;
-                performer.press(item.at, || match screen.press(id)? {
-                    Done::Quietly => Ok(()),
-                    Done::NeedsMouse if may_use_mouse(performer) => screen.click_with_mouse(item.at),
-                    Done::NeedsMouse => {
-                        pressed = false;
-                        Ok(())
+                if behind {
+                    if let Done::NeedsMouse = screen.press(id)? {
+                        return Ok(format!("{} 「{}」は{NO_MOUSE}\n{}", item.kind, item.name, look(screen)?));
                     }
-                })?;
-                if !pressed {
-                    return Ok(format!("{} 「{}」は{NO_MOUSE}\n{}", item.kind, item.name, look(screen)?));
+                } else {
+                    // 全身で動くときは、手が届いたところで本物のマウスで押す。
+                    // 押せなければ（ほかのウィンドウが重なっているなど）、本物のマウスを使わずに押す
+                    performer.press(item.at, || {
+                        if screen.click_with_mouse(item.at).is_ok() {
+                            return Ok(());
+                        }
+                        match screen.press(id)? {
+                            Done::Quietly => Ok(()),
+                            Done::NeedsMouse => Err(format!("「{}」を押せなかった（ほかのウィンドウが重なっている）", item.name)),
+                        }
+                    })?;
                 }
                 settle(300);
                 Ok(format!("{} 「{}」を押した。\n{}", item.kind, item.name, look_settled(screen, &before)?))
@@ -263,18 +270,17 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             "type_text",
             screen.locate(id).and_then(|item| {
                 speak(performer, say);
-                // 文字は打つ動きのあいだに入れ、Enter は打ち終わってから押す（先にページが変わらないように）
-                let mut typed = true;
-                performer.type_text(&text, item.at, || match screen.type_into(id, &text)? {
-                    Done::Quietly => Ok(()),
-                    Done::NeedsMouse if may_use_mouse(performer) => screen.type_with_keyboard(id, &text),
-                    Done::NeedsMouse => {
-                        typed = false;
-                        Ok(())
+                // 文字は本物のキーボードを使わずに入れる（日本語入力の状態に左右されないため。決定 007）。
+                // 全身で動くときは、打つ動きのあいだに入れ、Enter は打ち終わってから押す（先にページが変わらないように）
+                if behind {
+                    if let Done::NeedsMouse = screen.type_into(id, &text)? {
+                        return Ok(format!("{} 「{}」に文字を入れるのは{NO_MOUSE}\n{}", item.kind, item.name, look(screen)?));
                     }
-                })?;
-                if !typed {
-                    return Ok(format!("{} 「{}」に文字を入れるのは{NO_MOUSE}\n{}", item.kind, item.name, look(screen)?));
+                } else {
+                    performer.type_text(&text, item.at, || match screen.type_into(id, &text)? {
+                        Done::Quietly => Ok(()),
+                        Done::NeedsMouse => screen.type_with_keyboard(id, &text),
+                    })?;
                 }
                 // Enter で送ってしまう（取り消せない）なら、Enter の前に使う人に聞く（#164）
                 let declined = submit
@@ -290,7 +296,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                     let before = screen.title();
                     match screen.submit(id, &text)? {
                         Done::Quietly => {}
-                        Done::NeedsMouse if may_use_mouse(performer) => screen.press_enter_with_keyboard()?,
+                        Done::NeedsMouse if !behind => screen.press_enter_with_keyboard()?,
                         Done::NeedsMouse => {
                             return Ok(format!("「{text}」を入れたが、Enter を押すのは{NO_MOUSE}\n{}", look(screen)?));
                         }
@@ -314,36 +320,48 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             };
             speak(performer, say);
             let before = screen.title();
-            let mut scrolled = true;
-            (
-                "scroll",
+            let scrolled = if behind {
+                screen.scroll(wheel).map(|done| matches!(done, Done::Quietly))
+            } else {
+                // 全身で動くときは、本物のホイールでスクロールする。できなければ、本物のマウスを使わずに
                 performer
-                    .scroll(direction, || match screen.scroll(wheel)? {
-                        Done::Quietly => Ok(()),
-                        Done::NeedsMouse if may_use_mouse(performer) => screen.scroll_with_mouse(wheel),
-                        Done::NeedsMouse => {
-                            scrolled = false;
-                            Ok(())
+                    .scroll(direction, || {
+                        if screen.scroll_with_mouse(wheel).is_ok() {
+                            return Ok(());
+                        }
+                        match screen.scroll(wheel)? {
+                            Done::Quietly => Ok(()),
+                            Done::NeedsMouse => Err("スクロールできなかった（ほかのウィンドウが重なっている）".into()),
                         }
                     })
-                    .and_then(|_| {
-                        if !scrolled {
-                            return Ok(format!("スクロールは{NO_MOUSE}\n{}", look(screen)?));
-                        }
-                        Ok(format!("スクロールした。\n{}", look_settled(screen, &before)?))
-                    }),
+                    .map(|_| true)
+            };
+            (
+                "scroll",
+                scrolled.and_then(|scrolled| {
+                    if !scrolled {
+                        return Ok(format!("スクロールは{NO_MOUSE}\n{}", look(screen)?));
+                    }
+                    Ok(format!("スクロールした。\n{}", look_settled(screen, &before)?))
+                }),
             )
         }
     }
 }
 
-/// 本物のマウス・キーボードを使えなかったときに AI に返すことば
-const NO_MOUSE: &str = "本物のマウス・キーボードがないとできないが、いまは NEMU. が見えていない（全画面のアプリが前にある）ので、しなかった。ほかのやり方を探すか、できなければここでやめて、そう答える。";
+/// 裏で操作しているときに、本物のマウス・キーボードが要るものを頼まれたら AI に返すことば
+const NO_MOUSE: &str = "本物のマウス・キーボードがないとできないが、いまは裏で操作している（裏操作モードか、NEMU. が見えていない）ので、しなかった。ほかのやり方を探すか、できなければここでやめて、そう答える。";
 
-/// 本物のマウス・キーボードを使ってよいか：NEMU. が見えているとき（全画面のアプリが前にいないとき）だけ
-fn may_use_mouse(performer: &Performer) -> bool {
-    let _ = performer;
-    !crate::screen::fullscreen_app_running()
+/// 裏で操作するか（#187）：裏操作モードのとき、NEMU. を隠しているとき、全画面のアプリが前にあって NEMU. が見えないとき。
+/// 裏で操作するあいだは、NEMU. がその場で透明なパネルを指で押し、作業中の画面を出す。
+/// そうでなければ、NEMU. が全身で動いて、本物のマウスで押す
+fn behind(performer: &Performer) -> bool {
+    let on = confirm::background(performer.app())
+        || crate::tray::nemu_hidden()
+        || crate::screen::fullscreen_app_running();
+    performer.panel(on);
+    preview::show(on);
+    on
 }
 
 /// AI に返す、ウィンドウの一覧

@@ -39,6 +39,8 @@ export type BodyCommand =
    * "become"：カーソルのところへ浮かび、指先をカーソルにつけていっしょに動く（そのあいだクリックは下に通す）。"off"：やめる
    */
   | { type: "followCursor"; mode: "chase" | "become" | "off" }
+  /** 体の前に透明なパネルを出して、指でちょんちょん押しつづける（on が false でしまう）。裏操作モードで AI に任せているあいだ（#187） */
+  | { type: "panel"; on: boolean }
   /** seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**

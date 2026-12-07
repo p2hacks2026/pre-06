@@ -47,6 +47,7 @@ pub fn run() {
             confirm::ai_settings,
             confirm::set_full_access,
             confirm::set_blocked_apps,
+            confirm::set_background,
             preview::ai_takeover,
             ai::ai_delegate
         ])

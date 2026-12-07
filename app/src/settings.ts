@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
 import { setupRoutines } from "./routine";
@@ -111,6 +112,30 @@ fullAccess.addEventListener("change", async () => {
     status.textContent = on ? "全部任せる（確認しない）にしました" : "取り消せない操作の前に確認するようにしました";
   } catch (error) {
     fullAccess.checked = !on;
+    status.textContent = String(error);
+  }
+});
+
+// ---- 裏操作モード（#187）。トレイのメニューで変えたときも合わせる ----
+const backgroundMode = document.querySelector<HTMLInputElement>("#background-mode")!;
+backgroundMode.disabled = !desktop;
+const loadBackground = () =>
+  invoke<{ background: boolean }>("ai_settings")
+    .then((s) => (backgroundMode.checked = s.background))
+    .catch(console.error);
+if (desktop) {
+  void loadBackground();
+  void listen("ai-settings", () => void loadBackground());
+} else {
+  backgroundMode.checked = true;
+}
+backgroundMode.addEventListener("change", async () => {
+  const on = backgroundMode.checked;
+  try {
+    await invoke("set_background", { on });
+    status.textContent = on ? "裏で操作するようにしました" : "NEMU. が全身で動いて操作するようにしました";
+  } catch (error) {
+    backgroundMode.checked = !on;
     status.textContent = String(error);
   }
 });

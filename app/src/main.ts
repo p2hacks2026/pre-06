@@ -10,6 +10,7 @@ import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
 import type { BodyCommand } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
+import { Panel } from "./panel";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, Stage } from "./stage";
 
@@ -38,6 +39,7 @@ const stateMark = new StateMark(document.querySelector<HTMLDivElement>("#agent-s
 });
 const notice = new Notice(document.querySelector<HTMLDivElement>("#notice")!);
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
+const panel = new Panel(document.querySelector<HTMLDivElement>("#panel")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let opening: Animation | undefined;
@@ -155,6 +157,12 @@ function handle(command: BodyCommand) {
           done(interrupted);
         },
       );
+      break;
+    case "panel":
+      nemu.panel(command.on, () => {
+        const tip = nemu.fingertip;
+        if (tip) panel.poke(tip.x, tip.y, nemu.x, nemu.handY);
+      });
       break;
     case "followCursor":
       nemu.setFollow(command.mode === "off" ? null : command.mode);
@@ -352,6 +360,7 @@ function frame(now: number) {
   // 「！」が出ているときは、状態の印をその右にずらす
   stateMark.place(nemu.x + (notice.shown ? 52 : 0), nemu.headY - 12, bubble.shown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
+  panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
   clickThrough.update(!quitting && opening?.playState === "finished");

@@ -52,6 +52,8 @@ const CROUCH_HOLD = 1.5;
 const TAP_OUT = 0.14;
 const TAP_HOLD = 0.08;
 const TAP_BACK = 0.22;
+/** パネルを出してから、はじめに押すまで（秒） */
+const PANEL_READY = 0.5;
 /** スクロール：シャッターを1回動かす時間（秒）と、長さを指定しなかったときの長さ（秒） */
 const SCROLL_STROKE = 0.9;
 /** 後ろを向くのにかかる時間（秒）。このあいだは、シャッターを動かし始めない */
@@ -174,6 +176,11 @@ export class Actor {
     onKey?: (typed: string) => void;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
+  /** 体の前の透明なパネルを出しているか（裏操作モード、#187）。shown は見えている度合い、next は次に押すまでの秒 */
+  private panelOn = false;
+  private panelShown = 0;
+  private panelNext = 0;
+  private onPanelPoke?: () => void;
   /** マウスカーソルとのかかわり方。chase は追いかける、become はカーソルになる（指先がカーソルにつく） */
   private follow: "chase" | "become" | null = null;
   /** 後ろを向いて跳んで押すとき、近づくところから見続ける押す場所（CSS ピクセル） */
@@ -409,6 +416,21 @@ export class Actor {
     }
   }
 
+  /**
+   * 体の前に透明なパネルを出して、指でちょんちょん押しつづける（on が false でしまう）。裏操作モードで AI に任せているあいだ（#187）。
+   * 指がパネルに届くたびに onPoke を呼ぶ
+   */
+  panel(on: boolean, onPoke?: () => void) {
+    this.panelOn = on;
+    this.onPanelPoke = onPoke;
+    this.panelNext = on ? PANEL_READY : 0;
+  }
+
+  /** パネルが見えている度合い（0〜1） */
+  get panelAmount(): number {
+    return this.panelShown;
+  }
+
   /** その場で小さくはねる */
   hop() {
     this.hopT = 0;
@@ -616,6 +638,7 @@ export class Actor {
     const leap = this.press?.style ? this.updateLeap(dt) : null;
     const press = this.press?.style ? null : this.updatePress(dt);
     const scroll = this.updateScroll(dt);
+    this.updatePanel(dt);
     const tap = this.updateTap(dt);
     const typing = this.updateTyping(dt);
     let hop = 0;
@@ -1056,6 +1079,20 @@ export class Actor {
       k,
       target: { dx: (p.x - this.x) / PX_PER_METER, above: (this.groundY - p.y) / PX_PER_METER },
     };
+  }
+
+  /**
+   * パネルを出す・しまう。出しているあいだは、ほかのことをしていなければ、ときどき指で押す（2回続けて押すこともある）。
+   * 押すのは体の前を押すポチ（tap）と同じ動き
+   */
+  private updatePanel(dt: number) {
+    const want = this.panelOn && !this.walk && !this.press && !this.drag && !this.scrolling ? 1 : 0;
+    this.panelShown += (want - this.panelShown) * Math.min(1, dt * 6);
+    if (!this.panelOn || want === 0 || this.tapping || this.typing) return;
+    this.panelNext -= dt;
+    if (this.panelNext > 0) return;
+    this.panelNext = Math.random() < 0.35 ? 0.04 : 0.35 + Math.random() * 0.8;
+    this.tap(undefined, undefined, () => this.onPanelPoke?.());
   }
 
   /** タイピングを進める。1文字打つたびに onKey を呼ぶ */

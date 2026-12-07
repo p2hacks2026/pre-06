@@ -3,6 +3,8 @@
 //! ほかのアプリを操作しているときは、アプリの名前とタイトルだけを出す。
 //! 「代わりにやる」を押すと、AI を止めて、その Chrome を前に出す（使う人が続きを自分でやる）。
 //! ウィンドウは使う人の作業のじゃまをしないよう、フォーカスを取らずに画面の右下に出す。
+//! 出すのは裏で操作しているあいだだけ（裏操作モード）。NEMU. が全身で動いて本物のマウスで押すときは、
+//! 押す場所に重ならないよう閉じる（そのときは NEMU. の動きで何をしているかが見える）。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -24,6 +26,8 @@ const SCALE: f64 = 0.4;
 static TARGET: Mutex<Option<(String, String, bool)>> = Mutex::new(None);
 /// 「代わりにやる」が押された
 static TAKEOVER: AtomicBool = AtomicBool::new(false);
+/// ウィンドウを出すか（裏で操作しているあいだ）
+static SHOWN: AtomicBool = AtomicBool::new(false);
 
 /// 作業中の画面を出しているあいだ持つ。手放すと、流すのをやめてウィンドウを閉じる
 pub struct Preview {
@@ -33,6 +37,7 @@ pub struct Preview {
 impl Drop for Preview {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        SHOWN.store(false, Ordering::Relaxed);
     }
 }
 
@@ -46,16 +51,25 @@ pub fn start(app: &AppHandle, cdp: Option<Cdp>) -> Preview {
     let app = app.clone();
     let stopped = stop.clone();
     std::thread::spawn(move || {
-        if let Err(e) = open(&app) {
-            eprintln!("作業中の画面を出せなかった: {e}");
-            return;
-        }
         let mut cdp = cdp;
         loop {
-            std::thread::sleep(EVERY);
             if stopped.load(Ordering::Relaxed) {
                 break;
             }
+            let window = app.get_webview_window(LABEL);
+            if !SHOWN.load(Ordering::Relaxed) {
+                if let Some(window) = window {
+                    let _ = window.close();
+                }
+                std::thread::sleep(EVERY);
+                continue;
+            }
+            if window.is_none() {
+                if let Err(e) = open(&app) {
+                    eprintln!("作業中の画面を出せなかった: {e}");
+                }
+            }
+            std::thread::sleep(EVERY);
             let target = TARGET.lock().ok().and_then(|t| t.clone());
             let Some((title, app_name, chrome)) = target else { continue };
             if TAKEOVER.load(Ordering::Relaxed) {
@@ -87,6 +101,11 @@ pub fn set_target(title: &str, app: &str, chrome: bool) {
     if let Ok(mut target) = TARGET.lock() {
         *target = Some((title.to_string(), app.to_string(), chrome));
     }
+}
+
+/// 作業中の画面を出すか（裏で操作しているあいだだけ出す）
+pub fn show(on: bool) {
+    SHOWN.store(on, Ordering::Relaxed);
 }
 
 /// 「代わりにやる」が押されたか

@@ -229,6 +229,72 @@ body.in-browser {
   }
 }
 
+/* 裏操作モードで、NEMU. の体の前に浮かぶ透明なパネル（#187）。left・top・opacity・transform は main.ts が動かす */
+#panel {
+  position: absolute;
+  width: 132px;
+  height: 84px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  border: 1.5px solid rgb(150 220 255 / 85%);
+  border-radius: 10px;
+  background: linear-gradient(160deg, rgb(170 230 255 / 30%), rgb(110 180 255 / 12%));
+  box-shadow:
+    0 0 14px rgb(120 210 255 / 55%),
+    inset 0 0 12px rgb(160 230 255 / 35%);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#panel[hidden] {
+  display: none;
+}
+
+/* パネルの中で流れる線（中身に意味はない。何かを操作しているように見せる） */
+.panel-line {
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(190 240 255 / 75%);
+  transform-origin: left;
+  animation: panel-line 1.6s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.37s);
+}
+
+.panel-line:nth-child(2n) {
+  width: 70%;
+}
+
+.panel-line:nth-child(3n) {
+  width: 45%;
+}
+
+@keyframes panel-line {
+  0%,
+  100% {
+    transform: scaleX(0.35);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+/* 指がパネルに届いたところの光 */
+.panel-poke {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(220 250 255 / 95%), rgb(120 210 255 / 0%) 70%);
+  pointer-events: none;
+  animation: ripple 0.35s ease-out forwards;
+}
+
 /* 押した場所に出る波紋（ポチ）。left・top が押した場所 */
 .ripple {
   position: absolute;

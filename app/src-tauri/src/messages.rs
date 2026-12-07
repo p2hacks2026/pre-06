@@ -74,6 +74,8 @@ pub enum BodyCommand {
     },
     /// マウスカーソルとのかかわり方を変える（追いかける・カーソルになる・やめる）
     FollowCursor { mode: FollowMode },
+    /// 体の前に透明なパネルを出して、指でちょんちょん押しつづける（`on` が false でしまう）。裏操作モードで AI に任せているあいだ（#187）
+    Panel { on: bool },
     /// `seconds` 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする
     Scroll {
         #[serde(skip_serializing_if = "Option::is_none")]

@@ -35,7 +35,7 @@
   --lane-return: #efe9f7;
   --lane-new: #f6f1dc;
   --lane-decide: #faf0dc;
-  --lane-voice: #fbe9ea; --lane-motion: #fdf0e8; --lane-model: #e9f5ec; --lane-ui: #e8f0fb; --lane-backend: #f0ebfa; --lane-other: #efefed;
+  --lane-voice: #fbe9ea; --lane-motion: #fdf0e8; --lane-model: #e9f5ec; --lane-ui: #e8f0fb; --lane-backend: #f0ebfa; --lane-present: #e3f3f3; --lane-other: #efefed;
   --focus: #2f63c7;
   --font-body: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
@@ -45,7 +45,7 @@
     --paper: #17181b; --dot: #2c2e33; --surface: #202227; --ink: #e9eaee; --muted: #9a9ea8; --line: #34373e; --edge: #6d727d;
     --ready: #43c79b; --ready-soft: #173a2f; --wip: #7ea4ff; --wip-soft: #1d2a47; --wait: #6b707a;
     --done-bg: #26282d; --done-ink: #868a94; --decide: #f0a940; --decide-soft: #3a2c14;
-    --lane-base: #1d1f23; --lane-make: #18251f; --lane-share: #18202c; --lane-react: #2a1f1a; --lane-return: #221d2b; --lane-new: #29261a; --lane-decide: #2b2416; --lane-voice: #2c1d20; --lane-motion: #2c221a; --lane-model: #18251c; --lane-ui: #18202c; --lane-backend: #221d2c; --lane-other: #222325;
+    --lane-base: #1d1f23; --lane-make: #18251f; --lane-share: #18202c; --lane-react: #2a1f1a; --lane-return: #221d2b; --lane-new: #29261a; --lane-decide: #2b2416; --lane-voice: #2c1d20; --lane-motion: #2c221a; --lane-model: #18251c; --lane-ui: #18202c; --lane-backend: #221d2c; --lane-present: #172628; --lane-other: #222325;
     --focus: #7ea4ff; color-scheme: dark;
   }
 }
@@ -53,7 +53,7 @@
   --paper: #17181b; --dot: #2c2e33; --surface: #202227; --ink: #e9eaee; --muted: #9a9ea8; --line: #34373e; --edge: #6d727d;
   --ready: #43c79b; --ready-soft: #173a2f; --wip: #7ea4ff; --wip-soft: #1d2a47; --wait: #6b707a;
   --done-bg: #26282d; --done-ink: #868a94; --decide: #f0a940; --decide-soft: #3a2c14;
-  --lane-base: #1d1f23; --lane-make: #18251f; --lane-share: #18202c; --lane-react: #2a1f1a; --lane-return: #221d2b; --lane-new: #29261a; --lane-decide: #2b2416; --lane-voice: #2c1d20; --lane-motion: #2c221a; --lane-model: #18251c; --lane-ui: #18202c; --lane-backend: #221d2c; --lane-other: #222325;
+  --lane-base: #1d1f23; --lane-make: #18251f; --lane-share: #18202c; --lane-react: #2a1f1a; --lane-return: #221d2b; --lane-new: #29261a; --lane-decide: #2b2416; --lane-voice: #2c1d20; --lane-motion: #2c221a; --lane-model: #18251c; --lane-ui: #18202c; --lane-backend: #221d2c; --lane-present: #172628; --lane-other: #222325;
   --focus: #7ea4ff; color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -94,6 +94,7 @@ button { font: inherit; color: inherit; }
 .lane-model { background: var(--lane-model); }
 .lane-ui { background: var(--lane-ui); }
 .lane-backend { background: var(--lane-backend); }
+.lane-present { background: var(--lane-present); }
 .lane-other { background: var(--lane-other); }
 
 .card {
@@ -219,6 +220,7 @@ const CONFIG = {
     { key: "model", label: "領域:3Dモデル・CG", tag: "MODEL", name: "3Dモデル・CG", desc: "NEMU. の3Dモデル・リグ・見た目。" },
     { key: "ui", label: "領域:UI", tag: "UI", name: "UI", desc: "ウィンドウ・メニュー・タスクトレイなど画面の部品。" },
     { key: "backend", label: "領域:バックエンド", tag: "BACKEND", name: "バックエンド", desc: "Rust・AI の PC 操作・MCP など裏側の処理。" },
+    { key: "present", label: "領域:発表", tag: "PRESENT", name: "発表", desc: "プレゼン・デモ動画・スライド・アピールシート（README）など。" },
     { key: "other", label: "領域:その他", tag: "OTHER", name: "その他", desc: "配布・ドキュメント・まとめ役・開発の道具など。" },
   ],
 };

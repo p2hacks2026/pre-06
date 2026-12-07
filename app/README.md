@@ -36,10 +36,16 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 2. `src/characters/index.ts` の `CHARACTERS` に `{ id, name, create }` を足す。
 3. タスクトレイに出すため、`src-tauri/src/tray.rs` の `CHARACTERS` にも同じ id と名前を足す。
 
+## NEMU. とチャットする（#138・#139）
+
+デスクトップ上の NEMU. を右クリックすると、NEMU. とのチャットの画面が開く。話しかけると、NEMU. の返事がチャットの画面と NEMU. の吹き出しに出る。Enter で送り、Shift＋Enter で改行。
+返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが ■ のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory.rs`）。どれを使うかは、右上の設定マーク（⚙）→「NEMU. の頭脳」で選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
+`npm run dev`（ブラウザ）で http://localhost:1420/settings.html を開くと、ダミーの返事（`src/chat-mock.ts`）で画面を試せる。「エラー」を含めて送ると、失敗したときの見え方になる。
+
 ## 動きを1つずつ見る（#26）
 
-デスクトップ上の NEMU. を右クリックすると設定画面が開く。「NEMU. の動き」「マウスとあそぶ」のボタンからデスクトップ上の NEMU. を動かせる。
-設定画面の右下のつまみをドラッグすると大きさを変えられる。幅が狭くなるとボタンの列数が減る。
+チャットの画面の右上の設定マーク（⚙）を押すと設定画面になる。「NEMU. の動き」「マウスとあそぶ」のボタンからデスクトップ上の NEMU. を動かせる。左上の「‹」でチャットに戻る。
+ウィンドウの右下のつまみをドラッグすると大きさを変えられる。幅が狭くなるとボタンの列数が減る。
 
 タスクトレイの NEMU. のアイコン →「動きを見る」→「歩く」「ジャンプする」「画面の中を移動する」「しゃがむ」「ポチ（クリック）」「スクロール」「タイピング」を選ぶ。「歩く」は、選ぶたびに画面の左と右へ交互に歩く。「画面の中を移動する」は、選ぶたびに画面の中の3か所と床を順に跳び移る。
 
@@ -139,6 +145,8 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src/motion-demo.ts` | 動きを1つずつ出すデモのボタンとキー（ブラウザのとき） |
 | `src/shadow.ts` | 影。キャラの形の影を、うしろのデスクトップに落とす（オンオフはトレイと設定画面） |
 | `src/bubble.ts` | 吹き出し |
+| `settings.html`・`src/settings.ts` | 右クリックで開くウィンドウ。チャットの画面と設定の画面 |
+| `src/chat.ts`・`src/chat-mock.ts` | チャットの画面。ブラウザのときはダミーの返事 |
 | `src/click-through.ts` | マウスが NEMU. の上にあるときだけ、クリックを受け取る |
 | `src/messages.ts` | 体とバックエンドのあいだのメッセージの形 |
 | `src/backend*.ts` | バックエンドとのつなぎ。Tauri のときは Rust、ブラウザのときはダミー |
@@ -153,6 +161,8 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/perform.rs` | 操作を体で演じる（真下まで歩く → 手を伸ばして押す、打つ、スクロール）。AI とデモが使う |
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |
+| `src-tauri/src/chat.rs` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる |
+| `src-tauri/src/memory.rs` | NEMU. の記憶。CLI によらない記憶を、MCP サーバー（`remember`・`recall`）として出す |
 | `src-tauri/src/tray.rs` | タスクトレイのアイコン、AI に任せる、デモの開始、動きを1つずつ出す、キャラを替える、影をつける、終了 |
 
 決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）・007（押す場所の取り方と押し方）・010（キャラの差し替え）・011（AI の手）。

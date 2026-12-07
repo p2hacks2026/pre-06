@@ -3,15 +3,42 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>NEMU. の設定</title>
+    <title>NEMU.</title>
     <link rel="stylesheet" href="/src/settings.css" />
   </head>
   <body>
-    <main class="settings">
+    <main id="chat" class="chat">
+      <header class="chat-heading">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div class="chat-title">
+          <h1>NEMU.</h1>
+          <small id="brain-label"></small>
+        </div>
+        <button id="open-settings" class="icon-button" type="button" title="設定" aria-label="設定を開く">⚙</button>
+      </header>
+      <ol id="messages" class="messages" aria-live="polite"></ol>
+      <form id="composer" class="composer">
+        <textarea id="input" rows="1" placeholder="NEMU. に話しかける" aria-label="NEMU. に話しかける"></textarea>
+        <button id="send" class="send" type="submit" aria-label="送る">➤</button>
+      </form>
+    </main>
+
+    <main id="settings" class="settings" hidden>
       <header class="settings-heading">
+        <button id="back-to-chat" class="icon-button" type="button" title="チャットに戻る" aria-label="チャットに戻る">‹</button>
         <span class="brand-mark" aria-hidden="true"></span>
         <h1>NEMU. の設定</h1>
       </header>
+
+      <section class="panel" aria-labelledby="brain-title">
+        <div class="panel-heading">
+          <h2 id="brain-title">NEMU. の頭脳（AI の CLI）</h2>
+          <p>チャットの返事を考える AI です。この PC に入れて、自分のアカウントでログインしておいてください。</p>
+        </div>
+        <div id="brains" class="brains" role="radiogroup" aria-labelledby="brain-title"></div>
+        <p class="memory-note">NEMU. は、話したことを頭脳を替えても覚えています。</p>
+        <button id="clear-chat" class="text-button" type="button">チャットの記録と NEMU. の記憶を消す</button>
+      </section>
 
       <section class="panel" aria-labelledby="motion-title">
         <div class="panel-heading">

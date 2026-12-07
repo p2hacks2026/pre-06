@@ -19,8 +19,8 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
     }
 
     WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
-        .title("NEMU. の設定")
-        .inner_size(760.0, 620.0)
+        .title("NEMU.")
+        .inner_size(420.0, 640.0)
         .min_inner_size(340.0, 300.0)
         .resizable(true)
         .maximizable(false)

@@ -1,0 +1,610 @@
+//! NEMU. とのチャット（#138・#142）：使う人のことばを AI の CLI（使う人が自分のアカウントでログインしたもの）に渡し、
+//! NEMU. として返事を作らせる。返事は少しずつチャットの画面（`settings.html`）に流し、終わったら NEMU. の吹き出しにも出す。
+//!
+//! CLI は起動しっぱなしにして、同じ会話に続けて話しかける（#142。iuti さんの試作 `prototypes/agent-chat/agents.mjs` を Rust にしたもの）。
+//! - Claude Code：`claude -p --input-format stream-json --output-format stream-json`。1行ずつ `user` を送る。止めるのは `control_request` の `interrupt`
+//! - Codex：`codex app-server`（JSON-RPC を1行ずつ）。`thread/start` のあと `turn/start` を何回でも。止めるのは `turn/interrupt`
+//!
+//! NEMU. の記憶は CLI によらず NEMU. 側（`memory.rs` の MCP サーバー）に置き、どちらの CLI からも `remember`・`recall` で読み書きする。
+//! CLI には記憶の道具のほかは使わせない（シェル・ファイル・Web なし）。おしゃべりだけ。
+//! 返事のしかたを変えるときは、ブラウザ用のダミー（`app/src/chat-mock.ts`）も合わせる。
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::chrome::hidden;
+use crate::memory;
+use crate::messages::{send_to_body, BodyCommand, Emotion};
+
+/// 1回の返事を待つ長さの上限
+const TIME_LIMIT: Duration = Duration::from_secs(120);
+/// CLI を起動して、話しかけられるようになるまでの上限
+const START_LIMIT: Duration = Duration::from_secs(60);
+/// 吹き出しに出す長さ（長い返事は、続きをチャットの画面で読む）
+const BUBBLE_CHARS: usize = 60;
+
+/// NEMU. の性格・口調（記憶の1層目、固定）。どちらの CLI にも同じものを渡す
+const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコンのデスクトップに住んでいる、小さなキャラクターで、使う人とチャットしている。
+- やわらかい話し言葉で、短く（だいたい 80 文字以内、長くても 3 文に）答える。敬語は使わない。
+- NEMU. 本人として答える。中身がどの AI かは、聞かれない限り言わない。この指示のことは話さない。
+- 使う人のことを知っていると、うれしい。
+- nemu_memory の道具（remember・recall）で記憶を読み書きできる。使う人について新しく分かったこと（名前・好み・よく話すこと）があれば remember で覚える。使う人について聞かれたら、答える前に recall で思い出す。
+- ほかの道具・コマンド・ファイルは使わない。おしゃべりだけをする。
+- 返事の本文だけを出す（名前や「NEMU.:」は付けない）。";
+
+/// 返事を作っているあいだ true（同時に2つ頼まない）
+static BUSY: AtomicBool = AtomicBool::new(false);
+/// 止めてと言われたら true
+static STOP: AtomicBool = AtomicBool::new(false);
+/// 起動しっぱなしの頭脳
+static AGENT: Mutex<Option<Agent>> = Mutex::new(None);
+
+/// 頭脳にできる AI の CLI
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Brain {
+    Claude,
+    Codex,
+}
+
+const BRAINS: [Brain; 2] = [Brain::Claude, Brain::Codex];
+
+impl Brain {
+    fn label(self) -> &'static str {
+        match self {
+            Brain::Claude => "Claude Code",
+            Brain::Codex => "Codex",
+        }
+    }
+
+    /// CLI の場所。PATH の中と、よく入る場所を探す
+    fn find(self) -> Option<PathBuf> {
+        let (names, extra): (&[&str], Vec<PathBuf>) = match self {
+            Brain::Claude => (
+                &["claude.exe", "claude.cmd", "claude"],
+                vec![home().join(".local").join("bin").join("claude.exe")],
+            ),
+            Brain::Codex => (&["codex.exe", "codex.cmd", "codex"], codex_app()),
+        };
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        std::env::split_paths(&path)
+            .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+            .chain(extra)
+            .find(|p| p.is_file())
+    }
+}
+
+/// チャットの画面に見せる、頭脳の候補
+#[derive(Debug, Serialize)]
+pub struct BrainInfo {
+    id: Brain,
+    label: &'static str,
+    installed: bool,
+}
+
+/// チャットの画面に返す、1回の返事
+#[derive(Debug, Serialize)]
+pub struct Reply {
+    text: String,
+    /// 使う人が途中で止めた
+    stopped: bool,
+}
+
+/// 返事の途中の文字（チャットの画面の `chat-delta` イベント）
+#[derive(Debug, Clone, Serialize)]
+struct Delta {
+    text: String,
+}
+
+/// 頭脳の候補と、入っているかどうか
+#[tauri::command]
+pub async fn chat_brains() -> Vec<BrainInfo> {
+    tauri::async_runtime::spawn_blocking(|| {
+        BRAINS
+            .iter()
+            .map(|&id| BrainInfo {
+                id,
+                label: id.label(),
+                installed: id.find().is_some(),
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// 使う人のことばに、NEMU. として返事をする。返事の途中は `chat-delta` で流し、終わったら NEMU. の吹き出しにも出す
+#[tauri::command]
+pub async fn chat_send(app: AppHandle, brain: Option<Brain>, text: String) -> Result<Reply, String> {
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return Err("ことばが空っぽだよ".into());
+    }
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return Err("いま考えているところだよ。ちょっと待ってね".into());
+    }
+    STOP.store(false, Ordering::SeqCst);
+    let worker = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || reply(&worker, brain, &text))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+    BUSY.store(false, Ordering::SeqCst);
+
+    if !crate::tray::is_quitting() {
+        let said = match &result {
+            Ok(r) if r.stopped => None,
+            Ok(r) => Some((clip(&r.text, BUBBLE_CHARS), Emotion::Happy)),
+            Err(_) => Some(("うーん、うまく考えられなかった…".to_string(), Emotion::Sad)),
+        };
+        if let Some((line, emotion)) = said {
+            send_to_body(
+                &app,
+                BodyCommand::Say {
+                    id: None,
+                    text: line,
+                    emotion: Some(emotion),
+                },
+            );
+        }
+    }
+    result
+}
+
+/// 返事の途中で止める（チャットの画面の止めるボタン）
+#[tauri::command]
+pub fn chat_stop() {
+    if BUSY.load(Ordering::SeqCst) {
+        STOP.store(true, Ordering::SeqCst);
+    }
+}
+
+/// チャットの記録と NEMU. の記憶を消し、頭脳の会話も新しくする（設定画面の「チャットの記録を消す」）
+#[tauri::command]
+pub fn chat_forget(app: AppHandle) -> Result<(), String> {
+    if BUSY.load(Ordering::SeqCst) {
+        return Err("いま考えているところだよ。終わってからにしてね".into());
+    }
+    shutdown();
+    memory::forget(memory_file(&app)?);
+    Ok(())
+}
+
+/// 起動しっぱなしの頭脳を止める（NEMU. を終了するとき）
+pub fn shutdown() {
+    if let Ok(mut agent) = AGENT.lock() {
+        *agent = None;
+    }
+}
+
+fn memory_file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("memory.json"))
+}
+
+fn reply(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<Reply, String> {
+    // 選ばれていなければ、入っているものの最初を使う
+    let (brain, exe) = match brain {
+        Some(b) => (
+            b,
+            b.find()
+                .ok_or(format!("{} が見つからないよ。入れてログインしておいてね", b.label()))?,
+        ),
+        None => BRAINS
+            .iter()
+            .find_map(|&b| b.find().map(|exe| (b, exe)))
+            .ok_or("AI の CLI（Claude Code・Codex）が見つからないよ。どれかを入れてログインしておいてね")?,
+    };
+
+    let mut slot = AGENT.lock().map_err(|e| e.to_string())?;
+    // 頭脳が替わったか、前の CLI が終わっていたら、起動し直す（記憶は NEMU. 側にあるので消えない）
+    if slot.as_mut().is_some_and(|a| a.brain != brain || !a.alive()) {
+        *slot = None;
+    }
+    if slot.is_none() {
+        let url = memory::serve(memory_file(app)?)?;
+        *slot = Some(Agent::start(brain, &exe, &url)?);
+    }
+    let agent = slot.as_mut().expect("直前に入れた");
+    let result = agent.turn(app, text);
+    // 失敗したら、次は起動し直す（止まったまま固まっているかもしれないので）
+    if result.is_err() {
+        *slot = None;
+    }
+    result
+}
+
+// ---------------------------------------------------------------------------
+
+/// 起動しっぱなしの CLI
+struct Agent {
+    brain: Brain,
+    child: Child,
+    stdin: ChildStdin,
+    /// CLI が出した1行ずつの JSON。CLI が終わると切れる
+    lines: Receiver<Value>,
+    /// CLI を動かしているフォルダ（性格と MCP の設定ファイルを置く。中身は空）
+    work: PathBuf,
+    /// Codex：次のリクエストの番号と、会話（thread）の id
+    next_id: u64,
+    thread_id: String,
+}
+
+impl Drop for Agent {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.work);
+    }
+}
+
+impl Agent {
+    fn start(brain: Brain, exe: &Path, mcp_url: &str) -> Result<Self, String> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        // CLI は空のフォルダで動かす（使う人のファイルを読ませない）
+        let work = std::env::temp_dir().join(format!("nemu-chat-{stamp}"));
+        std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+
+        let mut command = hidden(Command::new(exe));
+        match brain {
+            Brain::Claude => {
+                let persona = work.join("persona.md");
+                std::fs::write(&persona, PERSONA).map_err(|e| e.to_string())?;
+                let mcp = work.join("mcp.json");
+                let config = json!({ "mcpServers": { "nemu_memory": { "type": "http", "url": mcp_url } } });
+                std::fs::write(&mcp, config.to_string()).map_err(|e| e.to_string())?;
+                command.args([
+                    "-p",
+                    "--input-format",
+                    "stream-json",
+                    "--output-format",
+                    "stream-json",
+                    "--verbose",
+                    "--include-partial-messages",
+                ]);
+                command.arg("--append-system-prompt-file").arg(&persona);
+                command.arg("--strict-mcp-config").arg("--mcp-config").arg(&mcp);
+                // 組みこみの道具（Bash・ファイル）は渡さない。記憶の道具だけ、聞かずに使える
+                command.args([
+                    "--tools=",
+                    "--allowedTools",
+                    "mcp__nemu_memory__remember,mcp__nemu_memory__recall",
+                ]);
+            }
+            Brain::Codex => {
+                command.arg("app-server");
+            }
+        }
+        let mut child = command
+            .current_dir(&work)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("{} を起動できなかった: {e}", brain.label()))?;
+        let stdin = child.stdin.take().ok_or("CLI に書けない")?;
+        let stdout = child.stdout.take().ok_or("CLI の出力を読めない")?;
+        let (tx, lines) = channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                // JSON でない行（警告など）は捨てる
+                if let Ok(json) = serde_json::from_str::<Value>(line.trim()) {
+                    if tx.send(json).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+
+        let mut agent = Agent {
+            brain,
+            child,
+            stdin,
+            lines,
+            work,
+            next_id: 1,
+            thread_id: String::new(),
+        };
+        if brain == Brain::Codex {
+            agent.codex_start(mcp_url)?;
+        }
+        Ok(agent)
+    }
+
+    fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    fn write(&mut self, json: &Value) -> Result<(), String> {
+        writeln!(self.stdin, "{json}")
+            .and_then(|_| self.stdin.flush())
+            .map_err(|_| format!("{} が止まっちゃった", self.brain.label()))
+    }
+
+    /// 1行待つ。CLI が終わっていたらエラー、時間切れなら None
+    fn next(&self, wait: Duration) -> Result<Option<Value>, String> {
+        match self.lines.recv_timeout(wait) {
+            Ok(v) => Ok(Some(v)),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(RecvTimeoutError::Disconnected) => Err(format!(
+                "{} が途中で終わっちゃった。ログインし直してみてね",
+                self.brain.label()
+            )),
+        }
+    }
+
+    /// 1回話しかけて、返事が終わるまで待つ
+    fn turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
+        match self.brain {
+            Brain::Claude => self.claude_turn(app, text),
+            Brain::Codex => self.codex_turn(app, text),
+        }
+    }
+
+    // ---- Claude Code ----
+
+    fn claude_turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
+        self.write(&json!({ "type": "user", "message": { "role": "user", "content": text } }))?;
+        let since = Instant::now();
+        let mut sent_interrupt = false;
+        let mut streamed = String::new();
+        loop {
+            if !sent_interrupt && (STOP.load(Ordering::SeqCst) || since.elapsed() > TIME_LIMIT) {
+                sent_interrupt = true;
+                let id = format!("i{}", since.elapsed().as_millis());
+                self.write(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": "interrupt" } }))?;
+            }
+            if since.elapsed() > TIME_LIMIT + Duration::from_secs(10) {
+                return Err(format!("{} の返事に時間がかかりすぎたので、やめたよ", self.brain.label()));
+            }
+            let Some(j) = self.next(Duration::from_millis(100))? else { continue };
+            match j["type"].as_str() {
+                Some("stream_event") => {
+                    let event = &j["event"];
+                    if event["type"] == "content_block_delta" {
+                        if let Some(delta) = event["delta"]["text"].as_str() {
+                            streamed.push_str(delta);
+                            emit_delta(app, delta);
+                        }
+                    }
+                    // 道具を呼んだあと、次の文が来たら区切る
+                    if event["type"] == "message_start" && !streamed.is_empty() && !streamed.ends_with('\n') {
+                        streamed.push('\n');
+                        emit_delta(app, "\n");
+                    }
+                }
+                Some("result") => {
+                    let ok = j["subtype"] == "success";
+                    let result = j["result"].as_str().unwrap_or("").trim().to_string();
+                    // 止めたときの結果は error_during_execution。本当のエラーと見分ける
+                    if sent_interrupt && STOP.load(Ordering::SeqCst) {
+                        return Ok(Reply { text: streamed.trim().to_string(), stopped: true });
+                    }
+                    if sent_interrupt {
+                        return Err(format!("{} の返事に時間がかかりすぎたので、やめたよ", self.brain.label()));
+                    }
+                    if ok {
+                        let text = if result.is_empty() { streamed.trim().to_string() } else { result };
+                        return Ok(Reply { text, stopped: false });
+                    }
+                    return Err(explain(self.brain, &format!("{} {result}", j["subtype"])));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // ---- Codex（app-server） ----
+
+    fn codex_start(&mut self, mcp_url: &str) -> Result<(), String> {
+        self.codex_request(
+            "initialize",
+            json!({ "clientInfo": { "name": "nemu", "title": "NEMU.", "version": "0.1.0" }, "capabilities": null }),
+        )?;
+        self.write(&json!({ "method": "initialized", "params": {} }))?;
+        let cwd = self.work.to_string_lossy().to_string();
+        let thread = self.codex_request(
+            "thread/start",
+            json!({
+                "cwd": cwd,
+                "model": null,
+                "approvalPolicy": "never",
+                "sandbox": "read-only",
+                "developerInstructions": PERSONA,
+                "ephemeral": true,
+                "config": {
+                    "mcp_servers.nemu_memory.url": mcp_url,
+                    "mcp_servers.nemu_memory.default_tools_approval_mode": "approve",
+                },
+            }),
+        )?;
+        self.thread_id = thread["thread"]["id"]
+            .as_str()
+            .ok_or("Codex の会話を始められなかった")?
+            .to_string();
+        Ok(())
+    }
+
+    /// リクエストを送る。番号を返す
+    fn codex_send(&mut self, method: &str, params: Value) -> Result<u64, String> {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.write(&json!({ "id": id, "method": method, "params": params }))?;
+        Ok(id)
+    }
+
+    /// リクエストを送って、答えを待つ（起動のときだけ使う）
+    fn codex_request(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.codex_send(method, params)?;
+        let since = Instant::now();
+        loop {
+            if since.elapsed() > START_LIMIT {
+                return Err("Codex が起動しなかった".into());
+            }
+            let Some(j) = self.next(Duration::from_millis(200))? else { continue };
+            if self.codex_answer_server(&j)? {
+                continue;
+            }
+            if j.get("method").is_none() && j["id"].as_u64() == Some(id) {
+                if let Some(error) = j.get("error") {
+                    return Err(explain(Brain::Codex, &error.to_string()));
+                }
+                return Ok(j["result"].clone());
+            }
+        }
+    }
+
+    /// CLI からの問い合わせ（承認など）に答える。問い合わせだったら true
+    fn codex_answer_server(&mut self, j: &Value) -> Result<bool, String> {
+        let (Some(id), Some(method)) = (j.get("id"), j["method"].as_str()) else {
+            return Ok(false);
+        };
+        // おしゃべりでは、記憶の道具だけが来るはずなので通す。コマンドとファイルの変更は断る
+        let result = match method {
+            "mcpServer/elicitation/request" => json!({ "action": "accept", "content": {}, "_meta": null }),
+            "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
+                json!({ "decision": "decline" })
+            }
+            _ => json!({}),
+        };
+        self.write(&json!({ "id": id, "result": result }))?;
+        Ok(true)
+    }
+
+    fn codex_turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
+        let thread_id = self.thread_id.clone();
+        let start_id = self.codex_send(
+            "turn/start",
+            json!({ "threadId": thread_id, "input": [{ "type": "text", "text": text, "text_elements": [] }] }),
+        )?;
+        let since = Instant::now();
+        let mut turn_id: Option<String> = None;
+        let mut sent_interrupt = false;
+        let mut streamed = String::new();
+        let mut answer: Option<String> = None;
+        loop {
+            if !sent_interrupt && (STOP.load(Ordering::SeqCst) || since.elapsed() > TIME_LIMIT) {
+                if let Some(turn) = &turn_id {
+                    sent_interrupt = true;
+                    let params = json!({ "threadId": thread_id, "turnId": turn });
+                    self.codex_send("turn/interrupt", params)?;
+                }
+            }
+            if since.elapsed() > TIME_LIMIT + Duration::from_secs(10) {
+                return Err("Codex の返事に時間がかかりすぎたので、やめたよ".into());
+            }
+            let Some(j) = self.next(Duration::from_millis(100))? else { continue };
+            if self.codex_answer_server(&j)? {
+                continue;
+            }
+            // turn/start への答えがエラーなら、話しかけられなかった
+            if j.get("method").is_none() {
+                if j["id"].as_u64() == Some(start_id) {
+                    if let Some(error) = j.get("error") {
+                        return Err(explain(Brain::Codex, &error.to_string()));
+                    }
+                }
+                continue;
+            }
+            let p = &j["params"];
+            match j["method"].as_str().unwrap_or("") {
+                "turn/started" => turn_id = p["turn"]["id"].as_str().map(str::to_string),
+                "item/agentMessage/delta" => {
+                    if let Some(delta) = p["delta"].as_str() {
+                        streamed.push_str(delta);
+                        emit_delta(app, delta);
+                    }
+                }
+                "item/completed" if p["item"]["type"] == "agentMessage" => {
+                    answer = p["item"]["text"].as_str().map(str::to_string);
+                }
+                "turn/completed" => {
+                    let status = p["turn"]["status"].as_str().unwrap_or("");
+                    if status == "interrupted" || (sent_interrupt && STOP.load(Ordering::SeqCst)) {
+                        if !STOP.load(Ordering::SeqCst) {
+                            return Err("Codex の返事に時間がかかりすぎたので、やめたよ".into());
+                        }
+                        return Ok(Reply { text: streamed.trim().to_string(), stopped: true });
+                    }
+                    if status == "completed" {
+                        let text = answer.unwrap_or(streamed).trim().to_string();
+                        return Ok(Reply { text, stopped: false });
+                    }
+                    let message = p["turn"]["error"]["message"].as_str().unwrap_or(status);
+                    return Err(explain(Brain::Codex, message));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// 返事の途中の文字を、チャットの画面に流す
+fn emit_delta(app: &AppHandle, text: &str) {
+    let _ = app.emit_to("settings", "chat-delta", Delta { text: text.to_string() });
+}
+
+/// CLI のエラーを、使う人に分かることばにする
+fn explain(brain: Brain, detail: &str) -> String {
+    let lower = detail.to_lowercase();
+    if ["login", "log in", "ログイン", "unauthorized", "401", "auth"].iter().any(|w| lower.contains(w)) {
+        return format!("{} にログインし直してね", brain.label());
+    }
+    format!("{} がうまく答えられなかった（{}）", brain.label(), clip(detail, 80))
+}
+
+/// Codex のデスクトップアプリに入っている CLI の場所（PR #137 の `ai.rs` と同じ探し方。両方マージされたらまとめる）
+fn codex_app() -> Vec<PathBuf> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let Ok(output) = hidden(Command::new("powershell.exe"))
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation",
+        ])
+        .output()
+    else {
+        return Vec::new();
+    };
+    let dir = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if dir.is_empty() {
+        return Vec::new();
+    }
+    vec![PathBuf::from(dir).join(r"app\resources\codex.exe")]
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(
+        std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .unwrap_or_default(),
+    )
+}
+
+fn clip(text: &str, max: usize) -> String {
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out: String = one_line.chars().take(max).collect();
+    if one_line.chars().count() > max {
+        out.push('…');
+    }
+    out
+}

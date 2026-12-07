@@ -246,11 +246,13 @@ h2 { font-size: 17px; font-weight: 650; }
 }
 .message.failed p { color: #ffc9d3; border-color: #7a3a4d; background: #3a2230; }
 
+/* NEMU. の発言の横のアイコン（public/nemu-avatar.png） */
 .avatar {
-  flex: 0 0 28px;
-  height: 28px;
+  flex: 0 0 30px;
+  height: 30px;
+  border: 1px solid var(--edge);
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 28%, #f5edff, #c2a2ff 52%, #8153ea);
+  background: #262738 url("/nemu-avatar.png") center / cover no-repeat;
 }
 
 .thinking p { display: flex; gap: 5px; padding-block: 14px; }

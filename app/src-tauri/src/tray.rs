@@ -34,6 +34,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(app, "motion-crouch", "しゃがむ", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-tap", "ポチ（クリック）", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-type", "タイピング", true, None::<&str>)?,
         ],
     )?;
     let menu = Menu::with_items(
@@ -69,6 +70,15 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                     id: None,
                     direction: ScrollDirection::Down,
                     seconds: None,
+                },
+            ),
+            "motion-type" => send_to_body(
+                app,
+                BodyCommand::TypeText {
+                    id: None,
+                    text: "明日の天気".into(),
+                    x: None,
+                    y: None,
                 },
             ),
             "quit" => app.exit(0),

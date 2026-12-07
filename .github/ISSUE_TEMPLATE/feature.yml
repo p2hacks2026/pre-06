@@ -1,34 +1,54 @@
 name: 機能
-description: 作る機能を1つ書く
+description: 作る機能を1つ書く（AI が1つのセッションで、読む・作る・確かめるまで終えられる量）
 labels: ["機能"]
 body:
-  - type: textarea
-    id: why
+  - type: markdown
     attributes:
-      label: コンセプトのどの部分を実現するためか
-      description: 02_要件 から一言で
+      value: |
+        要件はコピーせず、ドライブの「02_要件」の該当箇所へリンクする。AI が下書きした Issue は、チームで中身を確かめてから作る。
+  - type: textarea
+    id: summary
+    attributes:
+      label: 概要（何をしたいか）
+      description: 箇条書きで1〜3行
     validations:
       required: true
   - type: textarea
-    id: what
+    id: background
     attributes:
-      label: やること
+      label: 背景（なぜこの機能が必要か）
+      description: 要件のどこを実現するか。該当箇所へのリンクを貼る
+    validations:
+      required: true
+  - type: dropdown
+    id: rank
+    attributes:
+      label: 要件のランク
+      description: 02_要件 に書いてあるランク
+      options:
+        - S（MVP）
+        - A
+        - B
+        - まだ決まっていない
     validations:
       required: true
   - type: textarea
-    id: done
+    id: checklist
     attributes:
-      label: 完了条件
-      description: どうなったら終わりか。確認方法も書く
+      label: チェック項目
+      description: どうなったら終わりか。確かめ方も書く。小さな検証や決めることもここに入れる（決めることは PR で見せて人が決める）
+      value: |
+        - [ ] 
     validations:
       required: true
   - type: input
     id: depends
     attributes:
       label: 先に終わっている必要がある Issue
-      description: "Depends on #5 の形で書く。なければ空欄"
+      description: "Depends on #5 の形で書く（Issue マップと NEMU が読む）。なければ「なし」"
       placeholder: "Depends on #"
   - type: textarea
     id: notes
     attributes:
-      label: メモ（Figma の画面、参考リンクなど）
+      label: 参考
+      description: Figma の画面、試作、関係する Issue、決まった経緯など。なければ空欄

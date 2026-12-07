@@ -1,0 +1,29 @@
+name: 作業
+description: 機能・不具合以外の作業を書く（ドキュメント、ツール、整理など）
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: なぜやるか
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: やること
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: 完了条件
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: input
+    id: depends
+    attributes:
+      label: 先に終わっている必要がある Issue
+      description: "Depends on #5 の形で書く。なければ空欄"
+      placeholder: "Depends on #"

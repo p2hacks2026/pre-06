@@ -12,9 +12,26 @@ body:
     id: steps
     attributes:
       label: 再現手順
+      value: |
+        1. 
+        2. 
+        3. 
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
       label: 本来どうなるべきか
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 起きた環境
+      description: OS、ブランチ・PR の番号やビルド。分からなければ空欄
+      placeholder: "Windows 11 / main の最新"
+  - type: textarea
+    id: evidence
+    attributes:
+      label: スクリーンショット・動画・ログ
+      description: あれば貼る

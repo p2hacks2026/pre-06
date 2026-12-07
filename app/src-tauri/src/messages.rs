@@ -101,6 +101,8 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         emotion: Option<Emotion>,
     },
+    /// 表示中のキャラのサンプルからセリフを一つ選んで出す
+    SaySample,
     /// キャラを替える。`character` は `app/src/characters/index.ts` の一覧の id
     SetCharacter { character: String },
     /// 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ

@@ -83,6 +83,10 @@ export interface CharacterDef {
   id: string;
   /** メニューに出す名前 */
   name: string;
+  /** 「セリフを試す」で表示するセリフ */
+  sampleLines?: readonly [string, ...string[]];
+  /** アプリを終了するときに表示するセリフ */
+  farewellLines?: readonly [string, ...string[]];
   /** 体を作る（モデルを読む） */
   create(): Promise<CharacterBody>;
 }

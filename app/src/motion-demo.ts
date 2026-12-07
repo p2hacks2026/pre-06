@@ -4,7 +4,7 @@ import type { Stage } from "./stage";
 
 /**
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
- * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、U：背伸びしてジャンプで押す、L：大ジャンプで押す、S：スクロール、T：タイピング、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する）で、バックエンドと同じ指示を体に送る。
+ * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、U：背伸びしてジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：とびおりて押す、S：スクロール、T：タイピング、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する）で、バックエンドと同じ指示を体に送る。
  * 影は H のキーかボタンでつける・消す。
  * キャラは、数字のキー（1：NEMU.、2：仮の体、3：スライム。並びは characters/index.ts の一覧）かボタンで替える。
  * Tauri のアプリでは、ウィンドウがキーもクリックも受け取らないので、タスクトレイのメニュー「動きを見る」から出す（src-tauri/src/tray.rs）
@@ -55,6 +55,10 @@ export function setupMotionDemo(
     // 画面のまん中の、いま立っているところから手が届かない高さを、跳んで押す（トレイのメニューと同じ見本）
     { key: "u", label: "背伸びジャンプ", command: () => ({ type: "pressSample", style: "stretch" }) },
     { key: "l", label: "大ジャンプ", command: () => ({ type: "pressSample", style: "leap" }) },
+    // いま立っているところの横の、低いところを押す（トレイのメニューと同じ見本）
+    { key: "z", label: "しゃがんで押す", command: () => ({ type: "pressLowSample", how: "squat" }) },
+    { key: "x", label: "腹ばいで押す", command: () => ({ type: "pressLowSample", how: "prone" }) },
+    { key: "v", label: "とびおりて押す", command: () => ({ type: "pressLowSample", how: "drop" }) },
     {
       key: "s",
       label: "スクロール",

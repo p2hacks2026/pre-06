@@ -54,10 +54,13 @@ export function dozeSit(t: number): number {
   return smooth((t - DOZE_NOD) / DOZE_SIT);
 }
 
-/** 居眠り：こっくりで頭が下がっている度合い（0〜1）。最初のこっくりは、ゆっくり始める */
+/**
+ * 居眠り：こっくりで頭が下がっている度合い（0〜1）。最初の 3 秒でゆっくり下がり、
+ * あとは下がったまま、ほんの少しだけ上下にゆれる（はっと戻るのではなく、ゆらゆら）
+ */
 export function dozeNod(t: number): number {
-  const c = t % NOD_TIME;
-  return c < 2.5 ? smooth(c / 2.5) : 1 - smooth((c - 2.5) / 0.35);
+  const base = smooth(t / 3);
+  return base * (0.85 + 0.15 * Math.sin((t / NOD_TIME) * Math.PI * 2 - Math.PI / 2));
 }
 
 export interface IdleResult {
@@ -264,10 +267,10 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       const sit = dozeSit(i.t) * a;
       const nod = dozeNod(i.t) * (1 - dozeSit(i.t)) * a;
       // 頭が落ちるのといっしょに、上半身も前と横へ少し傾く
+      // 足は床につけたまま（腰は傾けない）。傾く向きは変えず、下がった頭が少しだけ上下にゆれる
       addRotation(pose, "head", 0.4 * nod, 0, 0.06 * s * nod);
       addRotation(pose, "spine", 0.14 * nod, 0, 0.07 * s * nod);
       addRotation(pose, "chest", 0.08 * nod, 0, 0.04 * s * nod);
-      addRotation(pose, "hips", 0, 0, -0.03 * s * nod);
       out.drop += bendLegs(pose, rig, 0.08 * a * (1 - sit) + 0.95 * sit);
       // ひざを抱える
       arm("right", -1.25 * sit, 0.45 * sit, 1.3 * sit);

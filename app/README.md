@@ -44,7 +44,7 @@ $env:NEMU_WINDOW = "small"; npm run app
 1. NEMU. が別のプロフィールで Chrome を開き、「新しいタブ」ボタンの場所を先に取って、その真下まで歩く
 2. 「押していい？」と聞くので、NEMU. をクリックして承認する（60 秒たつとやめる）
 3. NEMU. が手を伸ばし、届かない高さならジャンプして押す。押すあいだ、クリックは Chrome に通る
-4. 次はアドレスバーで同じことをして、「明日の天気」を貼り付けて検索する
+4. 次はアドレスバーで同じことをして、「明日の天気」を入れて検索する。検索の結果が出たかまで確かめる
 
 押す場所の取り方と押し方は [`docs/decisions/007-press-with-ui-automation.md`](../docs/decisions/007-press-with-ui-automation.md)。
 

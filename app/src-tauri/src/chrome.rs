@@ -83,7 +83,7 @@ impl Chrome {
     }
 
     /// 承認された場所を押す。押す直前に、場所が変わっていないかをもう一度確かめる。
-    /// `text` があれば、押したあとに貼り付けて Enter を押す
+    /// `text` があれば、押したあとに文字を入れて Enter を押し、結果が出たかを確かめる
     pub fn press(&self, step: Step, target: &Target, text: Option<&str>) -> Result<(), String> {
         let (x, y) = (target.x.to_string(), target.y.to_string());
         let mut args = vec!["-Mode", "press", "-Step", step.arg(), "-X", &x, "-Y", &y];
@@ -95,10 +95,11 @@ impl Chrome {
 
     fn run(&self, args: &[&str]) -> Result<Target, String> {
         let pid = self.pid.to_string();
+        let nemu = std::process::id().to_string();
         let output = hidden(Command::new("powershell.exe"))
             .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
             .arg(script_path()?)
-            .args(["-BrowserPid", &pid])
+            .args(["-BrowserPid", &pid, "-NemuPid", &nemu])
             .args(args)
             .output()
             .map_err(|e| format!("PowerShell を動かせなかった: {e}"))?;

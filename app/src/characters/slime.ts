@@ -143,6 +143,10 @@ class SlimeBody implements CharacterBody {
     this.object.add(this.squash);
   }
 
+  resetMotion() {
+    this.walkWeight = this.front = this.facingScreen = 0;
+  }
+
   pose(m: Motion) {
     const dt = m.dt;
     let sy = 1 + Math.sin(m.time * 2) * 0.03; // 呼吸

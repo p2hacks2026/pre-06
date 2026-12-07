@@ -326,6 +326,7 @@ export class Actor {
         scale: object.scale.clone(),
       })),
     };
+    this.body.resetMotion?.();
   }
 
   /** 状態を先に片づけ、次の動きを設定してから中断を通知する。 */

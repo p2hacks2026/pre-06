@@ -247,6 +247,11 @@ export class HumanoidBody implements CharacterBody {
   }
 
   /** ポーズを組み立てる：腕を下ろした形に、歩く・しゃがむ・ジャンプ・押す動きを重ねる */
+  resetMotion() {
+    this.walkWeight = this.turnWeight = 0;
+    this.handsFront = this.facingScreen = 0;
+  }
+
   pose(m: Motion) {
     const pose = this.pose_;
     const dt = m.dt;

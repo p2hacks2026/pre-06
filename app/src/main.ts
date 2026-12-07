@@ -174,6 +174,11 @@ function handle(command: BodyCommand) {
         command.style,
       );
       break;
+    case "pressSample": {
+      const at = nemu.samplePress(command.style);
+      nemu.pressAt(at.x, at.y, () => ripple(at.x, at.y), done, command.style);
+      break;
+    }
     case "release":
       nemu.release();
       break;
@@ -215,6 +220,7 @@ function handle(command: BodyCommand) {
       quitting = true;
       opening.finish();
       if (nemu.holding) nemu.letGo();
+      if (nemu.spinning) nemu.endSpin();
       nemu.setFollow(null);
       stateMark.set("idle");
       nemu.setState("idle");
@@ -241,16 +247,23 @@ setupMotionDemo(
 );
 
 // ---- NEMU. をクリック・ドラッグ ----
-// 押して動かさずに離したらクリック、動かしたらドラッグ（離した場所に置く）
+// 押して動かさずに離したらクリック、動かしたらドラッグ（離した場所に置く）。
+// Ctrl を押しながらドラッグすると、3D のソフトでモデルを回すように左右に回す（#170）。Ctrl＋クリックで正面に戻す
 canvas.addEventListener("pointerdown", (e) => {
   if (quitting || e.button !== 0 || !clickThrough.hit) return;
   canvas.setPointerCapture(e.pointerId);
-  nemu.grab(e.clientX, e.clientY);
+  if (e.ctrlKey) nemu.startSpin(e.clientX);
+  else nemu.grab(e.clientX, e.clientY);
 });
 canvas.addEventListener("pointermove", (e) => {
-  if (nemu.holding) nemu.dragTo(e.clientX, e.clientY);
+  if (nemu.spinning) nemu.spinTo(e.clientX);
+  else if (nemu.holding) nemu.dragTo(e.clientX, e.clientY);
 });
 const release = () => {
+  if (nemu.spinning) {
+    nemu.endSpin();
+    return;
+  }
   if (!nemu.holding) return;
   if (!nemu.letGo()) {
     nemu.hop();
@@ -274,9 +287,9 @@ function watchOutsideDrag(x: number, y: number, button: boolean) {
   }
   if (!pressFrom) {
     pressFrom = { x, y };
-    pressOnNemu = clickThrough.hit || nemu.holding;
+    pressOnNemu = clickThrough.hit || nemu.holding || nemu.spinning;
   }
-  if (pressOnNemu || nemu.holding) return;
+  if (pressOnNemu || nemu.holding || nemu.spinning) return;
   if (Math.hypot(x - pressFrom.x, y - pressFrom.y) >= OUTSIDE_DRAG_START) nemu.setOutsideDrag(true);
 }
 

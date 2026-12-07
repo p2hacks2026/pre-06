@@ -1,0 +1,23 @@
+{
+  "productName": "NEMU Coordinate Test",
+  "version": "0.1.0",
+  "identifier": "dev.oyasumidopatec.nemu.coordinate-test",
+  "build": { "devUrl": "http://localhost:1421" },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [{
+      "label": "main",
+      "title": "NEMU. coordinate test",
+      "visible": false,
+      "transparent": true,
+      "decorations": false,
+      "shadow": false,
+      "alwaysOnTop": true,
+      "focus": false,
+      "focusable": false,
+      "skipTaskbar": true,
+      "dragDropEnabled": false
+    }]
+  },
+  "bundle": { "active": false, "icon": ["../../../app/src-tauri/icons/icon.ico"] }
+}

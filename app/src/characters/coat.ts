@@ -64,10 +64,13 @@ export class Coat {
     private readonly heights: number[],
   ) {}
 
-  /** 毎フレーム、骨にポーズを当てたあと、vrm.update() の前に呼ぶ */
-  update(dt: number) {
-    const left = this.follow("left", dt);
-    const right = this.follow("right", dt);
+  /**
+   * 毎フレーム、骨にポーズを当てたあと、vrm.update() の前に呼ぶ。
+   * amount は、腕に合わせる度合い（0〜1）。形は立った姿勢で作ってあるので、しゃがむ・腹ばいになるあいだは 0 に近づけて、モデルのままの形に戻す
+   */
+  update(dt: number, amount = 1) {
+    const left = this.follow("left", dt, amount);
+    const right = this.follow("right", dt, amount);
     // 両腕に共通する分は B から、残りはそれぞれの腕の組から取る。両腕でも片腕でも、シミュレーションの形とぴったり合う
     const both = left.map((v, i) => Math.min(v, right[i]!)) as ArmState;
     this.weights.clear();
@@ -86,8 +89,11 @@ export class Coat {
   }
 
   /** 腕の状態を、ばねで少し遅らせて追いかける */
-  private follow(side: Side, dt: number): ArmState {
+  private follow(side: Side, dt: number, amount: number): ArmState {
     const goal = this.measure(side);
+    goal[0] = REST + (goal[0] - REST) * amount;
+    goal[1] *= amount;
+    goal[2] *= amount;
     const s = (this.swing[side] ??= { x: [...goal], v: [0, 0, 0] });
     const steps = Math.max(1, Math.ceil(dt * 120));
     const h = dt / steps;

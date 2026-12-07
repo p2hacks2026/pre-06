@@ -8,6 +8,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { mockBrains, mockModels, mockReply, mockStop } from "./chat-mock";
+import { renderMarkdown } from "./markdown";
 
 /** 頭脳にできる AI の CLI（chat.rs の Brain と同じ） */
 export type BrainInfo = { id: string; label: string; installed: boolean };
@@ -80,8 +81,15 @@ function bubble(turn: Turn): HTMLLIElement {
     face.setAttribute("aria-hidden", "true");
     item.append(face);
   }
-  const text = document.createElement("p");
-  text.textContent = turn.text;
+  // NEMU. の返事は Markdown と数式で見せる（markdown.ts）。考え中・失敗・使う人の発言は、そのままの文字
+  const rich = turn.from === "nemu" && !turn.failed && turn.text !== "";
+  const text = document.createElement(rich ? "div" : "p");
+  if (rich) {
+    text.className = "md";
+    renderMarkdown(text, turn.text);
+  } else {
+    text.textContent = turn.text;
+  }
   if (turn.stopped) {
     const note = document.createElement("small");
     note.className = "stopped-note";

@@ -157,9 +157,10 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             "click",
             screen.locate(id).and_then(|item| {
                 speak(performer, say);
+                let before = screen.title();
                 performer.press(item.at, || screen.click(item.at))?;
                 settle(300);
-                Ok(format!("{} 「{}」を押した。\n{}", item.kind, item.name, look_settled(screen)?))
+                Ok(format!("{} 「{}」を押した。\n{}", item.kind, item.name, look_settled(screen, &before)?))
             }),
         ),
         Job::Type {
@@ -174,9 +175,10 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 // 文字は打つ動きのあいだに入れ、Enter は打ち終わってから押す（先にページが変わらないように）
                 performer.type_text(&text, item.at, || screen.type_into(id, &text))?;
                 let after = if submit {
+                    let before = screen.title();
                     screen.press_enter()?;
                     settle(300);
-                    look_settled(screen)?
+                    look_settled(screen, &before)?
                 } else {
                     look(screen)?
                 };
@@ -193,11 +195,12 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 (ScrollDirection::Up, Wheel::Up)
             };
             speak(performer, say);
+            let before = screen.title();
             (
                 "scroll",
                 performer
                     .scroll(direction, || screen.scroll(wheel))
-                    .and_then(|_| Ok(format!("スクロールした。\n{}", look_settled(screen)?))),
+                    .and_then(|_| Ok(format!("スクロールした。\n{}", look_settled(screen, &before)?))),
             )
         }
     }
@@ -209,16 +212,18 @@ fn look(screen: &mut Screen) -> Result<String, String> {
     Ok(describe(&screen.title(), &items))
 }
 
-/// ページが変わりきるまで待ってから読む。ページの中のものが1つ以上あり、SETTLE_QUIET のあいだ変わらなくなるまで（長くても SETTLE_LIMIT）。
+/// ページが変わりきるまで待ってから読む。ページの中のものが1つ以上あり、しばらく変わらなくなるまで（長くても SETTLE_LIMIT）。
 /// 読み込み中の一覧を返すと、AI が結果が見えていないと思って、いらないスクロールや読み直しをするため。
-/// 実機で、読み込みの途中に 0.3 秒ほど一覧が変わらないときがあったので、短い間で「落ち着いた」としない
-fn look_settled(screen: &mut Screen) -> Result<String, String> {
+/// 変わらない時間は、ページが移ったとき（操作の前の `before` からタイトルが変わったとき）は SETTLE_QUIET_MOVED、ほかは SETTLE_QUIET。
+/// 実機で、ページが移ったあとは、画面に出てから UI Automation の一覧に入るまで 1 秒以上遅れることがあった
+fn look_settled(screen: &mut Screen, before: &str) -> Result<String, String> {
     let until = Instant::now() + SETTLE_LIMIT;
     let mut title = screen.title();
     let mut items = screen.read()?;
     let mut quiet_since = Instant::now();
     loop {
-        let ready = items.iter().any(|i| i.in_page) && quiet_since.elapsed() >= SETTLE_QUIET;
+        let quiet = if title == before { SETTLE_QUIET } else { SETTLE_QUIET_MOVED };
+        let ready = items.iter().any(|i| i.in_page) && quiet_since.elapsed() >= quiet;
         if ready || Instant::now() >= until {
             break;
         }
@@ -246,8 +251,10 @@ fn page_part(items: &[Item]) -> Vec<(&str, &str, Option<&str>)> {
 
 /// ページが変わらないまま、この長さがたったら落ち着いたとする
 const SETTLE_QUIET: Duration = Duration::from_millis(1000);
+/// ページが移ったときは、変わらないまま、この長さがたったら落ち着いたとする
+const SETTLE_QUIET_MOVED: Duration = Duration::from_millis(2000);
 /// ページが変わりきるのを待つ長さの上限
-const SETTLE_LIMIT: Duration = Duration::from_secs(5);
+const SETTLE_LIMIT: Duration = Duration::from_secs(6);
 
 /// AI が操作といっしょに頼んだセリフを言う
 fn speak(performer: &Performer, say: Option<String>) {
@@ -287,7 +294,8 @@ fn prompt(task: &str) -> String {
          \n\
          進め方：\n\
          - 最初に1回だけ read_screen で画面を読む。番号を選んで click・type_text・scroll で1つずつ操作する。\n\
-         - click・type_text・scroll は、操作のあとの画面の一覧を返す。それを見て次を決める（読み直さなくてよい。一覧が空のときだけ read_screen）。\n\
+         - click・type_text・scroll は、操作のあとの画面の一覧を返す。それを見て次を決める（ふつうは読み直さなくてよい）。\n\
+         - 探しているものが一覧にないときは、スクロールする前に read_screen で1回だけ読み直す（読み込みが遅れて、一覧にまだ出ていないことがある）。\n\
          - 検索するときは、アドレスバー（textbox）に type_text で言葉を入れて submit を true にする。\n\
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
          - 消す・送る・買う・ログインする・設定を変える操作はしない。\n\

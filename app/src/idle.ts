@@ -8,7 +8,7 @@ import type { IdleAct, IdleMotion } from "./character";
 const TIMES: Record<IdleAct, number> = {
   look: 4.2,
   shift: 3.4,
-  yawn: 3.6,
+  yawn: 5,
   stretch: 3.8,
   neck: 3.2,
   toeTap: 3.2,

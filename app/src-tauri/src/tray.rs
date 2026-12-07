@@ -188,8 +188,12 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             "quit" => request_quit(app),
             _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
-            "ai-claude" => crate::ai::start(app, crate::ai::Brain::Claude, crate::ai::TASK),
-            "ai-codex" => crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK),
+            "ai-claude" => {
+                crate::ai::start(app, crate::ai::Brain::Claude, crate::ai::TASK, false);
+            }
+            "ai-codex" => {
+                crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK, false);
+            }
             "ai-stop" => crate::ai::stop(),
             // チェックはメニューが先に切り替えている。体に伝え、体からの知らせでチェックをもう一度合わせる
             "shadow" => {

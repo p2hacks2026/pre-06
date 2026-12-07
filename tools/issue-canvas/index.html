@@ -209,6 +209,7 @@ const CONFIG = {
   fromIssue: 1,                       // これより小さい番号の Issue は出さない
   featureLabels: ["機能", "不具合"],  // 領域ラベルがなくても出す Issue のラベル
   decisionLabel: "要相談",
+  hiddenLabels: ["用語"],             // 作業ではない Issue のラベル。このラベルの Issue は出さない
   baseLane: "base",                   // この列から出る矢印は省略する（ほぼ全部の前提なので）
   // 列を足すときは、ラベルを作ってからここに足す。tag は列の左上に出る短い英字。
   // 列の色は CSS の --lane-<key>
@@ -239,7 +240,7 @@ function normalize(raw) {
     who: (i.assignees || []).map(a => a.login),
   }));
   const byN = Object.fromEntries(all.map(i => [i.n, i]));
-  const items = all.filter(i => i.n >= CONFIG.fromIssue && (i.labels.some(l => LABEL_TO_LANE[l] || l === CONFIG.decisionLabel || CONFIG.featureLabels.includes(l))));
+  const items = all.filter(i => i.n >= CONFIG.fromIssue && !i.labels.some(l => CONFIG.hiddenLabels.includes(l)) && (i.labels.some(l => LABEL_TO_LANE[l] || l === CONFIG.decisionLabel || CONFIG.featureLabels.includes(l))));
   for (const i of items) {
     i.deps = [...i.body.matchAll(/Depends on #(\d+)/g)].map(m => +m[1]).filter(d => byN[d]);
     i.isDecision = i.labels.includes(CONFIG.decisionLabel);

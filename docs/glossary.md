@@ -1,6 +1,13 @@
-# 用語集（たたき台）
+# 用語集
 
 認識や表記にずれがあった言葉と、チーム内で特別な意味を持つ言葉を載せます。用語の意味や表記は人が決め、誰が・いつ・どこで決めたかを記録します。
+
+人も AI も、Issue・PR・ドキュメントを書く前にこれを読み、ここにある言葉で書きます。
+
+- 「定義済み」と「使わない」は、人が「こう定義する」と言ったものだけを入れます。出どころの列に、誰が・いつ・どこで（リンク）決めたかを書きます。AI が自分で定義を決めることはありません。
+- 「定義済み」の意味を変えるときは、出どころの列に「変更：日付、誰が、前の定義」を残します。PR のチェック（`.github/workflows/glossary-check.yml`）が、出どころのない追加・変更を止めます。
+- まだ意味がそろっていない言葉は「未定義」に、資料での使われ方だけを書きます。一覧は「用語」ラベルの Issue「【用語】未定義の言葉」でも追えます。
+- 同じ言葉が人によって別の意味で使われていたら、Issue のひな形「用語の食い違い」で Issue を立てます。
 
 ## 定義済み
 
@@ -21,6 +28,7 @@
 | NEMU. | デスクトップに出るキャラクターと、そのキャラクターを表示するアプリの説明に出てくる。 | [要件定義] 1章、[旧 Issue #77]。 |
 | 土台 | NEMU. を透明なウィンドウに出し、キャラクターの外側のクリックを下のアプリに届ける作業を指している箇所がある。 | [Issue #13]、[旧 Issue #77]。 |
 | 手 | AI から指示を受けてマウスやキーボードを動かす部分の説明に出てくる。 | [Issue #36]、[旧 Issue #77]。 |
+| 体 | NEMU. の3D表示（three-vrm で出すキャラクター）を指し、バックエンドと指示・応答をやり取りする側としても出てくる。 | [技術提案]、[Issue #13]、[PR #91]。 |
 
 ## 使わない
 
@@ -37,4 +45,6 @@
 [12/6 議事録]: https://docs.google.com/document/d/1bCu1mB8Qxm-OcEjOGmZdJIIeSEKvPBGL8-63QrSDxqw/edit
 [Issue #13]: https://github.com/p2hacks2026/pre-06/issues/13
 [Issue #36]: https://github.com/p2hacks2026/pre-06/issues/36
+[PR #91]: https://github.com/p2hacks2026/pre-06/pull/91
+[技術提案]: https://docs.google.com/document/d/1z2FmgKF2khofi9DeniZWTOcpF1TzXLgcPmduleMFpDI/edit
 [PR #94 のレビュー]: https://github.com/p2hacks2026/pre-06/pull/94#pullrequestreview-6215821527

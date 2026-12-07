@@ -17,14 +17,14 @@ button { font: inherit; }
 .settings {
   max-width: 1000px;
   margin: 0 auto;
-  padding: 26px 28px 14px;
+  padding: 20px 28px 8px;
 }
 
 .settings-heading {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-bottom: 22px;
+  margin-bottom: 16px;
 }
 
 .brand-mark {
@@ -40,8 +40,8 @@ h1 { font-size: 27px; font-weight: 700; }
 h2 { font-size: 17px; font-weight: 650; }
 
 .panel {
-  margin-bottom: 16px;
-  padding: 17px;
+  margin-bottom: 13px;
+  padding: 14px;
   border: 1px solid var(--edge);
   border-radius: 20px;
   background: linear-gradient(155deg, #292b3a, #20212e 67%);
@@ -102,4 +102,36 @@ h2 { font-size: 17px; font-weight: 650; }
   color: var(--muted);
   min-height: 21px;
   font-size: 13px;
+}
+
+.resize-grip {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px 0 0;
+  background: #242332;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.resize-grip::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 11px;
+  height: 11px;
+  background: repeating-linear-gradient(135deg, transparent 0 2px, var(--violet) 2px 3px, transparent 3px 4px);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+@media (max-width: 660px) {
+  .settings { padding-inline: 20px; }
+  .actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 420px) {
+  .actions { grid-template-columns: minmax(0, 1fr); }
 }

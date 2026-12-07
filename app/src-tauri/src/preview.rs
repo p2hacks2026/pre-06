@@ -28,6 +28,8 @@ static TARGET: Mutex<Option<(String, String, bool)>> = Mutex::new(None);
 static TAKEOVER: AtomicBool = AtomicBool::new(false);
 /// ウィンドウを出すか（裏で操作しているあいだ）
 static SHOWN: AtomicBool = AtomicBool::new(false);
+/// あとから開いた専用の Chrome への、流す用の接続（流すスレッドが受け取る）
+static INCOMING: Mutex<Option<Cdp>> = Mutex::new(None);
 
 /// 作業中の画面を出しているあいだ持つ。手放すと、流すのをやめてウィンドウを閉じる
 pub struct Preview {
@@ -41,9 +43,12 @@ impl Drop for Preview {
     }
 }
 
-/// 作業中の画面を出しはじめる。`cdp` は専用の Chrome への、流す用の接続（なければ名前だけ出す）
+/// 作業中の画面を出しはじめる。`cdp` は専用の Chrome への、流す用の接続（なければ名前だけ出す。あとから `use_cdp` で渡せる）
 pub fn start(app: &AppHandle, cdp: Option<Cdp>) -> Preview {
     TAKEOVER.store(false, Ordering::Relaxed);
+    if let Ok(mut target) = TARGET.lock() {
+        *target = None;
+    }
     if let Ok(mut last) = LAST_PRESS.lock() {
         *last = None;
     }
@@ -55,6 +60,9 @@ pub fn start(app: &AppHandle, cdp: Option<Cdp>) -> Preview {
         loop {
             if stopped.load(Ordering::Relaxed) {
                 break;
+            }
+            if let Some(incoming) = INCOMING.lock().ok().and_then(|mut i| i.take()) {
+                cdp = Some(incoming);
             }
             let window = app.get_webview_window(LABEL);
             if !SHOWN.load(Ordering::Relaxed) {
@@ -100,6 +108,13 @@ pub fn start(app: &AppHandle, cdp: Option<Cdp>) -> Preview {
 pub fn set_target(title: &str, app: &str, chrome: bool) {
     if let Ok(mut target) = TARGET.lock() {
         *target = Some((title.to_string(), app.to_string(), chrome));
+    }
+}
+
+/// 専用の Chrome をあとから開いたときに、流す用の接続を渡す
+pub fn use_cdp(cdp: Cdp) {
+    if let Ok(mut incoming) = INCOMING.lock() {
+        *incoming = Some(cdp);
     }
 }
 

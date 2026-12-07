@@ -43,7 +43,6 @@ const modelButton = document.querySelector<HTMLButtonElement>("#model-button")!;
 const modelName = document.querySelector<HTMLElement>("#model-name")!;
 const modelMenu = document.querySelector<HTMLElement>("#model-menu")!;
 const brainList = document.querySelector<HTMLElement>("#brains")!;
-const delegateButton = document.querySelector<HTMLButtonElement>("#delegate")!;
 const confirmCard = document.querySelector<HTMLElement>("#confirm")!;
 const confirmText = document.querySelector<HTMLElement>("#confirm-text")!;
 /** ブラウザのダミーで、確認を待っている質問 */
@@ -299,7 +298,6 @@ function chosenSetup(brain: string | undefined): { model: string | null; effort:
 /** 送るボタンと止めるボタンを切り替える */
 function showWaiting(on: boolean) {
   waiting = on;
-  delegateButton.disabled = on;
   sendButton.textContent = on ? "■" : "➤";
   sendButton.setAttribute("aria-label", on ? "返事を止める" : "送る");
   sendButton.classList.toggle("stop", on);
@@ -321,6 +319,13 @@ async function send(text: string) {
       const reply = await mockReply(text, (delta) => onDelta((sent += delta)));
       if (reply.text || !reply.stopped) {
         history.push({ from: "nemu", text: reply.text, stopped: reply.stopped });
+      }
+      // 操作を頼まれたら（PC の操作は NEMU. が自分で判断して任せる。#187）、少しして「送っていい？」の確認を出す
+      if (/送|押|かけ|開い/.test(text)) {
+        window.setTimeout(() => {
+          mockQuestion = "「送信」を押していい？";
+          void showConfirm();
+        }, 1500);
       }
     }
   } catch (error) {
@@ -358,29 +363,6 @@ async function collect() {
 function onDelta(all: string) {
   if (!waiting) return;
   partial = all;
-  render();
-}
-
-// ---- AI に任せる（#164）：🖐 で、入力欄のことばを頼みごととして AI に任せる。NEMU. が専用の Chrome で操作する ----
-async function delegate(text: string) {
-  history.push({ from: "user", text: `🖐 任せる：${text}` });
-  save();
-  render();
-  try {
-    if (desktop) {
-      await invoke("ai_delegate", { brain: chosenBrain()?.id ?? null, task: text });
-    } else {
-      // ブラウザのダミー：少しして「送っていい？」の確認を出す
-      window.setTimeout(() => {
-        mockQuestion = "「送信」を押していい？";
-        void showConfirm();
-      }, 1500);
-    }
-    history.push({ from: "nemu", text: "わかった、やってみるね。終わったら頭に「！」を出すから、クリックしてね" });
-  } catch (error) {
-    history.push({ from: "nemu", text: error instanceof Error ? error.message : String(error), failed: true });
-  }
-  save();
   render();
 }
 
@@ -436,16 +418,6 @@ form.addEventListener("submit", (event) => {
   void send(text);
 });
 input.addEventListener("input", fitInput);
-delegateButton.addEventListener("click", () => {
-  const text = input.value.trim();
-  if (!text || waiting) {
-    input.focus();
-    return;
-  }
-  input.value = "";
-  fitInput();
-  void delegate(text);
-});
 document.querySelector("#confirm-ok")!.addEventListener("click", () => void answerConfirm(true));
 document.querySelector("#confirm-cancel")!.addEventListener("click", () => void answerConfirm(false));
 modelButton.addEventListener("click", () => openMenu(modelMenu.hidden));

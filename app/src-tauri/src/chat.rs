@@ -43,6 +43,7 @@ const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコン
 - 使う人のことを知っていると、うれしい。
 - nemu_memory の道具（remember・recall）で記憶を読み書きできる。使う人について新しく分かったこと（名前・好み・よく話すこと）があれば remember で覚える。使う人について聞かれたら、答える前に recall で思い出す。
 - 使う人がつないだコネクタ（Gmail・カレンダー・GitHub など）の道具は使ってよい。調べる・読むだけなら、そのまま使う。送る・作る・消すなど取り消せないことは、使う人に頼まれたときだけする（NEMU. のアプリが使う人に確認する）。断られたら、無理にしない。
+- 画面の操作がいる頼みごと（音楽をかける・アプリで何かする・Web のページを操作する）は、nemu_memory の use_pc の道具で任せる。任せたら、やりはじめたことをひとことで答える。
 - コマンドやファイルは使わない。
 - 返事の本文だけを出す（名前や「NEMU.:」は付けない）。";
 
@@ -318,6 +319,11 @@ pub fn ask_quietly(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<
     result
 }
 
+/// ルーティンのひとことを作っているところか（そのあいだは PC を操作させない）
+pub fn quiet() -> bool {
+    QUIET.load(Ordering::SeqCst)
+}
+
 /// 頭脳が道具（コネクタ）を使っていいか。読むだけの道具は許す。それ以外は、
 /// ルーティンの中なら許さず、チャットならフルアクセスモードでない限り使う人に聞く（#183）
 fn tool_allowed(app: &AppHandle, request: &Value) -> bool {
@@ -447,6 +453,7 @@ fn reply(app: &AppHandle, brain: Option<Brain>, setup: &Setup, text: &str) -> Re
         *slot = Some(Agent::start(brain, &exe, &url, setup)?);
     }
     let agent = slot.as_mut().expect("直前に入れた");
+    memory::set_chat(app, agent.brain == Brain::Codex);
     let result = agent.turn(app, text);
     // 失敗したら、次は起動し直す（止まったまま固まっているかもしれないので）
     if result.is_err() {
@@ -510,7 +517,7 @@ impl Agent {
                 command.args([
                     "--tools=",
                     "--allowedTools",
-                    "mcp__nemu_memory__remember,mcp__nemu_memory__recall",
+                    "mcp__nemu_memory__remember,mcp__nemu_memory__recall,mcp__nemu_memory__use_pc",
                     "--permission-prompt-tool",
                     "stdio",
                 ]);

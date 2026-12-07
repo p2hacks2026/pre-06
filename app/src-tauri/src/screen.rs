@@ -1,5 +1,5 @@
 //! 目とNEMU.の手のパーツの Windows 部分：ウィンドウの画面を UI Automation で読み、操作する。
-//! はじめは NEMU. が開いた専用の Chrome を読む。AI が `list_windows` で選べば、ほかのアプリのウィンドウも読む（#187。
+//! はじめはどのウィンドウも読まない。AI が `list_windows` で選んだウィンドウを読む（#187。0 番の NEMU. 専用の Chrome は、選んだときに開く。
 //! 設定画面の「触らせないアプリ」に入れたアプリは、一覧に出さず、読まない）。
 //!
 //! 操作は、本物のマウスカーソルとキーボードを使わないやり方を先に試す（#187。使う人が PC を使い続けられるように）：
@@ -61,6 +61,160 @@ pub enum Wheel {
     Down,
 }
 
+/// AI が押すキー（`press_key`）。名前は小文字で、`ctrl+f` のように + でつなぐ
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeySpec {
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub key: BaseKey,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BaseKey {
+    /// 再生・次の曲・音量などのメディアキー（Windows の仮想キーコード）。どのウィンドウにも向けずに押す
+    Media(u16),
+    /// Enter・矢印・F1 などの名前のあるキー（Windows の仮想キーコード）
+    Named(u16),
+    /// 1文字
+    Char(char),
+}
+
+impl KeySpec {
+    /// Ctrl・Alt・Shift といっしょに押すか
+    pub fn has_modifiers(&self) -> bool {
+        self.ctrl || self.alt || self.shift
+    }
+}
+
+/// メディアキーの名前と仮想キーコード
+const MEDIA_KEYS: [(&str, u16); 7] = [
+    ("play_pause", 0xB3),
+    ("next_track", 0xB0),
+    ("prev_track", 0xB1),
+    ("stop", 0xB2),
+    ("volume_up", 0xAF),
+    ("volume_down", 0xAE),
+    ("mute", 0xAD),
+];
+
+/// 名前のあるキーと仮想キーコード
+const NAMED_KEYS: [(&str, u16); 14] = [
+    ("enter", 0x0D),
+    ("tab", 0x09),
+    ("escape", 0x1B),
+    ("esc", 0x1B),
+    ("space", 0x20),
+    ("backspace", 0x08),
+    ("delete", 0x2E),
+    ("up", 0x26),
+    ("down", 0x28),
+    ("left", 0x25),
+    ("right", 0x27),
+    ("home", 0x24),
+    ("end", 0x23),
+    ("pageup", 0x21),
+];
+
+/// `press_key` のキーの名前を読む
+pub fn parse_key(text: &str) -> Result<KeySpec, String> {
+    let text = text.trim().to_lowercase();
+    let mut spec = KeySpec { ctrl: false, alt: false, shift: false, key: BaseKey::Char(' ') };
+    let parts: Vec<&str> = if text == "+" { vec!["+"] } else { text.split('+').map(str::trim).collect() };
+    let (last, mods) = parts.split_last().ok_or("キーが空っぽ")?;
+    for m in mods {
+        match *m {
+            "ctrl" | "control" => spec.ctrl = true,
+            "alt" => spec.alt = true,
+            "shift" => spec.shift = true,
+            other => return Err(format!("知らないキー「{other}」。ctrl・alt・shift と組み合わせる")),
+        }
+    }
+    let name = *last;
+    spec.key = if let Some((_, vk)) = MEDIA_KEYS.iter().find(|(n, _)| *n == name) {
+        BaseKey::Media(*vk)
+    } else if let Some((_, vk)) = NAMED_KEYS.iter().find(|(n, _)| *n == name) {
+        BaseKey::Named(*vk)
+    } else if name == "pagedown" {
+        BaseKey::Named(0x22)
+    } else if let Some(n) = name.strip_prefix('f').and_then(|n| n.parse::<u16>().ok()).filter(|n| (1..=12).contains(n)) {
+        BaseKey::Named(0x6F + n)
+    } else {
+        let mut chars = name.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) => BaseKey::Char(c),
+            _ => return Err(format!("知らないキー「{name}」")),
+        }
+    };
+    if matches!(spec.key, BaseKey::Media(_)) && spec.has_modifiers() {
+        return Err("メディアキーは ctrl などと組み合わせない".into());
+    }
+    Ok(spec)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+/// スタートメニューとデスクトップのショートカット（.lnk）から、`name` のアプリを探す。
+/// 名前がいちばん近いもの（同じ名前 → 名前で始まる → 名前をふくむ、の順。同じなら短いほう）を返す
+pub fn find_shortcut(dirs: &[std::path::PathBuf], name: &str) -> Option<std::path::PathBuf> {
+    let want = name.trim().to_lowercase();
+    if want.is_empty() {
+        return None;
+    }
+    let mut found: Vec<(u8, usize, std::path::PathBuf)> = Vec::new();
+    let mut stack: Vec<std::path::PathBuf> = dirs.to_vec();
+    let mut seen = 0;
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            seen += 1;
+            if seen > 20_000 {
+                break;
+            }
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
+                continue;
+            }
+            let stem = path.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+            // アンインストールの案内などは選ばない
+            if stem.contains("uninstall") || stem.contains("アンインストール") {
+                continue;
+            }
+            let rank = if stem == want {
+                0
+            } else if stem.starts_with(&want) {
+                1
+            } else if stem.contains(&want) {
+                2
+            } else {
+                continue;
+            };
+            found.push((rank, stem.chars().count(), path));
+        }
+    }
+    found.into_iter().min_by_key(|(rank, len, _)| (*rank, *len)).map(|(_, _, path)| path)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+/// ショートカットを探すフォルダ（スタートメニューとデスクトップ）
+pub fn shortcut_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    for (var, sub) in [
+        ("ProgramData", r"Microsoft\Windows\Start Menu\Programs"),
+        ("APPDATA", r"Microsoft\Windows\Start Menu\Programs"),
+        ("USERPROFILE", "Desktop"),
+        ("PUBLIC", "Desktop"),
+    ] {
+        if let Some(base) = std::env::var_os(var) {
+            dirs.push(std::path::PathBuf::from(base).join(sub));
+        }
+    }
+    dirs
+}
+
 #[cfg(windows)]
 pub use windows_impl::{fullscreen_app_running, Screen};
 
@@ -119,13 +273,15 @@ mod windows_impl {
         listed: Vec<(UIElement, Window)>,
         /// 専用の Chrome への DevTools Protocol の接続
         cdp: Option<Cdp>,
+        /// ウィンドウを選んだか（はじめは何も選んでいない。AI が `list_windows` で選ぶ）
+        chosen: bool,
     }
 
     impl Screen {
-        /// `pid` の Chrome のウィンドウを読めるようにする
-        pub fn attach(pid: u32) -> Result<Self, String> {
+        /// まだどのウィンドウも選んでいない状態で始める
+        pub fn new() -> Result<Self, String> {
             let automation = UIAutomation::new().map_err(err)?;
-            let window = find_window(&automation, pid)?;
+            let window = automation.get_root_element().map_err(err)?;
             let onscreen = automation
                 .create_property_condition(UIProperty::IsOffscreen, Variant::from(false), None)
                 .map_err(err)?;
@@ -147,15 +303,71 @@ mod windows_impl {
                 .map_err(err)?;
             Ok(Self {
                 automation,
-                chrome_pid: pid,
-                pid,
+                chrome_pid: 0,
+                pid: 0,
                 window,
                 condition,
                 document,
                 last: Vec::new(),
                 listed: Vec::new(),
                 cdp: None,
+                chosen: false,
             })
+        }
+
+        /// NEMU. が開いた専用の Chrome（`pid`）を覚える
+        pub fn set_chrome(&mut self, pid: u32) {
+            self.chrome_pid = pid;
+        }
+
+        /// 専用の Chrome をもう開いたか
+        pub fn has_chrome(&self) -> bool {
+            self.chrome_pid != 0
+        }
+
+        /// これから専用の Chrome を読む・操作する
+        pub fn use_chrome(&mut self) -> Result<(), String> {
+            self.window = find_window(&self.automation, self.chrome_pid)?;
+            self.pid = self.chrome_pid;
+            self.chosen = true;
+            self.last.clear();
+            Ok(())
+        }
+
+        /// `name` のアプリを、スタートメニューかデスクトップのショートカットから開き、そのウィンドウをこれから読む・操作する。
+        /// 開いたアプリの名前とウィンドウのタイトルを返す
+        pub fn open_app(&mut self, name: &str, blocked: &[String]) -> Result<String, String> {
+            let shortcut = super::find_shortcut(&super::shortcut_dirs(), name)
+                .ok_or_else(|| format!("「{name}」のアプリが、スタートメニューにもデスクトップにも見つからない"))?;
+            let stem = shortcut.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
+            self.windows(blocked)?;
+            let before: Vec<u32> = self.listed.iter().filter_map(|(e, _)| e.get_process_id().ok()).collect();
+            if !shell_open(&shortcut) {
+                return Err(format!("「{stem}」を開けなかった"));
+            }
+            // ウィンドウが出るまで待つ。名前が合うウィンドウか、新しく出たウィンドウを選ぶ
+            let want = name.trim().to_lowercase();
+            let since = std::time::Instant::now();
+            while since.elapsed() < std::time::Duration::from_secs(15) {
+                std::thread::sleep(std::time::Duration::from_millis(700));
+                self.windows(blocked)?;
+                let matches = |w: &Window| {
+                    let app = w.app.to_lowercase();
+                    let title = w.title.to_lowercase();
+                    app.contains(&want) || title.contains(&want) || app.contains(&stem) || title.contains(&stem)
+                };
+                let hit = self.listed.iter().find(|(_, w)| matches(w)).or_else(|| {
+                    self.listed
+                        .iter()
+                        .find(|(e, _)| e.get_process_id().is_ok_and(|pid| !before.contains(&pid)))
+                });
+                if let Some((_, w)) = hit {
+                    let w = w.clone();
+                    self.switch(w.id, blocked)?;
+                    return Ok(format!("{} \"{}\"", w.app, w.title));
+                }
+            }
+            Err(format!("「{stem}」を開いたが、ウィンドウが見つからなかった。list_windows で探して"))
         }
 
         /// 専用の Chrome を DevTools Protocol で動かせるようにする
@@ -170,6 +382,9 @@ mod windows_impl {
 
         /// ウィンドウのタイトル（Chrome なら、ふつうはページのタイトル）
         pub fn title(&self) -> String {
+            if !self.chosen {
+                return String::new();
+            }
             self.window.get_name().unwrap_or_default()
         }
 
@@ -178,7 +393,8 @@ mod windows_impl {
             process_name(self.pid)
         }
 
-        /// デスクトップに出ているウィンドウの一覧。`blocked` のアプリ（実行ファイルの名前）と NEMU. 自身は入れない
+        /// デスクトップに出ているウィンドウの一覧。`blocked` のアプリ（実行ファイルの名前）と NEMU. 自身は入れない。
+        /// 0 番はいつも NEMU. 専用の Chrome（まだ開いていなければ、選んだときに開く）
         pub fn windows(&mut self, blocked: &[String]) -> Result<Vec<Window>, String> {
             let root = self.automation.get_root_element().map_err(err)?;
             let tops = root
@@ -187,7 +403,7 @@ mod windows_impl {
             let mut listed = Vec::new();
             for element in tops {
                 let Ok(pid) = element.get_process_id() else { continue };
-                if pid == std::process::id() {
+                if pid == std::process::id() || (self.chrome_pid != 0 && pid == self.chrome_pid) {
                     continue;
                 }
                 let title = element.get_name().unwrap_or_default().trim().to_string();
@@ -206,11 +422,25 @@ mod windows_impl {
                     id: listed.len() + 1,
                     app,
                     title: clip(&title, 80),
-                    nemu_chrome: pid == self.chrome_pid,
+                    nemu_chrome: false,
                 };
                 listed.push((element, window));
             }
-            let windows = listed.iter().map(|(_, w)| w.clone()).collect();
+            let chrome = Window {
+                id: 0,
+                app: "chrome.exe".into(),
+                title: if self.has_chrome() {
+                    find_window(&self.automation, self.chrome_pid)
+                        .and_then(|w| w.get_name().map_err(err))
+                        .map(|t| clip(&t, 80))
+                        .unwrap_or_default()
+                } else {
+                    "（まだ開いていない。Web のページを見る・操作するときに選ぶと開く）".into()
+                },
+                nemu_chrome: true,
+            };
+            let mut windows = vec![chrome];
+            windows.extend(listed.iter().map(|(_, w)| w.clone()));
             self.listed = listed;
             Ok(windows)
         }
@@ -228,12 +458,16 @@ mod windows_impl {
             let pid = element.get_process_id().map_err(err)?;
             self.window = element.clone();
             self.pid = pid;
+            self.chosen = true;
             self.last.clear();
             Ok(())
         }
 
         /// 画面に見えている、押せるもの・入れられるものを読む
         pub fn read(&mut self) -> Result<Vec<Item>, String> {
+            if !self.chosen {
+                return Err("まだウィンドウを選んでいない。list_windows で一覧を見て、read_screen の window に番号を入れる".into());
+            }
             // タブを開いたあとなどで、ウィンドウが入れ替わっていることがある
             if self.window.get_bounding_rectangle().is_err() {
                 self.window = find_window(&self.automation, self.pid)?;
@@ -401,6 +635,44 @@ mod windows_impl {
             input.key(Key::Return, Direction::Click).map_err(err)
         }
 
+        /// キーを押す（`press_key`）。メディアキー（再生・次の曲・音量）は、どのウィンドウにも向けずに押す。
+        /// ほかのキーは、`real` が false なら、いまのウィンドウのフォーカスのあるところにキーの知らせを送る
+        /// （Ctrl などとの組み合わせは送れないので `NeedsMouse`）。true なら、ウィンドウを前に出して本物のキーボードで押す
+        pub fn press_key(&mut self, spec: &super::KeySpec, real: bool) -> Result<Done, String> {
+            use super::BaseKey;
+            let input = || Enigo::new(&Settings::default()).map_err(err);
+            if let BaseKey::Media(vk) = spec.key {
+                return input()?.key(Key::Other(u32::from(vk)), Direction::Click).map(|_| Done::Quietly).map_err(err);
+            }
+            if !self.chosen {
+                return Err("まだウィンドウを選んでいない。list_windows で選んでから押す".into());
+            }
+            if !real {
+                if spec.has_modifiers() {
+                    return Ok(Done::NeedsMouse);
+                }
+                return Ok(if post_key(&self.window, spec.key) { Done::Quietly } else { Done::NeedsMouse });
+            }
+            self.front()?;
+            let mut input = input()?;
+            let mods: Vec<Key> = [(spec.ctrl, Key::Control), (spec.alt, Key::Alt), (spec.shift, Key::Shift)]
+                .into_iter()
+                .filter_map(|(on, key)| on.then_some(key))
+                .collect();
+            for m in &mods {
+                input.key(*m, Direction::Press).map_err(err)?;
+            }
+            let key = match spec.key {
+                BaseKey::Named(vk) | BaseKey::Media(vk) => Key::Other(u32::from(vk)),
+                BaseKey::Char(c) => Key::Unicode(c),
+            };
+            let pressed = input.key(key, Direction::Click).map_err(err);
+            for m in mods.iter().rev() {
+                let _ = input.key(*m, Direction::Release);
+            }
+            pressed.map(|_| Done::Quietly)
+        }
+
         /// 本物のマウスを使わずにスクロールする
         pub fn scroll(&mut self, wheel: Wheel) -> Result<Done, String> {
             let down = matches!(wheel, Wheel::Down);
@@ -563,6 +835,60 @@ mod windows_impl {
         false
     }
 
+    /// ファイル（ショートカット）を、エクスプローラーでダブルクリックしたときと同じように開く。開けたら true
+    fn shell_open(path: &std::path::Path) -> bool {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::{w, PCWSTR};
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let done = unsafe { ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), None, None, SW_SHOWNORMAL) };
+        // 32 より大きければ開けた（ShellExecute の決まり）
+        done.0 as isize > 32
+    }
+
+    /// ウィンドウのフォーカスのあるところ（なければウィンドウ）に、キーの知らせを送る。送れたら true
+    fn post_key(window: &UIElement, key: super::BaseKey) -> bool {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetGUIThreadInfo, GetWindowThreadProcessId, PostMessageW, GUITHREADINFO, WM_CHAR, WM_KEYDOWN, WM_KEYUP,
+        };
+        let Ok(handle) = window.get_native_window_handle() else { return false };
+        if handle.is_invalid() {
+            return false;
+        }
+        let top: HWND = handle.into();
+        let target = unsafe {
+            let thread = GetWindowThreadProcessId(top, None);
+            let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+            if GetGUIThreadInfo(thread, &mut info).is_ok() && !info.hwndFocus.is_invalid() {
+                info.hwndFocus
+            } else {
+                top
+            }
+        };
+        let down = LPARAM(1);
+        let up = LPARAM(0xC000_0001_u32 as isize);
+        unsafe {
+            match key {
+                super::BaseKey::Char(c) => {
+                    let mut buf = [0u16; 2];
+                    c.encode_utf16(&mut buf)
+                        .iter()
+                        .all(|unit| PostMessageW(Some(target), WM_CHAR, WPARAM(usize::from(*unit)), down).is_ok())
+                }
+                super::BaseKey::Named(vk) | super::BaseKey::Media(vk) => {
+                    let vk = usize::from(vk);
+                    // Enter・Tab・Space・BackSpace・Esc は、文字の知らせもいっしょに送る（それで動くアプリが多い）
+                    let char = matches!(vk, 0x0D | 0x09 | 0x20 | 0x08 | 0x1B);
+                    PostMessageW(Some(target), WM_KEYDOWN, WPARAM(vk), down).is_ok()
+                        && (!char || PostMessageW(Some(target), WM_CHAR, WPARAM(vk), down).is_ok())
+                        && PostMessageW(Some(target), WM_KEYUP, WPARAM(vk), up).is_ok()
+                }
+            }
+        }
+    }
+
     /// プロセスの実行ファイルの名前（chrome.exe など）。読めなければ空
     fn process_name(pid: u32) -> String {
         use windows::core::PWSTR;
@@ -652,7 +978,20 @@ mod stub {
     pub struct Screen;
 
     impl Screen {
-        pub fn attach(_pid: u32) -> Result<Self, String> {
+        pub fn new() -> Result<Self, String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn set_chrome(&mut self, _pid: u32) {}
+        pub fn has_chrome(&self) -> bool {
+            false
+        }
+        pub fn use_chrome(&mut self) -> Result<(), String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn open_app(&mut self, _name: &str, _blocked: &[String]) -> Result<String, String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn press_key(&mut self, _spec: &super::KeySpec, _real: bool) -> Result<Done, String> {
             Err(ONLY_WINDOWS.into())
         }
         pub fn use_cdp(&mut self, _cdp: Cdp) {}
@@ -701,5 +1040,45 @@ mod stub {
         pub fn scroll_with_mouse(&self, _wheel: Wheel) -> Result<(), String> {
             Err(ONLY_WINDOWS.into())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{find_shortcut, parse_key, BaseKey};
+
+    #[test]
+    fn reads_keys() {
+        assert_eq!(parse_key("play_pause").unwrap().key, BaseKey::Media(0xB3));
+        assert_eq!(parse_key(" Enter ").unwrap().key, BaseKey::Named(0x0D));
+        assert_eq!(parse_key("pagedown").unwrap().key, BaseKey::Named(0x22));
+        assert_eq!(parse_key("f5").unwrap().key, BaseKey::Named(0x74));
+        let ctrl_f = parse_key("ctrl+f").unwrap();
+        assert!(ctrl_f.ctrl && !ctrl_f.alt && ctrl_f.key == BaseKey::Char('f'));
+        assert!(!ctrl_f.key.eq(&BaseKey::Char('F')));
+        assert_eq!(parse_key("+").unwrap().key, BaseKey::Char('+'));
+        assert!(parse_key("ctrl+play_pause").is_err());
+        assert!(parse_key("hyper+a").is_err());
+        assert!(parse_key("f13").is_err());
+        assert!(parse_key("").is_err());
+    }
+
+    #[test]
+    fn finds_shortcuts() {
+        let dir = std::env::temp_dir().join(format!("nemu-shortcuts-{}", std::process::id()));
+        let programs = dir.join("Programs").join("MusicBee");
+        std::fs::create_dir_all(&programs).unwrap();
+        for name in ["MusicBee.lnk", "Uninstall MusicBee.lnk", "MusicBee Help.lnk", "readme.txt"] {
+            std::fs::write(programs.join(name), b"").unwrap();
+        }
+        std::fs::write(dir.join("メモ帳.lnk"), b"").unwrap();
+        let found = |name: &str| find_shortcut(std::slice::from_ref(&dir), name).map(|p| p.file_name().unwrap().to_string_lossy().into_owned());
+        assert_eq!(found("musicbee").as_deref(), Some("MusicBee.lnk"));
+        assert_eq!(found("music").as_deref(), Some("MusicBee.lnk"));
+        assert_eq!(found("help").as_deref(), Some("MusicBee Help.lnk"));
+        assert_eq!(found("メモ帳").as_deref(), Some("メモ帳.lnk"));
+        assert_eq!(found("spotify"), None);
+        assert_eq!(found(" "), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1,12 +1,13 @@
 //! AI に任せる（#14）：AI（使う人のサブスクの Claude Code か Codex）に頼みごとを渡し、
 //! AI がNEMU.の手のパーツ（`hand.rs`）で画面を読んで次の操作を決め、続けて送る。送られた操作は、NEMU. が体で演じてから本当に行う。
 //!
-//! 流れ：専用の Chrome を開く → NEMU.の手のパーツの MCP サーバーを立てる → `claude -p` か `codex exec` を起動する →
-//! AI が道具を呼ぶたびに、このスレッドで画面を読む・NEMU. が歩いて押す → AI が終わったら、答えを NEMU. が言う。
+//! 流れ：NEMU.の手のパーツの MCP サーバーを立てる → `claude -p` か `codex exec` を起動する →
+//! AI が道具を呼ぶたびに、このスレッドでウィンドウを選ぶ・画面を読む・操作する → AI が終わったら、答えを NEMU. が言う。
 //! 押す前に使う人の承認は取らない。止めたいときは NEMU. をクリックするか、トレイの「AI を止める」、作業中の画面の「代わりにやる」。
 //! 裏操作モード（#187、はじめはオン）や NEMU. が見えないときは、本物のマウス・キーボードを使わずに裏で操作し（`screen.rs`）、
 //! NEMU. はその場で透明なパネルを指で押す。裏操作モードがオフなら、NEMU. が全身で動いて、本物のマウスで押す。
-//! Chrome 以外のアプリも、AI が `list_windows` で選べば操作する（設定画面の「触らせないアプリ」は除く）。
+//! はじめはどのウィンドウも選ばず、AI が `list_windows` で頼みごとに合うアプリを選ぶ（なければ `open_app` で開く。設定画面の
+//! 「触らせないアプリ」は除く）。専用の Chrome は、AI が 0 番を選んだときに開く。
 //! 道具の呼び出しと時間と、AI に返した画面の一覧は、`%TEMP%\nemu-ai-<時刻>.log` に残す（#36 の「かかった時間」を測るため）。
 //! AI の CLI のエラー出力は、終わったあとに同じファイルの最後に足す。
 
@@ -68,27 +69,8 @@ pub fn stop() {
     }
 }
 
-/// チャットから頼みごとを任せる（#164）。`brain` はチャットで選んでいる頭脳の id（"claude"・"codex"）。
-/// 終わったら NEMU. の頭に「！」を出し、クリックされたら結果を話してチャットの記録にも足す
-#[tauri::command]
-pub fn ai_delegate(app: AppHandle, brain: Option<String>, task: String) -> Result<(), String> {
-    let task = task.trim();
-    if task.is_empty() {
-        return Err("頼みごとが空っぽだよ".into());
-    }
-    let brain = match brain.as_deref() {
-        Some("codex") => Brain::Codex,
-        _ => Brain::Claude,
-    };
-    if start(&app, brain, task, true) {
-        Ok(())
-    } else {
-        Err("いまほかの操作をしているところだよ。終わってからにしてね".into())
-    }
-}
-
 /// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。
-/// `notify` が true なら（チャットから任されたとき）、結果は「！」で知らせる。false なら（トレイから）すぐ吹き出しで言う
+/// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory.rs`）、結果は「！」で知らせる。false なら（トレイから）すぐ吹き出しで言う
 pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
     let Some(performer) = Performer::begin(app) else {
         perform::say(app, "いま操作しているところだよ", Emotion::Relaxed);
@@ -133,23 +115,10 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     log.write("task", &format!("{} {task}", brain.label()));
 
     performer.say(&format!("{}といっしょにやるね", brain.label()), Emotion::Happy);
-    let chrome = Chrome::open()?;
-    let mut screen = Screen::attach(chrome.pid())?;
-    // DevTools Protocol でつなぐ。つなげなければ、UI Automation と本物のマウスで操作する
-    let preview_cdp = match Cdp::connect(chrome.profile()) {
-        Ok(cdp) => {
-            let another = cdp.another();
-            screen.use_cdp(cdp);
-            Some(another)
-        }
-        Err(e) => {
-            log.write("cdp_error", &e);
-            None
-        }
-    };
-    log.write("chrome_ready", "");
-    preview::set_target(&screen.title(), &screen.app_name(), true);
-    let _preview = preview::start(performer.app(), preview_cdp);
+    // はじめはどのウィンドウも選ばない。AI が list_windows で、頼みごとに合うアプリを選ぶ（#187）。
+    // 専用の Chrome は、AI が選んだときに開く（Web がいらない頼みごとで Chrome を開かないように）
+    let mut screen = Screen::new()?;
+    let _preview = preview::start(performer.app(), None);
     behind(performer);
 
     let url = hand::serve()?;
@@ -219,9 +188,38 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
         Job::Windows => ("list_windows", list_windows(performer, screen)),
         Job::Read { window } => (
             "read_screen",
-            window
-                .map_or(Ok(()), |id| screen.switch(id, &confirm::blocked_apps(performer.app())))
-                .and_then(|_| look(screen)),
+            match window {
+                Some(0) => open_chrome(screen),
+                Some(id) => screen.switch(id, &confirm::blocked_apps(performer.app())),
+                None => Ok(()),
+            }
+            .and_then(|_| look(screen)),
+        ),
+        Job::OpenApp { name, say } => (
+            "open_app",
+            {
+                speak(performer, say);
+                screen
+                    .open_app(&name, &confirm::blocked_apps(performer.app()))
+                    .and_then(|opened| Ok(format!("開いた：{opened}\n{}", look_settled(screen, "")?)))
+            },
+        ),
+        Job::Key { key, say } => (
+            "press_key",
+            crate::screen::parse_key(&key).and_then(|spec| {
+                speak(performer, say);
+                let before = screen.title();
+                // 全身で動くときは、本物のキーボードで押す。その場でポチと押す動きをする
+                if !behind {
+                    perform::tap(performer.app());
+                }
+                if let Done::NeedsMouse = screen.press_key(&spec, !behind)? {
+                    return Ok(format!("「{key}」は{NO_MOUSE}\n{}", look(screen)?));
+                }
+                settle(300);
+                let after = if screen.title().is_empty() { String::new() } else { look_settled(screen, &before)? };
+                Ok(format!("「{key}」を押した。\n{after}"))
+            }),
         ),
         Job::Click { id, irreversible, say } => (
             "click",
@@ -364,6 +362,23 @@ fn behind(performer: &Performer) -> bool {
     on
 }
 
+/// 0 番（NEMU. 専用の Chrome）を選んだ：まだ開いていなければ開いて、DevTools Protocol でつなぎ、これから Chrome を操作する
+fn open_chrome(screen: &mut Screen) -> Result<(), String> {
+    if !screen.has_chrome() {
+        let chrome = Chrome::open()?;
+        screen.set_chrome(chrome.pid());
+        // DevTools Protocol でつなぐ。つなげなければ、UI Automation と本物のマウスで操作する
+        match Cdp::connect(chrome.profile()) {
+            Ok(cdp) => {
+                preview::use_cdp(cdp.another());
+                screen.use_cdp(cdp);
+            }
+            Err(e) => eprintln!("Chrome に DevTools Protocol でつなげなかった: {e}"),
+        }
+    }
+    screen.use_chrome()
+}
+
 /// AI に返す、ウィンドウの一覧
 fn list_windows(performer: &Performer, screen: &mut Screen) -> Result<String, String> {
     let windows = screen.windows(&confirm::blocked_apps(performer.app()))?;
@@ -377,6 +392,7 @@ fn list_windows(performer: &Performer, screen: &mut Screen) -> Result<String, St
             if w.nemu_chrome { "（NEMU. の Chrome）" } else { "" }
         ));
     }
+    text.push_str("頼まれたアプリが一覧になければ、open_app で開く。\n");
     Ok(text)
 }
 
@@ -472,14 +488,16 @@ fn describe(title: &str, items: &[Item]) -> String {
 fn prompt(task: &str) -> String {
     format!(
         "あなたは NEMU.。使う人のデスクトップに住んでいるキャラクターで、使う人のかわりにパソコンを操作する。\n\
-         操作には nemu の道具（list_windows・read_screen・click・type_text・scroll）だけを使う。シェルやファイルは使わない。\n\
-         はじめは NEMU. 専用の Chrome を操作する。ほかのアプリ（メモ帳・エクスプローラーなど）を使うときは、list_windows で一覧を見て、read_screen の window に番号を入れて切りかえる。\n\
+         操作には nemu の道具（list_windows・open_app・read_screen・click・type_text・press_key・scroll）だけを使う。シェルやファイルは使わない。\n\
          \n\
          やること：{task}\n\
          \n\
          進め方：\n\
-         - 最初に1回だけ read_screen で画面を読む。番号を選んで click・type_text・scroll で1つずつ操作する。\n\
-         - click・type_text・scroll は、操作のあとの画面の一覧を返す。それを見て次を決める（ふつうは読み直さなくてよい）。\n\
+         - 最初に list_windows で開いているウィンドウを見て、やることに合うアプリのウィンドウを選び、read_screen の window に番号を入れて読む。\n\
+         - やることに名前が出てくるアプリ（MusicBee・メモ帳など）は、そのアプリを使う。一覧になければ open_app で開く。\n\
+         - 0 番の NEMU. 専用の Chrome は、Web のページを見る・操作するときだけ選ぶ（選ぶと開く）。アプリでできることに Chrome を使わない。\n\
+         - 番号を選んで click・type_text・press_key・scroll で1つずつ操作する。どれも操作のあとの画面の一覧を返すので、それを見て次を決める（ふつうは読み直さなくてよい）。\n\
+         - 画面の一覧に押すものがほとんど出てこないアプリ（音楽プレーヤーなど）は、press_key のキーで操作する。再生・一時停止・次の曲・前の曲・音量は、メディアキー（play_pause・next_track・prev_track・volume_up・volume_down）で、どのウィンドウからでも効く。\n\
          - 探しているものが一覧にないときは、スクロールする前に read_screen で1回だけ読み直す（読み込みが遅れて、一覧にまだ出ていないことがある）。\n\
          - Chrome で検索するときや URL を開くときは、アドレスバー（textbox）に type_text で言葉か URL を入れて submit を true にする。\n\
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
@@ -507,7 +525,7 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, Str
             command.args([
                 "--tools=",
                 "--allowedTools",
-                "mcp__nemu__list_windows,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__scroll",
+                "mcp__nemu__list_windows,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll",
             ]);
             command
         }

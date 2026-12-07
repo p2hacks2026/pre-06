@@ -1,5 +1,5 @@
 //! NEMU.の手のパーツ：AI（Claude Code・Codex）が呼ぶ道具を、MCP サーバーとしてアプリの中に置く（#14）。
-//! 道具は「ウィンドウの一覧・画面を読む・押す・文字を入れる・スクロールする」。押す・入れる・スクロールは、NEMU. が体で演じてから本当に操作し、
+//! 道具は「ウィンドウの一覧・アプリを開く・画面を読む・押す・文字を入れる・キーを押す・スクロールする」。押す・入れる・スクロールは、NEMU. が体で演じてから本当に操作し、
 //! 操作のあとの画面の一覧を返す（AI が読み直すための往復を減らすため。実機で、往復が遅さの大きな部分だった）。
 //! NEMU. に話させたいことは、操作の `say` に入れる（話すだけの往復をなくすため）。
 //! サーバーは `127.0.0.1` だけで待ち、URL に毎回ちがう文字を入れて、ほかのアプリから呼ばれにくくする。
@@ -22,6 +22,8 @@ pub enum Job {
     Click { id: usize, irreversible: bool, say: Option<String> },
     Type { id: usize, text: String, submit: bool, irreversible: bool, say: Option<String> },
     Scroll { down: bool, say: Option<String> },
+    OpenApp { name: String, say: Option<String> },
+    Key { key: String, say: Option<String> },
 }
 
 /// NEMU.の手のパーツのスレッドへの頼みと、返事の受け口
@@ -119,6 +121,24 @@ struct TypeArgs {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct OpenAppArgs {
+    /// アプリの名前（スタートメニューに出ている名前。例："MusicBee"、"メモ帳"、"Spotify"）
+    name: String,
+    /// 開く前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
+    say: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct KeyArgs {
+    /// 押すキー。メディアキー：play_pause・next_track・prev_track・stop・volume_up・volume_down・mute。
+    /// ほかに enter・tab・escape・space・backspace・delete・up・down・left・right・home・end・pageup・pagedown・f1〜f12・1文字。
+    /// ctrl・alt・shift と + でつなげる（例："ctrl+f"）
+    key: String,
+    /// 押す前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
+    say: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct ScrollArgs {
     /// "down"（下へ）か "up"（上へ）
     direction: String,
@@ -129,14 +149,14 @@ struct ScrollArgs {
 #[tool_router(server_handler)]
 impl Hand {
     #[tool(
-        description = "パソコンに出ているウィンドウ（アプリ）の一覧（番号・アプリ・タイトル）を返す。Chrome 以外のアプリを操作するときに使い、read_screen の window に番号を入れて切りかえる。"
+        description = "パソコンに出ているウィンドウ（アプリ）の一覧（番号・アプリ・タイトル）を返す。最初に使い、頼みごとに合うウィンドウの番号を read_screen の window に入れる。0 番は NEMU. 専用の Chrome（Web を見る・操作するときだけ選ぶ。選ぶと開く）。"
     )]
     async fn list_windows(&self) -> Result<String, ErrorData> {
         ask(Job::Windows).await
     }
 
     #[tool(
-        description = "いま操作しているウィンドウの画面を読む（はじめは NEMU. の Chrome）。タイトルと、見えている押せるもの・入れられるものの一覧（番号・種類・名前・入っている文字）を返す。window に list_windows の番号を入れると、そのウィンドウに切りかえて読む。最初に1回だけ使う（click・type_text・scroll は、操作のあとの一覧を返す）。"
+        description = "いま操作しているウィンドウの画面を読む。タイトルと、見えている押せるもの・入れられるものの一覧（番号・種類・名前・入っている文字）を返す。window に list_windows の番号を入れると、そのウィンドウに切りかえて読む（はじめは何も選んでいないので、最初は window を入れる）。click・type_text・scroll・press_key は操作のあとの一覧を返すので、読み直さなくてよい。"
     )]
     async fn read_screen(&self, Parameters(args): Parameters<ReadArgs>) -> Result<String, ErrorData> {
         ask(Job::Read { window: args.window }).await
@@ -166,6 +186,20 @@ impl Hand {
             say: args.say,
         })
         .await
+    }
+
+    #[tool(
+        description = "スタートメニューかデスクトップにあるアプリを、名前で開く。開いたウィンドウに切りかえて、画面の一覧を返す。頼まれたアプリが list_windows にないときに使う。"
+    )]
+    async fn open_app(&self, Parameters(args): Parameters<OpenAppArgs>) -> Result<String, ErrorData> {
+        ask(Job::OpenApp { name: args.name, say: args.say }).await
+    }
+
+    #[tool(
+        description = "キーを押す。音楽の再生・一時停止・次の曲・音量は、メディアキー（play_pause など）で、どのウィンドウでも効く。ほかのキーは、いま操作しているウィンドウに送る。画面の一覧に押すものがほとんどないアプリは、ショートカットのキーで操作する。押したあとの画面の一覧を返す。"
+    )]
+    async fn press_key(&self, Parameters(args): Parameters<KeyArgs>) -> Result<String, ErrorData> {
+        ask(Job::Key { key: args.key, say: args.say }).await
     }
 
     #[tool(

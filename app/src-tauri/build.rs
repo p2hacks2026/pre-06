@@ -25,7 +25,6 @@ fn main() {
             "set_blocked_apps",
             "set_background",
             "ai_takeover",
-            "ai_delegate",
         ]),
     ))
     .expect("tauri-build に失敗した");

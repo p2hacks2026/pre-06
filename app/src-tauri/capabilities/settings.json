@@ -23,7 +23,6 @@
     "allow-set-full-access",
     "allow-set-blocked-apps",
     "allow-set-background",
-    "allow-ai-delegate",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-set-size"

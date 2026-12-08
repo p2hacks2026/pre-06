@@ -1,4 +1,4 @@
-import type { CharacterDef } from "../character";
+import type { CharacterDef, PatLines } from "../character";
 import { createPlaceholderBody } from "./placeholder";
 import { createSlimeBody } from "./slime";
 import { loadVrmBody } from "./vrm";
@@ -7,6 +7,12 @@ import LIST from "./list.json";
 /** 専用のセリフがないキャラや、ドラッグ＆ドロップで読み込んだ VRM 用 */
 export const GENERIC_SAMPLE_LINES = ["こんにちは。", "聞こえますか？", "準備できました。"] as const;
 export const GENERIC_FAREWELL_LINES = ["またね〜", "おつかれさま！", "また会おうね。"] as const;
+export const GENERIC_PAT_LINES: PatLines = {
+  tickled: ["わわっ、くすぐったい！"],
+  sleepy: ["なんだか、眠くなってきた……"],
+  more: ["もう、おわり……？"],
+  shy: ["えへへ。", "ありがとう。"],
+};
 
 // キャラの一覧（id と名前）は list.json に 1 か所だけ書く。タスクトレイのメニュー（src-tauri/src/tray.rs）も同じファイルを読む。
 // list.json に足して、ここの BODIES に同じ id でセリフと体を足すと、切り替えのメニュー（ブラウザのボタンとタスクトレイ）に出る。
@@ -25,6 +31,12 @@ const BODIES: Record<string, Body> = {
       "どうしたの？",
     ],
     farewellLines: ["またね〜", "おつかれさま！", "じゃあ、またあとでね。", "おやすみ〜", "消さないで〜"],
+    patLines: {
+      tickled: ["わ、わしゃわしゃしないで〜！", "くすぐったいってば〜！", "かみ、ぐしゃぐしゃになる〜！"],
+      sleepy: ["ふぁ……ねむくなってきた……", "とろける……", "このまま、ねちゃいそう……"],
+      more: ["もう、おわり……？", "あ……もうちょっとだけ……", "……もっと。"],
+      shy: ["えへへ……", "……わるくない、かも。", "な、なに？ ……えへへ。", "ん、もっと撫でてもいいよ？"],
+    },
     // public/models/nemu.vrm を読む。読めなければ（Git LFS から取っていないなど）仮の体
     create: () => loadVrmBody("/models/nemu.vrm").catch(() => createPlaceholderBody()),
   },
@@ -36,6 +48,12 @@ const BODIES: Record<string, Body> = {
   slime: {
     sampleLines: ["ぷるぷる。", "ぷにっ！", "ぷる？ なあに？"],
     farewellLines: ["ぷるっ、またね〜", "ぷに……おやすみ。", "またぷるぷるしようね。"],
+    patLines: {
+      tickled: ["ぷるるるるっ！", "ぷにゃ〜！"],
+      sleepy: ["ぷ……にゅ……", "とろ〜ん……"],
+      more: ["ぷる……？ もっと……", "ぷに……おわり？"],
+      shy: ["ぷにゅ〜♪", "ぷるぷる♪"],
+    },
     create: async () => createSlimeBody(),
   },
 };

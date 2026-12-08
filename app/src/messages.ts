@@ -72,7 +72,8 @@ export type BodyCommand =
    * 見本：ふだんは決まった場面でしか出ない動きを、今すぐ見せる（設定の画面とタスクトレイの「動きを見る」から）。
    * hop：その場で小さくはねる（NEMU. をクリックしたとき）。press：立ったまま横の高いところへ手を伸ばして押す（押すふりだけ）。
    * grab：マウスでつかんで持ち上げ、左右にゆらして、はなす。spin：Ctrl＋ドラッグのように後ろまで回して、正面へ戻す。
-   * enter：起動したときの、下から出てくる動き。exit：終了のセリフを出して消え、また出てくる（アプリは終わらない）
+   * enter：起動したときの、下から出てくる動き。exit：終了のセリフを出して消え、また出てくる（アプリは終わらない）。
+   * pat：マウスで頭を撫でられる（撫でる → わしゃわしゃ → 撫でつづける → 手が離れる）
    */
   | { type: "sample"; motion: SampleMotion }
   /** pressAt で押したまま待っている体を、着地させる（バックエンドがクリックを送り終えたとき） */
@@ -111,7 +112,7 @@ export type BodyCommand =
 export type PressStyle = "stretch" | "leap";
 
 /** 見本（sample）で見せる動き */
-export type SampleMotion = "hop" | "press" | "grab" | "spin" | "enter" | "exit";
+export type SampleMotion = "hop" | "press" | "grab" | "spin" | "enter" | "exit" | "pat";
 
 /** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
 export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";

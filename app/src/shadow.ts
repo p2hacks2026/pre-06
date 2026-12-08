@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PX_PER_METER, type Stage } from "./stage";
+import { PX_PER_METER, SIZE, type Stage } from "./stage";
 
 // NEMU. の影。Desktop Mate のように、キャラの形の影がうしろのデスクトップに落ちる。
 // 光を左上の手前から当て、キャラのうしろ（奥）にある見えない壁に影だけを描く。
@@ -69,6 +69,14 @@ export class Shadow {
   update(x: number, groundY: number, lift: number) {
     if (!this.enabled) return;
     const stage = this.stage;
+    // 影を作る絵の細かさ。NEMU. を大きくしたときは細かくして、影のふちがぼやけすぎないようにする
+    const mapSize = SIZE > 1.5 ? 2048 : 1024;
+    const shadow = this.light.shadow;
+    if (shadow.mapSize.x !== mapSize) {
+      shadow.mapSize.set(mapSize, mapSize);
+      shadow.map?.dispose();
+      shadow.map = null;
+    }
     const feet = stage.toWorld(x, groundY);
     feet.y += lift;
     this.light.target.position.copy(feet);

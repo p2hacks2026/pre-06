@@ -1,11 +1,19 @@
+import "./fonts";
 import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
 import { SPIN_PER_PX } from "./actor/timing";
 import { connectBackend } from "./backend";
 import { StateMark } from "./agent-state";
 import { Bubble, Notice, Typed } from "./bubble";
-import type { CharacterBody, CharacterDef } from "./character";
-import { CHARACTERS, DEFAULT_CHARACTER, findCharacter, GENERIC_FAREWELL_LINES, GENERIC_SAMPLE_LINES } from "./characters";
+import type { CharacterBody, CharacterDef, PatLines } from "./character";
+import {
+  CHARACTERS,
+  DEFAULT_CHARACTER,
+  findCharacter,
+  GENERIC_FAREWELL_LINES,
+  GENERIC_PAT_LINES,
+  GENERIC_SAMPLE_LINES,
+} from "./characters";
 import { createPlaceholderBody } from "./characters/placeholder";
 import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
@@ -13,7 +21,7 @@ import type { BodyCommand, SampleMotion } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
 import { Panel } from "./panel";
 import { Shadow } from "./shadow";
-import { PX_PER_METER, Stage } from "./stage";
+import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 
 declare global {
   interface Window {
@@ -113,6 +121,17 @@ function useShadow(on: boolean) {
   localStorage.setItem(SHADOW_KEY, on ? "on" : "off");
   void backend.send({ type: "shadow", on });
 }
+
+// ---- NEMU. の大きさ（%）。設定画面のスライダーが同じ localStorage を書きかえるので、storage のイベントで合わせる ----
+const SIZE_KEY = "nemu.size";
+function useSize(value: string | null) {
+  const percent = Number(value);
+  stage.setSize(value !== null && Number.isFinite(percent) ? percent : SIZE_DEFAULT);
+}
+useSize(localStorage.getItem(SIZE_KEY));
+window.addEventListener("storage", (event) => {
+  if (event.key === SIZE_KEY) useSize(event.newValue);
+});
 
 // ---- バックエンドからの指示 ----
 function handle(command: BodyCommand) {
@@ -287,6 +306,75 @@ setupMotionDemo(
   CHARACTERS,
 );
 
+// ---- 頭を撫でる（pat）：ボタンを押さずに、頭の上でカーソルを往復させる。ハートとセリフを出す ----
+// 体の動きと顔は、アプリ（actor/pat.ts）とキャラの体が決める。ここは、体の外に出すものだけ
+/** 撫でている途中のセリフ（わしゃわしゃ・眠くなった）は、続けて出さない（ミリ秒） */
+const PAT_LINE_GAP = 6000;
+let patLineAt = -Infinity;
+let lastPatLine: string | undefined;
+const patHand = document.querySelector<HTMLDivElement>("#pat-hand")!;
+
+function heart(x: number, y: number, kind: "heart" | "spark" = "heart") {
+  const el = document.createElement("div");
+  el.className = `pat-heart ${kind}`;
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  el.style.setProperty("--size", `${15 + Math.random() * 9}px`);
+  el.style.setProperty("--drift", `${(Math.random() * 2 - 1) * 26}px`);
+  el.style.setProperty("--turn", `${(Math.random() * 2 - 1) * 22}deg`);
+  document.body.append(el);
+  el.addEventListener("animationend", () => el.remove());
+}
+
+function patLine(kind: keyof PatLines) {
+  // ほかのセリフ（チャットの返事など）のじゃまはしない
+  if (bubble.shown || quitting) return;
+  lastPatLine = chooseLine((activeCharacter?.patLines ?? GENERIC_PAT_LINES)[kind], lastPatLine);
+  patLineAt = performance.now();
+  nemu.talking = true;
+  bubble.show(lastPatLine, (interrupted) => {
+    if (!interrupted) nemu.talking = false;
+  });
+}
+
+nemu.onPat = (event) => {
+  switch (event.type) {
+    case "start":
+      break;
+    case "stroke":
+      heart(event.x + (Math.random() * 2 - 1) * 10, event.y - 8, event.mood === "tickled" ? "spark" : "heart");
+      break;
+    case "mood":
+      if ((event.mood === "tickled" || event.mood === "sleepy") && performance.now() - patLineAt > PAT_LINE_GAP) {
+        patLine(event.mood);
+      }
+      break;
+    case "end": {
+      if (!event.after) break;
+      patLine(event.after);
+      // 照れたときは、頭の上にハートをまとめて出す
+      const head = nemu.headSpot;
+      const count = event.after === "shy" ? 3 : 0;
+      for (let i = 0; i < count; i++) {
+        window.setTimeout(() => heart(head.x + (i - 1) * 22, head.y - head.r * 0.9), i * 110);
+      }
+      break;
+    }
+    default:
+      event satisfies never;
+  }
+};
+
+/** カーソルが頭の上にあるあいだ、カーソルを手の形にする（撫でられると分かるように） */
+let handCursor = false;
+function showHandCursor() {
+  // 押す場所を選んでもらっているあいだ（クリックを試す）は、十字のカーソルのままにする
+  const hand = !quitting && !clickThrough.picking && (nemu.pattable || nemu.patted);
+  if (hand === handCursor) return;
+  handCursor = hand;
+  canvas.classList.toggle("pat", hand);
+}
+
 // ---- NEMU. をクリック・ドラッグ ----
 // 押して動かさずに離したらクリック、動かしたらドラッグ（離した場所に置く）。
 // Ctrl を押しながらドラッグすると、3D のソフトでモデルを回すように左右に回す（#170）。Ctrl＋クリックで正面に戻す
@@ -455,8 +543,8 @@ function placeZzz() {
   const show = idle?.act === "doze" && idle.t > 2.5 && idle.w > 0.5 && !quitting;
   if (zzz.hidden === show) zzz.hidden = !show;
   if (!show) return;
-  zzz.style.left = `${nemu.x + 40}px`;
-  zzz.style.top = `${nemu.headY - 10}px`;
+  zzz.style.left = `${nemu.x + 40 * SIZE}px`;
+  zzz.style.top = `${nemu.headY - 10 * SIZE}px`;
 }
 
 // ---- 登場：起動したとき、床の下から出てくる。見本（sample の enter・exit）でもう一度出すときも ----
@@ -482,6 +570,8 @@ function playOpening() {
  * 人が NEMU. を押したり、ほかの指示が来たりしたら、すぐ end を呼んで終える
  */
 let script: { t: number; time: number; step: (k: number) => void; end: () => void } | null = null;
+/** 撫でられる見本で、人のカーソルの代わりに動かしているカーソル。動かしているあいだは、本物のカーソルの場所を体に渡さない */
+let fakeCursor: { x: number; y: number } | null = null;
 
 function runScript(time: number, step: (k: number) => void, end: () => void) {
   stopScript();
@@ -555,6 +645,49 @@ function playSample(motion: SampleMotion) {
       );
       break;
     }
+    case "pat": {
+      // 人の手の代わりに、頭の上でカーソルを往復させる：ふつうに撫でる → わしゃわしゃ → ゆっくり撫でつづける → 手を上へ離す
+      const time = 14;
+      const strokes = (from: number, to: number, perSecond: number, t: number) =>
+        Math.sin(Math.PI * 2 * perSecond * (Math.min(t, to) - from));
+      runScript(
+        time,
+        (k) => {
+          const t = k * time;
+          const head = nemu.headSpot;
+          const top = head.y - head.r * 0.45;
+          let x = head.x;
+          let y = top;
+          if (t < 0.4) {
+            // 右上から近づく
+            const e = ease(t / 0.4);
+            x += (1 - e) * head.r * 2.2;
+            y -= (1 - e) * head.r * 1.6;
+          } else if (t < 3) {
+            x += head.r * 0.7 * strokes(0.4, 3, 1.6, t);
+          } else if (t < 4.6) {
+            x += head.r * 0.7 * strokes(3, 4.6, 6.5, t);
+          } else if (t < 11) {
+            x += head.r * 0.7 * strokes(4.6, 11, 1.1, t);
+          } else {
+            // 上へ離して、少し待つ（余韻を見せる）
+            const e = ease((t - 11) / 0.5);
+            x += e * head.r * 1.2;
+            y -= e * head.r * 2.4;
+          }
+          fakeCursor = { x, y };
+          nemu.setCursor(fakeCursor);
+          patHand.hidden = false;
+          patHand.style.transform = `translate(${x}px, ${y}px)`;
+        },
+        () => {
+          fakeCursor = null;
+          nemu.setCursor(null);
+          patHand.hidden = true;
+        },
+      );
+      break;
+    }
     case "enter":
       playOpening();
       break;
@@ -612,6 +745,7 @@ function frame(now: number) {
   keyboard.place(nemu.x, nemu.handY);
   placeZzz();
   placeMotionLabel();
+  showHandCursor();
   panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
@@ -624,7 +758,7 @@ await useCharacter(localStorage.getItem(CHARACTER_KEY) ?? DEFAULT_CHARACTER);
 useShadow(localStorage.getItem(SHADOW_KEY) !== "off");
 await clickThrough.start();
 await backend.onCursor((x, y, inside, button) => {
-  nemu.setCursor(inside ? { x, y } : null);
+  if (!fakeCursor) nemu.setCursor(inside ? { x, y } : null);
   watchOutsideDrag(x, y, button);
 });
 playOpening();

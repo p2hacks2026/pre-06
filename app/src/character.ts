@@ -78,6 +78,8 @@ export interface Motion {
   emotion: Emotion;
   /** 待機の動き（何も指示がないあいだ）。ほかの動きをしているあいだは null（重ねない。#146） */
   idle: IdleMotion | null;
+  /** 使う人がマウスで頭を撫でている（`pat`）。撫でられていなければ null */
+  pat: Pat | null;
   /**
    * 何もしないで立っている度合い（0〜1）。止まって少しすると 1 になり、ほかの動きが始まるとすぐ 0 に戻る。
    * 立って待っているあいだ、左右の足に交互に体重を乗せかえるのに使う
@@ -119,6 +121,35 @@ export interface IdleMotion {
   side: number;
   /** はっと気づく（startle）とき：その前にしていた動き。そこからなめらかに戻す */
   prev?: IdleMotion;
+}
+
+/**
+ * 撫でられているときの気分。アプリが決め、キャラの体が顔と動きで見せる。
+ * startled（触られて、びくっ）→ smile（うれしい）。速く往復されると tickled（わしゃわしゃされて、くすぐったい）、
+ * 撫でつづけると melty（とろける）→ sleepy（眠くなる）。
+ * 手が離れたあと：長く撫でられていたら more（もっと、と手を見上げる）、短ければ shy（照れる）
+ */
+export type PatMood = "startled" | "smile" | "tickled" | "melty" | "sleepy" | "more" | "shy";
+
+/** 頭を撫でられている様子（`pat`）。いつ・どのくらいかはアプリ（actor/pat.ts）が決め、度合いで渡す */
+export interface Pat {
+  /** 手が頭にのっている度合い（0〜1）。手が離れると 0 へ戻る */
+  k: number;
+  /** 撫ではじめてからの時間（秒） */
+  t: number;
+  /** 手が頭の真ん中からどれだけ画面の右にあるか（-1〜1。頭の端で ±1）。ばねで少し遅れてついてくる */
+  sway: number;
+  /** 撫でる手の速さ（プラスで画面の右へ。ふつうに撫でて ±1 くらい） */
+  stroke: number;
+  /** わしゃわしゃ（速く往復）されている度合い（0〜1） */
+  ruffle: number;
+  /** とろけている度合い（0〜1）。撫でつづけると上がる */
+  melt: number;
+  mood: PatMood;
+  /** 手が離れたあとの余韻（0〜1。出て、消える）。mood が more か shy のあいだ */
+  after: number;
+  /** 手（カーソル）の場所：足もとの真ん中から画面の右へ dx、上へ above（メートル）。髪を手でよけるのに使う。手が頭になければ null */
+  hand: { dx: number; above: number } | null;
 }
 
 /**
@@ -211,6 +242,11 @@ export interface CharacterBody {
   readonly pointer: { x: number; y: number };
   /** 手もとの高さ（足もとから）。打った文字を出す場所 */
   readonly handHeight: number;
+  /**
+   * 撫でられる頭の場所（立っているとき）：真ん中の高さ（足もとから）と半径（メートル）。
+   * なければ、体のいちばん上のあたりを頭とみなす
+   */
+  readonly head?: { y: number; r: number };
   /** pose のあとの値：腰が下がった量、体の動きで浮いた量、体と伸ばした手のいちばん上（足もとから、浮いた分を除く） */
   readonly drop: number;
   readonly rise: number;
@@ -234,6 +270,12 @@ export interface CharacterBody {
   dispose(): void;
 }
 
+/**
+ * 頭を撫でられたときのセリフ。tickled：わしゃわしゃされているあいだ、sleepy：撫でつづけられて眠くなったとき、
+ * more：長く撫でたあとに手が離れたとき、shy：少し撫でて手が離れたとき
+ */
+export type PatLines = Record<"tickled" | "sleepy" | "more" | "shy", readonly [string, ...string[]]>;
+
 /** キャラの定義。characters/index.ts の一覧に足すと、切り替えのメニューに出る */
 export interface CharacterDef {
   /** 切り替えの指示（setCharacter）で使う名前。英小文字 */
@@ -244,6 +286,8 @@ export interface CharacterDef {
   sampleLines?: readonly [string, ...string[]];
   /** アプリを終了するときに表示するセリフ */
   farewellLines?: readonly [string, ...string[]];
+  /** 頭を撫でられたときのセリフ（気分ごと）。なければ、どのキャラにも合うセリフ */
+  patLines?: PatLines;
   /** 体を作る（モデルを読む） */
   create(): Promise<CharacterBody>;
 }

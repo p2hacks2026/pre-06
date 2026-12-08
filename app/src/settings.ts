@@ -1,3 +1,4 @@
+import "./fonts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
@@ -112,6 +113,24 @@ shadowSwitch.addEventListener("change", async () => {
     shadowSwitch.checked = !on;
     status.textContent = "影を切り替えられませんでした";
   }
+});
+
+// ---- NEMU. の大きさ（%）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる（main.ts の SIZE_KEY） ----
+const SIZE_KEY = "nemu.size";
+const sizeSlider = document.querySelector<HTMLInputElement>("#nemu-size")!;
+const sizeValue = document.querySelector<HTMLOutputElement>("#nemu-size-value")!;
+function showSize() {
+  const saved = Number(localStorage.getItem(SIZE_KEY));
+  if (saved) sizeSlider.value = String(saved);
+  sizeValue.textContent = `${sizeSlider.value}%`;
+}
+showSize();
+window.addEventListener("storage", (event) => {
+  if (event.key === SIZE_KEY) showSize();
+});
+sizeSlider.addEventListener("input", () => {
+  sizeValue.textContent = `${sizeSlider.value}%`;
+  localStorage.setItem(SIZE_KEY, sizeSlider.value);
 });
 
 // ---- 動きの名前の札（#241）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる ----

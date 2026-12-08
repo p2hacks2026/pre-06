@@ -38,7 +38,7 @@ const STRETCH_OPEN = 0.8;
  * 腕の形。並びは arm() と同じ（x・z・elbow・fold・twist、手首の x・y・z。ラジアン）。
  * 手が顔・体・コートにめり込まない角度を、NEMU. のモデルの形から測って決めた。モデルを替えたら、ここを測り直す
  */
-type ArmShape = readonly [number, number, number, number, number, number, number, number];
+export type ArmShape = readonly [number, number, number, number, number, number, number, number];
 /** きょろきょろ：手をおでこにかざす */
 const SHADE_ARM: ArmShape = [-1.16, -1.46, 1.18, -0.3, 0.6, 0, 0.76, 0.03];
 /** あくび：手で口をおさえる */
@@ -46,7 +46,7 @@ const YAWN_ARM: ArmShape = [-0.92, -0.17, 1.67, 0.3, 0.65, -0.2, 0.3, 0.18];
 /** 頭をかく：指先を頭の横の上のほうに当てる */
 const SCRATCH_ARM: ArmShape = [-0.17, -1.76, 0.3, 0.8, 0.24, 0.02, 0.14, -0.74];
 /** スマホ：両手を胸の前でそろえて、スマホの下半分を左右から持つ */
-const PHONE_ARM: ArmShape = [0.6, -0.69, 1.51, 0.51, 0.84, 0.04, 0.72, -0.07];
+export const PHONE_ARM: ArmShape = [0.6, -0.69, 1.51, 0.51, 0.84, 0.04, 0.72, -0.07];
 /** 居眠り：しゃがんで、両手をひざの上に置く */
 const KNEE_ARM: ArmShape = [-1.14, 0.62, 0.22, 0.59, 0.08, 0, 0, 0];
 /**
@@ -119,6 +119,35 @@ export function dozeNod(t: number): number {
   return base * (0.85 + 0.15 * Math.sin((t / NOD_TIME) * Math.PI * 2 - Math.PI / 2));
 }
 
+/** 腕の z（上下）を、右腕なら z、左腕なら -z にして足す */
+export function poseArm(
+  pose: Pose,
+  side: "right" | "left",
+  x: number,
+  z: number,
+  elbow: number,
+  fold = 0,
+  twist = 0,
+  wrist?: [number, number, number],
+) {
+  const sign = side === "right" ? 1 : -1;
+  // wrist は手首を曲げる（x・y・z の順）
+  if (wrist) addRotation(pose, `${side}Hand`, wrist[0], sign * wrist[1], sign * wrist[2]);
+  // twist は上腕を軸のまわりにひねる
+  addRotation(pose, `${side}UpperArm`, x, sign * twist, sign * z);
+  // elbow はひじを前へ、fold は上へ（頭のほうへ）曲げる
+  addRotation(pose, `${side}LowerArm`, 0, sign * elbow, -sign * fold);
+}
+
+/** 腕を、決めた形（shape）へ w（0〜1）だけ近づける */
+export function poseArmTo(pose: Pose, side: "right" | "left", shape: ArmShape, w: number) {
+  poseArm(pose, side, shape[0] * w, shape[1] * w, shape[2] * w, shape[3] * w, shape[4] * w, [
+    shape[5] * w,
+    shape[6] * w,
+    shape[7] * w,
+  ]);
+}
+
 export interface IdleResult {
   /** 腰が下がった量・体が浮いた量（メートル） */
   drop: number;
@@ -170,28 +199,9 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
   // 左右どちらの腕・脚を使うか。side が 1 なら右
   const R = s > 0 ? "right" : "left";
   const L = s > 0 ? "left" : "right";
-  /** 腕の z（上下）を、右腕なら z、左腕なら -z にして足す */
-  const arm = (
-    side: "right" | "left",
-    x: number,
-    z: number,
-    elbow: number,
-    fold = 0,
-    twist = 0,
-    wrist?: [number, number, number],
-  ) => {
-    const sign = side === "right" ? 1 : -1;
-    // wrist は手首を曲げる（x・y・z の順）
-    if (wrist) addRotation(pose, `${side}Hand`, wrist[0], sign * wrist[1], sign * wrist[2]);
-    // twist は上腕を軸のまわりにひねる
-    addRotation(pose, `${side}UpperArm`, x, sign * twist, sign * z);
-    // elbow はひじを前へ、fold は上へ（頭のほうへ）曲げる
-    addRotation(pose, `${side}LowerArm`, 0, sign * elbow, -sign * fold);
-  };
-  /** 腕を、決めた形（shape）へ w（0〜1）だけ近づける */
-  const armTo = (side: "right" | "left", shape: ArmShape, w: number) => {
-    arm(side, shape[0] * w, shape[1] * w, shape[2] * w, shape[3] * w, shape[4] * w, [shape[5] * w, shape[6] * w, shape[7] * w]);
-  };
+  const arm = (side: "right" | "left", x: number, z: number, elbow: number, fold = 0, twist = 0) =>
+    poseArm(pose, side, x, z, elbow, fold, twist);
+  const armTo = (side: "right" | "left", shape: ArmShape, w: number) => poseArmTo(pose, side, shape, w);
   /**
    * 腕を、形の並び（path）に沿って w（0〜1）だけ進める。0 は下ろした形、1 は最後の形。
    * 並べた形をなめらかな曲線（Catmull-Rom）でつなぐので、途中の形で止まらない

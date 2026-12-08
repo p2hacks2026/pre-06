@@ -107,9 +107,9 @@ const POINT_FOREARM_TWIST = 0.85;
  * 構え：肩から、つつく側の外へ out、前へ front、下へ down。ひじは曲げたまま、手を体の横に上げておく。
  * 触れるところは、構えから指の向きへ reach 先（ひじを伸ばしきらず、前腕で突く）
  */
-const POKE_READY = { out: 0.5, front: 0.22, down: 0.45, reach: 0.2 };
+const POKE_READY = { out: 0.78, front: 0.15, down: 0.32, reach: 0.13 };
 /** つつく指の向き：外（1）に対して、前へ front、下へ down 傾ける */
-const POKE_DIR = { front: 0.35, down: 0.1 };
+const POKE_DIR = { front: 0.2, down: 0.1 };
 /** つつく手の甲の向き（ラジアン）。0 で外、π/2 で上 */
 const POKE_ROLL = 1.15;
 /** カーソルになる：指さす向き（ラジアン。左上） */

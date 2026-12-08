@@ -90,12 +90,12 @@ pub use files::{find_files, media_files};
 pub use keys::{parse_key, BaseKey, KeySpec};
 
 #[cfg(windows)]
-pub use windows_impl::{fullscreen_app_running, Screen};
+pub use windows_impl::{click_anywhere, fullscreen_app_running, Screen};
 #[cfg(windows)]
 pub(crate) use windows_impl::hide_current_cursor;
 
 #[cfg(not(windows))]
-pub use stub::{fullscreen_app_running, Screen};
+pub use stub::{click_anywhere, fullscreen_app_running, Screen};
 
 #[cfg(windows)]
 mod windows_impl;

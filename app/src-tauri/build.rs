@@ -29,6 +29,8 @@ fn main() {
             "set_blocked_apps",
             "set_background",
             "ai_takeover",
+            "ai_manual_start",
+            "ai_manual_stop",
             "open_nemu_folder",
             "tasks_list",
             "task_again",

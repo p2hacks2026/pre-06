@@ -43,6 +43,11 @@ export type BodyCommand =
   | { type: "followCursor"; mode: "chase" | "become" | "off" }
   /** 体の前に透明なパネルを出して、指でちょんちょん押しつづける（on が false でしまう）。裏操作モードで AI に任せているあいだ（#187） */
   | { type: "panel"; on: boolean }
+  /**
+   * デバッグ用の「クリックを試す」：on が true のあいだ、画面のどこでもクリックを受け取り、押された点を picked で返す（右クリックで pickCancelled）。
+   * 1回受け取ったら、体が自分でやめる
+   */
+  | { type: "pickPoint"; on: boolean }
   /** seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**
@@ -130,4 +135,8 @@ export type BodyEvent =
   /** 影をつけた・消した（起動したときと、setShadow で変えたとき）。タスクトレイのメニューのチェックを合わせる */
   | { type: "shadow"; on: boolean }
   /** 終了の演出が終わった */
-  | { type: "quitFinished" };
+  | { type: "quitFinished" }
+  /** pickPoint のあいだに、使う人が (x, y) を左クリックした */
+  | { type: "picked"; x: number; y: number }
+  /** pickPoint のあいだに、使う人が右クリックした（やめる） */
+  | { type: "pickCancelled" };

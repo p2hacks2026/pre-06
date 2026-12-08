@@ -59,6 +59,8 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         BodyEvent::Ready
         | BodyEvent::Done { .. }
         | BodyEvent::Shadow { .. }
-        | BodyEvent::QuitFinished => {}
+        | BodyEvent::QuitFinished
+        | BodyEvent::Picked { .. }
+        | BodyEvent::PickCancelled => {}
     }
 }

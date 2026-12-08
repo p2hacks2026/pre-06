@@ -225,6 +225,57 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     }
 }
 
+/// デバッグ用の「クリックを試す」：AI の CLI を起動せずに、使う人が画面のどこかを押すと、NEMU. がそこまで行って押す（AI の click と同じ動き）。
+/// 本当にクリックする。右クリック・「終える」・NEMU. のクリック・タスクトレイの「AI を止める」まで、くり返す。
+/// 状態は AI に任せたときと同じ「作業中」にする。裏操作モードは使わず、いつも全身で動いて本物のマウスで押す（動きを確かめるため）。
+/// ほかの操作を演じている途中なら Err
+pub fn start_manual(app: &AppHandle) -> Result<(), String> {
+    let Some(performer) = Performer::begin(app) else {
+        return Err("いまほかの操作をしているところ".into());
+    };
+    RUNNING.store(true, Ordering::Relaxed);
+    STOP.store(false, Ordering::Relaxed);
+    let doing = "クリックを試す（デバッグ）".to_string();
+    if let Ok(mut d) = DOING.lock() {
+        *d = doing.clone();
+    }
+    show_state(app, AgentState::Working, Some(&doing));
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let result = click_where_picked(&performer);
+        RUNNING.store(false, Ordering::Relaxed);
+        show_state(&app, AgentState::Idle, None);
+        if let Err(e) = result {
+            performer.say(&format!("うまくいかなかった…（{e}）"), Emotion::Sad);
+        }
+    });
+    Ok(())
+}
+
+fn click_where_picked(performer: &Performer) -> Result<(), String> {
+    let stopped = || STOP.load(Ordering::Relaxed);
+    while let Some(at) = performer.pick(stopped)? {
+        performer.press(at, true, || {
+            // 歩いているあいだに止められたら、押さない
+            not_stopped()?;
+            crate::screen::click_anywhere(at)
+        })?;
+    }
+    Ok(())
+}
+
+/// デバッグ用の画面の「クリックを試す」の「始める」
+#[tauri::command]
+pub fn ai_manual_start(app: AppHandle) -> Result<(), String> {
+    start_manual(&app)
+}
+
+/// デバッグ用の画面の「クリックを試す」の「終える」（AI に任せているときも止める）
+#[tauri::command]
+pub fn ai_manual_stop() {
+    stop();
+}
+
 /// 止めてと言われていたら Err。押す・打つ・開くの直前に見て、止めたあとに1手進まないようにする
 fn not_stopped() -> Result<(), String> {
     if STOP.load(Ordering::Relaxed) {

@@ -93,7 +93,7 @@ AI に任せた作業は `tasks.json` に残る（`src-tauri/src/tasks.rs`）。
 ## サブスクにつないだコネクタを使う（#183）
 
 チャットの頭脳（Claude Code）は、使う人がサブスクにつないだコネクタ（claude.ai で足した Gmail・Google カレンダー・GitHub など）と、`claude mcp add` で足した MCP サーバーをそのまま使う（`--strict-mcp-config` を付けずに起動する）。
-組みこみの道具（シェル・ファイル・Web 検索など）も使える。道具を使う前に Claude Code が NEMU. に許可を聞いてくる（`--permission-prompt-tool stdio` の `can_use_tool`）。フルアクセスモードなら全部許す。オフなら、読むだけの道具（名前が get・list・search などで始まるもの、Read・WebSearch など）は許し、それ以外は #164 の確認カードで聞く。ルーティンの中も同じ（`chat.rs` の `tool_allowed`、`confirm.rs` の `looks_read_only`）。Codex は、フルアクセスなら sandbox なし・承認なし、オフならコマンドの前に確認カードで聞く（`codex_turn`）。
+組みこみの道具（シェル・ファイル・Web 検索など）も使える。道具を使う前に Claude Code が NEMU. に許可を聞いてくる（`--permission-prompt-tool stdio` の `can_use_tool`）。フルアクセスモードなら全部許す。オフなら、読むだけの道具（名前が get・list・search などで始まるもの、Read・WebSearch など）は許し、それ以外は #164 の確認カードで聞く。ルーティンの中も同じ（`chat.rs` の `tool_allowed`、`confirm.rs` の `looks_read_only`）。Codex は、フルアクセスなら sandbox なし・承認なし、オフならコマンド・ファイルの書きかえ・広い権限・コネクタからの問い合わせ（elicitation）・道具の前の質問を確認カードで聞く（`codex_turn`・`codex_answer_server`）。
 ルーティンの「ときどき見回る」は、決めた分ごとにコネクタで調べ、知らせることがあるときだけ「！」を出す（頭脳が `NONE` と答えたら出さない。前に知らせたことは頭脳に渡して繰り返させない）。はじめは「予定の前」（10 分ごと）と「新着メール」（15 分ごと）があり、どちらもオフ。
 Codex（app-server）がコネクタを使えるかは、まだ確かめていない。
 
@@ -104,7 +104,7 @@ Codex（app-server）がコネクタを使えるかは、まだ確かめてい�
 | | 操作のしかた | NEMU. の動き |
 | --- | --- | --- |
 | 裏操作モード オン | 本物のマウス・キーボードを使わない。専用の Chrome は Chrome DevTools Protocol（`cdp.rs`）、ほかのアプリは UI Automation のパターン（`screen.rs`）。任せているあいだも PC を使える | その場で、体の前に浮かぶ透明なパネルを指でちょんちょん押す（`src/panel.ts`）。画面の右下に作業中の画面が出る |
-| 裏操作モード オフ | 本物のマウスで押し、本物のホイールでスクロールする（押せなければ裏で）。文字は日本語入力に左右されないよう裏で入れる | 押す場所まで歩いて、全身で押す・打つ・スクロールする |
+| 裏操作モード オフ | 本物のマウスで押し、本物のホイールでスクロールする（押せなければ裏で）。文字入力は Unicode のキーイベントを送る | 位置に応じて歩く・降りる・腹ばいになる・ジャンプする。押す場所に指先が届いたらクリックする。[動きの選び方](../docs/decisions/015-foreground-action-motions.md) |
 | NEMU. を隠している（トレイの「NEMU. を隠す」）・全画面のアプリが前にある | いつも裏操作モード オンと同じ | 見えない |
 
 AI ははじめにどのウィンドウも選んでいない。`list_windows` で開いているウィンドウを見て、頼みごとに合うアプリを `read_screen` の `window` で選ぶ（なければ `open_app` でスタートメニューから開く）。0 番の NEMU. 専用の Chrome は、Web を使うときに選ぶと開く。画面の一覧にほとんど何も出ないアプリ（MusicBee など）は、`press_key` のキー（再生・次の曲・音量のメディアキー、ショートカット）で操作する。一覧にボタンが出てこないアプリ（画面を自分で描くもの）は、`see` でウィンドウの画像を見て、`click_at` で画像の座標を押し、`type_here` で文字を入れる。画像は後ろにあっても撮れ、拡大率（125% など）に左右されない。`click_at` は（裏操作中は、その点にボタンなどの部品があれば UI Automation で押し、なければそのウィンドウにクリックを直接送る。届いたかは分からないので、AI が `see` で確かめる）。音を出すアプリは、一覧の最後に音が出ているかが出る。メディアキーは、選んだアプリに Windows の再生コントロール（SMTC）で頼み、対応していなければ本物のメディアキーと同じ知らせを送る。最小化したウィンドウも一覧に出て、選ぶと前に出さずに元の大きさに戻す。メモ帳の本文のような長い文・複数行の文が入っているところには、文を消さずにカーソルの位置に足す（置きかえるのは、空か短い1行のときだけ）。設定画面の「触らせないアプリ」に実行ファイルの名前（`chrome.exe` など）を1行ずつ書くと、そのアプリは一覧に出さず、読ませも操作させもしない。
@@ -215,7 +215,9 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src/character.ts` | キャラの決まり（キャラの体の形 `CharacterBody`、毎フレーム渡す `Motion`） |
 | `src/characters/index.ts` | キャラの一覧 |
 | `src/characters/humanoid.ts` | 人型のキャラの体。`Motion` を骨の角度にする |
-| `src/characters/motion.ts` | 人型の動きの部品（骨の名前と決まり、ひざを曲げる、歩く）。作り方は [`docs/decisions/008-motion-by-code.md`](../docs/decisions/008-motion-by-code.md) |
+| `src/characters/motion.ts` | 人型の動きの部品（骨の名前と決まり、ひざを曲げる、足を床に置く、歩く）。作り方は [`docs/decisions/008-motion-by-code.md`](../docs/decisions/008-motion-by-code.md) |
+| `src/idle.ts` | 待機の動きの時間割。何も指示がないあいだ、どの動きをいつするかを決める |
+| `src/characters/idle-pose.ts` | 人型の待機の動き（体重の乗せかえ、きょろきょろ、あくび、のび、スマホ、居眠りなど）の骨の角度と顔 |
 | `src/characters/vrm.ts` | VRM のキャラ。読み込み、背の高さをそろえる、表情・まばたき、髪や服のゆれ |
 | `src/characters/coat.ts` | NEMU. のコートの形を、腕の上げ方に合わせて変える |
 | `src/characters/placeholder.ts` | 仮の体（VRM と同じ骨を持つ）。VRM を読めないときも、これが出る |
@@ -239,6 +241,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/ai.rs` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す |
 | `src-tauri/src/tasks.rs` | AI に任せた作業と「！」の知らせを `tasks.json` に残す。途中で終わった作業を続ける（画面は `src/tasks.ts`） |
 | `src-tauri/src/folder.rs` | NEMU. 専用フォルダ（ドキュメント\NEMU）の場所と、設定画面から開くコマンド |
+| `src-tauri/src/blocked.rs` | 触らせないアプリ（#187）を、アプリ・ファイルを開く前にも見る（ショートカットの先と、ファイルの既定のアプリ） |
 | `src-tauri/src/confirm.rs` | 取り消せない操作の前の確認（#164）と、フルアクセスモード。コネクタの道具が読むだけかの見分け（#183） |
 | `src-tauri/src/hand.rs` | NEMU.の手のパーツの MCP サーバー（AI が呼ぶ道具：ウィンドウを選ぶ・画面を読む・押す・文字を入れる・スクロール・キー・画像で見て座標で押す。操作のあとの画面と、NEMU. が言うセリフもいっしょに） |
 | `src-tauri/src/screen.rs` | NEMU.の手のパーツの Windows 部分。ウィンドウの画面を UI Automation で読み、CDP・UI Automation のパターンで操作する（できないときだけマウスとキーボード） |
@@ -261,3 +264,8 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 - フロントエンドから呼ぶ Rust のコマンドを足すときは、`src-tauri/src/lib.rs`・`src-tauri/build.rs`・`src-tauri/capabilities/default.json`（設定画面から呼ぶものは `settings.json`）の3か所に足す。足さないと、呼んだときに「許可されていない」のエラーになる。
 - 3D が描かれるのは、NEMU. のまわりのキャンバス（`src/stage.ts` の `VIEW_WIDTH`×`VIEW_HEIGHT`）の中だけ。体から大きくはみ出すもの（遠くまで伸ばす手、離れた場所に出す効果）を足すときは、この大きさを広げる。吹き出しのような HTML の部品は、ウィンドウのどこにでも出せる。
 - 拡大率や解像度を変えたら、NEMU. を起動し直す（動いたまま追いかける処理は入れていない）。
+- 人型の動き（`src/characters/`）を足す・変えるときは、3D モデルの手・袖・靴が体や床にめり込まないかを、正面だけでなく、Ctrl を押しながらドラッグして体を回し、横と後ろからも見る。NEMU. のモデルでは、次の4つが起きやすい。
+  - 下ろした手のすぐ内側に、腰のポーチがある。腰を横へ動かす・上半身を横へ傾けると、手がポーチに入るので、腕を少し外へ開く（`idle-pose.ts` の `SWAY_ARM`・`DOZE_OPEN_ARM`）。手を上げ下げするときは、ひじを外へ張って回す（`around`）。
+  - 腕が短い（肩から手首まで 31 cm ほど）ので、手が届く場所が少ない。手を顔・頭・胸の前・腰のうしろへ持っていく腕の形は、このモデルに合わせて決め、`idle-pose.ts` の先頭にまとめてある（`YAWN_ARM`・`TAP_PATH` など）。モデルを差し替えたら、手が届いているか・めり込んでいないかを見直して、合わせ直す。
+  - 袖は前腕のまわりに大きく広がっていて、腕を下ろしていても体やコートと重なる（モデルの作り）。腕を上げると、肩の前に下がった髪の房が袖を通り抜ける（髪は腕をよけない）。これらは動きでは直せないので、手と、袖が頭・顔に入るかどうかを見る。
+  - 足の向きを変える（ひざを曲げる、つま先立ち、つま先を上げる）と、靴の底が床に沈んだり浮いたりする。`motion.ts` の `bendLegs`（`flat`）・`tiptoe`・`liftToe`・`moveFoot` を使う。靴の形と、もも・すねのもとの傾きは、モデルから測っている（`vrm.ts` の `measureSole`、`Rig` の `sole`・`thighFront`・`shinBack`）。

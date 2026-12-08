@@ -381,22 +381,33 @@ function onDelta(all: string) {
   render();
 }
 
+/** いまカードに出している確認の番号 */
+let confirmId: number | null = null;
+
 /** 取り消せない操作の前の確認（#164）。待っている質問があれば、カードを出す */
 async function showConfirm() {
-  const question = desktop ? await invoke<string | null>("ai_confirm_status").catch(() => null) : mockQuestion;
-  confirmCard.hidden = !question;
-  confirmText.textContent = question ?? "";
-  if (question) document.querySelector<HTMLButtonElement>("#confirm-ok")!.focus();
+  const pending = desktop
+    ? await invoke<{ id: number; question: string } | null>("ai_confirm_status").catch(() => null)
+    : mockQuestion ? { id: 0, question: mockQuestion } : null;
+  confirmCard.hidden = !pending;
+  confirmText.textContent = pending?.question ?? "";
+  // 答えは、いまカードに出している確認の番号に返す（同時に別の確認が来ても取り違えない）
+  confirmId = pending?.id ?? null;
+  if (pending) document.querySelector<HTMLButtonElement>("#confirm-ok")!.focus();
 }
 
 async function answerConfirm(ok: boolean) {
   const question = confirmText.textContent;
+  const id = confirmId;
   confirmCard.hidden = true;
+  confirmId = null;
   history.push({ from: "user", text: ok ? `OK（${question}）` : `やめて（${question}）` });
   save();
   render();
   if (desktop) {
-    await invoke("ai_confirm", { ok }).catch(console.error);
+    if (id !== null) await invoke("ai_confirm", { id, ok }).catch(console.error);
+    // ほかにも待っている確認があれば、次のカードを出す
+    await showConfirm();
   } else {
     mockQuestion = null;
     history.push({ from: "nemu", text: ok ? "（ブラウザのダミー）押したよ！" : "（ブラウザのダミー）押さずにやめたよ" });

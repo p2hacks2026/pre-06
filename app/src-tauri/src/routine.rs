@@ -33,6 +33,8 @@ const NOTHING: &str = "NONE";
 const TOLD_KEEP: usize = 10;
 /// 毎日の時刻を過ぎてから、これより遅れたら出さない（朝 9 時の分を、昼に起動したときに出さない）
 const DAILY_LATE: Duration = Duration::from_secs(30 * 60);
+/// 毎日のルーティンを出せなかったとき（チャットの返事を考えていた・頭脳が答えなかった）、これだけ待ってやり直す
+const DAILY_RETRY: Duration = Duration::from_secs(2 * 60);
 
 /// ルーティン1つ
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -106,7 +108,7 @@ struct State {
     fired: HashMap<String, NaiveDate>,
     /// 使う人と最後に話したとき（話していないときのルーティンを数える起点）
     last_talk: Instant,
-    /// 「◯分ごとに見る」ルーティンを最後に見たとき（id ごと）
+    /// 「◯分ごとに見る」ルーティンを最後に見たとき・毎日のルーティンを出せなかったとき（id ごと）
     checked: HashMap<String, Instant>,
     /// 「◯分ごとに見る」ルーティンが前に知らせたこと（id ごと、新しいものが後ろ）
     told: HashMap<String, Vec<String>>,
@@ -144,6 +146,7 @@ pub fn start(app: AppHandle) {
             std::thread::spawn(move || {
                 if let Err(e) = run(&app, &routine, None) {
                     eprintln!("ルーティン「{}」を出せなかった: {e}", routine.ask);
+                    retry_later(&routine);
                 }
             });
         }
@@ -182,7 +185,9 @@ fn due() -> Option<Routine> {
                 let late = now.time().signed_duration_since(at);
                 let in_window = late >= chrono::TimeDelta::zero()
                     && late.to_std().is_ok_and(|d| d < DAILY_LATE);
-                if in_window && state.fired.get(&routine.id) != Some(&today) {
+                // 出せなかったときは、少し待ってからやり直す（`retry_later`）
+                let waited = state.checked.get(&routine.id).is_none_or(|at| at.elapsed() >= DAILY_RETRY);
+                if in_window && waited && state.fired.get(&routine.id) != Some(&today) {
                     state.fired.insert(routine.id.clone(), today);
                     return Some(routine.clone());
                 }
@@ -206,6 +211,20 @@ fn due() -> Option<Routine> {
         }
     }
     None
+}
+
+/// 毎日のルーティンを出せなかったら、今日はまだ出していないことに戻す（監査⑫：出す前に「出した」と書いていた）。
+/// 時刻を過ぎてから `DAILY_LATE` のあいだは、`DAILY_RETRY` ごとにやり直す
+fn retry_later(routine: &Routine) {
+    if !matches!(routine.when, When::Daily { .. }) {
+        return;
+    }
+    if let Ok(mut guard) = STATE.lock() {
+        if let Some(state) = guard.as_mut() {
+            state.fired.remove(&routine.id);
+            state.checked.insert(routine.id.clone(), Instant::now());
+        }
+    }
 }
 
 /// ルーティンを1つ出す：頭脳にひとことを作らせ、できたら「！」を出す。できたひとことを返す。

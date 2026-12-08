@@ -5,7 +5,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "body_event",
             "stage_info",
-            "open_settings",
+            "toggle_settings",
             "play_motion",
             "set_shadow",
             "glass_backdrop",

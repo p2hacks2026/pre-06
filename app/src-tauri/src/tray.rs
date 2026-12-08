@@ -1,7 +1,7 @@
 //! タスクトレイのアイコン。
 //! NEMU. のウィンドウはタスクバーに出ないので、終わるときはここのメニューから終了する。
 //! AI に任せる（`ai.rs`）、操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
-//! キャラの切り替えと、影をつける・消すのも、ここのメニューから。
+//! キャラの切り替えと、影をつける・消す、NEMU. を隠す、裏操作モード（#187）も、ここのメニューから。ルーティン（`routine.rs`）を時刻を待たずに試すのも。
 //! アイコンは設定の画面で選んだもの（`app_icon.rs`）。
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -13,7 +13,9 @@ use tauri::{
     App, AppHandle, Manager, Wry,
 };
 
-use crate::messages::{send_to_body, BodyCommand, FollowMode, PressStyle, ScrollDirection};
+use crate::messages::{
+    send_to_body, show_state, AgentState, BodyCommand, FollowMode, LowSample, PressStyle, ScrollDirection,
+};
 
 /// 「歩く」を選ぶたびに、左と右へ交互に歩く
 static WALK_LEFT: AtomicBool = AtomicBool::new(true);
@@ -31,6 +33,19 @@ const CHARACTERS: [(&str, &str); 3] = [
 
 /// メニューの「影をつける」。体が影をつけた・消したと知らせてきたら、チェックを合わせる
 struct ShadowItem(CheckMenuItem<Wry>);
+/// メニューの「裏操作モード」。設定画面で変えたら、チェックを合わせる
+struct BackgroundItem(CheckMenuItem<Wry>);
+
+/// 「動きを見る」の「透明なパネルを押す」で、パネルを出しているか
+static PANEL: AtomicBool = AtomicBool::new(false);
+
+/// NEMU. を隠しているか（#187）。隠しているあいだ、AI はいつも裏で操作する
+static HIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// NEMU. を隠しているか
+pub fn nemu_hidden() -> bool {
+    HIDDEN.load(Ordering::Relaxed)
+}
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
@@ -61,6 +76,16 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+    // 裏操作モード（#187）：オンなら本物のマウス・キーボードを使わずに裏で操作し、NEMU. はその場で透明なパネルを指で押す
+    let background = CheckMenuItem::with_id(
+        app,
+        "ai-background",
+        "裏操作モード（マウスを使わずに裏で操作する）",
+        true,
+        crate::confirm::background(app.handle()),
+        None::<&str>,
+    )?;
+    app.manage(BackgroundItem(background.clone()));
     // AI に任せる（#14）。使う人が自分のアカウントでログインした Claude Code か Codex を使う
     let ai = Submenu::with_items(
         app,
@@ -82,6 +107,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                 None::<&str>,
             )?,
             &MenuItem::with_id(app, "ai-stop", "AI を止める", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &background,
         ],
     )?;
     let motions = Submenu::with_items(
@@ -102,9 +129,37 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                 None::<&str>,
             )?,
             &MenuItem::with_id(app, "motion-leap", "大ジャンプで押す", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                "motion-squat-press",
+                "しゃがんで押す",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "motion-prone-press",
+                "腹ばいで手をのばして押す",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "motion-drop-press",
+                "とびおりて落ちながら押す",
+                true,
+                None::<&str>,
+            )?,
             &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-type", "タイピング", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-panel", "透明なパネルを押す（もう一度でしまう）", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-say", "セリフを試す", true, None::<&str>)?,
+            &MenuItem::with_id(app, "state-thinking", "状態：考え中", true, None::<&str>)?,
+            &MenuItem::with_id(app, "state-working", "状態：作業中", true, None::<&str>)?,
+            &MenuItem::with_id(app, "state-waiting", "状態：確認待ち", true, None::<&str>)?,
+            &MenuItem::with_id(app, "state-done", "状態：できた", true, None::<&str>)?,
+            &MenuItem::with_id(app, "state-trouble", "状態：困った", true, None::<&str>)?,
+            &MenuItem::with_id(app, "state-idle", "状態：なし", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(
                 app,
@@ -140,15 +195,20 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         )?)?;
     }
     // 影をつけるかどうかは体が覚えている（次に起動したときも同じ）。はじめのチェックは体の知らせで合わせる
+    // ルーティン（#162）を、時刻を待たずに出す。できたら NEMU. の頭に「！」が出る
+    let routine = MenuItem::with_id(app, "routine-try", "ルーティンを試す（「！」を出す）", true, None::<&str>)?;
     let shadow = CheckMenuItem::with_id(app, "shadow", "影をつける", true, true, None::<&str>)?;
     app.manage(ShadowItem(shadow.clone()));
+    let hide = CheckMenuItem::with_id(app, "hide", "NEMU. を隠す", true, false, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
             &motions,
             &characters,
             &shadow,
+            &hide,
             &ai,
+            &routine,
             &demo,
             &PredefinedMenuItem::separator(app)?,
             &quit,
@@ -165,9 +225,30 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             "quit" => request_quit(app),
             _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
-            "ai-claude" => crate::ai::start(app, crate::ai::Brain::Claude, crate::ai::TASK),
-            "ai-codex" => crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK),
+            "ai-claude" => {
+                crate::ai::start(app, crate::ai::Brain::Claude, crate::ai::TASK, false);
+            }
+            "ai-codex" => {
+                crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK, false);
+            }
             "ai-stop" => crate::ai::stop(),
+            "ai-background" => {
+                let on = app.state::<BackgroundItem>().0.is_checked().unwrap_or(true);
+                if let Err(e) = crate::confirm::set_background_mode(app, on) {
+                    eprintln!("裏操作モードを残せなかった: {e}");
+                }
+            }
+            "hide" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let hide = !HIDDEN.load(Ordering::Relaxed);
+                    let shown = if hide { window.hide() } else { window.show() };
+                    match shown {
+                        Ok(()) => HIDDEN.store(hide, Ordering::Relaxed),
+                        Err(e) => eprintln!("NEMU. を隠せなかった: {e}"),
+                    }
+                }
+            }
+            "routine-try" => crate::routine::try_first(app),
             // チェックはメニューが先に切り替えている。体に伝え、体からの知らせでチェックをもう一度合わせる
             "shadow" => {
                 let on = app.state::<ShadowItem>().0.is_checked().unwrap_or(true);
@@ -196,6 +277,13 @@ pub fn show_shadow(app: &AppHandle, on: bool) {
         if let Err(e) = item.0.set_checked(on) {
             eprintln!("影のチェックを変えられなかった: {e}");
         }
+    }
+}
+
+/// メニューの「裏操作モード」のチェックを合わせる
+pub fn show_background(app: &AppHandle, on: bool) {
+    if let Some(item) = app.try_state::<BackgroundItem>() {
+        let _ = item.0.set_checked(on);
     }
 }
 
@@ -235,6 +323,24 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 style: PressStyle::Leap,
             },
         ),
+        "motion-squat-press" => send_to_body(
+            app,
+            BodyCommand::PressLowSample {
+                how: LowSample::Squat,
+            },
+        ),
+        "motion-prone-press" => send_to_body(
+            app,
+            BodyCommand::PressLowSample {
+                how: LowSample::Prone,
+            },
+        ),
+        "motion-drop-press" => send_to_body(
+            app,
+            BodyCommand::PressLowSample {
+                how: LowSample::Drop,
+            },
+        ),
         "motion-scroll" => send_to_body(
             app,
             BodyCommand::Scroll {
@@ -252,7 +358,17 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 y: None,
             },
         ),
+        "motion-panel" => {
+            let on = !PANEL.fetch_xor(true, Ordering::Relaxed);
+            send_to_body(app, BodyCommand::Panel { on });
+        }
         "motion-say" => send_to_body(app, BodyCommand::SaySample),
+        "state-thinking" => show_state(app, AgentState::Thinking, None),
+        "state-working" => show_state(app, AgentState::Working, None),
+        "state-waiting" => show_state(app, AgentState::Waiting, None),
+        "state-done" => show_state(app, AgentState::Done, None),
+        "state-trouble" => show_state(app, AgentState::Trouble, None),
+        "state-idle" => show_state(app, AgentState::Idle, None),
         "follow-chase" => follow(app, FollowMode::Chase),
         "follow-become" => follow(app, FollowMode::Become),
         "follow-off" => follow(app, FollowMode::Off),

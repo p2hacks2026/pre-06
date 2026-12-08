@@ -23,6 +23,7 @@ function makeActor(body) {
     height: 900,
     floorY: 850,
     scene: new Scene(),
+    clipInside() {},
     toWorld: (x, y) => new Vector3(x / PX_PER_METER, (900 - y) / PX_PER_METER, 0),
   };
   const actor = new Actor(stage, body);
@@ -32,6 +33,36 @@ function makeActor(body) {
 
 function advance(actor, frames) {
   for (let frame = 0; frame < frames; frame++) actor.update(1 / 60);
+}
+
+function advanceUntil(actor, predicate, message) {
+  for (let frame = 0; frame < 360 && !predicate(); frame++) advance(actor, 1);
+  assert.ok(predicate(), message);
+}
+
+function lowPress(how, onTouch, onDone, id) {
+  const body = createPlaceholderBody();
+  const actor = makeActor(body);
+  const pose = body.pose.bind(body);
+  let motion;
+  body.pose = (value) => {
+    motion = value;
+    pose(value);
+  };
+  const aboveFloor = actor.sampleLowStart(how);
+  if (aboveFloor) {
+    actor.moveTo(aboveFloor.x, aboveFloor.y);
+    advance(actor, 180);
+  }
+  const at = actor.sampleLow(how);
+  actor.pressAt(at.x, at.y, onTouch, onDone, undefined, id);
+  const ready = () => {
+    if (how === "squat") return motion?.low?.kind === "squat" && motion.low.squat > 0.4;
+    if (how === "prone") return motion?.low?.kind === "edge" && motion.low.prone > 0.8;
+    return motion?.low?.drop?.phase === "air" && actor.liftHeight > 0.35;
+  };
+  advanceUntil(actor, ready, `expected a ${how} press before interrupting`);
+  return { actor, body, motion: () => motion, at };
 }
 
 for (const [name, makeBody] of [["humanoid", createPlaceholderBody], ["slime", createSlimeBody]]) {
@@ -87,4 +118,51 @@ test("a click during a jump returns to the original ground height", () => {
   advance(actor, 60);
   assert.equal(actor.groundY, floor);
   assert.ok(actor.liftHeight < 0.01);
+});
+
+for (const how of ["squat", "prone", "drop"]) {
+  test(`${how} press stops and notifies once when grabbed`, () => {
+    const interrupted = [];
+    const { actor, body, motion, at } = lowPress(how, undefined, (value) => interrupted.push(value));
+    const pointer = { x: actor.x, y: actor.headY + 30 };
+    assert.equal(actor.passesClicksAt(at.x, at.y), true);
+    assert.equal(actor.passesClicksAt(pointer.x, pointer.y), false);
+    const before = body.object.parent.position.y;
+    actor.grab(pointer.x, pointer.y);
+    advance(actor, 1);
+    assert.ok(Math.abs(body.object.parent.position.y - before) < 0.04);
+    assert.equal(motion().low, null);
+    assert.equal(actor.footing, null);
+    actor.dragTo(pointer.x - 50, pointer.y - 40);
+    assert.equal(actor.letGo(), true);
+    advance(actor, 60);
+    assert.deepEqual(interrupted, [true]);
+  });
+
+  test(`${how} press stops before a replacement scroll starts`, () => {
+    const interrupted = [];
+    const done = [];
+    const { actor, motion } = lowPress(how, undefined, (value) => interrupted.push(value));
+    actor.scroll(true, 1, (value) => done.push(value));
+    advance(actor, 1);
+    assert.equal(motion().low, null);
+    assert.ok(motion().scroll);
+    advance(actor, 100);
+    assert.deepEqual(interrupted, [true]);
+    assert.deepEqual(done, [false]);
+  });
+}
+
+test("an identified low press responds only to its own release", () => {
+  let touches = 0;
+  const done = [];
+  const { actor } = lowPress("squat", () => touches++, (value) => done.push(value), 42);
+  actor.setState("done");
+  actor.release(41);
+  advance(actor, 100);
+  assert.equal(touches, 1);
+  assert.deepEqual(done, []);
+  actor.release(42);
+  advance(actor, 100);
+  assert.deepEqual(done, [false]);
 });

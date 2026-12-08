@@ -74,6 +74,8 @@ pub enum BodyCommand {
     },
     /// マウスカーソルとのかかわり方を変える（追いかける・カーソルになる・やめる）
     FollowCursor { mode: FollowMode },
+    /// 体の前に透明なパネルを出して、指でちょんちょん押しつづける（`on` が false でしまう）。裏操作モードで AI に任せているあいだ（#187）
+    Panel { on: bool },
     /// `seconds` 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする
     Scroll {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -83,6 +85,8 @@ pub enum BodyCommand {
         seconds: Option<f64>,
     },
     /// (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。
+    /// 下ろした手より低いところは、しゃがんで押す。足もとより下は、腹ばいになって手を下へ伸ばし、
+    /// それでも届かなければ、とびおりて落ちながら押す（このときは、触れたら `Touched` を返し、`Release` を待たずに着地して `Done` を返す）。
     /// 手が届いたら `BodyEvent::Touched` を返し、`Release` が来るまで押したまま待つ（5 秒たったら自分で戻る）。
     /// 戻って着地したら `Done` を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
     ///
@@ -100,6 +104,9 @@ pub enum BodyCommand {
     /// 見本：跳んで押す動きを見せる（押すふりだけ）。押す場所は、画面のまん中の、体がいま立っているところから手が届かない高さ。
     /// 床からではなく足もとから測るので、高いところに立っているときは、押す場所が画面の上の外になることがある
     PressSample { style: PressStyle },
+    /// 見本：低いところを押す動きを見せる（押すふりだけ）。押す場所は、体がいま立っているところの横の、足もとから測った高さ。
+    /// とびおりる見本は、落ちる高さが要るので、床の近くにいるときは、先に高いところへ移る
+    PressLowSample { how: LowSample },
     /// `PressAt` で押したまま待っている体を、着地させる（クリックを送り終えたとき）
     Release { id: u32 },
     /// 吹き出しにセリフを出し、そのあいだ表情を変える
@@ -110,6 +117,16 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         emotion: Option<Emotion>,
     },
+    /// いま何をしているか（#163）を、体の動きと頭の上の印で見せる。`text` はカーソルを重ねたときのひとこと。
+    /// `Done`・`Trouble` は、しばらくたつと体が自分で `Idle` に戻す
+    Status {
+        state: AgentState,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+    /// 頭の上に「！」を出す・消す（ルーティン #162 で、NEMU. が話したいことがあるとき）。
+    /// 出しているあいだは、クリックされるまで消えない
+    Notice { on: bool },
     /// 表示中のキャラのサンプルからセリフを一つ選んで出す
     SaySample,
     /// キャラを替える。`character` は `app/src/characters/index.ts` の一覧の id
@@ -118,6 +135,35 @@ pub enum BodyCommand {
     SetShadow { on: bool },
     /// 終了のセリフを出してから姿を消す
     Quit,
+}
+
+/// NEMU. の状態（#163）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentState {
+    /// 何もしていない
+    Idle,
+    /// 考え中（チャットの返事を作っている）
+    Thinking,
+    /// 作業中（AI に任せて操作している）
+    Working,
+    /// 使う人の確認を待っている
+    Waiting,
+    /// できた
+    Done,
+    /// 困った（エラー・時間切れ）
+    Trouble,
+}
+
+/// 状態（#163）を体に見せる
+pub fn show_state(app: &AppHandle, state: AgentState, text: Option<&str>) {
+    send_to_body(
+        app,
+        BodyCommand::Status {
+            state,
+            text: text.map(str::to_string),
+        },
+    );
 }
 
 /// スクロールの向き
@@ -137,6 +183,18 @@ pub enum PressStyle {
     Stretch,
     /// 最初から深くかがんで、大きくジャンプして押す
     Leap,
+}
+
+/// 低いところを押す見本（`PressLowSample`）
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LowSample {
+    /// しゃがんで、指先で押す
+    Squat,
+    /// 腹ばいになって、手を下へ伸ばして押す
+    Prone,
+    /// 腹ばいでは届かないので、とびおりて、落ちながら押す
+    Drop,
 }
 
 /// マウスカーソルとのかかわり方

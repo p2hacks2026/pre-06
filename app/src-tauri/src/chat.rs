@@ -20,11 +20,13 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::chrome::hidden;
+use crate::cli::Brain;
+use crate::cli::BRAINS;
 use crate::memory;
 use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
 
@@ -76,41 +78,6 @@ struct Inbox {
 
 /// 頭脳のモデルの候補（`chat_models` の答え）。頭脳ごとに、初めて聞かれたときに CLI から取っておく
 static MODELS: Mutex<Vec<(Brain, Vec<ModelInfo>)>> = Mutex::new(Vec::new());
-
-/// 頭脳にできる AI の CLI
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Brain {
-    Claude,
-    Codex,
-}
-
-const BRAINS: [Brain; 2] = [Brain::Claude, Brain::Codex];
-
-impl Brain {
-    fn label(self) -> &'static str {
-        match self {
-            Brain::Claude => "Claude Code",
-            Brain::Codex => "Codex",
-        }
-    }
-
-    /// CLI の場所。PATH の中と、よく入る場所を探す
-    fn find(self) -> Option<PathBuf> {
-        let (names, extra): (&[&str], Vec<PathBuf>) = match self {
-            Brain::Claude => (
-                &["claude.exe", "claude.cmd", "claude"],
-                vec![home().join(".local").join("bin").join("claude.exe")],
-            ),
-            Brain::Codex => (&["codex.exe", "codex.cmd", "codex"], codex_app()),
-        };
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        std::env::split_paths(&path)
-            .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-            .chain(extra)
-            .find(|p| p.is_file())
-    }
-}
 
 /// チャットの画面に見せる、頭脳の候補
 #[derive(Debug, Serialize)]
@@ -1192,37 +1159,6 @@ fn explain(brain: Brain, detail: &str) -> String {
         return format!("{} にログインし直してね", brain.label());
     }
     format!("{} がうまく答えられなかった（{}）", brain.label(), clip(detail, 80))
-}
-
-/// Codex のデスクトップアプリに入っている CLI の場所（PR #137 の `ai.rs` と同じ探し方。両方マージされたらまとめる）
-fn codex_app() -> Vec<PathBuf> {
-    if !cfg!(windows) {
-        return Vec::new();
-    }
-    let Ok(output) = hidden(Command::new("powershell.exe"))
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation",
-        ])
-        .output()
-    else {
-        return Vec::new();
-    };
-    let dir = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if dir.is_empty() {
-        return Vec::new();
-    }
-    vec![PathBuf::from(dir).join(r"app\resources\codex.exe")]
-}
-
-fn home() -> PathBuf {
-    PathBuf::from(
-        std::env::var_os("USERPROFILE")
-            .or_else(|| std::env::var_os("HOME"))
-            .unwrap_or_default(),
-    )
 }
 
 fn clip(text: &str, max: usize) -> String {

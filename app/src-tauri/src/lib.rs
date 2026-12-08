@@ -5,6 +5,7 @@ mod brain;
 mod cdp;
 mod chat;
 mod chrome;
+mod cli;
 mod confirm;
 mod cursor;
 mod demo;

@@ -16,7 +16,7 @@
 
 use std::fs::File;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -34,22 +34,7 @@ use crate::preview;
 use crate::tasks::TaskState;
 use crate::screen::{Done, Item, Screen, Wheel};
 
-/// どの AI に任せるか（どちらも、使う人が自分のアカウントでログインしておく）
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Brain {
-    Claude,
-    Codex,
-}
-
-impl Brain {
-    fn label(self) -> &'static str {
-        match self {
-            Brain::Claude => "Claude Code",
-            Brain::Codex => "Codex",
-        }
-    }
-}
+use crate::cli::Brain;
 
 /// トレイから頼める、決まった頼みごと
 pub const TASK: &str = "明日の天気を調べて、いちばん上に出た天気予報のサイトを開いて";
@@ -754,7 +739,8 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: bool) -> Resul
     let err = File::create(work.join("stderr.txt")).map_err(|e| e.to_string())?;
     let mut command = match brain {
         Brain::Claude => {
-            let exe = find(&["claude.exe", "claude.cmd"], &[home_bin("claude.exe")])
+            let exe = brain
+                .find()
                 .ok_or("Claude Code（claude）が見つからない。入れてログインしておいてね")?;
             let config = work.join("mcp.json");
             let json = serde_json::json!({ "mcpServers": { "nemu": { "type": "http", "url": url } } });
@@ -778,7 +764,8 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: bool) -> Resul
             command
         }
         Brain::Codex => {
-            let exe = find(&["codex.exe", "codex.cmd"], &codex_app())
+            let exe = brain
+                .find()
                 .ok_or("Codex（codex）が見つからない。入れてログインしておいてね")?;
             let mut command = hidden(Command::new(exe));
             // オフでも、作業フォルダの中の書きこみはチャットの Codex と同じく許す（`codex exec` は途中で使う人に聞けない）
@@ -856,41 +843,6 @@ fn logged_out(task: &str, work: &Path) -> bool {
     let tail = &lines[lines.len().saturating_sub(15)..];
     let words = ["not logged in", "/login", "log in", "login", "unauthorized", "401 ", "ログイン"];
     tail.iter().any(|l| words.iter().any(|w| l.contains(w)))
-}
-
-/// PATH の中から探す。なければ `extra` の場所を見る
-fn find(names: &[&str], extra: &[PathBuf]) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-        .chain(extra.iter().cloned())
-        .find(|p| p.is_file())
-}
-
-/// Claude Code をインストーラーで入れたときの場所
-fn home_bin(name: &str) -> PathBuf {
-    let home = std::env::var_os("USERPROFILE").unwrap_or_default();
-    PathBuf::from(home).join(".local").join("bin").join(name)
-}
-
-/// Codex のデスクトップアプリに入っている CLI の場所（#36 の試作と同じ探し方）
-fn codex_app() -> Vec<PathBuf> {
-    let output = hidden(Command::new("powershell.exe"))
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation",
-        ])
-        .output();
-    let Ok(output) = output else {
-        return Vec::new();
-    };
-    let dir = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if dir.is_empty() {
-        return Vec::new();
-    }
-    vec![PathBuf::from(dir).join(r"app\resources\codex.exe")]
 }
 
 /// 止めてと言われていたら Err。押す・打つ・開くの直前に見て、止めたあとに1手進まないようにする

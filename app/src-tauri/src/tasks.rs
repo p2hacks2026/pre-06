@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
-use crate::ai::Brain;
+use crate::cli::Brain;
 use crate::messages::{send_to_body, BodyCommand};
 
 /// 残しておく作業の数（古いものから消す）

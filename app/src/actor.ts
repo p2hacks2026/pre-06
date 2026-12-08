@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { CharacterBody, IdleAct, IdleMotion, Motion } from "./character";
+import type { CharacterBody, IdleAct, IdleMotion, Low, Motion } from "./character";
 import type { AgentState, Emotion, PressStyle } from "./messages";
 import { clamp, PX_PER_METER } from "./stage";
 import {
@@ -42,6 +42,33 @@ import { FollowActor } from "./actor/follow";
 // 動きごとの中身は actor/ に分けてある（base.ts 土台、press.ts 押す、follow.ts カーソルとのかかわり、timing.ts 時間、curves.ts 曲線）。
 
 /** デスクトップの上のキャラ。舞台の床の上に立ち、指示された動きをする。見た目はキャラの体（body）が決める */
+/** いまの動きの名前（motionNames）。用語辞書の ani_ に合わせる */
+const PRESS_NAMES: Record<PressStyle, string> = { stretch: "ani_背伸びジャンプで押す", leap: "ani_大ジャンプで押す" };
+const LOW_NAMES: Record<Low["kind"], string> = {
+  squat: "ani_しゃがんで押す",
+  edge: "ani_腹ばいで押す",
+  drop: "ani_飛び降りて押す",
+};
+const IDLE_NAMES: Record<IdleAct, string> = {
+  look: "ani_きょろきょろ",
+  shift: "ani_体重移動",
+  yawn: "ani_あくび",
+  stretch: "ani_のび",
+  neck: "ani_首回し",
+  toeTap: "ani_つま先トントン",
+  scratch: "ani_頭かき",
+  phone: "ani_スマホ",
+  doze: "ani_居眠り",
+  startle: "ani_はっと気づく",
+};
+/** 状態ごとの体のゆれ。できたは ani_はねる で見せるので、ここには入れない */
+const STATE_NAMES: Partial<Record<AgentState, string>> = {
+  thinking: "ani_考え中",
+  working: "ani_作業中",
+  waiting: "ani_確認待ち",
+  trouble: "ani_困った",
+};
+
 export class Actor extends FollowActor {
   /** キャラの体を替える。前の体は捨てる。動きの途中でも、そのまま新しい体で続ける */
   setBody(body: CharacterBody) {
@@ -373,6 +400,36 @@ export class Actor extends FollowActor {
   /** いまの待機の動き（居眠りの「Zzz」を出すのに使う） */
   get idleMotion(): IdleMotion | null {
     return this.idle;
+  }
+
+  /**
+   * いま動いているアニメーションの名前（足もとの札に出す。#241）。重なっていれば全部。
+   * 名前は用語辞書の ani_ に合わせる。名前のないものは docs/motions.md の「今ある名前で書くもの」の書き方にする
+   */
+  get motionNames(): string[] {
+    const names = new Set<string>();
+    const p = this.press;
+    if (this.drag) names.add("ani_つかまれる");
+    if (this.spinDrag || this.spinBack) names.add("ani_回される");
+    if (this.follow === "become") names.add("ani_カーソルになる");
+    // マウスを追いかける・よけるは、ani_歩く で書く
+    if (this.walk || this.dodge?.phase === "walk" || (this.follow === "chase" && this.chase.phase !== "idle")) {
+      names.add("ani_歩く");
+    }
+    if (this.jumping) names.add("ani_ジャンプ");
+    if (this.crouching) names.add("ani_しゃがむ");
+    if (this.hopT >= 0) names.add("ani_はねる");
+    // 透明なパネルを押すのは、ani_クリック のくり返し
+    if (this.tapping || this.panelOn) names.add("ani_クリック");
+    if (p) names.add(p.low ? LOW_NAMES[p.low.kind] : p.style ? PRESS_NAMES[p.style] : "ani_立って押す");
+    if (this.typing) names.add("ani_タイピング");
+    if (this.scrolling) names.add("ani_スクロール");
+    if (this.idle) names.add(IDLE_NAMES[this.idle.act]);
+    const state = STATE_NAMES[this.state];
+    if (state && this.stateAmount > 0.05) names.add(state);
+    // 何もしないで立っているときの小さい体重移動
+    if (this.rest > 0) names.add("ani_体重移動");
+    return [...names];
   }
 
   /** いま何をしているか（#163）。体ぜんたいのゆれで見せる（キャラによらない）。頭の上の印は main.ts の StateMark */

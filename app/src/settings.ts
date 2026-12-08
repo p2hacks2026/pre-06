@@ -135,6 +135,21 @@ shadowSwitch.addEventListener("change", async () => {
   }
 });
 
+// ---- 動きの名前の札（#241）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる ----
+const MOTION_LABEL_KEY = "nemu.motionLabel";
+const motionLabelSwitch = document.querySelector<HTMLInputElement>("#motion-label")!;
+const showMotionLabel = () => (motionLabelSwitch.checked = localStorage.getItem(MOTION_LABEL_KEY) === "on");
+showMotionLabel();
+window.addEventListener("storage", (event) => {
+  if (event.key === MOTION_LABEL_KEY) showMotionLabel();
+});
+window.addEventListener("focus", showMotionLabel);
+motionLabelSwitch.addEventListener("change", () => {
+  const on = motionLabelSwitch.checked;
+  localStorage.setItem(MOTION_LABEL_KEY, on ? "on" : "off");
+  status.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
+});
+
 // ---- AI に任せる（#164）：フルアクセスモード。オンなら、取り消せない操作の前にも聞かない ----
 const fullAccess = document.querySelector<HTMLInputElement>("#full-access")!;
 fullAccess.disabled = !desktop;

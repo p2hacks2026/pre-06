@@ -288,6 +288,35 @@ pub async fn chat_send(
     Ok(())
 }
 
+/// コネクタ（MCP サーバー）の問い合わせを、確認カードの文にする
+fn elicitation_question(params: &Value) -> String {
+    let server = params["serverName"].as_str().unwrap_or("コネクタ");
+    let message = clip(params["message"].as_str().unwrap_or("").trim(), 100);
+    match params["url"].as_str() {
+        Some(url) => format!("{server} が「{message}」と言って {} を開きたがっている。いい？", clip(url, 80)),
+        None => format!("{server} が「{message}」と聞いている。OK していい？"),
+    }
+}
+
+/// 選択肢から、OK なら許可の、だめなら断りの選択肢を選ぶ。どちらか分からなければ、OK は最初・だめは最後の選択肢。
+/// 選択肢がなければ（自由に書く質問）何も答えない
+fn choose_option(labels: &[&str], ok: bool) -> Option<String> {
+    const YES: [&str; 6] = ["accept", "allow", "approve", "yes", "許可", "はい"];
+    const NO: [&str; 7] = ["decline", "deny", "cancel", "reject", "no", "拒否", "いいえ"];
+    let words: &[&str] = if ok { &YES } else { &NO };
+    let starts = |label: &str| {
+        let lower = label.trim().to_lowercase();
+        words.iter().any(|w| lower.starts_with(w))
+    };
+    let fallback = if ok { labels.first() } else { labels.last() };
+    labels.iter().find(|l| starts(l)).or(fallback).map(|l| l.to_string())
+}
+
+/// チャットの返事か、ルーティンのひとことを考えているあいだ true
+pub fn is_busy() -> bool {
+    BUSY.load(Ordering::SeqCst)
+}
+
 /// ルーティン（#162）から：使う人に見せずに頭脳に話しかけ、返事の本文を返す。
 /// 返事の途中はチャットの画面に流さない（使う人が「！」をクリックしたら、`add_to_history` で記録に足す）。
 /// `brain` がなければ、起動しっぱなしの頭脳をそのまま使う（なければ、入っているものの最初）
@@ -837,24 +866,62 @@ impl Agent {
     }
 
     /// CLI からの問い合わせ（承認など）に答える。問い合わせだったら true。
-    /// コマンドとファイルの変更の承認は、フルアクセスモードがオフのときだけ来る（`codex_turn`）ので、使う人に聞く。
-    /// 起動のとき（`app` がない）は聞けないので断る
+    /// フルアクセスモードなら聞かずに OK する。オフなら使う人に聞く（監査③：前はコネクタの問い合わせを、聞かずに OK していた）。
+    /// 起動のとき（`app` がない）は聞けないので断る。形は Codex 0.167 の `codex app-server generate-json-schema` で確かめた
     fn codex_answer_server(&mut self, j: &Value, app: Option<&AppHandle>) -> Result<bool, String> {
         let (Some(id), Some(method)) = (j.get("id"), j["method"].as_str()) else {
             return Ok(false);
         };
+        let params = &j["params"];
+        let full = app.is_some_and(crate::confirm::full_access);
+        let ask = |what: &str| {
+            full || app.is_some_and(|app| crate::confirm::ask(app, what, AgentState::Thinking, || STOP.load(Ordering::SeqCst)))
+        };
         let result = match method {
-            "mcpServer/elicitation/request" => json!({ "action": "accept", "content": {}, "_meta": null }),
+            // コネクタ（MCP サーバー）が、使う人に聞きたいことがある（フォームか、開いてほしい URL）
+            "mcpServer/elicitation/request" => {
+                let ok = ask(&elicitation_question(params));
+                if ok {
+                    json!({ "action": "accept", "content": {} })
+                } else {
+                    json!({ "action": "decline", "content": null })
+                }
+            }
             "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
                 let what = if method.contains("commandExecution") {
-                    format!("コマンド「{}」を実行していい？", clip(j["params"]["command"].as_str().unwrap_or(""), 80))
+                    format!("コマンド「{}」を実行していい？", clip(params["command"].as_str().unwrap_or(""), 80))
                 } else {
                     "ファイルを書きかえていい？".to_string()
                 };
-                let ok = app.is_some_and(|app| {
-                    crate::confirm::ask(app, &what, AgentState::Thinking, || STOP.load(Ordering::SeqCst))
-                });
-                json!({ "decision": if ok { "accept" } else { "decline" } })
+                json!({ "decision": if ask(&what) { "accept" } else { "decline" } })
+            }
+            // サンドボックスの外の読み書き・ネットワークを、このターンだけ使わせてほしい
+            "item/permissions/requestApproval" => {
+                let reason = params["reason"].as_str().unwrap_or("").trim();
+                let what = if reason.is_empty() {
+                    "ふだんより広い権限（ファイル・ネットワーク）を使っていい？".to_string()
+                } else {
+                    format!("ふだんより広い権限を使っていい？（{}）", clip(reason, 80))
+                };
+                let granted = if ask(&what) { params["permissions"].clone() } else { json!({}) };
+                json!({ "permissions": granted, "scope": "turn" })
+            }
+            // 道具を使う前の問い合わせ（選択肢つきの質問）。OK なら「許可」の選択肢、だめなら「断る」の選択肢を選ぶ
+            "item/tool/requestUserInput" => {
+                let mut answers = serde_json::Map::new();
+                for question in params["questions"].as_array().into_iter().flatten() {
+                    let text = question["question"].as_str().unwrap_or("");
+                    let labels: Vec<&str> = question["options"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|o| o["label"].as_str())
+                        .collect();
+                    let pick = choose_option(&labels, ask(&format!("{}（{}）", clip(text, 100), labels.join("／"))));
+                    let id = question["id"].as_str().unwrap_or("").to_string();
+                    answers.insert(id, json!({ "answers": pick.into_iter().collect::<Vec<_>>() }));
+                }
+                json!({ "answers": answers })
             }
             _ => json!({}),
         };
@@ -1071,4 +1138,30 @@ fn clip(text: &str, max: usize) -> String {
         out.push('…');
     }
     out
+}
+
+/// Codex の問い合わせへの答え方（監査③）
+#[cfg(test)]
+mod answer_tests {
+    use super::*;
+
+    #[test]
+    fn picks_allow_or_deny() {
+        let labels = ["Accept", "Accept for session", "Decline"];
+        assert_eq!(choose_option(&labels, true).as_deref(), Some("Accept"));
+        assert_eq!(choose_option(&labels, false).as_deref(), Some("Decline"));
+        // 分からなければ、OK は最初・だめは最後
+        let labels = ["今回だけ", "ずっと", "やめる"];
+        assert_eq!(choose_option(&labels, true).as_deref(), Some("今回だけ"));
+        assert_eq!(choose_option(&labels, false).as_deref(), Some("やめる"));
+        assert_eq!(choose_option(&[], true), None);
+    }
+
+    #[test]
+    fn asks_with_the_server_and_url() {
+        let form = json!({ "serverName": "gmail", "message": "送り先を選んで", "mode": "form", "requestedSchema": {} });
+        assert!(elicitation_question(&form).contains("gmail"));
+        let url = json!({ "serverName": "github", "message": "ログインして", "mode": "url", "url": "https://example.com/login", "elicitationId": "1" });
+        assert!(elicitation_question(&url).contains("https://example.com/login"));
+    }
 }

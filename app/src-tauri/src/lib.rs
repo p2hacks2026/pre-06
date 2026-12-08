@@ -1,5 +1,6 @@
 mod ai;
 mod app_icon;
+mod blocked;
 mod brain;
 mod cdp;
 mod chat;

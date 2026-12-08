@@ -7,7 +7,7 @@ import type { Stage } from "./stage";
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
  * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、N：はねる、P：クリック、A：立って押す、U：背伸びジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：飛び降りて押す、B：つかまれる、R：回される、D：撫でられる、0：曲に合わせて揺れる、9：ゆっくりの曲で揺れる、E：登場、Q：退場、S：スクロール、T：タイピング、O：透明なパネルを押す、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する、9：ジェットパックで飛ぶ、K：状態を順に出す）で、バックエンドと同じ指示を体に送る。
  * ふちに腰かける・立つは「,」のキーかボタン。ダミーのウィンドウ（腰かけるふち）は「/」のキーかボタンで出す・しまう。
- * ani_ポケットにしまう は「.」のキーかボタンで仮のウィンドウを出し、その × で閉じると見られる。
+ * ani_ポケットにしまう は「.」、ani_たたんでしまう は「;」のキーかボタンで仮のウィンドウを出し、その × で閉じると見られる。
  * 影は H のキーかボタンでつける・消す。動きの名前の札は Y のキーかボタンで出す・消す。
  * 待機の動きは、I のキーかボタンで待ち時間を次の段階まで飛ばす。動きごとのボタンで、その動きを今すぐ見せる。
  * キャラは、数字のキー（1：NEMU.、2：仮の体、3：スライム。並びは characters/index.ts の一覧）かボタンで替える。
@@ -140,8 +140,12 @@ export function setupMotionDemo(
   // ani_ポケットにしまう：仮のウィンドウを出し、その × を押すと、NEMU. がしまう（Tauri のアプリでは、ふだんの Chrome を閉じると出る）
   const pocket = document.createElement("button");
   pocket.textContent = "ポケットにしまう（.）";
-  pocket.addEventListener("click", () => openFakeTab(send, nemuX, stage));
+  pocket.addEventListener("click", () => openFakeTab(send, nemuX, stage, "pop"));
   el.append(pocket);
+  const fold = document.createElement("button");
+  fold.textContent = "たたんでしまう（;）";
+  fold.addEventListener("click", () => openFakeTab(send, nemuX, stage, "fold"));
+  el.append(fold);
   // ダミーのウィンドウ（腰かけるふちを確かめる）。体への指示ではないので、ここで出し入れする
   const dummy = document.createElement("button");
   dummy.textContent = "ダミーのウィンドウ（/）";
@@ -156,7 +160,8 @@ export function setupMotionDemo(
   }
   window.addEventListener("keydown", (e) => {
     if (e.key === "/" && !e.repeat) toggleDummyWindows();
-    if (e.key === "." && !e.repeat) openFakeTab(send, nemuX, stage);
+    if (e.key === "." && !e.repeat) openFakeTab(send, nemuX, stage, "pop");
+    if (e.key === ";" && !e.repeat) openFakeTab(send, nemuX, stage, "fold");
     const m = motions.find((m) => m.key === e.key.toLowerCase());
     if (m && !e.repeat) send(m.command());
   });
@@ -166,8 +171,11 @@ export function setupMotionDemo(
 const FAKE_TITLES = ["明日の天気", "おいしいプリン 近く", "NEMU. のヘルプ"];
 let fakeTitle = 0;
 
-/** ani_ポケットにしまう を試す仮のウィンドウを、NEMU. のいないほうの上に出す。× を押すと閉じて、NEMU. がしまう */
-function openFakeTab(send: (command: BodyCommand) => void, nemuX: () => number, stage: Stage) {
+/**
+ * ani_ポケットにしまう（style が pop）・ani_たたんでしまう（fold）を試す仮のウィンドウを、NEMU. のいないほうの上に出す。
+ * × を押すと閉じて、NEMU. がしまう
+ */
+function openFakeTab(send: (command: BodyCommand) => void, nemuX: () => number, stage: Stage, style: "pop" | "fold") {
   document.querySelector(".fake-tab")?.remove();
   const title = FAKE_TITLES[fakeTitle++ % FAKE_TITLES.length];
   const width = Math.min(460, stage.width * 0.4);
@@ -193,7 +201,7 @@ function openFakeTab(send: (command: BodyCommand) => void, nemuX: () => number, 
   document.body.append(win);
   close.addEventListener("click", () => {
     win.remove();
-    send({ type: "pocket", x, y, width, height, title });
+    send({ type: "pocket", x, y, width, height, title, style });
   });
 }
 

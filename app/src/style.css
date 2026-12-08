@@ -502,7 +502,8 @@ body.picking, body.picking canvas { cursor: crosshair; }
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 3;
+  /* NEMU.（#stage-viewport）より手前。紙が体の後ろに隠れないように */
+  z-index: 11;
 }
 .pocket-view[hidden],
 .pocket-view [hidden] {

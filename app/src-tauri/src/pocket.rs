@@ -38,6 +38,7 @@ pub fn closed(app: &AppHandle, notice: &Value) {
             width: rect.map(|r| r.2),
             height: rect.map(|r| r.3),
             title: Some(title),
+            style: None,
         },
     );
 }

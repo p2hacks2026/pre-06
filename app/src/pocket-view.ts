@@ -1,4 +1,6 @@
 import type { Actor } from "./actor";
+import { CARD_H, CARD_W } from "./characters/pocket-card";
+import { PX_PER_METER } from "./stage";
 
 // ani_ポケットにしまう の紙ときらきら。閉じたウィンドウの場所は NEMU. から遠いことが多く、
 // 体を描くキャンバス（NEMU. のまわりだけ）には入らないので、画面の上に HTML で重ねて描く。
@@ -69,12 +71,41 @@ export class PocketView {
     el.style.opacity = `${1 - u * u}`;
   }
 
+  /**
+   * ani_たたんでしまう：閉じた場所の紙が、手に持つ大きさまで縮みながら、両手のあいだへ弧を描いて飛ぶ。
+   * 届いたら（fly が 1）消して、体が 3D の紙を持つ
+   */
+  private flyToHands(fly: number, from: { x: number; y: number; width: number; height: number }, hands: { x: number; y: number }) {
+    this.burst.hidden = this.pouchBurst.hidden = true;
+    this.card.hidden = fly >= 1;
+    if (this.card.hidden) return;
+    const k = fly * fly * (3 - 2 * fly);
+    const w = Math.max(1, from.width);
+    const h = Math.max(1, from.height);
+    const sw = w + (CARD_W * PX_PER_METER - w) * k;
+    const sh = h + (CARD_H * PX_PER_METER - h) * k;
+    const x = from.x + (hands.x - from.x) * k;
+    const y = from.y + (hands.y - from.y) * k - Math.sin(Math.PI * k) * ARC * 0.5;
+    this.card.style.width = `${w}px`;
+    this.card.style.height = `${h}px`;
+    this.card.style.transform =
+      `translate(${x - w / 2}px, ${y - h / 2}px) rotate(${Math.sin(Math.PI * k) * 12}deg) scale(${sw / w}, ${sh / h})`;
+    this.card.style.opacity = "1";
+    this.card.style.setProperty("--speck", "0");
+    this.card.style.borderRadius = "12px";
+  }
+
   update(nemu: Actor) {
     const v = nemu.pocketView;
     this.root.hidden = !v;
     if (!v) return;
-    const { pop, from, pouch } = v;
+    const { pop, fold, from, pouch } = v;
     this.title.textContent = v.title || "タブ";
+    if (fold) {
+      this.flyToHands(fold.fly, from, fold.hands);
+      return;
+    }
+    if (!pop) return;
     this.setBurst(this.burst, pop.burst, from.x, from.y, RADIUS);
     this.setBurst(this.pouchBurst, pop.pouchBurst, pouch.x, pouch.y, POUCH_RADIUS);
     this.card.hidden = pop.show <= 0;

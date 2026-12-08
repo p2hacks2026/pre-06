@@ -104,6 +104,9 @@ pub enum BodyCommand {
         height: Option<f64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         title: Option<String>,
+        /// 省くと ani_ポケットにしまう。`Fold` なら ani_たたんでしまう
+        #[serde(skip_serializing_if = "Option::is_none")]
+        style: Option<PocketStyle>,
     },
     /// `seconds` 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする
     Scroll {
@@ -183,6 +186,14 @@ pub enum BodyCommand {
     },
     /// 終了のセリフを出してから姿を消す
     Quit,
+}
+
+/// ani_ポケットにしまう（`Pop`、ぽんっと小さくして飛ばす）と、ani_たたんでしまう（`Fold`、両手でたたんで入れる）
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PocketStyle {
+    Pop,
+    Fold,
 }
 
 /// NEMU. の状態（#163）

@@ -37,6 +37,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ani_飛び降りて押す | `Low` の `kind` が `"drop"` | `character.ts` | 「動きを見る」→「飛び降りて押す」 |
 | ani_スクロール | `scroll` | `actor.ts` | 「動きを見る」→「スクロール」 |
 | ani_ポケットにしまう | `pocket`（紙ときらきらは `pocket-view.ts`、体は `characters/pocket-pose.ts`） | `actor.ts` | ふだんの Chrome（NEMU. の拡張を入れたもの）でタブかウィンドウを閉じる。「動きを見る」→「ポケットにしまう」でも出る |
+| ani_たたんでしまう | `pocket` の `style` が `"fold"`（体は `characters/pocket-fold-pose.ts`、手に持つ紙は `characters/pocket-card.ts`） | `actor.ts` | 「動きを見る」→「たたんでしまう」 |
 | ani_タイピング | `typeText`（体に渡すのは `Motion` の `typing`） | `actor.ts`、`character.ts` | 「動きを見る」→「タイピング」 |
 | ani_カーソルになる | `followCursor` の `mode` が `"become"` | `messages.ts`、`actor.ts` | 「動きを見る」→「カーソルになる」 |
 | ani_つかまれる | `grab`・`dragTo`・`letGo` | `actor.ts` | NEMU. をマウスでつかんで動かす。「動きを見る」→「つかまれる」でも出る |

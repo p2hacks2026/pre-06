@@ -116,6 +116,8 @@ export class ActorBase {
    * from は閉じたものがあった場所と大きさ（ウィンドウの左上からの CSS ピクセル。x・y は真ん中）。なければ頭の上の少し横に出る
    */
   protected pocketing: {
+    /** pop：ani_ポケットにしまう（ぽんっと小さくして飛ばす）。fold：ani_たたんでしまう（両手でたたんで入れる） */
+    style: "pop" | "fold";
     t: number;
     from: { x: number; y: number; width: number; height: number } | null;
     title: string;

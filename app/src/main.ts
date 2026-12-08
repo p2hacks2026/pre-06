@@ -201,7 +201,7 @@ function handle(command: BodyCommand) {
     case "pocket": {
       const { x, y, width, height } = command;
       const from = x != null && y != null ? { x, y, width: width ?? 0, height: height ?? 0 } : null;
-      nemu.pocket(from, command.title, done);
+      nemu.pocket(from, command.title, done, command.style);
       break;
     }
     case "pressAt": {

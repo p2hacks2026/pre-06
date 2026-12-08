@@ -56,9 +56,10 @@ export type BodyCommand =
   /**
    * ani_ポケットにしまう：閉じたタブ・ウィンドウを、その場でぽんっと小さくして、腰のポーチ（ポケット）へ飛ばしてしまう。
    * x・y・width・height は閉じたものがあった場所（真ん中）と大きさ（CSS ピクセル）。紙はそこに出て、小さくなってからポーチへ飛ぶ。
-   * 省くと、頭の上の少し横に出る。title は紙のタブに書く名前。ポーチをたたいて立ち直ったら done を返す
+   * 省くと、頭の上の少し横に出る。title は紙のタブに書く名前。ポーチをたたいて立ち直ったら done を返す。
+   * style が "fold" なら ani_たたんでしまう（紙が手もとへ飛んできて、両手で 2 回たたんでからポーチに入れる）
    */
-  | { type: "pocket"; id?: number; x?: number; y?: number; width?: number; height?: number; title?: string }
+  | { type: "pocket"; id?: number; x?: number; y?: number; width?: number; height?: number; title?: string; style?: "pop" | "fold" }
   /** seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**

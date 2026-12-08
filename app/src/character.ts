@@ -87,6 +87,8 @@ export interface Motion {
    * 紙ときらきらは体ではなく pocket-view.ts が画面に重ねて描くので、体は骨の動きだけを作る。title は紙のタブに書く名前
    */
   pocket: {
+    /** pop：ani_ポケットにしまう。fold：ani_たたんでしまう（紙を両手でたたむ。手に届いてからの紙は体が 3D で持つ） */
+    style: "pop" | "fold";
     t: number;
     title: string;
     from: { dx: number; above: number; width: number; height: number } | null;
@@ -382,6 +384,8 @@ export interface CharacterBody {
   typingTip?(side: "left" | "right"): THREE.Vector3 | null;
   /** ani_ポケットにしまう で、しまうものが飛びこむ腰のポーチの口（ワールド座標）。なければ体の真ん中より少し下へ飛ばす */
   pouchSpot?(): THREE.Vector3 | null;
+  /** ani_たたんでしまう で、飛んできた紙を受け取る両手のあいだ（ワールド座標）。なければポーチへ飛ばす */
+  holdSpot?(): THREE.Vector3 | null;
   fingertip(): THREE.Vector3 | null;
   /** 体を替えるときに呼ぶ。GPU のメモリを返す */
   dispose(): void;

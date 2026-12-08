@@ -96,10 +96,19 @@ export const CROUCH_UP = 1.5;
 /** しゃがむ：しゃがむ前に足踏みして向きを変える時間と、立ってから向き直る時間（秒） */
 export const CROUCH_TURN_TIME = 0.5;
 export const CROUCH_HOLD = 1.5;
-/** ani_クリック：手を出す時間、止める時間、戻す時間（秒） */
-export const TAP_OUT = 0.14;
+/** ani_クリック：指先を押す場所に止めておく時間（秒） */
 export const TAP_HOLD = 0.08;
-export const TAP_BACK = 0.22;
+/**
+ * 体の横を人差し指でつつく ani_クリック（透明なパネル・物理キー）の時間割（秒）。人が指でつんつんするときの順：
+ * 腕を構える（ready）→ 指を少し引いてためる（cock）→ すばやく突く（strike。だんだん速く）→ 触れて止まる（contact）→
+ * はね返って、構えより少し手前まで戻る（recoil）→ 構えに落ち着く（settle）。2回続けてつつく2回目は、ためを短くする（quick 倍）
+ */
+export const POKE = { ready: 0.22, cock: 0.11, strike: 0.075, contact: 0.06, recoil: 0.13, settle: 0.17, quick: 0.45 };
+/** つつく前に指を引く大きさと、はね返って行きすぎる大きさ（構えから触れるまでの長さに対する割合） */
+export const POKE_COCK = 0.35;
+export const POKE_OVERSHOOT = 0.14;
+/** 続けてつつくとみなす間（秒）。前につついてからこれより早く次をつつくなら、ためを短くして同じあたりをつつく */
+export const POKE_AGAIN = 0.15;
 /**
  * 対象を押すクリック（秒）：向き直る時間（POINT_TURN）、腕を動かし始める時刻（POINT_REACH）、指先が届く時刻（POINT_CONTACT）。
  * 腕は、向き直り終わる前から動かし始める

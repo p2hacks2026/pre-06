@@ -282,6 +282,9 @@ function handle(command: BodyCommand) {
     case "idle":
       nemu.playIdle(command.act);
       break;
+    case "sit":
+      nemu.sit(command.on);
+      break;
     case "quit": {
       // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
       if (!opening) break;
@@ -538,9 +541,10 @@ function placeMotionLabel() {
   if (!show) return;
   const text = names.join(" ＋ ");
   if (motionLabel.textContent !== text) motionLabel.textContent = text;
-  const below = nemu.groundY + 28 <= stage.height;
+  const below = nemu.feetY + 28 <= stage.height;
   motionLabel.style.left = `${below ? nemu.x : nemu.x + PX_PER_METER * 0.3}px`;
-  motionLabel.style.top = `${below ? nemu.groundY + 4 : nemu.groundY - 26}px`;
+  // 腰かけているときは、ふちの下へ下ろした足の下に出す
+  motionLabel.style.top = `${below ? nemu.feetY + 4 : nemu.groundY - 26}px`;
   motionLabel.style.transform = below ? "translateX(-50%)" : "none";
 }
 
@@ -580,6 +584,8 @@ function playOpening() {
 let script: { t: number; time: number; step: (k: number) => void; end: () => void } | null = null;
 /** 撫でられる見本で、人のカーソルの代わりに動かしているカーソル。動かしているあいだは、本物のカーソルの場所を体に渡さない */
 let fakeCursor: { x: number; y: number } | null = null;
+/** 曲に合わせて揺れる見本の曲の番号。本物の曲（1 から増える）と重ならないよう、マイナスにする */
+let sampleSong = 0;
 
 function runScript(time: number, step: (k: number) => void, end: () => void) {
   stopScript();
@@ -650,6 +656,25 @@ function playSample(motion: SampleMotion) {
           if (nemu.spinning) nemu.endSpin();
           nemu.resetSpin();
         },
+      );
+      break;
+    }
+    case "groove":
+    case "grooveSlow": {
+      // 曲が流れているふり。groove は 118 BPM：静かに始まる → サビで盛り上がる → 静かになる → また盛り上がる → 止まる。
+      // grooveSlow は 74 BPM のゆったりした曲。乗ったり休んだりは毎回ちがう（actor/groove.ts が決める）
+      const slow = motion === "grooveSlow";
+      const time = slow ? 40 : 48;
+      const bpm = slow ? 74 : 118;
+      const song = --sampleSong;
+      runScript(
+        time,
+        (k) => {
+          const t = k * time;
+          const energy = slow ? (t < 20 ? 0.95 : 1.1) : t < 16 ? 0.95 : t < 30 ? 1.3 : t < 38 ? 0.7 : 1.25;
+          nemu.setMusic({ playing: true, song, bpm, phase: ((t * bpm) / 60) % 1, confidence: 0.5, energy });
+        },
+        () => nemu.setMusic({ playing: false, song, bpm: 0, phase: 0, confidence: 0, energy: 0 }),
       );
       break;
     }
@@ -730,12 +755,28 @@ function playSample(motion: SampleMotion) {
   }
 }
 
+// ---- 腰かけられるウィンドウの上のふち（sit）。腰かけている・つかまれている・戻って座り直すのを待っているあいだはこまめに、ほかはときどき聞く ----
+const LEDGE_EVERY = { near: 0.25, far: 2 };
+let ledgeWait = 0;
+let ledgeAsking = false;
+function pollLedges(dt: number) {
+  ledgeWait -= dt;
+  if (ledgeWait > 0 || ledgeAsking) return;
+  ledgeWait = nemu.sitting || nemu.holding ? LEDGE_EVERY.near : LEDGE_EVERY.far;
+  ledgeAsking = true;
+  void backend
+    .ledges()
+    .then((ledges) => nemu.setLedges(ledges))
+    .finally(() => (ledgeAsking = false));
+}
+
 // ---- 毎フレーム ----
 let last = performance.now();
 function frame(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   stepScript(dt);
+  pollLedges(dt);
   nemu.update(dt);
   if (nemu.typedThisFrame) {
     for (const side of ["left", "right"] as const) {
@@ -745,7 +786,7 @@ function frame(now: number) {
   }
   stage.follow(nemu.x, nemu.topY, nemu.bottomY);
   stage.cut(nemu.footing);
-  shadow.update(nemu.x, nemu.groundY, nemu.liftHeight);
+  shadow.update(nemu.x, nemu.groundY, nemu.liftHeight, nemu.seatWindow, nemu.seatDepth, dt);
   bubble.place(nemu.x, nemu.headY - 12);
   notice.place(nemu.x, nemu.headY - 12, bubble.shown);
   // 「！」が出ているときは、状態の印をその右にずらす
@@ -769,6 +810,8 @@ await backend.onCursor((x, y, inside, button) => {
   if (!fakeCursor) nemu.setCursor(inside ? { x, y } : null);
   watchOutsideDrag(x, y, button);
 });
+// 使う人が曲を聞いていたら、それに合わせて揺れる（#204）
+await backend.onMusic((music) => nemu.setMusic(music));
 playOpening();
 requestAnimationFrame(frame);
 await backend.send({ type: "ready" });

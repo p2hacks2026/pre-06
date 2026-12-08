@@ -10,6 +10,7 @@
     "allow-body-event",
     "allow-stage-info",
     "allow-find-frames",
+    "allow-window-ledges",
     "allow-toggle-settings"
   ]
 }

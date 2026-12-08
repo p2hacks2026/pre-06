@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Backend, FrameRect, StageInfo } from "./backend";
+import type { Ledge } from "./actor/sit";
+import type { Backend, FrameRect, Music, StageInfo } from "./backend";
 import type { BodyCommand } from "./messages";
 
 /** Rust のバックエンド（src-tauri/）につなぐ */
@@ -10,6 +11,8 @@ export function connect(): Backend {
   return {
     name: "tauri",
     stageInfo: () => invoke<StageInfo>("stage_info"),
+    // バックエンドがまだ知らない（古い版）・調べられないときは、ふちなし（タスクバーにだけ腰かける）
+    ledges: () => invoke<Ledge[]>("window_ledges").catch(() => []),
     async onCommand(handler) {
       await listen<BodyCommand>("body-command", ({ payload }) => handler(payload));
     },
@@ -18,6 +21,9 @@ export function connect(): Backend {
       await listen<{ x: number; y: number; inside: boolean; button: boolean }>("cursor", ({ payload }) =>
         handler(payload.x, payload.y, payload.inside, payload.button),
       );
+    },
+    async onMusic(handler) {
+      await listen<Music>("music", ({ payload }) => handler(payload));
     },
     setClickThrough: (through) => win.setIgnoreCursorEvents(through),
     findFrames: () => invoke<FrameRect[]>("find_frames"),

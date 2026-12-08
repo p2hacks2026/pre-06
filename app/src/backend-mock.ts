@@ -1,4 +1,5 @@
 import type { Backend } from "./backend";
+import { dummyLedges } from "./dummy-windows";
 import type { BodyCommand } from "./messages";
 
 /**
@@ -19,6 +20,8 @@ export function connect(): Backend {
         const r = e.getBoundingClientRect();
         return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, kind: e.dataset.nemuFrame || "other" };
       }),
+    // 本物のウィンドウの代わりに、ダミーのウィンドウ（「ダミーのウィンドウ」のボタンで出す）
+    ledges: async () => dummyLedges(),
     async onCommand(handler) {
       toBody = handler;
     },
@@ -48,7 +51,11 @@ export function connect(): Backend {
       window.addEventListener("pointerup", send);
       document.documentElement.addEventListener("pointerleave", () => handler(0, 0, false, false));
     },
-    // ブラウザではクリックを下に通せないので、何もしない
-    setClickThrough: async () => {},
+    // ブラウザでは曲を聞いているかが分からないので、何も届かない（「動きを見る」→「曲に合わせて揺れる」で見られる）
+    async onMusic() {},
+    // ブラウザではほかのアプリにクリックを通せないので、ページの中（ダミーのウィンドウ）に通す
+    setClickThrough: async (through) => {
+      document.body.classList.toggle("click-through", through);
+    },
   };
 }

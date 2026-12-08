@@ -19,12 +19,12 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
-use crate::cdp::Cdp;
 use crate::chrome::{hidden, Chrome};
 use crate::confirm;
 use crate::hand::{self, Job, Request};
@@ -60,9 +60,16 @@ const QUIET_LIMIT: Duration = Duration::from_secs(300);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// 止めてと言われたら true
 static STOP: AtomicBool = AtomicBool::new(false);
+/// 任せている作業（状態のひとことに出す）
+static DOING: Mutex<String> = Mutex::new(String::new());
 
 pub fn is_running() -> bool {
     RUNNING.load(Ordering::Relaxed)
+}
+
+/// 任せている作業の、状態のひとこと（`messages::show_state` が、ほかのことが終わっても「作業中」に戻すときに使う）
+pub fn doing() -> String {
+    DOING.lock().map(|d| d.clone()).unwrap_or_default()
 }
 
 /// 任せているのをやめる（NEMU. のクリック、トレイの「AI を止める」）
@@ -83,7 +90,11 @@ pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
     STOP.store(false, Ordering::Relaxed);
     let task = task.to_string();
     let app = app.clone();
-    show_state(&app, AgentState::Working, Some(&format!("AI に任せた作業：{task}")));
+    let doing = format!("AI に任せた作業：{task}");
+    if let Ok(mut d) = DOING.lock() {
+        *d = doing.clone();
+    }
+    show_state(&app, AgentState::Working, Some(&doing));
     std::thread::spawn(move || {
         let result = run(&performer, brain, &task);
         hand::disconnect();
@@ -511,15 +522,12 @@ fn behind(performer: &Performer) -> bool {
 /// 0 番（NEMU. 専用の Chrome）を選んだ：まだ開いていなければ開いて、DevTools Protocol でつなぎ、これから Chrome を操作する
 fn open_chrome(screen: &mut Screen) -> Result<(), String> {
     if !screen.has_chrome() {
-        let chrome = Chrome::open()?;
-        screen.set_chrome(chrome.pid());
         // DevTools Protocol でつなぐ。つなげなければ、UI Automation と本物のマウスで操作する
-        match Cdp::connect(chrome.profile()) {
-            Ok(cdp) => {
-                preview::use_cdp(cdp.another());
-                screen.use_cdp(cdp);
-            }
-            Err(e) => eprintln!("Chrome に DevTools Protocol でつなげなかった: {e}"),
+        let (chrome, cdp) = Chrome::open_for_ai()?;
+        screen.set_chrome(chrome.pid());
+        if let Some(cdp) = cdp {
+            preview::use_cdp(cdp.another());
+            screen.use_cdp(cdp);
         }
     }
     screen.use_chrome()

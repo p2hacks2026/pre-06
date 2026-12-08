@@ -14,6 +14,7 @@ mod hand;
 mod memory;
 mod messages;
 mod perform;
+mod policy;
 mod preview;
 mod routine;
 mod screen;

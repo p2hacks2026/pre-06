@@ -347,27 +347,12 @@ pub fn ask_quietly(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<
     result
 }
 
-/// 頭脳が道具（組みこみの道具・コネクタ）を使っていいか。フルアクセスモードか、読むだけの道具なら許す。
-/// それ以外は使う人に聞く（#183）
+/// 頭脳が道具（組みこみの道具・コネクタ）を使っていいか。共通の権限判定（`policy.rs`）で決め、聞くものは使う人に聞く（#183）
 fn tool_allowed(app: &AppHandle, request: &Value) -> bool {
-    let tool = request["tool_name"].as_str().unwrap_or("");
-    if crate::confirm::full_access(app) || crate::confirm::looks_read_only(tool) {
-        return true;
-    }
-    let name = request["display_name"].as_str().filter(|n| !n.is_empty()).unwrap_or(tool);
-    let server = request["mcp_server"]["name"].as_str().unwrap_or("");
+    let name = request["tool_name"].as_str().unwrap_or("");
     let input = request["input"].to_string();
-    let input: String = if input.chars().count() > 120 {
-        input.chars().take(120).chain("…".chars()).collect()
-    } else {
-        input
-    };
-    let question = if server.is_empty() {
-        format!("「{name}」を使っていい？ {input}")
-    } else {
-        format!("{server} の「{name}」を使っていい？ {input}")
-    };
-    crate::confirm::ask(app, question.trim(), AgentState::Thinking, || STOP.load(Ordering::SeqCst))
+    let action = crate::policy::Action::Tool { name, input: &input };
+    crate::policy::allowed(app, &action, AgentState::Thinking, || STOP.load(Ordering::SeqCst))
 }
 
 /// NEMU. のひとことを、チャットの記録に足す（ルーティンの「！」を読んだとき）
@@ -882,10 +867,11 @@ impl Agent {
             return Ok(false);
         };
         let params = &j["params"];
-        let full = app.is_some_and(crate::confirm::full_access);
-        let ask = |what: &str| {
-            full || app.is_some_and(|app| crate::confirm::ask(app, what, AgentState::Thinking, || STOP.load(Ordering::SeqCst)))
+        // 何を聞くかは、共通の権限判定で決める（`policy.rs`）
+        let allowed = |action: crate::policy::Action| {
+            app.is_some_and(|app| crate::policy::allowed(app, &action, AgentState::Thinking, || STOP.load(Ordering::SeqCst)))
         };
+        let ask = |what: &str| allowed(crate::policy::Action::Request(what));
         let result = match method {
             // コネクタ（MCP サーバー）が、使う人に聞きたいことがある（フォームか、開いてほしい URL）
             "mcpServer/elicitation/request" => {
@@ -897,12 +883,12 @@ impl Agent {
                 }
             }
             "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
-                let what = if method.contains("commandExecution") {
-                    format!("コマンド「{}」を実行していい？", clip(params["command"].as_str().unwrap_or(""), 80))
+                let action = if method.contains("commandExecution") {
+                    crate::policy::Action::Command(params["command"].as_str().unwrap_or(""))
                 } else {
-                    "ファイルを書きかえていい？".to_string()
+                    crate::policy::Action::WriteFiles
                 };
-                json!({ "decision": if ask(&what) { "accept" } else { "decline" } })
+                json!({ "decision": if allowed(action) { "accept" } else { "decline" } })
             }
             // サンドボックスの外の読み書き・ネットワークを、このターンだけ使わせてほしい
             "item/permissions/requestApproval" => {

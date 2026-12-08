@@ -307,6 +307,21 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 Ok(format!("「{key}」を押した。\n{after}"))
             }),
         ),
+        // 共通の権限判定で決め、聞くものは使う人に聞く（`policy.rs`）。答えは Claude Code の permission prompt の形
+        Job::Approve { tool, input } => (
+            "approve",
+            Ok({
+                let text = input.to_string();
+                let action = crate::policy::Action::Tool { name: &tool, input: &text };
+                let ok = crate::policy::allowed(performer.app(), &action, AgentState::Working, || STOP.load(Ordering::Relaxed));
+                if ok {
+                    serde_json::json!({ "behavior": "allow", "updatedInput": input })
+                } else {
+                    serde_json::json!({ "behavior": "deny", "message": "使う人の OK が出なかった。この道具を使わずにできることがなければ、ここでやめて、そう答える。" })
+                }
+                .to_string()
+            }),
+        ),
         Job::See => (
             "see",
             screen.see().map(|(jpeg, width, height)| {
@@ -321,8 +336,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
         Job::ClickAt { x, y, kind, irreversible, say } => (
             "click_at",
             screen.shot_point(x, y).and_then(|at| {
-                if confirm::needed(performer.app(), "", irreversible)
-                    && !ask_user(performer, "ここを押していい？")
+                if !press_ok(performer, "", irreversible, "ここを押していい？")
                 {
                     return Ok(format!("使う人の OK が出なかったので、({x}, {y}) は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}", look(screen)?));
                 }
@@ -359,8 +373,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             {
                 speak(performer, say);
                 let declined = submit
-                    && confirm::needed(performer.app(), "", irreversible)
-                    && !ask_user(performer, &format!("「{}」を送っていい？", clip(&text, 20)));
+                    && !press_ok(performer, "", irreversible, &format!("「{}」を送っていい？", clip(&text, 20)));
                 let before = screen.title();
                 let typed = not_stopped().and_then(|_| {
                     if behind {
@@ -392,8 +405,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             "click",
             screen.locate(id).and_then(|item| {
                 // 取り消せない操作なら、押す前に使う人に聞く（#164）
-                if confirm::needed(performer.app(), &item.name, irreversible)
-                    && !ask_user(performer, &format!("「{}」を押していい？", clip(&item.name, 20)))
+                if !press_ok(performer, &item.name, irreversible, &format!("「{}」を押していい？", clip(&item.name, 20)))
                 {
                     return Ok(format!(
                         "使う人の OK が出なかったので、{} 「{}」は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}",
@@ -460,8 +472,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 }
                 // Enter で送ってしまう（取り消せない）なら、Enter の前に使う人に聞く（#164）
                 let declined = submit
-                    && confirm::needed(performer.app(), &item.name, irreversible)
-                    && !ask_user(performer, &format!("「{}」を送っていい？", clip(&text, 20)));
+                    && !press_ok(performer, &item.name, irreversible, &format!("「{}」を送っていい？", clip(&text, 20)));
                 if declined {
                     return Ok(format!(
                         "「{text}」を入れたが、使う人の OK が出なかったので Enter は押さなかった。ここでやめて、そう答える。\n{}",
@@ -578,9 +589,10 @@ fn list_windows(performer: &Performer, screen: &mut Screen) -> Result<String, St
     Ok(text)
 }
 
-/// 使う人に確認する。OK なら true。待っているあいだに止められたら false
-fn ask_user(performer: &Performer, question: &str) -> bool {
-    confirm::ask(performer.app(), question, AgentState::Working, || STOP.load(Ordering::Relaxed))
+/// `target`（押す先の名前）を押す・送ってよいか。共通の権限判定（`policy.rs`）で決め、聞くものは `question` で聞く（#164）
+fn press_ok(performer: &Performer, target: &str, declared: bool, question: &str) -> bool {
+    let action = crate::policy::Action::Press { target, declared, question };
+    crate::policy::allowed(performer.app(), &action, AgentState::Working, || STOP.load(Ordering::Relaxed))
 }
 
 /// 画面を読んで、AI に返す一覧にする
@@ -755,7 +767,9 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: bool) -> Resul
             if full {
                 command.args(["--permission-mode", "bypassPermissions"]);
             } else {
-                // nemu の道具と読むだけの組みこみの道具は、前もって許可しておくので、操作のたびに聞かれない
+                // nemu の道具と読むだけの組みこみの道具は、前もって許可しておくので、操作のたびに聞かれない。
+                // それ以外（シェル・ファイルの書きこみ・コネクタ）は、黙って断られずに NEMU. の approve を通して、共通の権限判定で決める（`policy.rs`）
+                command.args(["--permission-prompt-tool", "mcp__nemu__approve"]);
                 command.args([
                     "--allowedTools",
                     "mcp__nemu__list_windows,mcp__nemu__click_start,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll,mcp__nemu__find_files,mcp__nemu__open_files,mcp__nemu__see,mcp__nemu__click_at,mcp__nemu__type_here,Read,Glob,Grep,WebSearch,WebFetch",
@@ -767,7 +781,8 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: bool) -> Resul
             let exe = find(&["codex.exe", "codex.cmd"], &codex_app())
                 .ok_or("Codex（codex）が見つからない。入れてログインしておいてね")?;
             let mut command = hidden(Command::new(exe));
-            let sandbox = if full { "danger-full-access" } else { "read-only" };
+            // オフでも、作業フォルダの中の書きこみはチャットの Codex と同じく許す（`codex exec` は途中で使う人に聞けない）
+            let sandbox = if full { "danger-full-access" } else { "workspace-write" };
             command.args(["exec", "--skip-git-repo-check", "--sandbox", sandbox, "--color", "never", "--ephemeral"]);
             // 使う人の config.toml（ほかの MCP サーバーなど）もそのまま読む
             // nemu の道具を、操作のたびに聞かずに使えるようにする（値は TOML として読めないので、そのまま文字として入る）

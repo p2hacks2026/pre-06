@@ -1,0 +1,1 @@
+- [x] 影をつけて、ふちに腰かける・立ち上がる・立っているところから座るを撮って、影がウィンドウの面へなめらかに移り、体のすぐそばに落ちる（動画：[seat-shadow-before-after.mp4](https://github.com/p2hacks2026/pre-06/blob/media/304-sit/seat-shadow-before-after.mp4)）

@@ -1,9 +1,11 @@
 import * as THREE from "three";
+import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, IdleAct, Low, LowReach, Motion } from "../character";
 import { LeapFeet } from "./leap-feet";
 import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { clamp, PX_PER_METER } from "../stage";
 import {
+  TYPING_FINGERS,
   addRotation,
   applyPose,
   bendLegs,
@@ -74,8 +76,7 @@ const KNOCK = { twist: 0.3, knees: 0.07, shins: 0.11 };
 const SWING_AT_TAKEOFF = 0.9;
 /** 後ろを向いて押すとき、画面の中の押す場所を見る：目から画面までの距離（メートル） */
 const GAZE_DEPTH = 0.6;
-/** キーを打った手が、はねて戻るまでの時間（秒） */
-const KEY_BOUNCE = 0.1;
+
 /** カーソルになる：指さす向き（ラジアン。左上） */
 const POINT_ANGLE = (Math.PI * 3) / 4;
 /** 腕を下ろした形（z の角度。右腕はプラス、左腕はマイナス） */
@@ -494,6 +495,11 @@ export class HumanoidBody implements CharacterBody {
     const shoulder = upper.getWorldPosition(new THREE.Vector3());
     const along = arm.localToWorld(new THREE.Vector3(side === "left" ? 1 : -1, 0, 0)).sub(elbow).normalize();
     return elbow.addScaledVector(along, Math.max(0, this.armLength - elbow.distanceTo(shoulder)));
+  }
+
+  typingTip(side: "left" | "right") {
+    const tip = this.rig.bones[`${side}MiddleDistal`];
+    return tip?.getWorldPosition(new THREE.Vector3()) ?? this.fingertip(side);
   }
 
   dispose() {
@@ -1181,6 +1187,17 @@ export class HumanoidBody implements CharacterBody {
     addRotation(this.pose_, "leftUpperArm", -0.45 * k, 0, -0.12 * k);
     addRotation(this.pose_, "rightLowerArm", 0, 1.4 * k, 0);
     addRotation(this.pose_, "leftLowerArm", 0, -1.4 * k, 0);
+    // 腕を前に出した姿勢で手の平を下へ返し、指先をキーの上に丸く構える。
+    for (const side of ["left", "right"] as const) {
+      const mirror = side === "right" ? 1 : -1;
+      addRotation(this.pose_, `${side}Hand`, 1.3 * k, 0, 0);
+      for (const [i, finger] of TYPING_FINGERS.entries()) {
+        const spread = (1.2 - i) * 0.09;
+        addRotation(this.pose_, `${side}${finger}Proximal`, 0, mirror * spread * k, mirror * 0.12 * k);
+        addRotation(this.pose_, `${side}${finger}Intermediate`, 0, 0, mirror * 0.55 * k);
+        addRotation(this.pose_, `${side}${finger}Distal`, 0, 0, mirror * 0.32 * k);
+      }
+    }
     // キーを打った直後に、打った手をはねさせる
     if (p.sinceKey < KEY_BOUNCE) {
       const bounce = Math.sin((p.sinceKey / KEY_BOUNCE) * Math.PI) * k;

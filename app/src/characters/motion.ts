@@ -3,6 +3,13 @@ import * as THREE from "three";
 // NEMU. の動きは、コードで骨を回して作る（動きのファイル VRMA は使わない）。
 // 決めた理由は docs/decisions/008-motion-by-code.md。
 
+export const TYPING_FINGERS = ["Index", "Middle", "Ring", "Little"] as const;
+const fingerBones = (["left", "right"] as const).flatMap(side =>
+  TYPING_FINGERS.flatMap(finger =>
+    (["Proximal", "Intermediate", "Distal"] as const).map(joint => `${side}${finger}${joint}` as const),
+  ),
+);
+
 /** 動かす骨。名前は VRM の humanoid の骨と同じ */
 export const BONES = [
   "hips",
@@ -17,6 +24,7 @@ export const BONES = [
   "rightLowerArm",
   "leftHand",
   "rightHand",
+  ...fingerBones,
   "leftUpperLeg",
   "leftLowerLeg",
   "rightUpperLeg",

@@ -89,6 +89,16 @@ export class Actor extends FollowActor {
   }
 
   /** ani_クリック で押すところ（人型なら右手の指先）がいまある場所（ウィンドウの左上からの CSS ピクセル）。なければ null */
+  get typedThisFrame(): boolean {
+    const p = this.typing;
+    return p !== null && p.shown > 0 && p.t === p.lastKey;
+  }
+
+  typingTip(side: "left" | "right") {
+    const tip = this.body.typingTip?.(side);
+    return tip ? { x: tip.x * PX_PER_METER, y: this.stage.height - tip.y * PX_PER_METER } : null;
+  }
+
   get fingertip(): { x: number; y: number } | null {
     const tip = this.body.fingertip();
     return tip ? { x: tip.x * PX_PER_METER, y: this.stage.height - tip.y * PX_PER_METER } : null;

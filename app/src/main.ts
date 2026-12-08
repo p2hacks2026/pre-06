@@ -64,9 +64,9 @@ window.addEventListener("resize", () => void syncStage());
 await syncStage();
 
 // ---- 押した場所に出る波紋（ani_クリック など）。クリックは通すので、操作のじゃまはしない ----
-function ripple(x: number, y: number) {
+function ripple(x: number, y: number, typing = false) {
   const el = document.createElement("div");
-  el.className = "ripple";
+  el.className = typing ? "ripple typing-ripple" : "ripple";
   el.style.left = `${x}px`;
   el.style.top = `${y}px`;
   document.body.append(el);
@@ -559,6 +559,12 @@ function frame(now: number) {
   last = now;
   stepScript(dt);
   nemu.update(dt);
+  if (nemu.typedThisFrame) {
+    for (const side of ["left", "right"] as const) {
+      const tip = nemu.typingTip(side);
+      if (tip) ripple(tip.x, tip.y, true);
+    }
+  }
   stage.follow(nemu.x, nemu.topY, nemu.bottomY);
   stage.cut(nemu.footing);
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight);

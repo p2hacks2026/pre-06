@@ -16,6 +16,7 @@
   {"id": "motion-panel", "group": "motion", "label": "透明なパネルを押す（もう一度でしまう）", "symbol": "▭"},
   {"id": "motion-grab", "group": "motion", "label": "つかまれる", "symbol": "⇧", "ani": "ani_つかまれる"},
   {"id": "motion-spin", "group": "motion", "label": "回される", "symbol": "⟳", "ani": "ani_回される"},
+  {"id": "motion-pat", "group": "motion", "label": "頭を撫でられる", "symbol": "♡"},
   {"id": "motion-enter", "group": "motion", "label": "登場", "symbol": "⇡", "ani": "ani_登場"},
   {"id": "motion-exit", "group": "motion", "label": "退場（また出てくる）", "symbol": "⇣", "ani": "ani_退場"},
   {"id": "motion-say", "group": "motion", "label": "セリフを試す", "symbol": "❝"},

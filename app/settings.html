@@ -104,6 +104,17 @@
         <button id="add-routine" class="text-button" type="button">ルーティンを足す</button>
       </section>
 
+      <section class="panel" data-ui="size" aria-labelledby="size-title">
+        <div class="transparency-heading">
+          <h2 id="size-title"><label for="nemu-size">NEMU. の大きさ</label></h2>
+          <output id="nemu-size-value" for="nemu-size">100%</output>
+        </div>
+        <input id="nemu-size" class="settings-range" type="range" min="50" max="300" step="5" value="100" list="nemu-size-marks" />
+        <datalist id="nemu-size-marks"><option value="100"></option></datalist>
+        <div class="transparency-scale" aria-hidden="true"><span>小さい</span><span>大きい</span></div>
+        <small class="size-note">画面に入りきらないほど大きくしたときは、入る大きさで止まります。</small>
+      </section>
+
       <section class="panel" data-ui="look" aria-labelledby="look-title">
         <h2 id="look-title" class="panel-title">見た目</h2>
         <label class="toggle">

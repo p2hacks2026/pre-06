@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { HumanoidBody } from "./humanoid";
 import { idleFace } from "./idle-pose";
+import { patFace } from "./pat-pose";
 import { FINGER_CHAINS, type BoneName } from "./motion";
 
 /** 仮の体の大きさ（メートル） */
@@ -120,13 +121,14 @@ export function createPlaceholderBody(): HumanoidBody {
     shoulder: HIP + SHOULDER_UP,
     armLength: UPPER_ARM + LOWER_ARM + 0.04,
     shoulderX: SHOULDER_X,
+    head: { y: HIP + HEAD_UP, r: HEAD_R },
     idleSway: true,
-    // まばたき（目を縦につぶす）。待機の動きで目を閉じるときも
+    // まばたき（目を縦につぶす）。待機の動きで目を閉じるとき・撫でられてうれしいときも
     settle(m) {
       const t = m.time - nextBlink;
       const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0;
       if (t > BLINK_TIME) nextBlink = m.time + 2 + Math.random() * 3;
-      const closed = Math.max(blink, idleFace(m).closed);
+      const closed = Math.max(blink, idleFace(m).closed, patFace(m)?.closed ?? 0);
       for (const eye of eyes) eye.scale.y = Math.max(0.12, 1 - closed);
       // 目の向き：黒目だけの目なので、目ごと少し寄せる
       const follow = Math.min(1, m.dt * 16);

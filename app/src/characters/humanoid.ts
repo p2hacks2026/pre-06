@@ -3,6 +3,7 @@ import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, IdleAct, Low, LowReach, Motion } from "../character";
 import { LeapFeet } from "./leap-feet";
 import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
+import { posePat } from "./pat-pose";
 import { clamp, PX_PER_METER } from "../stage";
 import {
   TYPING_FINGERS,
@@ -159,6 +160,8 @@ export interface HumanoidModel {
   armLength: number;
   /** 肩が体の真ん中から横にずれている長さ（メートル） */
   shoulderX: number;
+  /** 撫でられる頭の場所（立っているとき）：真ん中の高さと半径（メートル）。省くと、背の高さからの目安 */
+  head?: { y: number; r: number };
   /** 止まっているとき、ゆっくり左右に向きを変える（顔の表情がない仮の体を、生きているように見せる） */
   idleSway?: boolean;
   /**
@@ -180,6 +183,7 @@ export class HumanoidBody implements CharacterBody {
   readonly pressOffset: number;
   readonly pointer: { x: number; y: number };
   readonly handHeight: number;
+  readonly head?: { y: number; r: number };
   readonly poseObjects: readonly THREE.Object3D[];
   readonly idleActs: readonly IdleAct[] = HUMANOID_IDLE_ACTS;
   drop = 0;
@@ -259,6 +263,7 @@ export class HumanoidBody implements CharacterBody {
       y: model.shoulder + Math.sin(POINT_ANGLE) * model.armLength,
     };
     this.handHeight = model.shoulder * 0.55;
+    this.head = model.head;
     this.hipHalf = this.measureHipHalf();
     this.hipFront = this.measureHipFront();
     this.leapTip = this.measureLeapTip();
@@ -452,6 +457,10 @@ export class HumanoidBody implements CharacterBody {
     this.drop += idle.drop;
     this.rise += idle.rise;
     this.phoneShow = idle.phone;
+    // 頭を撫でられる（ほかの動きをしていないときだけ来る）
+    const pat = posePat(pose, this.rig, m);
+    this.drop += pat.drop;
+    this.rise += pat.rise;
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
     // 後ろを向くのは、くるりと回るので、手を出すより少しゆっくり
     this.facingScreen = m.leap ? back : this.facingScreen + (screen - this.facingScreen) * Math.min(1, dt * 6);
@@ -495,7 +504,7 @@ export class HumanoidBody implements CharacterBody {
     if (idle.plant > 0) {
       this.drop += plantFeet(pose, this.rig, this.hipHalf, this.hipFront, planted, (pose.hips?.y ?? 0) * idle.plant);
     }
-    this.shift += idle.shift / Math.cos(planted);
+    this.shift += idle.shift / Math.cos(planted) + pat.shift;
     this.applyLean();
     if (this.model.idleSway && !m.leap && !tap) {
       this.object.rotation.y +=
@@ -1406,7 +1415,7 @@ export class HumanoidBody implements CharacterBody {
     if (!c) return;
     const headY = c.groundY - (this.height - this.drop + (m.lift + this.rise + m.hop)) * PX_PER_METER;
     const dx = (c.x - c.feetX) / PX_PER_METER;
-    const dy = (headY + 40 - c.y) / PX_PER_METER; // 頭よりカーソルが上ならプラス
+    const dy = (headY - c.y) / PX_PER_METER + 40 / 220; // 頭よりカーソルが上ならプラス（40 / 220 は、大きさ 100% で 40 CSS ピクセル）
     if (c.screen) {
       // 画面の中の場所は、体の後ろ側（画面の奥）にあるとして、そちらへ顔を向ける。
       // 体が正面を向いていて首だけでは向けないあいだは、見上げるだけにする

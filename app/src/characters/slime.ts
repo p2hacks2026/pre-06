@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import type { CharacterBody, IdleAct, Motion } from "../character";
+import type { CharacterBody, IdleAct, Motion, PatMood } from "../character";
 import type { Emotion } from "../messages";
 import { clamp, PX_PER_METER } from "../stage";
 import { dozeSit, idleFace, idleWeight, keys } from "./idle-pose";
+import { patFace } from "./pat-pose";
 
 // スライム：人型の骨も手足もないキャラの例。three.js の簡単な形だけでできている。
 // 同じ Motion を受け取り、手足を使う動きは、体を伸ばす・つぶす・傾ける・跳ねるで見せる。
@@ -15,6 +16,8 @@ import { dozeSit, idleFace, idleWeight, keys } from "./idle-pose";
 // - 表情 → 目と口の形、体の色
 // - 待機の動き → きょろきょろは目を左右に寄せる、体重移動は左右に傾く、あくび・のびは縦に伸びる、
 //   居眠りはぺたんとつぶれて目を閉じる。手がいる動き（スマホ・頭をかくなど）はしない
+// - 頭を撫でられる → 手の下でむにっとつぶれ、手のあるほうへ傾く。わしゃわしゃされると、ぷるぷるふるえる。
+//   手が離れると、もっと、と上へ伸びる（長く撫でたとき）か、うれしくてぷるぷるゆれる
 
 /** 背の高さと、いちばん太いところの半径（メートル） */
 const HEIGHT = 0.62;
@@ -27,6 +30,17 @@ const WALK_TURN = 0.6;
 const FRONT_TURN = 0.45;
 /** まばたき：1回の長さ（秒） */
 const BLINK_TIME = 0.14;
+
+/** 撫でられているときの気分を、どの気持ちの顔で見せるか */
+const PAT_EMOTIONS: Record<PatMood, Emotion> = {
+  startled: "surprised",
+  smile: "happy",
+  tickled: "happy",
+  melty: "relaxed",
+  sleepy: "relaxed",
+  more: "sad",
+  shy: "happy",
+};
 
 /** 気持ちごとの体の色 */
 const COLORS: Record<Emotion, number> = {
@@ -51,6 +65,8 @@ class SlimeBody implements CharacterBody {
   /** カーソルになるとき、体の左上の端をカーソルにつける */
   readonly pointer = { x: -RADIUS * 0.75, y: HEIGHT * 0.95 };
   readonly handHeight = HEIGHT * 0.08;
+  /** 撫でられるのは、体の上半分 */
+  readonly head = { y: HEIGHT * 0.68, r: HEIGHT * 0.36 };
   readonly drop = 0;
   readonly idleActs: readonly IdleAct[] = ["look", "shift", "yawn", "stretch", "doze", "startle"];
   rise = 0;
@@ -273,6 +289,22 @@ class SlimeBody implements CharacterBody {
       }
     }
 
+    // 頭を撫でられる
+    const pat = m.pat;
+    if (pat) {
+      const k = pat.k;
+      // 手の下でつぶれる。撫でる手が動くたびに、むにむにする。とろけると、もっと平たく
+      sy *= 1 - (0.13 + 0.03 * Math.abs(pat.stroke)) * k - 0.08 * pat.melt * k;
+      lean -= 0.2 * pat.sway * k;
+      lean += 0.06 * Math.sin(m.time * 26) * pat.ruffle * k;
+      if (pat.mood === "startled") sy *= 1 + 0.12 * Math.sin(Math.PI * Math.min(1, pat.t / 0.34)) * k;
+      if (pat.mood === "more") sy *= 1 + 0.2 * pat.after;
+      if (pat.mood === "shy") {
+        lean += 0.09 * Math.sin(m.time * 5.2) * pat.after;
+        sy *= 1 + 0.05 * Math.abs(Math.sin(m.time * 5.2)) * pat.after;
+      }
+    }
+
     this.front += (front - this.front) * Math.min(1, dt * 8);
     this.facingScreen += ((s ? s.k : 0) - this.facingScreen) * Math.min(1, dt * 6);
     const still = 1 - w;
@@ -335,7 +367,9 @@ class SlimeBody implements CharacterBody {
 
   /** 表情とまばたき：目と口の形、体の色 */
   private updateFace(m: Motion) {
-    const e = m.emotion;
+    // 撫でられているあいだは、その気分の顔にする
+    const mood = patFace(m) ? m.pat!.mood : null;
+    const e: Emotion = mood ? PAT_EMOTIONS[mood] : m.emotion;
     const t = m.time - this.nextBlink;
     const blink = (t > 0 && t < BLINK_TIME) || idleFace(m).closed > 0.6;
     if (t > BLINK_TIME) this.nextBlink = m.time + 2 + Math.random() * 3;

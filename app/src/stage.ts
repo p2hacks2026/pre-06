@@ -1,9 +1,23 @@
 import * as THREE from "three";
+import { scalePixels } from "./actor/timing";
 
-/** 1 メートルを何 CSS ピクセルで描くか。NEMU. の大きさはここで決まる */
-export const PX_PER_METER = 220;
+/** 大きさ 100% のとき、1 メートルを何 CSS ピクセルで描くか */
+const BASE_PX_PER_METER = 220;
+/**
+ * NEMU. の大きさの倍率（1 = 100%）。設定画面のスライダーで変える（Stage.setSize）。
+ * 体（メートル）はそのままで、描くときの倍率だけを変える。髪や服のゆれ・動きの速さ（メートル/秒）は、大きさによらず同じに見える
+ */
+export let SIZE = 1;
+/** 1 メートルを何 CSS ピクセルで描くか。NEMU. の大きさはここで決まる（BASE_PX_PER_METER × SIZE） */
+export let PX_PER_METER = BASE_PX_PER_METER;
+/** 設定画面で選べる大きさ（%）。いちばん大きくしても、体がウィンドウに収まるところで止める（Stage.fitSize） */
+export const SIZE_MIN = 50;
+export const SIZE_MAX = 300;
+export const SIZE_DEFAULT = 100;
+/** 体がウィンドウに収まるか見るときの、体の高さ（メートル。仮の体と VRM は 1.6 m。手を上げた分を足す） */
+const FIT_HEIGHT = 1.9;
 
-/** 3D を描く範囲の大きさ（CSS ピクセル）。ウィンドウのほうが小さいときは、ウィンドウの大きさ */
+/** 大きさ 100% のとき、3D を描く範囲の大きさ（CSS ピクセル）。大きさに合わせて広げる。ウィンドウのほうが小さいときは、ウィンドウの大きさ */
 const VIEW_WIDTH = 440;
 const VIEW_HEIGHT = 560;
 /** 描く範囲は、床のこれだけ下まで（CSS ピクセル） */
@@ -34,6 +48,8 @@ export class Stage {
   private readonly camera = new THREE.OrthographicCamera(0, 1, 1, 0, 0.1, 100);
   private readonly pixel = new Uint8Array(4);
   private floor: number | null = null;
+  /** 設定画面で選んだ大きさの倍率。ウィンドウが小さいと、これより小さく描く（fitSize） */
+  private wanted = SIZE_DEFAULT / 100;
   /** キャンバスがいまある場所（ウィンドウの左上からの CSS ピクセル） */
   private readonly view = { left: 0, top: 0, width: 0, height: 0 };
   /** キャンバスが追いかけている x と、写す上の端（CSS ピクセル） */
@@ -61,6 +77,12 @@ export class Stage {
     this.resize();
   }
 
+  /** NEMU. の大きさを変える（percent は %）。ウィンドウに体が収まらないほど大きくはしない（fitSize） */
+  setSize(percent: number) {
+    this.wanted = clamp(percent, SIZE_MIN, SIZE_MAX) / 100;
+    this.resize();
+  }
+
   get width(): number {
     return window.innerWidth;
   }
@@ -77,7 +99,7 @@ export class Stage {
   /** 床の高さを決める。null ならウィンドウの下の端 */
   setFloor(y: number | null) {
     this.floor = y;
-    this.place();
+    this.resize(); // 床が上がると、収まる大きさも変わる
   }
 
   /** 画面の位置（CSS ピクセル）を 3D の位置（メートル）にする */
@@ -151,13 +173,27 @@ export class Stage {
   }
 
   private resize() {
+    this.fitSize();
     const v = this.view;
-    v.width = Math.min(VIEW_WIDTH, this.width);
-    v.height = Math.min(VIEW_HEIGHT, this.height);
+    v.width = Math.min(Math.round(VIEW_WIDTH * SIZE), this.width);
+    v.height = Math.min(Math.round(VIEW_HEIGHT * SIZE), this.height);
     // 拡大率が高い画面でも重くなりすぎないよう、2 倍で止める
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(v.width, v.height);
     this.place();
+  }
+
+  /**
+   * 選んだ大きさ（wanted）を、床からウィンドウの上の端までに体が収まる大きさで止めて、SIZE と PX_PER_METER を決める。
+   * CSS ピクセルで決めている動きの長さ・速さ（actor/timing.ts）も、同じ倍率に合わせる
+   */
+  private fitSize() {
+    const fit = (this.floorY - TOP_MARGIN) / (FIT_HEIGHT * BASE_PX_PER_METER);
+    const size = Math.min(this.wanted, Math.max(1, fit)); // 100% までは、収まらなくても小さくしない（前と同じ）
+    if (size === SIZE) return;
+    SIZE = size;
+    PX_PER_METER = BASE_PX_PER_METER * size;
+    scalePixels(size);
   }
 
   /** キャンバスを置き、カメラが写す範囲をそこに合わせる */

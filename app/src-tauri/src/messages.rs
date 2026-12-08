@@ -100,6 +100,7 @@ pub enum BodyCommand {
         y: f64,
         #[serde(skip_serializing_if = "Option::is_none")]
         style: Option<PressStyle>,
+        adaptive: bool,
     },
     /// 見本：跳んで押す動きを見せる（押すふりだけ）。押す場所は、画面のまん中の、体がいま立っているところから手が届かない高さ。
     /// 床からではなく足もとから測るので、高いところに立っているときは、押す場所が画面の上の外になることがある

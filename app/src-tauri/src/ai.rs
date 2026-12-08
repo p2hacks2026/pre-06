@@ -189,6 +189,18 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
     let behind = behind(performer);
     match job {
         Job::Windows => ("list_windows", list_windows(performer, screen)),
+        Job::ClickStart => (
+            "click_start",
+            (|| {
+                if behind {
+                    return Err("実際にスタートを押すには、裏操作モードをオフにして NEMU. を表示してね".into());
+                }
+                let blocked = confirm::blocked_apps(performer.app());
+                let at = screen.start_button(&blocked)?;
+                performer.press(at, true, || screen.click_start(at, &blocked))?;
+                Ok(format!("スタートボタンを押した。\n{}", look(screen)?))
+            })(),
+        ),
         Job::Read { window } => (
             "read_screen",
             match window {
@@ -270,15 +282,18 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                         return Ok(format!("({x}, {y}) は{NO_MOUSE}\n{}", look(screen)?));
                     }
                 } else {
-                    performer.press(at, || match screen.click_with_mouse_as(at, kind) {
+                    performer.press(at, true, || match screen.click_with_mouse_as(at, kind) {
                         Ok(()) => Ok(()),
-                        Err(_) => screen.click_quietly(at, kind).map(|_| ()),
+                        Err(error) => match screen.click_quietly(at, kind)? {
+                            Done::Quietly | Done::Added => Ok(()),
+                            Done::NeedsMouse => Err(error),
+                        },
                     })?;
                 }
                 settle(500);
                 Ok(format!(
                     "({x}, {y}) を押した。押せたかは see で確かめる。\n{}",
-                    look_settled(screen, &before)?
+                    look_after_action(performer, screen, &before)?
                 ))
             }),
         ),
@@ -290,15 +305,23 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                     && confirm::needed(performer.app(), "", irreversible)
                     && !ask_user(performer, &format!("「{}」を送っていい？", clip(&text, 20)));
                 let before = screen.title();
-                if !behind {
-                    perform::tap(performer.app());
-                }
-                screen.type_here(&text, submit && !declined, !behind).and_then(|done| {
+                let typed = if behind {
+                    screen.type_here(&text, submit && !declined, false)
+                } else {
+                    performer.type_text(&text, None, || screen.type_here(&text, false, true).map(|_| ()))
+                        .and_then(|()| {
+                            if submit && !declined {
+                                screen.press_enter_with_keyboard()?;
+                            }
+                            Ok(Done::Quietly)
+                        })
+                };
+                typed.and_then(|done| {
                     if done == Done::NeedsMouse {
                         return Ok(format!("文字を入れるのは{NO_MOUSE}\n{}", look(screen)?));
                     }
                     settle(300);
-                    let after = look_settled(screen, &before)?;
+                    let after = look_after_action(performer, screen, &before)?;
                     Ok(if declined {
                         format!("「{text}」を入れたが、使う人の OK が出なかったので Enter は押さなかった。ここでやめて、そう答える。\n{after}")
                     } else {
@@ -330,7 +353,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 } else {
                     // 全身で動くときは、手が届いたところで本物のマウスで押す。
                     // 押せなければ（ほかのウィンドウが重なっているなど）、本物のマウスを使わずに押す
-                    performer.press(item.at, || {
+                    performer.press(item.at, true, || {
                         if screen.click_with_mouse(item.at).is_ok() {
                             return Ok(());
                         }
@@ -341,7 +364,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                     })?;
                 }
                 settle(300);
-                Ok(format!("{} 「{}」を押した。\n{}", item.kind, item.name, look_settled(screen, &before)?))
+                Ok(format!("{} 「{}」を押した。\n{}", item.kind, item.name, look_after_action(performer, screen, &before)?))
             }),
         ),
         Job::Type {
@@ -354,8 +377,8 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             "type_text",
             screen.locate(id).and_then(|item| {
                 speak(performer, say);
-                // 文字は本物のキーボードを使わずに入れる（日本語入力の状態に左右されないため。決定 007）。
-                // 全身で動くときは、打つ動きのあいだに入れ、Enter は打ち終わってから押す（先にページが変わらないように）
+                // 全身で動くときは、打つ動きのあいだに Unicode のキー入力で入れる。
+                // Enter は動きが終わってから押す（先にページが変わらないようにする）。
                 // 長い文・複数行の文が入っていたら、消さずにカーソルの位置に足す（Done::Added）
                 let added = std::cell::Cell::new(false);
                 if behind {
@@ -366,13 +389,9 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                         done => added.set(done == Done::Added),
                     }
                 } else {
-                    performer.type_text(&text, item.at, || match screen.type_into(id, &text)? {
-                        Done::Quietly => Ok(()),
-                        Done::Added => {
-                            added.set(true);
-                            Ok(())
-                        }
-                        Done::NeedsMouse => screen.type_with_keyboard(id, &text),
+                    performer.type_text(&text, Some(item.at), || {
+                        added.set(screen.type_with_keyboard(id, &text)?);
+                        Ok(())
                     })?;
                 }
                 // Enter で送ってしまう（取り消せない）なら、Enter の前に使う人に聞く（#164）
@@ -387,12 +406,10 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 }
                 let after = if submit {
                     let before = screen.title();
-                    match screen.submit(id, &text)? {
-                        Done::Quietly | Done::Added => {}
-                        Done::NeedsMouse if !behind => screen.press_enter_with_keyboard()?,
-                        Done::NeedsMouse => {
-                            return Ok(format!("「{text}」を入れたが、Enter を押すのは{NO_MOUSE}\n{}", look(screen)?));
-                        }
+                    if !behind {
+                        screen.press_enter_with_keyboard()?;
+                    } else if let Done::NeedsMouse = screen.submit(id, &text)? {
+                        return Ok(format!("「{text}」を入れたが、Enter を押すのは{NO_MOUSE}\n{}", look(screen)?));
                     }
                     settle(300);
                     look_settled(screen, &before)?
@@ -509,6 +526,13 @@ fn look(screen: &mut Screen) -> Result<String, String> {
     let title = screen.title();
     preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
     Ok(describe(&title, &items) + &sound(screen))
+}
+
+fn look_after_action(performer: &Performer, screen: &mut Screen, before: &str) -> Result<String, String> {
+    if screen.launcher_active() && !screen.refresh_start_search(&confirm::blocked_apps(performer.app()))? {
+        return list_windows(performer, screen);
+    }
+    look_settled(screen, before)
 }
 
 /// 音を出すアプリなら、いま鳴っているかの1行（音楽をかけたあとに、本当に鳴ったかを AI が確かめるため）
@@ -629,7 +653,8 @@ fn prompt(task: &str) -> String {
          やること：{task}\n\
          \n\
          進め方：\n\
-         - 最初に list_windows で開いているウィンドウを見て、やることに合うアプリのウィンドウを選び、read_screen の window に番号を入れて読む。\n\
+         - スタートから操作するよう頼まれたときは、最初に click_start でタスクバーのスタートボタンを押す。スタートメニューでアプリ名を type_here で打ち、検索結果のアプリをクリックする。開いたブラウザは list_windows と read_screen で選ぶ。\n\
+         - それ以外は、最初に list_windows で開いているウィンドウを見て、やることに合うアプリのウィンドウを選び、read_screen の window に番号を入れて読む。\n\
          - やることに名前が出てくるアプリ（MusicBee・メモ帳など）は、そのアプリを使う。一覧になければ open_app で開く。\n\
          - 0 番の NEMU. 専用の Chrome は、Web のページを見る・操作するときだけ選ぶ（選ぶと開く）。アプリでできることに Chrome を使わない。\n\
          - 番号を選んで click・type_text・press_key・scroll で1つずつ操作する。どれも操作のあとの画面の一覧を返すので、それを見て次を決める（ふつうは読み直さなくてよい）。\n\
@@ -669,7 +694,7 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: bool) -> Resul
                 // nemu の道具と読むだけの組みこみの道具は、前もって許可しておくので、操作のたびに聞かれない
                 command.args([
                     "--allowedTools",
-                    "mcp__nemu__list_windows,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll,mcp__nemu__find_files,mcp__nemu__open_files,mcp__nemu__see,mcp__nemu__click_at,mcp__nemu__type_here,Read,Glob,Grep,WebSearch,WebFetch",
+                    "mcp__nemu__list_windows,mcp__nemu__click_start,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll,mcp__nemu__find_files,mcp__nemu__open_files,mcp__nemu__see,mcp__nemu__click_at,mcp__nemu__type_here,Read,Glob,Grep,WebSearch,WebFetch",
                 ]);
             }
             command

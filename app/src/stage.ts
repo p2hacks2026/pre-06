@@ -63,7 +63,7 @@ export class Stage {
   private readonly cuts = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e9), new THREE.Plane(new THREE.Vector3(1, 0, 0), 0)];
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, stencil: true });
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.localClippingEnabled = true;
     this.camera.position.z = 10;

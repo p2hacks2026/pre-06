@@ -101,6 +101,20 @@ export class ActorBase {
   protected panelShown = 0;
   protected panelNext = 0;
   protected onPanelPoke?: () => void;
+  /**
+   * 体の横を人差し指でつつく（パネル・物理キー）。ready は腕を構えている度合い（0〜1）、push は指を出している度合い
+   * （0 = 構え、1 = 触れたところ。マイナスは引いている）、bend は触れて指がたわむ度合い、aim はつつく場所のずれ（メートル）、
+   * side はつつく手の側（1 = 画面の右）、quick は続けてつついている、ended は前につつき終わってからの秒
+   */
+  protected pokeReady = 0;
+  protected pokePush = 0;
+  protected pokeBend = 0;
+  protected pokeAim = { x: 0, y: 0, z: 0 };
+  protected pokeFrom = { x: 0, y: 0, z: 0 };
+  protected pokeTo = { x: 0, y: 0, z: 0 };
+  protected pokeSide: 1 | -1 = -1;
+  protected pokeQuick = false;
+  protected pokeEnded = 10;
   /** マウスカーソルとのかかわり方。chase は追いかける、become はカーソルになる（指先がカーソルにつく） */
   protected follow: "chase" | "become" | null = null;
   /** 後ろを向いて跳んで押すとき、近づくところから見続ける押す場所（CSS ピクセル） */

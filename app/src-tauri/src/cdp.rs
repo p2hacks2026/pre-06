@@ -61,6 +61,15 @@ impl Cdp {
         }
     }
 
+    /// Chrome がページ（タブ）を 1 つでも開いて、DevTools で読めるようになったか。
+    /// ウィンドウがほかのウィンドウの後ろに隠れていても分かる（監査⑥：前は UI Automation で「新しいタブ」ボタンを探していて、隠れると失敗した）
+    pub fn has_page(&self) -> bool {
+        self.get("/json/list")
+            .ok()
+            .and_then(|list| list.as_array().map(|pages| pages.iter().any(|t| t["type"] == "page")))
+            .unwrap_or(false)
+    }
+
     /// 同じ Chrome に、もう1つつなぐ（作業中の画面を流すスレッド用）
     pub fn another(&self) -> Self {
         Self { port: self.port, page: None, next_id: 1 }

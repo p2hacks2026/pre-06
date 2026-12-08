@@ -361,6 +361,7 @@ mod windows_impl {
     use uiautomation::{UIAutomation, UIElement};
 
     use super::{Done, Item, Point, Wheel, Window};
+    use crate::blocked::is_blocked;
     use crate::cdp::Cdp;
 
     /// AI に見せる要素の最大数（多すぎると読むのが遅く、AI に渡す文も長くなる）
@@ -578,11 +579,19 @@ mod windows_impl {
         /// `name` のアプリを、スタートメニューかデスクトップのショートカットから開き、そのウィンドウをこれから読む・操作する。
         /// 開いたアプリの名前とウィンドウのタイトルを返す
         pub fn open_app(&mut self, name: &str, blocked: &[String]) -> Result<String, String> {
+            // 触らせないアプリは、開く前に止める（監査⑥）。名前・ショートカットの先の実行ファイルで見る
+            const BLOCKED: &str = "そのアプリは、使う人が「触らせない」にしている";
+            if is_blocked(name, blocked) {
+                return Err(BLOCKED.into());
+            }
             self.windows(blocked)?;
             let before: Vec<u32> = self.listed.iter().map(|(t, _)| t.pid).collect();
             // 開き方は3つ：スタートメニュー・デスクトップのショートカット → スタートメニューのアプリ一覧（ストアのアプリもふくむ）
             // → 名前のまま（notepad・calc のように、Windows が名前で見つけられるもの）
             let stem = if let Some(shortcut) = super::find_shortcut(&super::shortcut_dirs(), name) {
+                if crate::blocked::shortcut_blocked(&shortcut, blocked) {
+                    return Err(BLOCKED.into());
+                }
                 if !shell_open(shortcut.as_os_str()) {
                     return Err(format!("「{}」を開けなかった", shortcut.display()));
                 }
@@ -628,6 +637,10 @@ mod windows_impl {
         pub fn open_files(&mut self, files: &[std::path::PathBuf], app: Option<&str>, blocked: &[String]) -> Result<String, String> {
             use std::os::windows::ffi::OsStrExt;
             let Some(app) = app.map(str::trim).filter(|a| !a.is_empty()) else {
+                // ファイルの種類ごとに Windows が開くアプリが、触らせないアプリなら開かない（監査⑥）
+                if let Some(file) = files.iter().take(5).find(|f| crate::blocked::default_app_blocked(f, blocked)) {
+                    return Err(format!("「{}」を開くアプリは、使う人が「触らせない」にしている", file.display()));
+                }
                 for file in files.iter().take(5) {
                     if !shell_open(file.as_os_str()) {
                         return Err(format!("「{}」を開けなかった", file.display()));
@@ -665,6 +678,9 @@ mod windows_impl {
             } else {
                 let shortcut = super::find_shortcut(&super::shortcut_dirs(), app)
                     .ok_or_else(|| format!("「{app}」が開いていなくて、スタートメニューにも見つからない"))?;
+                if crate::blocked::shortcut_blocked(&shortcut, blocked) {
+                    return Err("そのアプリは、使う人が「触らせない」にしている".into());
+                }
                 let params = args.iter().map(|a| format!("\"{}\"", a.display())).collect::<Vec<_>>().join(" ");
                 if !shell_open_with(shortcut.as_os_str(), std::ffi::OsStr::new(&params)) {
                     return Err(format!("「{}」を開けなかった", shortcut.display()));
@@ -1934,12 +1950,6 @@ mod windows_impl {
         }
     }
 
-    /// 「触らせないアプリ」に入っているか（実行ファイルの名前で、大文字小文字と .exe のあるなしを気にせず比べる）
-    fn is_blocked(app: &str, blocked: &[String]) -> bool {
-        let name = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
-        let app = name(app);
-        !app.is_empty() && blocked.iter().any(|b| name(b) == app)
-    }
 
     /// `pid` の、見えているいちばん大きいウィンドウ
     fn find_window(automation: &UIAutomation, pid: u32) -> Result<UIElement, String> {

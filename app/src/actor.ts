@@ -332,15 +332,10 @@ export class Actor extends FollowActor {
    * 見えない足場（Stage.cut に渡す）。しゃがむ・腹ばいになっているあいだだけ、足もとの高さに置く。
    * 腹ばいで手を下へ伸ばすときと、しゃがんで足もとより下へ手を伸ばすときは、押す場所の手前をふちにして、その先は足場がないことにする
    */
-  get footing(): { floor: number; edge?: number; side?: 1 | -1; front?: number } | null {
+  get footing(): { floor: number; edge?: number; side?: 1 | -1 } | null {
     const p = this.press;
     const low = p?.low;
-    if (!p || !low) {
-      // 腰かけているあいだは、ふち（ウィンドウ・タスクバー）の中に入ったところ（ふちより下で、前の面より奥）を描かない。
-      // コートのうしろのすそなどが、ふちの上の面にのって隠れて見える
-      const seat = this.sitClock.ledge;
-      return seat && seat.id >= 0 ? { floor: seat.y, front: this.seatDepth } : null;
-    }
+    if (!p || !low) return null;
     const step = low.steps[low.at]?.[0];
     if (step === "air" || step === "land") return null;
     if (low.kind === "squat" && p.y <= this.groundY) return { floor: this.groundY };

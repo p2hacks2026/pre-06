@@ -17,7 +17,7 @@ static INBOX: Mutex<Option<Sender<BodyEvent>>> = Mutex::new(None);
 /// 演じるときに体に送る指示の id（ほかの指示と重ならないよう、大きな数から）
 static NEXT_ID: AtomicU32 = AtomicU32::new(1000);
 
-/// スクロールの動きを始めてから、後ろを向ききって手をかけるまで（`actor.ts` の SCROLL_TURN_TIME 0.35 秒と、腕を上げる時間）
+/// スクロールの動きを始めてから、後ろを向ききって手をかけるまで（`actor/timing.ts` の SCROLL_TURN_TIME 0.35 秒と、腕を上げる時間）
 const SCROLL_GRAB: Duration = Duration::from_millis(450);
 
 /// 画面の物理ピクセルの点（UI Automation とマウスの座標）

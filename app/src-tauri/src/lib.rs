@@ -20,6 +20,7 @@ mod screen;
 mod settings;
 mod shortcut_icon;
 mod stage;
+mod tasks;
 mod tray;
 
 use tauri::Manager;
@@ -55,7 +56,12 @@ pub fn run() {
             confirm::set_blocked_apps,
             confirm::set_background,
             preview::ai_takeover,
-            folder::open_nemu_folder
+            folder::open_nemu_folder,
+            tasks::tasks_list,
+            tasks::task_again,
+            tasks::task_mine,
+            tasks::task_close,
+            tasks::task_stop
         ])
         .setup(|app| {
             let window = app
@@ -70,6 +76,7 @@ pub fn run() {
             folder::init(app.handle());
             tray::setup(app)?;
             app_icon::setup(app.handle());
+            tasks::start(app.handle());
             routine::start(app.handle().clone());
             Ok(())
         })

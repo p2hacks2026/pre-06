@@ -31,10 +31,12 @@ use crate::hand::{self, Job, Request};
 use crate::messages::{show_state, AgentState, Emotion, ScrollDirection};
 use crate::perform::{self, Performer};
 use crate::preview;
+use crate::tasks::TaskState;
 use crate::screen::{Done, Item, Screen, Wheel};
 
 /// どの AI に任せるか（どちらも、使う人が自分のアカウントでログインしておく）
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Brain {
     Claude,
     Codex,
@@ -82,6 +84,11 @@ pub fn stop() {
 /// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。
 /// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory.rs`）、結果は「！」で知らせる。false なら（トレイから）すぐ吹き出しで言う
 pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
+    start_as(app, brain, task, task, notify)
+}
+
+/// `start` と同じ。作業の一覧（`tasks.rs`）には、AI に渡す `task` ではなく `title`（使う人が頼んだこと）を残す（続きを頼むとき）
+pub fn start_as(app: &AppHandle, brain: Brain, task: &str, title: &str, notify: bool) -> bool {
     let Some(performer) = Performer::begin(app) else {
         perform::say(app, "いま操作しているところだよ", Emotion::Relaxed);
         return false;
@@ -90,17 +97,31 @@ pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
     STOP.store(false, Ordering::Relaxed);
     let task = task.to_string();
     let app = app.clone();
-    let doing = format!("AI に任せた作業：{task}");
+    let doing = format!("AI に任せた作業：{title}");
     if let Ok(mut d) = DOING.lock() {
         *d = doing.clone();
     }
     show_state(&app, AgentState::Working, Some(&doing));
+    // 頼みごとを残す（NEMU. が途中で終わっても、次の起動で続けられるように。`tasks.rs`）
+    let id = crate::tasks::begin(&app, title, brain);
     std::thread::spawn(move || {
         let result = run(&performer, brain, &task);
         hand::disconnect();
         RUNNING.store(false, Ordering::Relaxed);
+        let stopped = STOP.load(Ordering::Relaxed);
+        let state = match &result {
+            _ if stopped && preview::taken_over() => TaskState::TakenOver,
+            _ if stopped => TaskState::Stopped,
+            Ok(_) => TaskState::Done,
+            Err(_) => TaskState::Trouble,
+        };
+        let said = match &result {
+            Ok(answer) => answer.as_str(),
+            Err(e) => e.as_str(),
+        };
+        crate::tasks::finish(&app, id, state, said);
         match &result {
-            _ if STOP.load(Ordering::Relaxed) => show_state(&app, AgentState::Idle, None),
+            _ if stopped => show_state(&app, AgentState::Idle, None),
             Ok(_) => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
             Err(e) => show_state(&app, AgentState::Trouble, Some(e)),
         }
@@ -111,7 +132,7 @@ pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
         if notify && !STOP.load(Ordering::Relaxed) {
             // 使う人はほかのことをしているかもしれないので、「！」で知らせて、クリックされたら話す
             drop(performer);
-            crate::routine::set_pending(&app, &line);
+            crate::tasks::notify(&app, &line);
         } else {
             performer.say(&crate::chat::bubble_text(&line), emotion);
             crate::chat::add_to_history(&app, &line);
@@ -192,6 +213,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
                     // 画像（see の JPEG）はログに残さない。AI に返した文だけ残す
                     log.detail(&hand::without_image(text));
                 }
+                crate::tasks::step(&format!("{name} {}", result.as_deref().map(|text| first_line(&hand::without_image(text))).unwrap_or_else(|e| format!("error: {e}"))));
                 let _ = reply.send(result);
                 heard = Instant::now();
             }

@@ -9,6 +9,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { mockBrains, mockModels, mockReply, mockStop } from "./chat-mock";
 import { renderMarkdown } from "./markdown";
+import { setupTasks } from "./tasks";
 
 /** 頭脳にできる AI の CLI（chat.rs の Brain と同じ） */
 export type BrainInfo = { id: string; label: string; installed: boolean };
@@ -480,6 +481,7 @@ export async function setupChat() {
     await listen("chat-done", () => void collect());
     await listen("ai-confirm", () => void showConfirm());
     await showConfirm();
+    await setupTasks();
     // 閉じているあいだに届いた返事と、考えている途中なら、その続き
     await collect();
   } else {

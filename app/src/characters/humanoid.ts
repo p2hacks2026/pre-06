@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
-import type { CharacterBody, IdleAct, Low, LowReach, Motion } from "../character";
+import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion } from "../character";
+import { ClimbPoser } from "./climb-pose";
 import { LeapFeet } from "./leap-feet";
 import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
@@ -317,6 +318,8 @@ export class HumanoidBody implements CharacterBody {
   private slide = 0;
   /** 立っているときの、腰の骨の高さ（メートル） */
   private readonly hipsY: number;
+  /** よじ上る形（Mixamo の動き） */
+  private readonly climbs: ClimbPoser;
 
   constructor(private readonly model: HumanoidModel) {
     this.object.add(model.object);
@@ -348,6 +351,7 @@ export class HumanoidBody implements CharacterBody {
     this.object.add(this.card.object);
     this.jetpack = this.makeJetpack();
     this.hipsY = this.rig.bones.hips?.getWorldPosition(new THREE.Vector3()).y ?? model.height * 0.5;
+    this.climbs = new ClimbPoser(this.hipsY);
     this.low = this.measureLow();
     // 腰かける高さ：脚のつけ根の骨から、お尻の厚みの分だけ下。脚はふちから、すねの長さと少しだけ下がる
     const legRoot = this.rig.bones.leftUpperLeg?.getWorldPosition(new THREE.Vector3()).y ?? this.hipsY;
@@ -580,6 +584,10 @@ export class HumanoidBody implements CharacterBody {
   }
 
   /** ポーズを組み立てる：腕を下ろした形に、歩く・しゃがむ・ジャンプ・押す動きを重ねる */
+  climbTime(style: ClimbStyle): number | null {
+    return this.climbs.time(style);
+  }
+
   resetMotion() {
     this.walkWeight = this.turnWeight = 0;
     this.handsFront = this.facingScreen = 0;
@@ -623,6 +631,12 @@ export class HumanoidBody implements CharacterBody {
       addRotation(pose, "head", CROUCH.head * k, 0, 0);
     }
     this.poseJump(m);
+    // よじ上る：壁のほう（画面の奥）を向いて、Mixamo の動きで上る。腰の高さは段の高さに合わせる
+    const climb = m.climb ? this.climbs.apply(pose, this.rig, m.climb) : null;
+    if (climb) {
+      this.rise += climb.rise;
+      this.drop += climb.drop;
+    }
     this.poseFly(m);
     this.posePress(m);
     const back = this.poseLeap(m);
@@ -669,13 +683,15 @@ export class HumanoidBody implements CharacterBody {
               idle.yaw * (1 - (m.sit?.k ?? 0)) + (m.sit ? SIT_YAW * m.sit.face * m.sit.k * (1 - m.sit.tuck) : 0)) * still +
             (m.fly ? m.fly.dir * FLY_TURN * m.fly.face : 0);
     const yawBefore = this.yaw;
-    this.yaw = tap
+    this.yaw = m.climb
+      ? Math.PI * m.climb.turn
+      : tap
       ? tap.side * Math.PI / 2 * tap.turn
       : m.leap ? SCROLL_TURN * back : this.yaw + (turn - this.yaw) * Math.min(1, dt * 10);
     // 足踏みは、後ろを向く・向き直るときと、しゃがむ前に向きを変える・立ってから向き直るとき。
     // 手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ。しゃがんでいるあいだは足を上げない
     // ani_クリックで横を向くときの足の位置は、アニメーションの進みに合わせて解く
-    const about = tap ? 0 : this.facingScreen > 0.005 ? 1 : m.crouchTurn > 0.005 ? 1 - m.crouch : 0;
+    const about = m.climb ? (climb && climb.w > 0.01 ? 0 : 1) : tap ? 0 : this.facingScreen > 0.005 ? 1 : m.crouchTurn > 0.005 ? 1 - m.crouch : 0;
     if (m.leap || tap) {
       this.turnWeight = this.turnPhase = 0; // ジャンプと ani_クリックの足踏みは段階の進みに合わせる
     } else {
@@ -718,7 +734,7 @@ export class HumanoidBody implements CharacterBody {
       this.slide *= 1 - sit.k;
     }
     this.applyLean();
-    if (this.model.idleSway && !m.leap && !tap) {
+    if (this.model.idleSway && !m.leap && !tap && !m.climb) {
       this.object.rotation.y +=
         Math.sin(m.time * 0.7) *
         0.15 *
@@ -741,7 +757,7 @@ export class HumanoidBody implements CharacterBody {
     this.reachPoke(m);
 
     const hand = this.reachK > 0 ? this.shoulder + this.armLength * this.reachK : 0;
-    this.top = Math.max(this.height, hand, this.leapHand,
+    this.top = Math.max(this.height, hand, this.leapHand, m.climb ? this.height + 0.5 : 0,
       tap && m.tap ? this.shoulder + (Math.min(tap.above, this.reach) - this.shoulder) * m.tap.k : 0);
   }
 

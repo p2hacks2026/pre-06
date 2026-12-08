@@ -14,6 +14,12 @@ export function connect(): Backend {
   return {
     name: "browser",
     stageInfo: async () => ({ floorY: null }),
+    // ブラウザでは、ページの中の data-nemu-frame を付けたものを枠とみなす（よじ上る動きを試すため）
+    findFrames: async () =>
+      [...document.querySelectorAll<HTMLElement>("[data-nemu-frame]")].map((e) => {
+        const r = e.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, kind: e.dataset.nemuFrame || "other" };
+      }),
     // 本物のウィンドウの代わりに、ダミーのウィンドウ（「ダミーのウィンドウ」のボタンで出す）
     ledges: async () => dummyLedges(),
     async onCommand(handler) {

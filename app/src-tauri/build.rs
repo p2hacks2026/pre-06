@@ -29,6 +29,7 @@ fn main() {
             "set_blocked_apps",
             "set_background",
             "ai_takeover",
+            "open_nemu_folder",
         ]),
     ))
     .expect("tauri-build に失敗した");

@@ -54,6 +54,17 @@ impl Chrome {
         // 同じプロフィールの Chrome が開いていると、新しいプロセスはそちらに渡して終わってしまう。毎回別のフォルダにする
         let profile = std::env::temp_dir().join(format!("nemu-chrome-{stamp}"));
         remove_old_profiles();
+        // ダウンロードは、聞かずに NEMU. 専用フォルダの downloads に入れる（`folder.rs`）
+        if let Ok(downloads) = crate::folder::downloads() {
+            let prefs = serde_json::json!({
+                "download": { "default_directory": downloads, "prompt_for_download": false },
+                "savefile": { "default_directory": downloads },
+            });
+            let default = profile.join("Default");
+            if std::fs::create_dir_all(&default).is_ok() {
+                let _ = std::fs::write(default.join("Preferences"), prefs.to_string());
+            }
+        }
         let child = hidden(Command::new(exe))
             .arg(format!("--user-data-dir={}", profile.display()))
             .args([

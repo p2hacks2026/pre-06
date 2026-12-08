@@ -7,6 +7,7 @@ mod chrome;
 mod confirm;
 mod cursor;
 mod demo;
+mod folder;
 mod glass;
 mod hand;
 mod memory;
@@ -52,7 +53,8 @@ pub fn run() {
             confirm::set_full_access,
             confirm::set_blocked_apps,
             confirm::set_background,
-            preview::ai_takeover
+            preview::ai_takeover,
+            folder::open_nemu_folder
         ])
         .setup(|app| {
             let window = app
@@ -64,6 +66,7 @@ pub fn run() {
             stage::place(&window)?;
             window.show()?;
             cursor::watch(window);
+            folder::init(app.handle());
             tray::setup(app)?;
             app_icon::setup(app.handle());
             routine::start(app.handle().clone());

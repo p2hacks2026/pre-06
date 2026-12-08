@@ -1,7 +1,7 @@
 //! NEMU. の記憶（#142）：頭脳の CLI（Claude Code・Codex）によらない記憶を、NEMU. の中の MCP サーバーとして出す。
 //! どちらの CLI も `127.0.0.1` のこの URL につないで、`remember`・`recall` の道具で同じ記憶を読み書きする。
 //! 同じサーバーに、PC の操作を任せる道具 `use_pc`（#187）も置く。チャットの頭脳が、操作のいる頼みごとだと判断したら呼ぶ。
-//! 中身はアプリのデータのフォルダの `memory.json` に残る（アプリを閉じても消えない）。
+//! 中身は NEMU. 専用フォルダ（ドキュメント\NEMU、`folder.rs`）の `memory.json` に残る（アプリを閉じても消えない。使う人が開いて直せる）。
 //! iuti さんの試作 `prototypes/agent-chat/memory.mjs`（`feature/138-agent-chat`）を Rust にしたもの。
 //!
 //! 設定画面では、覚えていることを一覧で見て、1つずつ消せる（#165）。チャットで「忘れて」と言うと、頭脳が `forget` で消す。
@@ -44,13 +44,14 @@ struct Memory {
 }
 
 impl Memory {
+    /// 読めないファイル（使う人が手で直して JSON が壊れたなど）は、上書きしないよう
+    /// `memory-broken-<時刻>.json` に名前を変えて残し、空から始める
     fn load(file: PathBuf) -> Self {
         let data = match std::fs::read_to_string(&file) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                // 読めないファイルは、空で上書きしないよう、名前を変えて残す
-                let broken = file.with_extension(format!("broken-{}.json", now()));
-                eprintln!("記憶のファイルが読めなかったので {} に残した: {e}", broken.display());
-                let _ = std::fs::rename(&file, broken);
+                let broken = file.with_file_name(format!("memory-broken-{}.json", now()));
+                eprintln!("記憶のファイルが読めないので {} に残した: {e}", broken.display());
+                let _ = std::fs::rename(&file, &broken);
                 Data::default()
             }),
             Err(_) => Data::default(),
@@ -484,16 +485,21 @@ mod tests {
 
     /// 読めないファイルは空で上書きせず、名前を変えて残す
     #[test]
-    fn keeps_broken_file() {
+    fn keeps_a_broken_file_instead_of_overwriting_it() {
         let dir = std::env::temp_dir().join(format!("nemu-memory-broken-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("memory.json");
-        std::fs::write(&file, "{ こわれた").unwrap();
-        let memory = Memory::load(file.clone());
+        std::fs::write(&file, "{ \"user\": [ { \"text\": \"手で直しそこねた\" ").unwrap();
+        let mut memory = Memory::load(file.clone());
         assert!(memory.data.user.is_empty());
-        let kept = std::fs::read_dir(&dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains("broken"));
-        assert!(kept);
-        let _ = std::fs::remove_dir_all(&dir);
+        memory.remember(false, "新しく覚えた".into()).unwrap();
+        let broken: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("memory-broken-"))
+            .collect();
+        assert_eq!(broken.len(), 1);
+        assert!(std::fs::read_to_string(broken[0].path()).unwrap().contains("手で直しそこねた"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -364,6 +364,7 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "motion-move" => move_around(app),
         "motion-fly" => fly_around(app),
         "motion-jump" => send_to_body(app, BodyCommand::Jump { id: None }),
+        "motion-climb" => send_to_body(app, BodyCommand::Climb { id: None }),
         "motion-crouch" => send_to_body(
             app,
             BodyCommand::Crouch {

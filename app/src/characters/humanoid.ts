@@ -282,6 +282,8 @@ export class HumanoidBody implements CharacterBody {
   private shift = 0;
   /** 骨盤の真ん中から脚のつけ根までの横の長さ（メートル）。骨盤を傾けたとき、足が床から離れない高さを出すのに使う */
   private readonly hipHalf: number;
+  /** 腰の骨から、脚のつけ根までの高さ（メートル。つけ根が下にあればプラス） */
+  private readonly hipDown: number;
   /** 足もとの真ん中から骨盤までの前後の長さ（メートル。プラスで前）。体の向きを変えたとき、腰が横へ動く量を出すのに使う */
   private readonly hipFront: number;
   /** 右腕を斜め上へ伸ばしきった形（poseSide）のときの指先の場所（後ろ向き。足もとの真ん中から画面の右・上へ。メートル） */
@@ -337,6 +339,7 @@ export class HumanoidBody implements CharacterBody {
     this.handHeight = model.shoulder * 0.55;
     this.head = model.head;
     this.hipHalf = this.measureHipHalf();
+    this.hipDown = this.measureHipDown();
     this.hipFront = this.measureHipFront();
     this.leapTip = this.measureLeapTip();
     this.leapOffset = this.leapTip.x;
@@ -483,6 +486,14 @@ export class HumanoidBody implements CharacterBody {
     return Math.abs(leg.getWorldPosition(new THREE.Vector3()).x - hips.getWorldPosition(new THREE.Vector3()).x);
   }
 
+  private measureHipDown(): number {
+    const hips = this.rig.bones.hips;
+    const leg = this.rig.bones.leftUpperLeg;
+    if (!hips || !leg) return 0;
+    this.object.updateWorldMatrix(true, true);
+    return hips.getWorldPosition(new THREE.Vector3()).y - leg.getWorldPosition(new THREE.Vector3()).y;
+  }
+
   private measureHipFront(): number {
     const leg = this.rig.bones.leftUpperLeg;
     if (!leg) return 0;
@@ -626,7 +637,8 @@ export class HumanoidBody implements CharacterBody {
     const front = Math.max(this.poseTap(m), this.poseTyping(m), fold?.front ?? 0);
     this.posePoke(m);
     // 待機の動き（ほかの動きをしていないときだけ来る）
-    const idle = poseIdle(pose, this.rig, m, ARM_DOWN);
+    const idle = poseIdle(pose, this.rig, m, ARM_DOWN, { half: this.hipHalf, front: this.hipFront, down: this.hipDown });
+    this.slide += idle.slide;
     this.drop += idle.drop;
     this.rise += idle.rise;
     this.phoneShow = idle.phone;

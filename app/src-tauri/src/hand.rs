@@ -349,6 +349,14 @@ pub fn pack_image(jpeg: &[u8], text: &str) -> String {
     format!("{IMAGE_MARK}{}\u{1}{text}", base64::engine::general_purpose::STANDARD.encode(jpeg))
 }
 
+/// `pack_image` の返事から画像を外して、文だけにする（ログに画像を残さないため）
+pub fn without_image(answer: &str) -> String {
+    match unpack_image(answer) {
+        (Some(_), text) => format!("（画像は省略）{text}"),
+        (None, text) => text,
+    }
+}
+
 /// `pack_image` の返事を、画像（base64）と文に分ける
 fn unpack_image(answer: &str) -> (Option<String>, String) {
     match answer.strip_prefix(IMAGE_MARK).and_then(|rest| rest.split_once('\u{1}')) {

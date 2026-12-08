@@ -56,15 +56,17 @@ export class ActorBase {
   protected held = 0;
   /** しゃがむ。t はしゃがみ始めてからの時間、hold はしゃがんでいる長さ（秒） */
   protected crouching: { t: number; hold: number; onDone?: (interrupted: boolean) => void } | null = null;
-  /** ani_クリック。x・y があればそこへ手を向け、なければ体の前を押す */
+  /** ani_クリック。画面上の対象か、手もとに出しているパネルを押す */
   protected tapping: {
     t: number;
-    x?: number;
-    y?: number;
+    target?: { x: number; y: number; side: 1 | -1 };
+    action?: { id?: number; released: boolean };
     touched: boolean;
     onTouch?: () => void;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
+  /** 見本の ani_クリック で、次に押す側（交互に替える） */
+  protected tapSide: 1 | -1 = 1;
   /** スクロール。down が true なら下へ（手を下へなでる） */
   protected scrolling: {
     t: number;
@@ -110,6 +112,8 @@ export class ActorBase {
   protected floatLift = 0;
   /** しゃがんでいる度合い（0〜1）。しゃがむときにだんだん変わる */
   protected crouchAmount = 0;
+  /** しゃがむ前に体の向きを変える度合い（0〜1） */
+  protected crouchTurn = 0;
   /**
    * 押す動き。phase は rise（手を伸ばす・跳ぶ）→ hold（押したまま）→ land（戻る）。
    * style があれば、後ろを向いてジャンプで押す（phase は使わず、t の時間割で進む。updateLeap）
@@ -205,7 +209,7 @@ export class ActorBase {
     this.gaze = null;
     this.chase = { phase: "idle", v: 0, t: 0 };
     this.hopT = -1;
-    this.crouchAmount = this.floatLift = this.floating = 0;
+    this.crouchAmount = this.crouchTurn = this.floatLift = this.floating = 0;
     this.rest = 0;
     return () => done?.(true);
   }

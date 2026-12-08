@@ -29,6 +29,8 @@
     "allow-set-full-access",
     "allow-set-blocked-apps",
     "allow-set-background",
+    "allow-ai-manual-start",
+    "allow-ai-manual-stop",
     "allow-open-nemu-folder",
     "allow-tasks-list",
     "allow-task-again",

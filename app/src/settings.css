@@ -624,3 +624,11 @@ h2 { font-size: 17px; font-weight: 650; }
 
 .cue-start:hover { filter: brightness(1.1); }
 .cue-start:focus-visible { outline: 2px solid var(--violet, #c4adff); outline-offset: 2px; }
+
+/* デバッグ用の画面（#261） */
+.settings-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.debug-note { margin-bottom: 13px; font-size: 13px; color: var(--muted); }
+
+/* ---- クリックを試す（デバッグ用） ---- */
+.manual-row { display: flex; gap: 8px; }
+.manual-row .action { min-height: 0; padding: 6px 14px; }

@@ -7,6 +7,10 @@ pub fn fullscreen_app_running() -> bool {
     false
 }
 
+pub fn click_anywhere(_at: Point) -> Result<(), String> {
+    Err(ONLY_WINDOWS.into())
+}
+
 pub struct Screen;
 
 impl Screen {
@@ -67,7 +71,7 @@ impl Screen {
         Err(ONLY_WINDOWS.into())
     }
     pub fn use_cdp(&mut self, _cdp: Cdp) {}
-    pub fn on_nemu_chrome(&self) -> bool {
+    pub fn on_browser(&self) -> bool {
         false
     }
     pub fn title(&self) -> String {

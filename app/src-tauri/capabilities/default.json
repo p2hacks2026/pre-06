@@ -9,7 +9,7 @@
     "core:window:allow-set-ignore-cursor-events",
     "allow-body-event",
     "allow-stage-info",
-    "allow-open-settings",
+    "allow-toggle-settings",
     "allow-cue-status"
   ]
 }

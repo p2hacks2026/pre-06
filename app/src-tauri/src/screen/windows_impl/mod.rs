@@ -14,10 +14,12 @@ use uiautomation::variants::Variant;
 use uiautomation::{UIAutomation, UIElement};
 
 use crate::cdp::Cdp;
+use crate::tab::Tab;
 use crate::screen::{Item, Point, Window};
 use system::{client, find_window, TopWindow};
 
 pub(crate) use cursor::hide_current_cursor;
+pub use act::click_anywhere;
 pub use system::fullscreen_app_running;
 pub(in crate::screen) use system::{loudness, process_name};
 #[cfg(test)]
@@ -71,6 +73,10 @@ pub struct Screen {
     shot_frame: Option<(i32, i32, f64)>,
     /// 最後に読んだときのウィンドウのタイトル。専用の Chrome でタブが変わっていたら、読んだ場所を押さない
     read_title: String,
+    /// いま操作している、ふだんの Chrome のタブ（あれば、ウィンドウではなくこのタブを読む・操作する）
+    tab: Option<Tab>,
+    /// 最後に一覧にした、ふだんの Chrome のタブ（`Window::id` と、タブの id。None は「新しいタブを開く」）
+    tab_choices: Vec<(usize, Option<i64>)>,
     /// このスレッドの COM の初期化。UI Automation のものを全部手放してから片づけるので、いちばん最後に置く
     _com: Com,
 }
@@ -135,6 +141,8 @@ impl Screen {
             launcher: false,
             shot_frame: None,
             read_title: String::new(),
+            tab: None,
+            tab_choices: Vec::new(),
         })
     }
 
@@ -213,6 +221,12 @@ impl Screen {
 
     /// これから専用の Chrome を読む・操作する
     pub fn use_chrome(&mut self) -> Result<(), String> {
+        if self.tab.take().is_some() {
+            // ふだんの Chrome のタブから戻ってきたら、作業中の画面も専用の Chrome を流す
+            if let Some(cdp) = &self.cdp {
+                crate::preview::use_cdp(cdp.another());
+            }
+        }
         self.window = find_window(&self.automation, self.chrome_pid, &self.moved())?;
         self.pid = self.chrome_pid;
         self.chosen = true;
@@ -224,6 +238,9 @@ impl Screen {
 
     /// いま選んでいるアプリが音を出しているか（0.6 秒測る）。音を出すアプリでなければ（音のセッションがなければ）None
     pub fn sound(&self) -> Option<bool> {
+        if let Some(tab) = &self.tab {
+            return tab.sound();
+        }
         if !self.chosen {
             return None;
         }
@@ -237,11 +254,19 @@ impl Screen {
 
     /// いま読んでいるのが、NEMU. が開いた専用の Chrome か
     pub fn on_nemu_chrome(&self) -> bool {
-        self.pid == self.chrome_pid
+        self.tab.is_none() && self.pid == self.chrome_pid
+    }
+
+    /// いま読んでいるのが、Chrome のページか（専用の Chrome か、ふだんの Chrome のタブ）
+    pub fn on_browser(&self) -> bool {
+        self.tab.is_some() || self.on_nemu_chrome()
     }
 
     /// ウィンドウのタイトル（Chrome なら、ふつうはページのタイトル）
     pub fn title(&self) -> String {
+        if let Some(tab) = &self.tab {
+            return tab.title();
+        }
         if !self.chosen {
             return String::new();
         }
@@ -250,6 +275,9 @@ impl Screen {
 
     /// いま読んでいるアプリの名前（chrome.exe など）
     pub fn app_name(&self) -> String {
+        if self.tab.is_some() {
+            return "chrome.exe".into();
+        }
         process_name(self.pid)
     }
 

@@ -5,6 +5,7 @@ import { soleOf, type Rig } from "./motion";
 const UP = new THREE.Vector3(0, 1, 0);
 const X = new THREE.Vector3(1, 0, 0);
 const STEP_HEIGHT = 0.12;
+const CLICK_STEP_HEIGHT = 0.045;
 const AIR_BLEND = 0.15;
 const EPSILON = 0.00001;
 
@@ -60,7 +61,7 @@ class Leg {
   }
 }
 
-/** ジャンプのときだけ、足首の位置を決めてから脚のポーズを解く。 */
+/** 足首の位置を決めてから、ジャンプや方向転換の脚のポーズを解く。 */
 export class LeapFeet {
   private readonly legs: Leg[] = [];
   private readonly sole: NonNullable<Rig["sole"]>;
@@ -88,11 +89,25 @@ export class LeapFeet {
     if (air) offsetY -= leap.height * 4 * leap.k * (1 - leap.k);
     const turn = THREE.MathUtils.smoothstep(leap.k, 0, 1);
     const yaw = leap.phase === "turn" ? Math.PI * turn : leap.phase === "turnBack" ? Math.PI * (1 - turn) : Math.PI;
+    return this.solve(root, yaw, offsetY, weight, (leg) => this.placeLeap(leg, leap, pitch));
+  }
+
+  /** クリックの方向転換は、行きも戻りも一度に片足だけを置き直す。 */
+  applyClick(root: THREE.Object3D, side: 1 | -1, turn: number, offsetY: number): number {
+    const angle = side * Math.PI / 2;
+    const leading = side === 1 ? 0 : 1;
+    return this.solve(root, angle * turn, offsetY, 1, (leg) => {
+      const step = THREE.MathUtils.clamp(turn * 2 - (leg.index === leading ? 0 : 1), 0, 1);
+      this.place(leg, angle * THREE.MathUtils.smoothstep(step, 0, 1), CLICK_STEP_HEIGHT * Math.sin(Math.PI * step), 0);
+    });
+  }
+
+  private solve(root: THREE.Object3D, yaw: number, offsetY: number, weight: number, place: (leg: Leg) => void): number {
     const rootFacing = root.getWorldQuaternion(new THREE.Quaternion());
     const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).applyQuaternion(rootFacing);
     let drop = 0;
     for (const leg of this.legs) {
-      this.place(leg, leap, pitch);
+      place(leg);
       leg.target.y -= offsetY;
       const hip = root.worldToLocal(leg.upper.getWorldPosition(new THREE.Vector3()));
       const distance = leg.thigh + leg.shin - EPSILON;
@@ -108,7 +123,7 @@ export class LeapFeet {
     return drop * weight;
   }
 
-  private place(leg: Leg, leap: Leap, pitch: number) {
+  private placeLeap(leg: Leg, leap: Leap, pitch: number) {
     const turning = leap.phase === "turn" || leap.phase === "turnBack";
     let angle = Math.PI;
     let lift = 0;
@@ -121,6 +136,10 @@ export class LeapFeet {
       lift = STEP_HEIGHT * (Math.sin(Math.PI * first) + Math.sin(Math.PI * second));
       pitch = 0;
     }
+    this.place(leg, angle, lift, pitch);
+  }
+
+  private place(leg: Leg, angle: number, lift: number, pitch: number) {
     leg.target.copy(leg.rest);
     // かかとを上げるとき、つま先はその場に置く。
     const { toe, ankle } = this.sole;

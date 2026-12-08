@@ -5,7 +5,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "body_event",
             "stage_info",
-            "open_settings",
+            "toggle_settings",
             "play_motion",
             "set_shadow",
             "configure_cue",
@@ -31,6 +31,8 @@ fn main() {
             "set_blocked_apps",
             "set_background",
             "ai_takeover",
+            "ai_manual_start",
+            "ai_manual_stop",
             "open_nemu_folder",
             "tasks_list",
             "task_again",

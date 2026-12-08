@@ -10,6 +10,7 @@ mod confirm;
 mod cue;
 mod cursor;
 mod demo;
+mod extension;
 mod folder;
 mod glass;
 mod hand;
@@ -24,8 +25,10 @@ mod screen;
 mod settings;
 mod shortcut_icon;
 mod stage;
+mod tab;
 mod tasks;
 mod tray;
+mod ui;
 mod vdesk;
 
 use tauri::Manager;
@@ -38,7 +41,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             brain::body_event,
             stage::stage_info,
-            settings::open_settings,
+            settings::toggle_settings,
             settings::play_motion,
             settings::set_shadow,
             cue::configure_cue,
@@ -64,6 +67,8 @@ pub fn run() {
             confirm::set_blocked_apps,
             confirm::set_background,
             preview::ai_takeover,
+            ai::ai_manual_start,
+            ai::ai_manual_stop,
             folder::open_nemu_folder,
             tasks::tasks_list,
             tasks::task_again,
@@ -82,6 +87,8 @@ pub fn run() {
             window.show()?;
             cursor::watch(window);
             folder::init(app.handle());
+            // ふだんの Chrome に入れた NEMU. の拡張を待つ（`extension.rs`）
+            extension::start(app.handle().clone());
             tray::setup(app)?;
             app_icon::setup(app.handle());
             tasks::start(app.handle());

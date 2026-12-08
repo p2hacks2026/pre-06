@@ -307,6 +307,15 @@ body.in-browser {
   animation: ripple 0.45s ease-out forwards;
 }
 
+.typing-ripple {
+  box-sizing: border-box;
+  width: 66px;
+  height: 18px;
+  margin: -9px 0 0 -33px;
+  border: 2px solid #447edb;
+  animation-duration: 0.36s;
+}
+
 @keyframes ripple {
   from {
     transform: scale(0.3);
@@ -440,3 +449,33 @@ body.in-browser #motion-demo {
 
 #cue-card:focus-visible,
 #cue-mark:focus-visible { outline: 2px solid #815db6; outline-offset: 3px; }
+
+/* いま動いているアニメーションの名前の札（#241）。left・top は NEMU. の足もとに合わせて main.ts が動かす */
+#motion-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(20 24 36 / 72%);
+  color: #fff;
+  font: 12px/1.6 "Segoe UI", system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ---- クリックを試す（デバッグ用）：押す場所を選んでもらっているあいだ ---- */
+body.picking, body.picking canvas { cursor: crosshair; }
+#pick-hint {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #181923e0;
+  color: #f4f1fb;
+  font: 14px "Segoe UI", "Yu Gothic UI", system-ui, sans-serif;
+  box-shadow: 0 4px 16px #0006;
+  pointer-events: none;
+}

@@ -4,8 +4,8 @@ import type { Stage } from "./stage";
 
 /**
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
- * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：クリック、U：背伸びジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：飛び降りて押す、S：スクロール、T：タイピング、O：透明なパネルを押す、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する、K：状態を順に出す）で、バックエンドと同じ指示を体に送る。
- * 影は H のキーかボタンでつける・消す。
+ * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、N：はねる、P：クリック、A：立って押す、U：背伸びジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：飛び降りて押す、B：つかまれる、R：回される、E：登場、Q：退場、S：スクロール、T：タイピング、O：透明なパネルを押す、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する、K：状態を順に出す）で、バックエンドと同じ指示を体に送る。
+ * 影は H のキーかボタンでつける・消す。動きの名前の札は Y のキーかボタンで出す・消す。
  * 待機の動きは、I のキーかボタンで待ち時間を次の段階まで飛ばす。動きごとのボタンで、その動きを今すぐ見せる。
  * キャラは、数字のキー（1：NEMU.、2：仮の体、3：スライム。並びは characters/index.ts の一覧）かボタンで替える。
  * Tauri のアプリでは、ウィンドウがキーもクリックも受け取らないので、タスクトレイのメニュー「動きを見る」から出す（src-tauri/src/tray.rs）
@@ -58,6 +58,8 @@ export function setupMotionDemo(
     { key: "p", label: "クリック", command: () => ({ type: "tap" }) },
     // 裏操作モードのパネル（#187）。もう一度押すとしまう
     { key: "o", label: "パネル", command: () => ({ type: "panel", on: (panelOn = !panelOn) }) },
+    // デバッグ用の画面の「クリックを試す」と同じ。画面を押すと、NEMU. がそこまで行って押す（右クリックで終わる）
+    { key: "d", label: "クリックを試す", command: () => ({ type: "pickPoint", on: true }) },
     // 画面のまん中の、いま立っているところから手が届かない高さを、跳んで押す（タスクトレイのメニューと同じ見本）
     { key: "u", label: "背伸びジャンプで押す", command: () => ({ type: "pressSample", style: "stretch" }) },
     { key: "l", label: "大ジャンプで押す", command: () => ({ type: "pressSample", style: "leap" }) },
@@ -65,6 +67,13 @@ export function setupMotionDemo(
     { key: "z", label: "しゃがんで押す", command: () => ({ type: "pressLowSample", how: "squat" }) },
     { key: "x", label: "腹ばいで押す", command: () => ({ type: "pressLowSample", how: "prone" }) },
     { key: "v", label: "飛び降りて押す", command: () => ({ type: "pressLowSample", how: "drop" }) },
+    // ふだんは決まった場面でしか出ない動きの見本（設定の画面・タスクトレイと同じ）
+    { key: "n", label: "はねる", command: () => ({ type: "sample", motion: "hop" }) },
+    { key: "a", label: "立って押す", command: () => ({ type: "sample", motion: "press" }) },
+    { key: "b", label: "つかまれる", command: () => ({ type: "sample", motion: "grab" }) },
+    { key: "r", label: "回される", command: () => ({ type: "sample", motion: "spin" }) },
+    { key: "e", label: "登場", command: () => ({ type: "sample", motion: "enter" }) },
+    { key: "q", label: "退場", command: () => ({ type: "sample", motion: "exit" }) },
     {
       key: "s",
       label: "スクロール",
@@ -84,6 +93,7 @@ export function setupMotionDemo(
     { key: "t", label: "タイピング", command: () => ({ type: "typeText", text: words[word++ % words.length] }) },
     { key: "i", label: "待機を進める", command: () => ({ type: "idle" }) },
     { key: "h", label: "影", command: () => ({ type: "setShadow", on: !shadowOn() }) },
+    { key: "y", label: "動きの名前", command: () => ({ type: "motionLabel" }) },
     // 状態（#163）：押すたびに 考え中 → 作業中 → 確認待ち → できた → 困った → なし の順に
     {
       key: "k",

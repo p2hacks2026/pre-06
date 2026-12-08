@@ -5,19 +5,37 @@ import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
 import { setupMemoryView } from "./memory-view";
 import { setupGlass } from "./glass";
+import MOTION_LIST from "./motions.json";
 import { setupRoutines } from "./routine";
+import UI_LIST from "./ui.json";
 
-// ---- チャットの画面と設定の画面の切り替え。右上の設定マークで設定へ、左上の「‹」でチャットに戻る ----
+// ---- チャットの画面と設定の画面とデバッグ用の画面の切り替え。右上の設定マークで設定へ、左上の「‹」で1つ戻る ----
 const chatView = document.querySelector<HTMLElement>("#chat")!;
 const settingsView = document.querySelector<HTMLElement>("#settings")!;
+const debugView = document.querySelector<HTMLElement>("#debug")!;
 void setupCueSettings(isTauri());
-function showView(view: "chat" | "settings") {
+function showView(view: "chat" | "settings" | "debug") {
   chatView.hidden = view !== "chat";
   settingsView.hidden = view !== "settings";
+  debugView.hidden = view !== "debug";
   if (view === "chat") document.querySelector<HTMLTextAreaElement>("#input")!.focus();
 }
 document.querySelector("#open-settings")!.addEventListener("click", () => showView("settings"));
 document.querySelector("#back-to-chat")!.addEventListener("click", () => showView("chat"));
+document.querySelector("#open-debug")!.addEventListener("click", () => showView("debug"));
+document.querySelector("#back-from-debug")!.addEventListener("click", () => showView("settings"));
+
+// ---- 欄を、UI の一覧（ui.json）の種別で、使う人向けの設定とデバッグ用の画面に分ける ----
+// 使う人向け（user）は設定の画面、デバッグ用（debug）はデバッグ用の画面。一覧にない欄は、使う人に見せないようにデバッグ用に置く。
+// 欄を足すときは、<section> に data-ui="<id>" を付けて、ui.json の settings に種別と一緒に足す（docs/ui.md）。
+// 足し忘れると、Rust のテスト（src-tauri/src/ui.rs）で CI が落ちる
+const SETTINGS_KIND = new Map(UI_LIST.settings.map((e) => [e.id, e.kind]));
+for (const section of document.querySelectorAll<HTMLElement>("section[data-ui]")) {
+  const kind = SETTINGS_KIND.get(section.dataset.ui ?? "");
+  if (!kind) console.error(`設定画面の欄 ${section.dataset.ui} が app/src/ui.json にない`);
+  const view = kind === "user" ? settingsView : debugView;
+  if (section.parentElement !== view) view.insertBefore(section, view.querySelector(".settings-footer"));
+}
 document.querySelector("#clear-chat")!.addEventListener("click", async () => {
   try {
     await clearChat();
@@ -27,34 +45,27 @@ document.querySelector("#clear-chat")!.addEventListener("click", async () => {
   }
 });
 
-type Motion = { id: string; label: string; symbol: string };
-
-const motions: Motion[] = [
-  { id: "motion-walk", label: "歩く", symbol: "→" },
-  { id: "motion-jump", label: "ジャンプ", symbol: "↑" },
-  { id: "motion-move", label: "画面内を移動", symbol: "↗" },
-  { id: "motion-crouch", label: "しゃがむ", symbol: "↓" },
-  { id: "motion-tap", label: "クリック", symbol: "◎" },
-  { id: "motion-stretch", label: "背伸びジャンプで押す", symbol: "⤒" },
-  { id: "motion-leap", label: "大ジャンプで押す", symbol: "⇑" },
-  { id: "motion-squat-press", label: "しゃがんで押す", symbol: "⤓" },
-  { id: "motion-prone-press", label: "腹ばいで押す", symbol: "⇲" },
-  { id: "motion-drop-press", label: "飛び降りて押す", symbol: "⇓" },
-  { id: "motion-scroll", label: "スクロール", symbol: "↕" },
-  { id: "motion-type", label: "タイピング", symbol: "⌨" },
-];
-
-const pointerActions: Motion[] = [
-  { id: "follow-chase", label: "追いかける", symbol: "⇢" },
-  { id: "follow-become", label: "カーソルになる", symbol: "↖" },
-  { id: "follow-off", label: "やめる", symbol: "■" },
-];
+// 動きのボタンの一覧は motions.json に 1 か所だけ書く。タスクトレイの「動きを見る」（src-tauri/src/tray.rs）も同じファイルを読む。
+// 足し方は docs/motions.md の「動きを足すとき」
+type Motion = { id: string; group: string; label: string; symbol: string; ani?: string };
+const MOTIONS: Motion[] = MOTION_LIST;
+/** 設定の画面の欄（settings.html の id）と、そこに並べる動きの group */
+const MOTION_PANELS = [
+  ["#motions", "motion"],
+  ["#pointer-actions", "pointer"],
+  ["#state-actions", "state"],
+  ["#idle-actions", "idle"],
+] as const;
 
 const status = document.querySelector<HTMLElement>("#motion-status")!;
+/** デバッグ用の画面の知らせ */
+const debugStatus = document.querySelector<HTMLElement>("#debug-status")!;
 const desktop = isTauri();
 setupGlass(desktop && /Windows/.test(navigator.userAgent));
 
 function showActions(container: HTMLElement, actions: Motion[]) {
+  // 知らせは、ボタンがある画面の下に出す
+  const say = (text: string) => ((container.closest("#debug") ? debugStatus : status).textContent = text);
   for (const action of actions) {
     const button = document.createElement("button");
     button.type = "button";
@@ -70,10 +81,10 @@ function showActions(container: HTMLElement, actions: Motion[]) {
     button.addEventListener("click", async () => {
       try {
         await invoke("play_motion", { motion: action.id });
-        status.textContent = `「${action.label}」を送信しました`;
+        say(`「${action.label}」を送信しました`);
       } catch (error) {
         console.error(error);
-        status.textContent = "動きを再生できませんでした";
+        say("動きを再生できませんでした");
       }
     });
     container.append(button);
@@ -103,6 +114,21 @@ shadowSwitch.addEventListener("change", async () => {
     shadowSwitch.checked = !on;
     status.textContent = "影を切り替えられませんでした";
   }
+});
+
+// ---- 動きの名前の札（#241）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる ----
+const MOTION_LABEL_KEY = "nemu.motionLabel";
+const motionLabelSwitch = document.querySelector<HTMLInputElement>("#motion-label")!;
+const showMotionLabel = () => (motionLabelSwitch.checked = localStorage.getItem(MOTION_LABEL_KEY) === "on");
+showMotionLabel();
+window.addEventListener("storage", (event) => {
+  if (event.key === MOTION_LABEL_KEY) showMotionLabel();
+});
+window.addEventListener("focus", showMotionLabel);
+motionLabelSwitch.addEventListener("change", () => {
+  const on = motionLabelSwitch.checked;
+  localStorage.setItem(MOTION_LABEL_KEY, on ? "on" : "off");
+  debugStatus.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
 });
 
 // ---- AI に任せる（#164）：フルアクセスモード。オンなら、取り消せない操作の前にも聞かない ----
@@ -222,10 +248,27 @@ async function showAppIcons() {
 
 void showAppIcons();
 void setupChat();
-void setupRoutines(status, chosenBrainId);
+void setupRoutines(status, chosenBrainId, debugStatus);
 void setupMemoryView(status);
-showActions(document.querySelector<HTMLElement>("#motions")!, motions);
-showActions(document.querySelector<HTMLElement>("#pointer-actions")!, pointerActions);
+// クリックを試す（デバッグ用）：始めると、デスクトップで押した場所を NEMU. が押しに行く（src-tauri/src/ai/mod.rs の start_manual）
+for (const [selector, command, done] of [
+  ["#manual-start", "ai_manual_start", "始めました。デスクトップの押してほしい場所をクリックしてください（右クリックで終わる）"],
+  ["#manual-stop", "ai_manual_stop", "終えました"],
+] as const) {
+  const button = document.querySelector<HTMLButtonElement>(selector)!;
+  button.disabled = !desktop;
+  button.addEventListener("click", async () => {
+    try {
+      await invoke(command);
+      debugStatus.textContent = done;
+    } catch (error) {
+      debugStatus.textContent = String(error);
+    }
+  });
+}
+for (const [selector, group] of MOTION_PANELS) {
+  showActions(document.querySelector<HTMLElement>(selector)!, MOTIONS.filter((m) => m.group === group));
+}
 if (desktop) {
   const grip = document.querySelector<HTMLElement>("#resize-grip")!;
   const settingsWindow = getCurrentWindow();
@@ -259,5 +302,5 @@ if (desktop) {
     drag = undefined;
   });
 } else {
-  status.textContent = "動きを試すには NEMU. のデスクトップ版を開いてください。";
+  debugStatus.textContent = "動きを試すには NEMU. のデスクトップ版を開いてください。";
 }

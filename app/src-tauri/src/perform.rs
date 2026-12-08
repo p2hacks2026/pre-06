@@ -77,7 +77,9 @@ impl Performer {
     ) -> Result<(), String> {
         let (x, y) = self.to_css(at)?;
         let cursor = if adaptive { crate::screen::hide_current_cursor() } else { None };
-        self.walk_to(x, y)?;
+        if !adaptive {
+            self.walk_to(x, y)?;
+        }
         let press = next_id();
         send_to_body(&self.app, BodyCommand::PressAt { id: Some(press), x, y, style: None, adaptive });
         let touched = self.wait(Duration::from_secs(10), |e| match e {
@@ -163,6 +165,27 @@ impl Performer {
         scrolled
     }
 
+    /// デバッグ用の「クリックを試す」：使う人が画面のどこかを押すのを待ち、その点（画面の物理ピクセル）を返す。
+    /// 右クリックか `stopped` が true になったら None。待っているあいだ、体は画面のどこでもクリックを受け取る
+    pub fn pick(&self, stopped: impl Fn() -> bool) -> Result<Option<Point>, String> {
+        send_to_body(&self.app, BodyCommand::PickPoint { on: true });
+        let picked = loop {
+            if stopped() {
+                break None;
+            }
+            let event = self.wait_until(Duration::from_millis(200), |e| match e {
+                BodyEvent::Picked { x, y } => Some(Some((*x, *y))),
+                BodyEvent::PickCancelled => Some(None),
+                _ => None,
+            })?;
+            if let Some(picked) = event {
+                break picked;
+            }
+        };
+        send_to_body(&self.app, BodyCommand::PickPoint { on: false });
+        picked.map(|(x, y)| self.to_screen(x, y)).transpose()
+    }
+
     fn walk_to(&self, x: f64, y: f64) -> Result<(), String> {
         let walk = next_id();
         send_to_body(&self.app, BodyCommand::WalkTo { id: Some(walk), x, y });
@@ -189,6 +212,20 @@ impl Performer {
             f64::from(at.x - pos.x) / scale,
             f64::from(at.y - pos.y) / scale,
         ))
+    }
+
+    /// `to_css` の逆：NEMU. のウィンドウの左上からの CSS ピクセルを、画面の物理ピクセルにする
+    fn to_screen(&self, x: f64, y: f64) -> Result<Point, String> {
+        let window = self
+            .app
+            .get_webview_window("main")
+            .ok_or("NEMU. のウィンドウがない")?;
+        let pos = window.inner_position().map_err(|e| e.to_string())?;
+        let scale = window.scale_factor().map_err(|e| e.to_string())?;
+        Ok(Point {
+            x: pos.x + (x * scale).round() as i32,
+            y: pos.y + (y * scale).round() as i32,
+        })
     }
 
     /// 体からの知らせを、`pick` が Some を返すまで待つ。ほかの知らせは読み捨てる
@@ -238,7 +275,7 @@ pub fn deliver(event: &BodyEvent) -> bool {
 
 /// その場で体の前を押す、ani_クリック の動きをする（キーを押すときなど。終わるのは待たない）
 pub fn tap(app: &AppHandle) {
-    send_to_body(app, BodyCommand::Tap { id: None, x: None, y: None });
+    send_to_body(app, BodyCommand::Tap { id: None, x: None, y: None, front: true });
 }
 
 pub fn say(app: &AppHandle, text: &str, emotion: Emotion) {

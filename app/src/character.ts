@@ -12,6 +12,9 @@ import type { Emotion } from "./messages";
  * 長さはメートル、時間は秒。進み具合（k）は 0〜1。動いていないものは null か 0。
  * キャラが持たない動作は、受け取って何もしなければ省略になる。そのキャラなりの代わりの動きで見せてもよい。
  */
+/** キーを打った手が、はねて戻るまでの時間（秒） */
+export const KEY_BOUNCE = 0.1;
+
 export interface Motion {
   /** 前のフレームからの時間と、動き始めてからの時間 */
   dt: number;
@@ -30,6 +33,8 @@ export interface Motion {
   held: number;
   /** しゃがんでいる度合い */
   crouch: number;
+  /** しゃがむ前に、ひざが見えるよう体の向きを変える度合い（0〜1）。しゃがむ前に足踏みして向きを変え、立ってから足踏みして向き直る */
+  crouchTurn: number;
   /** ジャンプ：crouch（かがむ）→ air（跳んでいる）→ land（着地してひざで受けとめる）と、その段階の進み */
   jump: { phase: "crouch" | "air" | "land"; k: number } | null;
   /**
@@ -41,8 +46,26 @@ export interface Motion {
   leap: Leap | null;
   /** 低いところを押す（pressAt で、押す場所が手を下ろした高さより低いとき）。していなければ null */
   low: Low | null;
-  /** ani_クリック：手を出している度合いと、押す場所（足もとの真ん中から右・上。なければ体の前） */
-  tap: { k: number; target?: { dx: number; above: number } } | null;
+  /**
+   * ani_クリック：手を出す度合いと、画面を押す場所（足もとから右・上）。turn は方向転換、weight は重心移動の度合い。
+   * 腕は、次の順に少しずつ重ねて動かす（どれも 0〜1）：elbow ひじを体の外へ張って曲げる → finger 人差し指だけを出した手の形 →
+   * indexBend 人差し指を曲げる → roll 前腕を回して手の甲を上へ向ける（右腕は NEMU. から指先を見て反時計回り）→ extend 構えた所から押す場所へ手を伸ばす（伸ばす前に少しマイナスになり、手を引く）
+   */
+  tap: {
+    k: number;
+    point?: {
+      dx: number;
+      above: number;
+      side: 1 | -1;
+      turn: number;
+      weight: number;
+      finger: number;
+      elbow: number;
+      indexBend: number;
+      roll: number;
+      extend: number;
+    };
+  } | null;
   /** タイピング：手を出している度合い、いま打った手（0 か 1）、最後にキーを打ってからの時間 */
   typing: { k: number; hand: number; sinceKey: number } | null;
   /** スクロール：構えている度合いと、手の高さ（0 = ひざの前、1 = 頭の上） */
@@ -168,6 +191,8 @@ export interface LowReach {
 
 /** キャラの体。アプリは object を足もとの位置に置き、毎フレーム pose → （置く）→ settle の順に呼ぶ */
 export interface CharacterBody {
+  /** 立ったまま手で押すとき、対象からどれだけ横に離れて立てるか（メートル）。 */
+  pointTapOffset?(above: number): number | null;
   /** 3D の体。原点が足もとの真ん中、正面が +z。向き（体を回す）と形は、体が自分で決める */
   readonly object: THREE.Object3D;
   /** 背の高さ。吹き出しを頭の上に出す・画面の上に出ないようにするのに使う */
@@ -205,6 +230,7 @@ export interface CharacterBody {
   /** アプリに入れた直後に1回呼ぶ（ゆれものを、いまの位置で止めておく） */
   reset?(): void;
   /** ani_クリック の波紋を出す場所（人型なら右手の指先。3D の位置）。なければ null */
+  typingTip?(side: "left" | "right"): THREE.Vector3 | null;
   fingertip(): THREE.Vector3 | null;
   /** カンペを持つ右手首の位置（アプリ側の体の入れ物から見た座標） */
   cueWrist?(): THREE.Vector3 | null;

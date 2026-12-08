@@ -87,13 +87,45 @@ export const JUMP_AIR = 0.5;
 export const JUMP_LAND = 0.24;
 export const JUMP_HEIGHT = 0.45;
 /** しゃがむ：下がる時間と立ち上がる時間（秒）、しゃがんでいる長さを指定しなかったときの長さ（秒） */
-export const CROUCH_DOWN = 0.28;
-export const CROUCH_UP = 0.32;
+export const CROUCH_DOWN = 1.35;
+export const CROUCH_UP = 1.5;
+/** しゃがむ：しゃがむ前に足踏みして向きを変える時間と、立ってから向き直る時間（秒） */
+export const CROUCH_TURN_TIME = 0.5;
 export const CROUCH_HOLD = 1.5;
 /** ani_クリック：手を出す時間、止める時間、戻す時間（秒） */
 export const TAP_OUT = 0.14;
 export const TAP_HOLD = 0.08;
 export const TAP_BACK = 0.22;
+/**
+ * 対象を押すクリック（秒）：向き直る時間（POINT_TURN）、腕を動かし始める時刻（POINT_REACH）、指先が届く時刻（POINT_CONTACT）。
+ * 腕は、向き直り終わる前から動かし始める
+ */
+export const POINT_TURN = 0.48;
+export const POINT_REACH = 0.28;
+export const POINT_CONTACT = 1.0;
+/**
+ * 腕を動かし始めてから指先が届くまで（0〜1）の、どこからどこまでで動かすか。順に、少しずつ重ねる：
+ * ひじを外へ張って曲げる（raise）→ 人差し指だけを出した手の形にする（shape）→ 人差し指を曲げる（hook）→
+ * 前腕を回す（roll）→ 押す場所へ手を伸ばす（extend）。人差し指は、届く直前に伸ばす（poke）。ひじは、伸ばすあいだに戻す（tuck）
+ */
+export const POINT_STAGES = {
+  raise: [0, 0.36],
+  shape: [0.14, 0.4],
+  hook: [0.3, 0.5],
+  roll: [0.46, 0.76],
+  extend: [0.6, 1],
+  poke: [0.84, 1],
+  tuck: [0.62, 1],
+} as const;
+/** 指先が届いたときにも残す、ひじの張り（0〜1） */
+export const POINT_ELBOW_KEEP = 0.35;
+/** 伸ばす前に、手を引く大きさ（構えた所から押す場所までの長さに対する割合） */
+export const POINT_WINDUP = 0.15;
+/** 伸ばす速さの山を、どれだけ終わりへ寄せるか（1 で真ん中。大きいほど、届く直前が速い） */
+export const POINT_SNAP = 1.4;
+export const POINT_WITHDRAW = 0.38;
+export const POINT_RETURN_TURN = 0.15;
+export const POINT_RETURN_TIME_SCALE = 1.45;
 /** パネルを出してから、はじめに押すまで（秒） */
 export const PANEL_READY = 0.5;
 /** スクロール：シャッターを1回動かす時間（秒）と、長さを指定しなかったときの長さ（秒） */

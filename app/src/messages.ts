@@ -30,7 +30,7 @@ export type BodyCommand =
    * 歩いて近づいたり跳んだりはしない（それは pressAt）。
    * 手がいちばん出たときに touched、戻ったら done を返す
    */
-  | { type: "tap"; id?: number; x?: number; y?: number }
+  | { type: "tap"; id?: number; x?: number; y?: number; front?: boolean }
   /**
    * text をキーボードで打っているように手を動かす（本当には打たない）。手もとに、打った文字が1文字ずつ出る。
    * x があれば、先にその真下まで歩く（検索欄の下へ行って打つ）。y はまだ使っていない。打ち終わったら done を返す
@@ -43,6 +43,11 @@ export type BodyCommand =
   | { type: "followCursor"; mode: "chase" | "become" | "off" }
   /** 体の前に透明なパネルを出して、指でちょんちょん押しつづける（on が false でしまう）。裏操作モードで AI に任せているあいだ（#187） */
   | { type: "panel"; on: boolean }
+  /**
+   * デバッグ用の「クリックを試す」：on が true のあいだ、画面のどこでもクリックを受け取り、押された点を picked で返す（右クリックで pickCancelled）。
+   * 1回受け取ったら、体が自分でやめる
+   */
+  | { type: "pickPoint"; on: boolean }
   /** seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**
@@ -63,6 +68,13 @@ export type BodyCommand =
    * とびおりる見本は、落ちる高さが要るので、床の近くにいるときは、先に高いところへ移る
    */
   | { type: "pressLowSample"; how: LowSample }
+  /**
+   * 見本：ふだんは決まった場面でしか出ない動きを、今すぐ見せる（設定の画面とタスクトレイの「動きを見る」から）。
+   * hop：その場で小さくはねる（NEMU. をクリックしたとき）。press：立ったまま横の高いところへ手を伸ばして押す（押すふりだけ）。
+   * grab：マウスでつかんで持ち上げ、左右にゆらして、はなす。spin：Ctrl＋ドラッグのように後ろまで回して、正面へ戻す。
+   * enter：起動したときの、下から出てくる動き。exit：終了のセリフを出して消え、また出てくる（アプリは終わらない）
+   */
+  | { type: "sample"; motion: SampleMotion }
   /** pressAt で押したまま待っている体を、着地させる（バックエンドがクリックを送り終えたとき） */
   | { type: "release"; id: number }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
@@ -78,6 +90,8 @@ export type BodyCommand =
   | { type: "saySample" }
   /** キャラを替える。character は app/src/characters/index.ts の一覧の id（"nemu"・"dummy"・"slime"） */
   | { type: "setCharacter"; character: string }
+  /** いま動いているアニメーションの名前を、足もとの札に出す・消す（#241）。on を省くと切り替える。選んだものは、次に起動したときも同じ */
+  | { type: "motionLabel"; on?: boolean }
   /** 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ */
   | { type: "setShadow"; on: boolean }
   /**
@@ -95,6 +109,9 @@ export type BodyCommand =
  * どちらも、いちばん高いところで touched を返し、着地して向き直ったら done を返す（release は待たない）
  */
 export type PressStyle = "stretch" | "leap";
+
+/** 見本（sample）で見せる動き */
+export type SampleMotion = "hop" | "press" | "grab" | "spin" | "enter" | "exit";
 
 /** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
 export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";
@@ -118,4 +135,8 @@ export type BodyEvent =
   /** 影をつけた・消した（起動したときと、setShadow で変えたとき）。タスクトレイのメニューのチェックを合わせる */
   | { type: "shadow"; on: boolean }
   /** 終了の演出が終わった */
-  | { type: "quitFinished" };
+  | { type: "quitFinished" }
+  /** pickPoint のあいだに、使う人が (x, y) を左クリックした */
+  | { type: "picked"; x: number; y: number }
+  /** pickPoint のあいだに、使う人が右クリックした（やめる） */
+  | { type: "pickCancelled" };

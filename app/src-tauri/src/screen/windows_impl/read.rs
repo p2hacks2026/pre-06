@@ -14,6 +14,9 @@ impl Screen {
     /// 1つも読めなければ、少し待ってもう一度読む（Chrome・Discord などの Chromium のアプリは、
     /// UI Automation で最初に聞かれてから中身を出しはじめる）
     pub fn read(&mut self) -> Result<Vec<Item>, String> {
+        if let Some(tab) = self.tab.as_mut() {
+            return tab.read();
+        }
         let items = self.read_once()?;
         if !items.is_empty() {
             return Ok(items);
@@ -118,6 +121,9 @@ impl Screen {
 
     /// `id` のものが、いまどこにあるか（読んだあとに動いていたら、新しい場所）
     pub fn locate(&self, id: usize) -> Result<Item, String> {
+        if let Some(tab) = &self.tab {
+            return tab.locate(id);
+        }
         let (element, item) = self.element(id)?;
         let rect = element
             .get_bounding_rectangle()
@@ -135,6 +141,9 @@ impl Screen {
     /// いまのウィンドウの画像を撮って、JPEG にして返す（長いほうの辺が SHOT_MAX まで）。幅・高さも返す。
     /// ほかのウィンドウの後ろにあっても、そのウィンドウだけを撮る（PrintWindow）。最小化していたら元の大きさに戻す
     pub fn see(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
+        if let Some(tab) = self.tab.as_mut() {
+            return tab.see();
+        }
         if !self.chosen {
             return Err("まだウィンドウを選んでいない。list_windows で一覧を見て、read_screen の window に番号を入れる".into());
         }
@@ -161,6 +170,9 @@ impl Screen {
 
     /// 最後に `see` で撮った画像の座標（x, y）が、画面のどこか
     pub fn shot_point(&self, x: f64, y: f64) -> Result<Point, String> {
+        if let Some(tab) = &self.tab {
+            return tab.shot_point(x, y);
+        }
         let (left, top, scale) = self.shot_frame.ok_or("先に see でウィンドウの画像を見て、その画像の座標を入れる")?;
         Ok(Point {
             x: left + (x / scale).round() as i32,

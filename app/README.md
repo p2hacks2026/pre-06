@@ -42,6 +42,26 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが ■ のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory.rs`）。どれを使うかは、右上の設定マーク（⚙）→「NEMU. の頭脳」で選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
 `npm run dev`（ブラウザ）で http://localhost:1420/settings.html を開くと、ダミーの返事（`src/chat-mock.ts`）で画面を試せる。「エラー」を含めて送ると、失敗したときの見え方になる。
 
+## サブスクにつないだコネクタを使う（#183）
+
+チャットの頭脳（Claude Code）は、使う人がサブスクにつないだコネクタ（claude.ai で足した Gmail・Google カレンダー・GitHub など）と、`claude mcp add` で足した MCP サーバーをそのまま使う（`--strict-mcp-config` を付けずに起動する）。
+道具を使う前に Claude Code が NEMU. に許可を聞いてくる（`--permission-prompt-tool stdio` の `can_use_tool`）。名前が get・list・search などで始まる読むだけの道具は許し、それ以外は断る（`chat.rs` の `looks_read_only`）。送る・作る・消す道具は、確認のカード（#164）が入ったら、使う人に聞いてから使えるようにする。
+Codex（app-server）がコネクタを使えるかは、まだ確かめていない。
+
+## 任せているあいだも PC を使う・全部のアプリを触る（#187）
+
+チャットで PC の操作がいる頼みごと（「MusicBee で曲をかけて」など）をすると、チャットの頭脳が自分で判断して PC の操作を任せる（道具 `use_pc`、`memory.rs`）。終わったら NEMU. が吹き出しで結果を言う。
+任せているあいだは、本物のマウス・キーボードを使わない（裏操作）。使う人はそのまま PC を使える。専用の Chrome は Chrome DevTools Protocol（`cdp.rs`）、ほかのアプリは UI Automation のパターンとウィンドウへの知らせ（`screen.rs`）で操作する。
+
+AI ははじめにどのウィンドウも選んでいない。`list_windows` で開いているウィンドウを見て、頼みごとに合うアプリを `read_screen` の `window` で選ぶ（なければ `open_app` でスタートメニューから開く）。0 番の NEMU. 専用の Chrome は、Web を使うときに選ぶと開く。
+- 一覧にほとんど何も出ないアプリ（MusicBee など）は、`press_key` のキー（再生・次の曲・音量のメディアキー、ショートカット）で操作する。メディアキーは、選んだアプリに Windows の再生コントロール（SMTC）で頼み、対応していなければ本物のメディアキーと同じ知らせを送る。
+- 一覧にボタンが出てこないアプリ（画面を自分で描くもの）は、`see` でウィンドウの画像を見て、`click_at` で画像の座標を押し、`type_here` で文字を入れる。画像は後ろにあっても撮れ、拡大率（125% など）に左右されない。`click_at` は、その点にボタンなどの部品があれば UI Automation で押し、なければそのウィンドウにクリックの知らせを送る（届いたかは分からないので、AI が `see` で確かめる）。
+- 音を出すアプリは、一覧の最後に音が出ているかが出る。曲などのファイルは `find_files` で探して `open_files` でアプリに渡す。
+- 最小化したウィンドウも一覧に出て、選ぶと前に出さずに元の大きさに戻す。メモ帳の本文のような長い文・複数行の文が入っているところには、文を消さずにカーソルの位置に足す（置きかえるのは、空か短い1行のときだけ）。
+
+取り消せない操作の前の確認（#164）、裏操作をやめて全身で押すモード・触らせないアプリ・作業中の画面（#189）は、フロントエンドの PR で足す。確認のカードが入るまでは、AI が取り消せないと言った操作（送信・購入・削除・投稿など）はしない。
+`app/src-tauri/` で `cargo test probe_click -- --ignored --nocapture` を Windows で動かすと、どのアプリでも「画像で見る → 座標で押す → もう一度見る」を試せる（`NEMU_PROBE_APP` にアプリの名前の一部、`NEMU_PROBE_CLICK` に画像の座標「x,y」。画像は `%TEMP%\nemu-probe-before.jpg`・`nemu-probe-after.jpg`）。
+
 ## 動きを1つずつ見る（#26）
 
 チャットの画面の右上の設定マーク（⚙）を押すと設定画面になる。「NEMU. の動き」「マウスとあそぶ」のボタンからデスクトップ上の NEMU. を動かせる。左上の「‹」でチャットに戻る。
@@ -90,7 +110,7 @@ $env:NEMU_WINDOW = "small"; npm run app
 3. 呼ばれるたびに、NEMU. が押す場所の真下まで歩き、手を伸ばして（届かなければジャンプして）押す。文字はタイピングの動きをしながら入れる。押す前に使う人には聞かない
 4. AI は押したあとに画面を読み直して、次を決める。終わったら、AI の答えを NEMU. が言う
 
-止めたいときは、NEMU. をクリックするか、メニューの「AI を止める」。5 分たつと自分でやめる。
+止めたいときは、NEMU. をクリックするか、メニューの「AI を止める」。長い頼みごとでも続けるが、AI が 5 分のあいだ何もしなくなったら（固まったとみなして）自分でやめる。
 道具の呼び出しとかかった時間、AI に返した画面の一覧は `%TEMP%\nemu-ai-<時刻>.log` に残る（AI の CLI のエラーも、終わったあとにここに足す）。NEMU.の手のパーツのつくりは [`docs/decisions/011-ai-hand-mcp.md`](../docs/decisions/011-ai-hand-mcp.md)。
 
 ## 操作のデモ（#96）
@@ -164,8 +184,9 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/messages.rs` | メッセージの形（`src/messages.ts` と同じ） |
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
 | `src-tauri/src/ai.rs` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す |
-| `src-tauri/src/hand.rs` | NEMU.の手のパーツの MCP サーバー（AI が呼ぶ道具：画面を読む・押す・文字を入れる・スクロール。操作のあとの画面と、NEMU. が言うセリフもいっしょに） |
-| `src-tauri/src/screen.rs` | NEMU.の手のパーツの Windows 部分。専用の Chrome の画面を UI Automation で読み、マウスとキーボードで操作する |
+| `src-tauri/src/hand.rs` | NEMU.の手のパーツの MCP サーバー（AI が呼ぶ道具：ウィンドウを選ぶ・画面を読む・押す・文字を入れる・スクロール・キー・画像で見て座標で押す。操作のあとの画面と、NEMU. が言うセリフもいっしょに） |
+| `src-tauri/src/screen.rs` | NEMU.の手のパーツの Windows 部分。ウィンドウの画面を UI Automation で読み、UI Automation のパターンとウィンドウへの知らせで操作する（できないときだけマウスとキーボード） |
+| `src-tauri/src/cdp.rs` | 専用の Chrome を Chrome DevTools Protocol で操作する（押す・入れる・スクロール。#187） |
 | `src-tauri/src/perform.rs` | 操作を体で演じる（真下まで歩く → 手を伸ばして押す、打つ、スクロール）。AI とデモが使う |
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |

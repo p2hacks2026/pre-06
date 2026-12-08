@@ -155,8 +155,8 @@ async function modelsOf(brain: string): Promise<ModelInfo[] | string> {
   const list = desktop
     ? await invoke<ModelInfo[]>("chat_models", { brain }).catch((error) => String(error))
     : await mockModels(brain);
-  // 失敗は覚えておかない（次に選んだときに、もう一度聞く）
-  if (typeof list !== "string") models.set(brain, list);
+  // 失敗も覚えておき、理由をメニューに出す（メニューを開き直すと、もう一度聞く）
+  models.set(brain, list);
   return list;
 }
 
@@ -241,8 +241,8 @@ function renderMenu() {
   if (!brain || list === undefined) {
     parts.push(menuText("menu-note", brain ? "モデルを読み込み中…" : "AI の CLI を入れてログインしてね"));
   } else if (typeof list === "string" || list.length === 0) {
-    parts.push(menuText("menu-note", "既定のモデルで話すよ"));
-    if (typeof list === "string") parts[parts.length - 1].title = list;
+    const why = typeof list === "string" ? `モデルの一覧を読めなかった（${list}）。` : "";
+    parts.push(menuText("menu-note", `${why}既定のモデルで話すよ`));
   } else {
     const model = chosenModel(brain.id, list);
     for (const m of list) {
@@ -276,6 +276,12 @@ function openMenu(open: boolean) {
   modelMenu.hidden = !open;
   modelButton.setAttribute("aria-expanded", String(open));
   if (open) {
+    // 前に読めなかった頭脳は、開くたびにもう一度聞く
+    const brain = chosenBrain()?.id;
+    if (brain && typeof models.get(brain) === "string") {
+      models.delete(brain);
+      void showModels();
+    }
     renderMenu();
     modelMenu.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
   }

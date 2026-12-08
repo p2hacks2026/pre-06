@@ -240,7 +240,7 @@ pub fn take_notice(app: &AppHandle) -> Option<Notice> {
     notice
 }
 
-/// 忘れたことばが入っている作業の記録と「！」の知らせを消す（外部監査⑬。`memory.rs` の `forget_matching` と
+/// 忘れたことばが入っている作業の記録と「！」の知らせを消す（外部監査⑬。`memory/` の `forget_matching` と
 /// `chat/` の `forgot` から呼ぶ）。いま AI が操作している作業は、続きの記録に使うので、終わってから消す（`finish`）
 pub fn forget(app: &AppHandle, words: &[String]) {
     let (removed, left) = with(|book| forget_in(book, words));

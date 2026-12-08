@@ -55,11 +55,29 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 /// 止めてと言われたら true
 static STOP: AtomicBool = AtomicBool::new(false);
 
+/// AI が呼んだ道具を NEMU. が行っているあいだ true。false のあいだは、AI が次の手を考えている
+static ACTING: AtomicBool = AtomicBool::new(false);
+
 /// 任せている作業（状態のひとことに出す）
 static DOING: Mutex<String> = Mutex::new(String::new());
 
 pub fn is_running() -> bool {
     RUNNING.load(Ordering::Relaxed)
+}
+
+/// 任せている作業の、いまの状態：道具を行っているあいだは「作業中」、AI が次の手を考えているあいだは「考え中」
+pub fn phase() -> AgentState {
+    if ACTING.load(Ordering::Relaxed) {
+        AgentState::Working
+    } else {
+        AgentState::Thinking
+    }
+}
+
+/// `phase` を切りかえて、体に見せる
+fn set_phase(app: &AppHandle, acting: bool) {
+    ACTING.store(acting, Ordering::Relaxed);
+    show_state(app, phase(), Some(&doing()));
 }
 
 /// 任せている作業の、状態のひとこと（`messages::show_state` が、ほかのことが終わっても「作業中」に戻すときに使う）
@@ -75,7 +93,7 @@ pub fn stop() {
 }
 
 /// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。
-/// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory.rs`）、結果は「！」で知らせる。false なら（タスクトレイから）すぐ吹き出しで言う
+/// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory/`）、結果は「！」で知らせる。false なら（タスクトレイから）すぐ吹き出しで言う
 pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
     start_as(app, brain, task, task, notify)
 }
@@ -88,6 +106,8 @@ pub fn start_as(app: &AppHandle, brain: Brain, task: &str, title: &str, notify: 
     };
     RUNNING.store(true, Ordering::Relaxed);
     STOP.store(false, Ordering::Relaxed);
+    // AI を起動するまでは、NEMU. が支度をしているので「作業中」
+    ACTING.store(true, Ordering::Relaxed);
     let task = task.to_string();
     let app = app.clone();
     let doing = format!("AI に任せた作業：{title}");
@@ -162,6 +182,8 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     let mut child = launch(brain, &url, task, &work, confirm::full_access(performer.app()))?;
     log.write("ai_started", "");
     performer.say("考えるね…", Emotion::Relaxed);
+    // ここからは、道具を行っているあいだだけ「作業中」。AI が次の手を考えているあいだは「考え中」
+    set_phase(performer.app(), false);
 
     let since = Instant::now();
     // AI が最後に何かしたとき（道具を使い終わったとき、または出力が増えたとき。使う人への確認を待つあいだは数えない）。
@@ -193,6 +215,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
         }
         match inbox.recv_timeout(Duration::from_millis(200)) {
             Ok((job, reply)) => {
+                set_phase(performer.app(), true);
                 let started = Instant::now();
                 let (name, result) = act(performer, &mut screen, job);
                 log.write(
@@ -212,6 +235,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
                 }
                 crate::tasks::step(&format!("{name} {}", result.as_deref().map(|text| first_line(&hand::without_image(text))).unwrap_or_else(|e| format!("error: {e}"))));
                 let _ = reply.send(result);
+                set_phase(performer.app(), false);
                 heard = Instant::now();
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -235,6 +259,8 @@ pub fn start_manual(app: &AppHandle) -> Result<(), String> {
     };
     RUNNING.store(true, Ordering::Relaxed);
     STOP.store(false, Ordering::Relaxed);
+    // AI は考えないので、終わるまで「作業中」
+    ACTING.store(true, Ordering::Relaxed);
     let doing = "クリックを試す（デバッグ）".to_string();
     if let Ok(mut d) = DOING.lock() {
         *d = doing.clone();

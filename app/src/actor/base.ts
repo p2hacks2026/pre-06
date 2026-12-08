@@ -6,6 +6,8 @@ import { clamp, PX_PER_METER, Stage } from "../stage";
 import { EDGE, GRAVITY, TRANSITION_TIME, WALK_SPEED } from "./timing";
 import { type LowPress, castShadow } from "./curves";
 import { PatClock } from "./pat";
+import { type Ledge, SitClock } from "./sit";
+import { ThinkClock } from "./think";
 
 // Actor の土台：いまの状態（どこにいて何をしているか）と、動きを始める・割りこむときの共通の手順。
 export class ActorBase {
@@ -46,7 +48,14 @@ export class ActorBase {
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。null なら床（タスクバーの上） */
   protected ground: number | null = null;
   /** つかまれている（ドラッグされている）とき：つかんだ場所と足もとの差（CSS ピクセル）と、動かした量 */
-  protected drag: { offX: number; offY: number; moved: number; originalGround: number | null } | null = null;
+  protected drag: {
+    offX: number;
+    offY: number;
+    moved: number;
+    originalGround: number | null;
+    /** 使う人が足もとを動かしたい高さ（床より下へも。CSS ピクセル）。床より下へ押しこんだら、タスクバーの上の端に腰かける */
+    wantY: number;
+  } | null = null;
   /** 使う人が回した向き（ラジアン）。足もとの真ん中を通る縦の軸で、体の入れ物ごと回す */
   protected spin = 0;
   /** Ctrl＋ドラッグで回しているとき：前のカーソルの横の位置と、動かした量（CSS ピクセル） */
@@ -103,6 +112,20 @@ export class ActorBase {
   protected panelShown = 0;
   protected panelNext = 0;
   protected onPanelPoke?: () => void;
+  /**
+   * 体の横を人差し指でつつく（パネル・物理キー）。ready は腕を構えている度合い（0〜1）、push は指を出している度合い
+   * （0 = 構え、1 = 触れたところ。マイナスは引いている）、bend は触れて指がたわむ度合い、aim はつつく場所のずれ（メートル）、
+   * side はつつく手の側（1 = 画面の右）、quick は続けてつついている、ended は前につつき終わってからの秒
+   */
+  protected pokeReady = 0;
+  protected pokePush = 0;
+  protected pokeBend = 0;
+  protected pokeAim = { x: 0, y: 0, z: 0 };
+  protected pokeFrom = { x: 0, y: 0, z: 0 };
+  protected pokeTo = { x: 0, y: 0, z: 0 };
+  protected pokeSide: 1 | -1 = -1;
+  protected pokeQuick = false;
+  protected pokeEnded = 10;
   /** マウスカーソルとのかかわり方。chase は追いかける、become はカーソルになる（指先がカーソルにつく） */
   protected follow: "chase" | "become" | null = null;
   /** 後ろを向いて跳んで押すとき、近づくところから見続ける押す場所（CSS ピクセル） */
@@ -167,10 +190,21 @@ export class ActorBase {
   protected rest = 0;
   /** 頭を撫でられる（`pat`）の時間割 */
   protected readonly patClock = new PatClock();
+  /** 考え中（ani_考え中）の時間割 */
+  protected readonly thinkClock = new ThinkClock();
   /** カーソルが頭の上にあって、撫でられる */
   protected overHead = false;
   /** 吹き出しでしゃべっているあいだ。待機の動きをしない */
   talking = false;
+  /** ふちに腰かける（`sit`）の時間割 */
+  protected readonly sitClock = new SitClock();
+  /** 腰かけているあいだに来た指示：立ち上がってから始めるので、それまで終わりを知らせずに持っておく */
+  protected pendingDone?: (interrupted: boolean) => void;
+  /**
+   * タスク（AI に任せる）のために立ち上がったときの、もとのふちと腰かけていた場所（x）。
+   * タスクが終わったら、ここへ戻って座り直す。使う人が動かしたら忘れる
+   */
+  protected returnSeat: { ledge: Ledge; x: number } | null = null;
 
   constructor(
     protected readonly stage: Stage,
@@ -208,10 +242,11 @@ export class ActorBase {
   /** 状態を先に片づけ、次の動きを設定してから中断を通知する。 */
   protected interruptMotion(forceTransition = false): () => void {
     if (forceTransition || this.busy || this.dodge || this.chase.phase !== "idle" ||
-      this.floating > 0 || this.held > 0 || this.idle || this.rest > 0 || this.patClock.motion) {
+      this.floating > 0 || this.held > 0 || this.idle || this.rest > 0 || this.patClock.motion || this.thinkClock.motion) {
       this.beginTransition();
     }
     this.patClock.stop();
+    this.thinkClock.stop();
     const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.crouching?.onDone ??
       this.scrolling?.onDone ?? this.tapping?.onDone ?? this.typing?.onDone ??
       this.pocketing?.onDone;
@@ -229,17 +264,43 @@ export class ActorBase {
     this.hopT = -1;
     this.crouchAmount = this.crouchTurn = this.floatLift = this.floating = 0;
     this.rest = 0;
-    return () => done?.(true);
+    // 腰かけていて、立ち上がるのを待っていた指示も、ここで止められたことにする
+    const pending = this.pendingDone;
+    this.pendingDone = undefined;
+    return () => {
+      done?.(true);
+      pending?.(true);
+    };
   }
 
-  /** つかまれている間は手動操作を優先する。追従は、指示された動きが終わってから再開する。 */
-  protected startMotion(onDone: ((interrupted: boolean) => void) | undefined, start: () => void) {
+  /**
+   * つかまれている間は手動操作を優先する。追従は、指示された動きが終わってから再開する。
+   * 腰かけているときは、はっと顔を上げて立ち上がってから始める（seated の動きは、座ったまま始める）
+   */
+  protected startMotion(
+    onDone: ((interrupted: boolean) => void) | undefined,
+    start: () => void,
+    seated = false,
+  ) {
     if (this.drag) {
       onDone?.(true);
       return;
     }
     const notify = this.interruptMotion();
-    start();
+    if (this.sitClock.active && !seated) {
+      // タスクの途中で立ち上がるなら、終わったら戻って座り直せるよう、腰かけていた場所を覚えておく
+      const ledge = this.sitClock.ledge;
+      if (ledge && !this.sitClock.rising && this.state !== "idle" && this.state !== "done") {
+        this.returnSeat = { ledge, x: this.x };
+      }
+      this.pendingDone = onDone;
+      this.sitClock.stand(true, () => {
+        this.pendingDone = undefined;
+        start();
+      });
+    } else {
+      start();
+    }
     notify();
   }
 

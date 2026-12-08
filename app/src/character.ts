@@ -57,6 +57,13 @@ export interface Motion {
   /** よじ上る（climbTo）。していなければ null */
   climb: Climb | null;
   /**
+   * ジェットパックで飛ぶ（flyTo）。していなければ null。どれも 0〜1（dir・tilt は向きつき）：
+   * pack ジェットパックを背負っている度合い（出し入れ）、flame 火の強さ、bend 床でひざを曲げる度合い（構える・受けとめる）、
+   * air 浮いている度合い（脚をぶらさげる）、face 進む向きへ体を向ける度合い、dir 進む向き（プラスで画面の右）、
+   * tilt 体を進む向きへ傾ける度合い（マイナスで後ろへ。止まるときにブレーキをかける）
+   */
+  fly: { pack: number; flame: number; bend: number; air: number; face: number; dir: number; tilt: number } | null;
+  /**
    * 押す（pressAt）：手を伸ばしている度合い、押す場所が足もとの真ん中からどれだけ右（dx）・上（above）か。
    * 届かない高さなら、アプリが reach との差だけ跳ばせる（lift に入っている）
    */

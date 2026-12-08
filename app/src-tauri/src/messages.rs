@@ -45,6 +45,14 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
     },
+    /// ジェットパックで画面の中の (x, y) へ飛んでいく（歩かずに、遠いところ・高いところへそのまま行く）。
+    /// `y` は足もとの高さ。床より下なら床に下りる。着いて立ったら `Done` を返す
+    FlyTo {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        x: f64,
+        y: f64,
+    },
     /// その場でジャンプする。着地して立ったら `Done` を返す
     Jump {
         #[serde(skip_serializing_if = "Option::is_none")]

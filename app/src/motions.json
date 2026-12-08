@@ -3,6 +3,7 @@
   {"id": "motion-jump", "group": "motion", "label": "ジャンプ", "symbol": "↑", "ani": "ani_ジャンプ"},
   {"id": "motion-climb", "group": "motion", "label": "よじ上る", "symbol": "⇧", "ani": "ani_よじ上る"},
   {"id": "motion-move", "group": "motion", "label": "画面の中を移動する", "symbol": "↗"},
+  {"id": "motion-fly", "group": "motion", "label": "ジェットパックで飛ぶ", "symbol": "✈", "ani": "ani_ジェットパックで飛ぶ"},
   {"id": "motion-crouch", "group": "motion", "label": "しゃがむ", "symbol": "↓", "ani": "ani_しゃがむ"},
   {"id": "motion-hop", "group": "motion", "label": "はねる", "symbol": "⌒", "ani": "ani_はねる"},
   {"id": "motion-tap", "group": "motion", "label": "クリック", "symbol": "◎", "ani": "ani_クリック"},

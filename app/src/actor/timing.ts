@@ -90,6 +90,25 @@ export const JUMP_CROUCH = 0.16;
 export const JUMP_AIR = 0.5;
 export const JUMP_LAND = 0.24;
 export const JUMP_HEIGHT = 0.45;
+
+// ---- ジェットパックで飛ぶ（flyTo）。時間は秒、高さはメートル ----
+/** ジェットパックを背負い、ひざを曲げて構え、火がつくまで */
+export const FLY_READY = 0.55;
+/** 床から浮き上がるまで */
+export const FLY_RISE = 0.5;
+/** 浮き上がって止まる高さ（足もとから） */
+export const FLY_HOVER = 0.32;
+/** 横へ飛ぶ速さ（メートル/秒）の目安。遠いほど長く飛ぶが、FLY_CRUISE_MIN〜FLY_CRUISE_MAX 秒におさめる */
+export const FLY_SPEED = 2.4;
+export const FLY_CRUISE_MIN = 1.0;
+export const FLY_CRUISE_MAX = 3.2;
+/** 飛ぶ道の、まっすぐ結んだ線よりふくらませる高さ（遠いほど高く。いちばん高くて FLY_ARC_MAX） */
+export const FLY_ARC = 0.18;
+export const FLY_ARC_MAX = 0.7;
+/** 着く場所の上で止まってから、火を弱めて下りるまで */
+export const FLY_DESCEND = 0.6;
+/** 足がついてから、ひざで受けとめて立ち、正面へ向き直るまで */
+export const FLY_LAND = 0.7;
 /** しゃがむ：下がる時間と立ち上がる時間（秒）、しゃがんでいる長さを指定しなかったときの長さ（秒） */
 export const CROUCH_DOWN = 1.35;
 export const CROUCH_UP = 1.5;

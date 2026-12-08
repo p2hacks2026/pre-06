@@ -18,6 +18,7 @@ mod ledges;
 mod mcp;
 mod memory;
 mod messages;
+mod music;
 mod perform;
 mod policy;
 mod preview;
@@ -86,6 +87,8 @@ pub fn run() {
             window.set_ignore_cursor_events(true)?;
             stage::place(&window)?;
             window.show()?;
+            // 使う人が曲を聞いていたら、テンポと拍を送る（#204）
+            music::watch(window.clone());
             cursor::watch(window);
             folder::init(app.handle());
             // 前の形の記憶を引っ越して、Dreaming（毎日 3 時に日記から長期記憶へ）の時計を立てる

@@ -405,11 +405,34 @@ mod windows_impl {
         launcher: bool,
         /// 最後に撮ったウィンドウの画像の、画面での左上と縮めた割合（画像の座標 ÷ 割合 ＋ 左上 ＝ 画面の座標）
         shot_frame: Option<(i32, i32, f64)>,
+        /// 最後に読んだときのウィンドウのタイトル。専用の Chrome でタブが変わっていたら、読んだ場所を押さない
+        read_title: String,
+        /// このスレッドの COM の初期化。UI Automation のものを全部手放してから片づけるので、いちばん最後に置く
+        _com: Com,
+    }
+
+    /// COM を初期化し、なくなるときに片づける（CoInitializeEx と CoUninitialize を1回ずつ）
+    struct Com;
+
+    impl Com {
+        fn new() -> Result<Self, String> {
+            use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+            // uiautomation の UIAutomation::new と同じ形。すでに同じ形で初期化済み（S_FALSE）でも、片づけは1回いる
+            unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().map_err(err)?;
+            Ok(Com)
+        }
+    }
+
+    impl Drop for Com {
+        fn drop(&mut self) {
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        }
     }
 
     impl Screen {
         /// まだどのウィンドウも選んでいない状態で始める
         pub fn new() -> Result<Self, String> {
+            let com = Com::new()?;
             let automation = client()?;
             let window = automation.get_root_element().map_err(err)?;
             let onscreen = automation
@@ -432,6 +455,7 @@ mod windows_impl {
                 .create_property_condition(UIProperty::ControlType, Variant::from(ControlType::Document as i32), None)
                 .map_err(err)?;
             Ok(Self {
+                _com: com,
                 automation,
                 chrome_pid: 0,
                 pid: 0,
@@ -444,6 +468,7 @@ mod windows_impl {
                 chosen: false,
                 launcher: false,
                 shot_frame: None,
+                read_title: String::new(),
             })
         }
 
@@ -837,7 +862,17 @@ mod windows_impl {
             }
             let items = last.iter().map(|(_, item)| item.clone()).collect();
             self.last = last;
+            self.read_title = self.title();
             Ok(items)
+        }
+
+        /// 読んだときと同じタブか。ちがえば（使う人がタブを替えたなど）、読んだ場所はもう別のものなので押さない
+        fn same_tab(&self) -> Result<String, String> {
+            let title = self.title();
+            if title != self.read_title {
+                return Err(format!("タブが変わった（いまは「{title}」）ので、押さなかった。read_screen で読み直して"));
+            }
+            Ok(title)
         }
 
         /// `id` のものが、いまどこにあるか（読んだあとに動いていたら、新しい場所）
@@ -860,7 +895,7 @@ mod windows_impl {
             let item = self.locate(id)?;
             if item.in_page && self.on_nemu_chrome() {
                 if let Some((x, y)) = self.css_point(item.at) {
-                    let title = self.title();
+                    let title = self.same_tab()?;
                     if let Some(cdp) = self.cdp.as_mut() {
                         cdp.click(&title, x, y)?;
                         return Ok(Done::Quietly);
@@ -1035,7 +1070,7 @@ mod windows_impl {
             let item = self.locate(id)?;
             if item.in_page && self.on_nemu_chrome() {
                 if let Some((x, y)) = self.css_point(item.at) {
-                    let title = self.title();
+                    let title = self.same_tab()?;
                     if let Some(cdp) = self.cdp.as_mut() {
                         cdp.click(&title, x, y)?;
                         cdp.replace_text(&title, text)?;
@@ -1335,15 +1370,16 @@ mod windows_impl {
     /// その設定（AutoSetFocus）は Windows 8 からのクライアント（CUIAutomation8）にしかないので、そちらで作る
     fn client() -> Result<UIAutomation, String> {
         use windows::core::Interface;
-        use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
         use windows::Win32::UI::Accessibility::{CUIAutomation8, IUIAutomation, IUIAutomation2};
-        // uiautomation の UIAutomation::new と同じ初期化（すでに同じ形で初期化済みなら、そのまま使える）
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().map_err(err)?;
+        // COM の初期化は呼ぶ側（`Screen::new` の `Com`）でする
         let Ok(automation) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_ALL) }) else {
             return UIAutomation::new_direct().map_err(err);
         };
-        if let Ok(newer) = automation.cast::<IUIAutomation2>() {
-            let _ = unsafe { newer.SetAutoSetFocus(false) };
+        match automation.cast::<IUIAutomation2>().map(|newer| unsafe { newer.SetAutoSetFocus(false) }) {
+            Ok(Ok(())) => {}
+            // 設定できなくても操作はできる。裏で押したアプリが前に出ることがある
+            Ok(Err(e)) | Err(e) => eprintln!("UI Automation の AutoSetFocus を切れなかった（裏で押すと前に出ることがある）: {e}"),
         }
         Ok(UIAutomation::from(automation))
     }
@@ -1628,11 +1664,48 @@ mod windows_impl {
         if w <= 0 || h <= 0 {
             return Err("ウィンドウの大きさが 0（最小化している？）".into());
         }
-        let mut bgra = vec![0u8; (w * h * 4) as usize];
+        // 大きすぎるウィンドウ（ふつうの画面の何倍も）は撮らない。メモリを取りすぎないように
+        const MAX_SIDE: i32 = 16_384;
+        if w > MAX_SIDE || h > MAX_SIDE {
+            return Err(format!("ウィンドウが大きすぎて撮れない（{w}×{h}）"));
+        }
+        let size = (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)).ok_or("ウィンドウが大きすぎて撮れない")?;
+        let mut bgra = vec![0u8; size];
         let printed = unsafe {
-            let screen = GetDC(None);
-            let dc = CreateCompatibleDC(Some(screen));
-            let bitmap = CreateCompatibleBitmap(screen, w, h);
+            // 作ったものは、途中で失敗しても全部片づける（Drop）
+            struct Gdi {
+                screen: windows::Win32::Graphics::Gdi::HDC,
+                dc: windows::Win32::Graphics::Gdi::HDC,
+                bitmap: windows::Win32::Graphics::Gdi::HBITMAP,
+            }
+            impl Drop for Gdi {
+                fn drop(&mut self) {
+                    unsafe {
+                        if !self.bitmap.is_invalid() {
+                            let _ = DeleteObject(self.bitmap.into());
+                        }
+                        if !self.dc.is_invalid() {
+                            let _ = DeleteDC(self.dc);
+                        }
+                        if !self.screen.is_invalid() {
+                            ReleaseDC(None, self.screen);
+                        }
+                    }
+                }
+            }
+            let mut gdi = Gdi { screen: GetDC(None), dc: Default::default(), bitmap: Default::default() };
+            if gdi.screen.is_invalid() {
+                return Err("画面を撮る準備ができなかった（GetDC）".into());
+            }
+            gdi.dc = CreateCompatibleDC(Some(gdi.screen));
+            if gdi.dc.is_invalid() {
+                return Err("画面を撮る準備ができなかった（CreateCompatibleDC）".into());
+            }
+            gdi.bitmap = CreateCompatibleBitmap(gdi.screen, w, h);
+            if gdi.bitmap.is_invalid() {
+                return Err("画面を撮る準備ができなかった（CreateCompatibleBitmap）".into());
+            }
+            let (dc, bitmap) = (gdi.dc, gdi.bitmap);
             let old = SelectObject(dc, bitmap.into());
             let printed = PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
             let mut info = BITMAPINFO {
@@ -1650,9 +1723,7 @@ mod windows_impl {
             };
             SelectObject(dc, old);
             let lines = GetDIBits(dc, bitmap, 0, h as u32, Some(bgra.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
-            let _ = DeleteObject(bitmap.into());
-            let _ = DeleteDC(dc);
-            ReleaseDC(None, screen);
+            drop(gdi);
             printed && lines == h
         };
         if !printed {

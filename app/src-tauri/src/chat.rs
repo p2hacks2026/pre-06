@@ -395,8 +395,7 @@ pub fn chat_forget(app: AppHandle) -> Result<(), String> {
         inbox.partial.clear();
         inbox.done.clear();
     }
-    memory::forget(memory_file(&app)?);
-    Ok(())
+    memory::forget(memory_file(&app)?)
 }
 
 /// 覚えていることの一覧（設定画面の「NEMU. の記憶」、#165）
@@ -408,7 +407,7 @@ pub fn memory_list(app: AppHandle) -> Result<Vec<memory::NoteView>, String> {
 /// 記憶を1つ消す（設定画面の「忘れる」、#165）
 #[tauri::command]
 pub fn memory_forget(app: AppHandle, note: memory::NoteView) -> Result<(), String> {
-    if memory::forget_one(memory_file(&app)?, &note) {
+    if memory::forget_one(memory_file(&app)?, &note)? {
         Ok(())
     } else {
         Err("その記憶は、もうなかったよ".into())
@@ -502,8 +501,8 @@ struct Agent {
 
 impl Drop for Agent {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // CLI が起動したシェルなども残さない
+        crate::ai::kill_tree(&mut self.child);
         let _ = std::fs::remove_dir_all(&self.work);
     }
 }
@@ -901,6 +900,8 @@ impl Agent {
             let Some(j) = self.next(Duration::from_millis(100))? else { continue };
             heard = Instant::now();
             if self.codex_answer_server(&j, Some(app))? {
+                // 使う人が確認カードを読んでいたあいだは、Codex が黙っていた時間に数えない
+                heard = Instant::now();
                 continue;
             }
             // turn/start への答えがエラーなら、話しかけられなかった

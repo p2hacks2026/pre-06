@@ -39,10 +39,17 @@ export class Stage {
   /** キャンバスが追いかけている x と、写す上の端（CSS ピクセル） */
   private target = 0;
   private targetTop = Infinity;
+  private targetBottom = -Infinity;
+  /**
+   * 見えない足場の中を描かないための面（cut で動かす）。体のマテリアルに付けて（clipInside）、2 つの面の両方の外にあるところだけを消す：
+   * 1 つめは足場の上の面（これより下が外）、2 つめは足場のふちの面（これより足場の側が外）
+   */
+  private readonly cuts = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e9), new THREE.Plane(new THREE.Vector3(1, 0, 0), 0)];
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
     this.renderer.setClearColor(0x000000, 0);
+    this.renderer.localClippingEnabled = true;
     this.camera.position.z = 10;
 
     this.scene.add(new THREE.AmbientLight(0xffffff, 1.2));
@@ -80,17 +87,51 @@ export class Stage {
 
   /**
    * キャンバスを、x（CSS ピクセル）に立つ NEMU. のまわりに合わせる。毎フレーム、描く前に呼ぶ。
-   * top は NEMU. のいちばん上（ジャンプや伸ばした手を含む）。床の近くでは床に合わせ、高く跳んだときだけ上へついていく
+   * top は NEMU. のいちばん上（ジャンプや伸ばした手を含む）。床の近くでは床に合わせ、高く跳んだときだけ上へついていく。
+   * bottom は、床より下へ伸ばした手のいちばん下（タスクバーの中を押すときなど）。あれば、そこまで写す
    */
-  follow(x: number, top = Infinity) {
-    if (x === this.target && top === this.targetTop) return;
+  follow(x: number, top = Infinity, bottom = -Infinity) {
+    if (x === this.target && top === this.targetTop && bottom === this.targetBottom) return;
     this.target = x;
     this.targetTop = top;
+    this.targetBottom = bottom;
     this.place();
   }
 
   render() {
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** 体（object）が、見えない足場の中に入ったところを描かないようにする。体を舞台に入れたときに 1 回呼ぶ */
+  clipInside(object: THREE.Object3D) {
+    object.traverse((o) => {
+      const material = (o as THREE.Mesh).material;
+      for (const m of Array.isArray(material) ? material : material ? [material] : []) {
+        m.clippingPlanes = this.cuts;
+        m.clipIntersection = true;
+      }
+    });
+  }
+
+  /**
+   * 見えない足場を置く。しゃがむ・腹ばいになると、長いコートのすそや体が足もとより下へ出る。床にたまって見えるよう、足場の中は描かない。
+   * floor は足場の上の高さ、edge は足場のふちの横の位置（CSS ピクセル。なければ、足場はどこまでも続く）、
+   * side は足場のないほう（1 = ふちより画面の右には足場がない、-1 = 左）。null なら足場を置かない（全部描く）
+   */
+  cut(at: { floor: number; edge?: number; side?: 1 | -1 } | null) {
+    const [top, wall] = this.cuts as [THREE.Plane, THREE.Plane];
+    if (!at) {
+      top.constant = 1e9; // 何も外にならない
+      return;
+    }
+    top.constant = -(this.height - at.floor) / PX_PER_METER;
+    if (at.edge === undefined) {
+      wall.constant = -1e9; // ぜんぶ外（上の面だけで決まる）
+    } else {
+      const side = at.side ?? 1;
+      wall.normal.set(side, 0, 0);
+      wall.constant = (-side * at.edge) / PX_PER_METER;
+    }
   }
 
   /**
@@ -126,7 +167,7 @@ export class Stage {
     const ratio = window.devicePixelRatio;
     const snap = (n: number) => Math.round(n * ratio) / ratio;
     v.left = snap(clamp(this.target - v.width / 2, 0, this.width - v.width));
-    const top = Math.min(this.floorY + BELOW_FLOOR - v.height, this.targetTop - TOP_MARGIN);
+    const top = Math.min(Math.max(this.floorY + BELOW_FLOOR, this.targetBottom) - v.height, this.targetTop - TOP_MARGIN);
     v.top = snap(clamp(top, 0, this.height - v.height));
     this.canvas.style.transform = `translate(${v.left}px, ${v.top}px)`;
 

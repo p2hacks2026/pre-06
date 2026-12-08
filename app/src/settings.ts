@@ -32,6 +32,9 @@ const motions: Motion[] = [
   { id: "motion-tap", label: "ポチ（クリック）", symbol: "◎" },
   { id: "motion-stretch", label: "背伸びジャンプ", symbol: "⤒" },
   { id: "motion-leap", label: "大ジャンプ", symbol: "⇑" },
+  { id: "motion-squat-press", label: "しゃがんで押す", symbol: "⤓" },
+  { id: "motion-prone-press", label: "腹ばいで押す", symbol: "⇲" },
+  { id: "motion-drop-press", label: "とびおりて押す", symbol: "⇓" },
   { id: "motion-scroll", label: "スクロール", symbol: "↕" },
   { id: "motion-type", label: "タイピング", symbol: "⌨" },
 ];
@@ -97,6 +100,45 @@ shadowSwitch.addEventListener("change", async () => {
   }
 });
 
+// ---- アプリのアイコン（#135）。選べるものと絵は app_icon.rs の CHOICES と public/app-icons/ にそろえる ----
+const appIcons = [
+  { id: "a", label: "寝顔" },
+  { id: "b", label: "N." },
+  { id: "c", label: "フードの顔" },
+  { id: "d", label: "ターミナル" },
+];
+async function showAppIcons() {
+  const container = document.querySelector<HTMLElement>("#app-icons")!;
+  const current = desktop ? await invoke<string>("app_icon").catch(() => "c") : "c";
+  for (const icon of appIcons) {
+    const label = document.createElement("label");
+    label.className = "app-icon";
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "app-icon";
+    radio.value = icon.id;
+    radio.checked = icon.id === current;
+    radio.disabled = !desktop;
+    radio.addEventListener("change", async () => {
+      try {
+        await invoke("set_app_icon", { id: icon.id });
+        status.textContent = `アイコンを「${icon.label}」にしました`;
+      } catch (error) {
+        console.error(error);
+        status.textContent = "アイコンを変えられませんでした";
+      }
+    });
+    const image = document.createElement("img");
+    image.src = `/app-icons/${icon.id}.png`;
+    image.alt = "";
+    const name = document.createElement("span");
+    name.textContent = icon.label;
+    label.append(radio, image, name);
+    container.append(label);
+  }
+}
+
+void showAppIcons();
 void setupChat();
 showActions(document.querySelector<HTMLElement>("#motions")!, motions);
 showActions(document.querySelector<HTMLElement>("#pointer-actions")!, pointerActions);

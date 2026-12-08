@@ -158,7 +158,7 @@ function makeRenderer(canvas: HTMLCanvasElement) {
   const opacity = gl.getUniformLocation(program, "transparency");
   const rects = new Float32Array(SURFACE_COUNT * 4);
   const corners = new Float32Array(SURFACE_COUNT);
-  const panels = Array.from(document.querySelectorAll(".panel, .chat-heading, .composer"));
+  const panels = Array.from(document.querySelectorAll(".panel, .composer"));
 
   return (frame: ArrayBuffer, transparency: number) => {
     if (frame.byteLength < 8 || gl.isContextLost()) return false;
@@ -181,7 +181,7 @@ function makeRenderer(canvas: HTMLCanvasElement) {
       const bounds = panel.getBoundingClientRect();
       if (!bounds.width || bounds.bottom <= 0 || bounds.top >= viewHeight || index >= SURFACE_COUNT) continue;
       rects.set([bounds.left, bounds.top, bounds.width, bounds.height], index * 4);
-      corners[index] = panel.classList.contains("panel") ? 20 : 5;
+      corners[index] = Number.parseFloat(getComputedStyle(panel).borderTopLeftRadius) || 0;
       index++;
     }
     gl.uniform2f(viewport, viewWidth, viewHeight);

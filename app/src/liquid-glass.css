@@ -26,7 +26,6 @@
 }
 
 .panel,
-.chat-heading,
 .composer {
   background: #20222942;
   box-shadow: var(--glass-depth);
@@ -54,14 +53,10 @@
 .action,
 .brain,
 .toggle,
-.composer textarea,
-.from-nemu p {
+.from-nemu > p,
+.message.from-nemu > .md {
   background: #16181f52;
   box-shadow: inset 0 1px 0 #ffffff1c;
-}
-
-.composer textarea {
-  border-color: var(--edge);
 }
 
 .action-symbol,
@@ -87,8 +82,7 @@
   border-color: #d9c7ff9c;
 }
 
-.brand-mark,
-.avatar {
+.brand-mark {
   background: #c5a7ffad;
   box-shadow: inset 0 2px 2px #ffffff69, inset 0 -2px 3px #49326870;
 }

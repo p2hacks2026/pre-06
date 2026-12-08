@@ -23,8 +23,12 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
         .inner_size(420.0, 640.0)
         .min_inner_size(340.0, 300.0)
         .resizable(true)
-        .maximizable(false)
-        .center();
+        .center()
+        .icon(
+            crate::app_icon::image(&crate::app_icon::current(&app))
+                .map_err(|error| error.to_string())?,
+        )
+        .map_err(|error| error.to_string())?;
 
     #[cfg(target_os = "windows")]
     let window = window
@@ -34,7 +38,7 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
 
     window
         .build()
-        .map(|_| ())
+        .map(|window| crate::app_icon::apply_to_window(&window))
         .map_err(|error| error.to_string())
 }
 

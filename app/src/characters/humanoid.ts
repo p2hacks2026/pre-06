@@ -1419,8 +1419,7 @@ export class HumanoidBody implements CharacterBody {
     }
     // 体が回っている分（使う人が回した分も）は差し引く
     const yaw = clamp(Math.atan2(dx, 1.2), -0.9, 0.9) - this.yaw - m.spin;
-    const w = c.weight ?? 1;
-    addRotation(this.pose_, "head", -clamp(Math.atan2(dy, 1.5), -0.5, 0.6) * w, clamp(yaw, -0.9, 0.9) * w, 0);
+    addRotation(this.pose_, "head", -clamp(Math.atan2(dy, 1.5), -0.5, 0.6), clamp(yaw, -0.9, 0.9), 0);
   }
 
   /**

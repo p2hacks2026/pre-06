@@ -235,7 +235,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
     case "look": {
       // 片側を見る → 反対側を見る → 正面に戻る。頭だけでなく、腰・背骨・胸をひねって上半身ごと向け、
       // 見る側へ少し体重を乗せる。最初に見る側では、片手をおでこにかざして遠くを見る。
-      // アプリがカーソルを見せているあいだ（m.look）は、その度合い（weight）だけ首を向けない（体は向けたまま）
+      // アプリがカーソルを見せているあいだ（m.look）は、首は向けない（体は向けたまま）
       const turn = keys(k, [
         [0.05, 0],
         [0.18, 1],
@@ -244,8 +244,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
         [0.78, -0.85],
         [0.92, 0],
       ]) * s * a;
-      const free = 1 - (m.look ? (m.look.weight ?? 1) : 0);
-      if (free > 0) addRotation(pose, "head", -0.08 * Math.abs(turn) * free, 0.4 * turn * free, 0);
+      if (!m.look) addRotation(pose, "head", -0.08 * Math.abs(turn), 0.4 * turn, 0);
       addRotation(pose, "hips", 0, 0.12 * turn, 0);
       addRotation(pose, "spine", 0, 0.22 * turn, -0.05 * turn);
       addRotation(pose, "chest", 0, 0.15 * turn, 0);

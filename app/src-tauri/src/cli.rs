@@ -1,4 +1,4 @@
-//! AI の CLI（Claude Code・Codex）。チャット（`chat/`）と、PC の操作を任せる（`ai.rs`）で、同じ名前・同じ探し方を使う（外部監査⑱）。
+//! AI の CLI（Claude Code・Codex）。チャット（`chat/`）と、PC の操作を任せる（`ai/`）で、同じ名前・同じ探し方を使う（外部監査⑱）。
 //! どちらも、使う人がこの PC に入れて、自分のアカウントでログインしておく。
 
 use std::path::PathBuf;

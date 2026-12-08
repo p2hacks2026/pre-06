@@ -241,7 +241,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/cursor.rs` | マウスの位置をフロントエンドに送る |
 | `src-tauri/src/messages.rs` | メッセージの形（`src/messages.ts` と同じ） |
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
-| `src-tauri/src/ai.rs` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す |
+| `src-tauri/src/ai/` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す。`mod.rs` に始める・止める・ログ、`launch.rs` に CLI の起動と頼み方、`act.rs` に道具を1つずつ行うところ、`look.rs` に操作のあとに画面を読み直すところ |
 | `src-tauri/src/tasks.rs` | AI に任せた作業と「！」の知らせを `tasks.json` に残す。途中で終わった作業を続ける（画面は `src/tasks.ts`） |
 | `src-tauri/src/folder.rs` | NEMU. 専用フォルダ（ドキュメント\NEMU）の場所と、設定画面から開くコマンド |
 | `src-tauri/src/blocked.rs` | 触らせないアプリ（#187）を、アプリ・ファイルを開く前にも見る（ショートカットの先と、ファイルの既定のアプリ） |

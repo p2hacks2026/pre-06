@@ -20,6 +20,7 @@ mod memory;
 mod messages;
 mod music;
 mod perform;
+mod pocket;
 mod policy;
 mod preview;
 mod routine;

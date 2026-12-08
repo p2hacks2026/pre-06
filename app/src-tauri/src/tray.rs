@@ -24,12 +24,22 @@ static NEXT_SPOT: AtomicUsize = AtomicUsize::new(0);
 /// 「画面の中を移動する」で回る場所（画面の幅・高さに対する割合。高さが 1 より大きいのは床）
 const SPOTS: [(f64, f64); 4] = [(0.3, 0.45), (0.55, 0.25), (0.75, 0.6), (0.6, 2.0)];
 
-/// 「キャラを替える」に出すキャラ（id と名前）。id は `app/src/characters/index.ts` の一覧と同じにする
-const CHARACTERS: [(&str, &str); 3] = [
-    ("nemu", "NEMU."),
-    ("dummy", "仮の体"),
-    ("slime", "スライム"),
-];
+/// 「キャラを替える」に出すキャラの一覧。フロントエンド（`app/src/characters/index.ts`）と同じファイルを読む
+const CHARACTER_LIST: &str = include_str!("../../src/characters/list.json");
+
+#[derive(serde::Deserialize)]
+struct CharacterEntry {
+    id: String,
+    name: String,
+}
+
+/// キャラの id と名前
+fn character_list() -> Vec<CharacterEntry> {
+    serde_json::from_str(CHARACTER_LIST).unwrap_or_else(|e| {
+        eprintln!("キャラの一覧（app/src/characters/list.json）が読めない: {e}");
+        Vec::new()
+    })
+}
 
 /// メニューの「影をつける」。体が影をつけた・消したと知らせてきたら、チェックを合わせる
 struct ShadowItem(CheckMenuItem<Wry>);
@@ -198,7 +208,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         ],
     )?;
     let characters = Submenu::with_id(app, "characters", "キャラを替える", true)?;
-    for (id, name) in CHARACTERS {
+    for CharacterEntry { id, name } in character_list() {
         characters.append(&MenuItem::with_id(
             app,
             format!("character-{id}"),
@@ -460,4 +470,17 @@ fn walk(app: &AppHandle) {
             y: 0.0,
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// キャラの一覧（フロントエンドと同じファイル）が読めて、最初に出すキャラ（nemu）が入っている
+    #[test]
+    fn reads_character_list() {
+        let list = character_list();
+        assert!(list.iter().any(|c| c.id == "nemu"));
+        assert!(list.iter().all(|c| !c.id.is_empty() && !c.name.is_empty()));
+    }
 }

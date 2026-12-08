@@ -41,11 +41,56 @@ pub struct Chrome {
 }
 
 const SCRIPT: &str = include_str!("../scripts/chrome.ps1");
+/// Chrome を開いてから、操作できるようになるまで待つ長さ
+const READY_LIMIT: Duration = Duration::from_secs(20);
 
 impl Chrome {
-    /// 使う人の Chrome とは別のプロフィールで、新しい Chrome を開く。
-    /// 使う人のログインや履歴には触らない。ウィンドウが出るまで待つ
+    /// 使う人の Chrome とは別のプロフィールで、新しい Chrome を開き、UI Automation で「新しいタブ」ボタンが読めるまで待つ（`demo.rs` のトレイのデモ）。
+    /// 使う人のログインや履歴には触らない
     pub fn open() -> Result<Self, String> {
+        let chrome = Self::launch()?;
+        chrome.wait_for_tabs()?;
+        Ok(chrome)
+    }
+
+    /// AI に任せる作業の Chrome を開き、DevTools でページが読めるまで待つ（監査⑥）。
+    /// ほかのウィンドウの後ろに隠れていても待てる。DevTools につなげなければ、前と同じく UI Automation で待ち、本物のマウスで操作する
+    pub fn open_for_ai() -> Result<(Self, Option<crate::cdp::Cdp>), String> {
+        let chrome = Self::launch()?;
+        match crate::cdp::Cdp::connect(&chrome.profile) {
+            Ok(cdp) => {
+                let since = Instant::now();
+                while !cdp.has_page() {
+                    if since.elapsed() > READY_LIMIT {
+                        return Err("Chrome は開いたが、ページが読めるようにならなかった".into());
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                Ok((chrome, Some(cdp)))
+            }
+            Err(e) => {
+                eprintln!("Chrome に DevTools Protocol でつなげなかった: {e}");
+                chrome.wait_for_tabs()?;
+                Ok((chrome, None))
+            }
+        }
+    }
+
+    /// ウィンドウが出て、UI Automation で「新しいタブ」ボタンが読めるようになるまで待つ
+    fn wait_for_tabs(&self) -> Result<(), String> {
+        let since = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_millis(700));
+            match self.locate(Step::NewTab) {
+                Ok(_) => return Ok(()),
+                Err(e) if since.elapsed() > READY_LIMIT => return Err(e),
+                Err(_) => {}
+            }
+        }
+    }
+
+    /// 新しいプロフィールで Chrome を起動する（待たない）
+    fn launch() -> Result<Self, String> {
         let exe = find_chrome().ok_or("Chrome が見つからない（インストールされていない？）")?;
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -84,28 +129,12 @@ impl Chrome {
             ])
             .spawn()
             .map_err(|e| format!("Chrome を開けなかった: {e}"))?;
-        let chrome = Self { pid: child.id(), profile };
-
-        // ウィンドウが出て、新しいタブのボタンが読めるようになるまで待つ
-        let since = Instant::now();
-        loop {
-            std::thread::sleep(Duration::from_millis(700));
-            match chrome.locate(Step::NewTab) {
-                Ok(_) => return Ok(chrome),
-                Err(e) if since.elapsed() > Duration::from_secs(20) => return Err(e),
-                Err(_) => {}
-            }
-        }
+        Ok(Self { pid: child.id(), profile })
     }
 
     /// Chrome のプロセスの番号（`screen.rs` がウィンドウを探すのに使う）
     pub fn pid(&self) -> u32 {
         self.pid
-    }
-
-    /// プロフィールのフォルダ
-    pub fn profile(&self) -> &std::path::Path {
-        &self.profile
     }
 
     /// 押す場所を探す（まだ押さない）
@@ -171,12 +200,13 @@ fn remove_old_profiles() {
 fn find_chrome() -> Option<PathBuf> {
     ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
         .iter()
-        .filter_map(|var| std::env::var_os(var))
+        .filter_map(std::env::var_os)
         .map(|dir| PathBuf::from(dir).join(r"Google\Chrome\Application\chrome.exe"))
         .find(|path| path.exists())
 }
 
 /// 黒いコンソールの窓を出さずに動かす
+#[cfg_attr(not(windows), allow(unused_mut))]
 pub fn hidden(mut command: Command) -> Command {
     #[cfg(windows)]
     {

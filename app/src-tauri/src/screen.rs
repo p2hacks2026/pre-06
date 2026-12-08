@@ -341,6 +341,8 @@ pub fn media_files(paths: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
 
 #[cfg(windows)]
 pub use windows_impl::{fullscreen_app_running, Screen};
+#[cfg(windows)]
+pub(crate) use windows_impl::hide_current_cursor;
 
 #[cfg(not(windows))]
 pub use stub::{fullscreen_app_running, Screen};
@@ -359,6 +361,7 @@ mod windows_impl {
     use uiautomation::{UIAutomation, UIElement};
 
     use super::{Done, Item, Point, Wheel, Window};
+    use crate::blocked::is_blocked;
     use crate::cdp::Cdp;
 
     /// AI に見せる要素の最大数（多すぎると読むのが遅く、AI に渡す文も長くなる）
@@ -399,13 +402,38 @@ mod windows_impl {
         cdp: Option<Cdp>,
         /// ウィンドウを選んだか（はじめは何も選んでいない。AI が `list_windows` で選ぶ）
         chosen: bool,
+        /// スタートと検索は別のウィンドウなので、この間だけ前面に出た方を読み直す。
+        launcher: bool,
         /// 最後に撮ったウィンドウの画像の、画面での左上と縮めた割合（画像の座標 ÷ 割合 ＋ 左上 ＝ 画面の座標）
         shot_frame: Option<(i32, i32, f64)>,
+        /// 最後に読んだときのウィンドウのタイトル。専用の Chrome でタブが変わっていたら、読んだ場所を押さない
+        read_title: String,
+        /// このスレッドの COM の初期化。UI Automation のものを全部手放してから片づけるので、いちばん最後に置く
+        _com: Com,
+    }
+
+    /// COM を初期化し、なくなるときに片づける（CoInitializeEx と CoUninitialize を1回ずつ）
+    struct Com;
+
+    impl Com {
+        fn new() -> Result<Self, String> {
+            use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+            // uiautomation の UIAutomation::new と同じ形。すでに同じ形で初期化済み（S_FALSE）でも、片づけは1回いる
+            unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().map_err(err)?;
+            Ok(Com)
+        }
+    }
+
+    impl Drop for Com {
+        fn drop(&mut self) {
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        }
     }
 
     impl Screen {
         /// まだどのウィンドウも選んでいない状態で始める
         pub fn new() -> Result<Self, String> {
+            let com = Com::new()?;
             let automation = client()?;
             let window = automation.get_root_element().map_err(err)?;
             let onscreen = automation
@@ -428,6 +456,7 @@ mod windows_impl {
                 .create_property_condition(UIProperty::ControlType, Variant::from(ControlType::Document as i32), None)
                 .map_err(err)?;
             Ok(Self {
+                _com: com,
                 automation,
                 chrome_pid: 0,
                 pid: 0,
@@ -438,7 +467,9 @@ mod windows_impl {
                 listed: Vec::new(),
                 cdp: None,
                 chosen: false,
+                launcher: false,
                 shot_frame: None,
+                read_title: String::new(),
             })
         }
 
@@ -457,18 +488,110 @@ mod windows_impl {
             self.window = find_window(&self.automation, self.chrome_pid)?;
             self.pid = self.chrome_pid;
             self.chosen = true;
+            self.launcher = false;
             self.last.clear();
             Ok(())
+        }
+
+        pub fn start_button(&self, blocked: &[String]) -> Result<Point, String> {
+            let (_, at) = self.start_target(blocked)?;
+            Ok(at)
+        }
+
+        fn start_target(&self, blocked: &[String]) -> Result<(u32, Point), String> {
+            use windows::core::{w, PCWSTR};
+            use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+            let taskbar = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }
+                .map_err(|_| "Windows のタスクバーが見つからない".to_string())?;
+            let root = self.automation.element_from_handle(taskbar.into()).map_err(err)?;
+            let condition = self.automation.create_property_condition(
+                UIProperty::AutomationId, Variant::from("StartButton"), None,
+            ).map_err(err)?;
+            let start = root.find_first(TreeScope::Descendants, &condition)
+                .map_err(|_| "タスクバーに表示中のスタートボタンが見つからない".to_string())?;
+            let pid = start.get_process_id().map_err(err)?;
+            if is_blocked(&process_name(pid), blocked) || start.is_offscreen().unwrap_or(true) {
+                return Err("スタートボタンは現在操作できない".into());
+            }
+            let rect = start.get_bounding_rectangle().map_err(err)?;
+            if rect.get_width() <= 0 || rect.get_height() <= 0 {
+                return Err("スタートボタンの位置を取得できなかった".into());
+            }
+            Ok((pid, center(&rect)))
+        }
+
+        pub fn click_start(&mut self, at: Point, blocked: &[String]) -> Result<(), String> {
+            let (pid, current) = self.start_target(blocked)?;
+            if current != at {
+                return Err("押す動きの途中でスタートボタンが移動した".into());
+            }
+            // タスクバーをフォーカスし直さず、手が届いた位置を押す。
+            self.click_on_owner(at, super::ClickKind::Left, pid)?;
+            self.launcher = true;
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            loop {
+                if self.refresh_launcher(blocked)? {
+                    return Ok(());
+                }
+                if std::time::Instant::now() >= until {
+                    self.launcher = false;
+                    return Err("スタートボタンを押したがスタートメニューの表示を確認できなかった".into());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+
+        fn refresh_launcher(&mut self, blocked: &[String]) -> Result<bool, String> {
+            use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+            let hwnd = unsafe { GetForegroundWindow() };
+            let mut pid = 0;
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+            let app = process_name(pid);
+            if !["StartMenuExperienceHost.exe", "SearchHost.exe", "SearchApp.exe"]
+                .iter().any(|name| app.eq_ignore_ascii_case(name))
+            {
+                return Ok(false);
+            }
+            if is_blocked(&app, blocked) {
+                return Err("スタートメニューが操作対象から除外されている".into());
+            }
+            if !self.chosen || self.pid != pid || self.hwnd().ok() != Some(hwnd) {
+                self.window = self.automation.element_from_handle(hwnd.into()).map_err(err)?;
+                self.pid = pid;
+                self.chosen = true;
+                self.last.clear();
+                self.shot_frame = None;
+            }
+            Ok(true)
+        }
+
+        pub fn launcher_active(&self) -> bool {
+            self.launcher
+        }
+
+        pub fn refresh_start_search(&mut self, blocked: &[String]) -> Result<bool, String> {
+            if !self.launcher {
+                return Ok(false);
+            }
+            self.refresh_launcher(blocked)
         }
 
         /// `name` のアプリを、スタートメニューかデスクトップのショートカットから開き、そのウィンドウをこれから読む・操作する。
         /// 開いたアプリの名前とウィンドウのタイトルを返す
         pub fn open_app(&mut self, name: &str, blocked: &[String]) -> Result<String, String> {
+            // 触らせないアプリは、開く前に止める（監査⑥）。名前・ショートカットの先の実行ファイルで見る
+            const BLOCKED: &str = "そのアプリは、使う人が「触らせない」にしている";
+            if is_blocked(name, blocked) {
+                return Err(BLOCKED.into());
+            }
             self.windows(blocked)?;
             let before: Vec<u32> = self.listed.iter().map(|(t, _)| t.pid).collect();
             // 開き方は3つ：スタートメニュー・デスクトップのショートカット → スタートメニューのアプリ一覧（ストアのアプリもふくむ）
             // → 名前のまま（notepad・calc のように、Windows が名前で見つけられるもの）
             let stem = if let Some(shortcut) = super::find_shortcut(&super::shortcut_dirs(), name) {
+                if crate::blocked::shortcut_blocked(&shortcut, blocked) {
+                    return Err(BLOCKED.into());
+                }
                 if !shell_open(shortcut.as_os_str()) {
                     return Err(format!("「{}」を開けなかった", shortcut.display()));
                 }
@@ -514,6 +637,10 @@ mod windows_impl {
         pub fn open_files(&mut self, files: &[std::path::PathBuf], app: Option<&str>, blocked: &[String]) -> Result<String, String> {
             use std::os::windows::ffi::OsStrExt;
             let Some(app) = app.map(str::trim).filter(|a| !a.is_empty()) else {
+                // ファイルの種類ごとに Windows が開くアプリが、触らせないアプリなら開かない（監査⑥）
+                if let Some(file) = files.iter().take(5).find(|f| crate::blocked::default_app_blocked(f, blocked)) {
+                    return Err(format!("「{}」を開くアプリは、使う人が「触らせない」にしている", file.display()));
+                }
                 for file in files.iter().take(5) {
                     if !shell_open(file.as_os_str()) {
                         return Err(format!("「{}」を開けなかった", file.display()));
@@ -551,6 +678,9 @@ mod windows_impl {
             } else {
                 let shortcut = super::find_shortcut(&super::shortcut_dirs(), app)
                     .ok_or_else(|| format!("「{app}」が開いていなくて、スタートメニューにも見つからない"))?;
+                if crate::blocked::shortcut_blocked(&shortcut, blocked) {
+                    return Err("そのアプリは、使う人が「触らせない」にしている".into());
+                }
                 let params = args.iter().map(|a| format!("\"{}\"", a.display())).collect::<Vec<_>>().join(" ");
                 if !shell_open_with(shortcut.as_os_str(), std::ffi::OsStr::new(&params)) {
                     return Err(format!("「{}」を開けなかった", shortcut.display()));
@@ -668,6 +798,7 @@ mod windows_impl {
                 .map_err(|_| "そのウィンドウはもうない（閉じられた？）。list_windows で一覧を読み直して".to_string())?;
             self.pid = pid;
             self.chosen = true;
+            self.launcher = false;
             self.last.clear();
             self.shot_frame = None;
             Ok(())
@@ -747,7 +878,17 @@ mod windows_impl {
             }
             let items = last.iter().map(|(_, item)| item.clone()).collect();
             self.last = last;
+            self.read_title = self.title();
             Ok(items)
+        }
+
+        /// 読んだときと同じタブか。ちがえば（使う人がタブを替えたなど）、読んだ場所はもう別のものなので押さない
+        fn same_tab(&self) -> Result<String, String> {
+            let title = self.title();
+            if title != self.read_title {
+                return Err(format!("タブが変わった（いまは「{title}」）ので、押さなかった。read_screen で読み直して"));
+            }
+            Ok(title)
         }
 
         /// `id` のものが、いまどこにあるか（読んだあとに動いていたら、新しい場所）
@@ -770,7 +911,7 @@ mod windows_impl {
             let item = self.locate(id)?;
             if item.in_page && self.on_nemu_chrome() {
                 if let Some((x, y)) = self.css_point(item.at) {
-                    let title = self.title();
+                    let title = self.same_tab()?;
                     if let Some(cdp) = self.cdp.as_mut() {
                         cdp.click(&title, x, y)?;
                         return Ok(Done::Quietly);
@@ -783,16 +924,7 @@ mod windows_impl {
 
         /// `at` を本物のマウスで左クリックする。押す前に、その点がいまのウィンドウ（か NEMU.）の上かを確かめる。マウスは元の場所に戻す
         pub fn click_with_mouse(&self, at: Point) -> Result<(), String> {
-            self.front()?;
-            self.check_point(at)?;
-            let mut input = Enigo::new(&Settings::default()).map_err(err)?;
-            let previous = input.location().map_err(err)?;
-            let clicked = input
-                .move_mouse(at.x, at.y, Coordinate::Abs)
-                .and_then(|_| input.button(Button::Left, Direction::Click))
-                .map_err(err);
-            let _ = input.move_mouse(previous.0, previous.1, Coordinate::Abs);
-            clicked
+            self.click_with_mouse_as(at, super::ClickKind::Left)
         }
 
         /// いまのウィンドウの画像を撮って、JPEG にして返す（長いほうの辺が SHOT_MAX まで）。幅・高さも返す。
@@ -880,24 +1012,31 @@ mod windows_impl {
         /// 画面の `at` を本物のマウスで押す（ダブルクリック・右クリックも）。押す前に、その点がいまのウィンドウの上かを確かめる
         pub fn click_with_mouse_as(&self, at: Point, kind: super::ClickKind) -> Result<(), String> {
             self.front()?;
-            // `at` は see の画像からの、画面の本当の画素の座標
-            in_pixels(|| self.click_in_pixels(at, kind))
+            self.click_on_owner(at, kind, self.pid)
         }
 
-        fn click_in_pixels(&self, at: Point, kind: super::ClickKind) -> Result<(), String> {
-            self.check_point(at)?;
-            let mut input = Enigo::new(&Settings::default()).map_err(err)?;
-            let previous = input.location().map_err(err)?;
-            let button = if kind == super::ClickKind::Right { Button::Right } else { Button::Left };
-            let clicked = input.move_mouse(at.x, at.y, Coordinate::Abs).and_then(|_| {
-                input.button(button, Direction::Click)?;
-                if kind == super::ClickKind::Double {
+        fn click_on_owner(&self, at: Point, kind: super::ClickKind, pid: u32) -> Result<(), String> {
+            in_pixels(|| {
+                self.check_owner(at, pid)?;
+                let mut input = Enigo::new(&Settings::default()).map_err(err)?;
+                let previous = input.location().map_err(err)?;
+                let _cursor = HiddenClickCursor::at(at);
+                let button = if kind == super::ClickKind::Right { Button::Right } else { Button::Left };
+                let clicked = input.move_mouse(at.x, at.y, Coordinate::Abs).and_then(|_| {
                     input.button(button, Direction::Click)?;
+                    if kind == super::ClickKind::Double {
+                        input.button(button, Direction::Click)?;
+                    }
+                    Ok(())
+                });
+                // SendInput は入力をキューに入れる。対象が処理する前に戻すと、押し下げや
+                // 押し上げの時点でカーソルが対象の外にあり、クリックが成立しないことがある。
+                if clicked.is_ok() {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
                 }
-                Ok(())
-            });
-            let _ = input.move_mouse(previous.0, previous.1, Coordinate::Abs);
-            clicked.map_err(err)
+                let _ = input.move_mouse(previous.0, previous.1, Coordinate::Abs);
+                clicked.map_err(err)
+            })
         }
 
         /// いまのウィンドウのフォーカスのあるところに、文字を入れる（画面の一覧に出ない入れるところ用。`click_at` で押したあとに使う）。
@@ -947,7 +1086,7 @@ mod windows_impl {
             let item = self.locate(id)?;
             if item.in_page && self.on_nemu_chrome() {
                 if let Some((x, y)) = self.css_point(item.at) {
-                    let title = self.title();
+                    let title = self.same_tab()?;
                     if let Some(cdp) = self.cdp.as_mut() {
                         cdp.click(&title, x, y)?;
                         cdp.replace_text(&title, text)?;
@@ -969,12 +1108,24 @@ mod windows_impl {
             Ok(if post_text(&self.automation, element, text) { Done::Added } else { Done::NeedsMouse })
         }
 
-        /// 本物のキーボードで、`id` のものに文字を打つ（ウィンドウを前に出して、クリックしてから）
-        pub fn type_with_keyboard(&self, id: usize, text: &str) -> Result<(), String> {
-            let item = self.locate(id)?;
-            self.click_with_mouse(item.at)?;
+        /// 前面の入力欄へ Unicode のキーイベントを送り、長い文や複数行は追記する。
+        pub fn type_with_keyboard(&self, id: usize, text: &str) -> Result<bool, String> {
+            self.locate(id)?;
+            self.front()?;
+            let (element, _) = self.element(id)?;
+            element.set_focus().map_err(err)?;
+            let replace = element.get_pattern::<UIValuePattern>().ok()
+                .and_then(|pattern| pattern.get_value().ok())
+                .is_some_and(|current| replaceable(&current));
             let mut input = Enigo::new(&Settings::default()).map_err(err)?;
-            input.text(text).map_err(err)
+            if replace {
+                input.key(Key::Control, Direction::Press).map_err(err)?;
+                let selected = input.key(Key::Unicode('a'), Direction::Click);
+                let released = input.key(Key::Control, Direction::Release);
+                selected.and(released).map_err(err)?;
+            }
+            input.text(text).map_err(err)?;
+            Ok(!replace)
         }
 
         /// 入れた文字を送る（Enter）。`id` は文字を入れたもの、`text` は入れた文字。
@@ -1123,6 +1274,12 @@ mod windows_impl {
 
         /// いまのウィンドウを前に出す（本物のマウス・キーボードを使うときだけ）
         fn front(&self) -> Result<(), String> {
+            use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+            let mut pid = 0;
+            unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+            if pid == self.pid && pid != 0 {
+                return Ok(());
+            }
             self.window
                 .set_focus()
                 .map_err(|_| "ウィンドウを前に出せなかった".to_string())
@@ -1131,17 +1288,88 @@ mod windows_impl {
         /// その点を受け取るのが、いまのウィンドウか（ほかのウィンドウに隠れていないか）。
         /// NEMU. のウィンドウは画面全体を覆う透明なウィンドウで、押すときはクリックを下に通すので、隠しているに数えない
         fn check_point(&self, at: Point) -> Result<(), String> {
+            self.check_owner(at, self.pid)
+        }
+
+        fn check_owner(&self, at: Point, expected: u32) -> Result<(), String> {
             let element = self
                 .automation
                 .element_from_point(uiautomation::types::Point::new(at.x, at.y))
                 .map_err(err)?;
             let owner = element.get_process_id().map_err(err)?;
-            if owner == self.pid || owner == std::process::id() {
+            if owner == expected || owner == std::process::id() {
                 Ok(())
             } else {
                 Err("押す場所が、ほかのウィンドウに隠れている".into())
             }
         }
+    }
+
+    /// ShowCursor は入力キューごとに効くので、クリック先のキューに結びつけている間だけ隠す。
+    /// 他のアプリのカーソルテーマは変更せず、マウスを元の場所へ戻してから表示回数も戻す。
+    pub(crate) struct HiddenClickCursor {
+        thread: u32,
+        attached: Option<u32>,
+        hidden: u32,
+    }
+
+    impl HiddenClickCursor {
+        fn at(at: Point) -> Self {
+            use windows::Win32::Foundation::POINT;
+            use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetWindowThreadProcessId, PeekMessageW, ShowCursor, WindowFromPoint, MSG, PM_NOREMOVE,
+            };
+            unsafe {
+                let thread = GetCurrentThreadId();
+                let hwnd = WindowFromPoint(POINT { x: at.x, y: at.y });
+                let target = GetWindowThreadProcessId(hwnd, None);
+                let mut guard = Self { thread, attached: None, hidden: 0 };
+                if target == 0 {
+                    return guard;
+                }
+                if thread != target {
+                    // このワーカースレッドにも入力キューを作る。
+                    let _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE);
+                    if !AttachThreadInput(thread, target, true).as_bool() {
+                        return guard;
+                    }
+                    guard.attached = Some(target);
+                }
+                for _ in 0..16 {
+                    guard.hidden += 1;
+                    if ShowCursor(false) < 0 {
+                        break;
+                    }
+                }
+                guard
+            }
+        }
+    }
+
+    impl Drop for HiddenClickCursor {
+        fn drop(&mut self) {
+            use windows::Win32::System::Threading::AttachThreadInput;
+            use windows::Win32::UI::WindowsAndMessaging::ShowCursor;
+            unsafe {
+                for _ in 0..self.hidden {
+                    ShowCursor(true);
+                }
+                if let Some(target) = self.attached {
+                    let _ = AttachThreadInput(self.thread, target, false);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn hide_current_cursor() -> Option<HiddenClickCursor> {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        in_pixels(|| {
+            let mut at = POINT::default();
+            unsafe { GetCursorPos(&mut at) }.ok()?;
+            Some(HiddenClickCursor::at(Point { x: at.x, y: at.y }))
+        })
     }
 
     /// 全画面のアプリ（ゲーム・動画・スライドの発表など）が前にいるか。いれば NEMU. は見えていない
@@ -1158,15 +1386,16 @@ mod windows_impl {
     /// その設定（AutoSetFocus）は Windows 8 からのクライアント（CUIAutomation8）にしかないので、そちらで作る
     fn client() -> Result<UIAutomation, String> {
         use windows::core::Interface;
-        use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
         use windows::Win32::UI::Accessibility::{CUIAutomation8, IUIAutomation, IUIAutomation2};
-        // uiautomation の UIAutomation::new と同じ初期化（すでに同じ形で初期化済みなら、そのまま使える）
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().map_err(err)?;
+        // COM の初期化は呼ぶ側（`Screen::new` の `Com`）でする
         let Ok(automation) = (unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_ALL) }) else {
             return UIAutomation::new_direct().map_err(err);
         };
-        if let Ok(newer) = automation.cast::<IUIAutomation2>() {
-            let _ = unsafe { newer.SetAutoSetFocus(false) };
+        match automation.cast::<IUIAutomation2>().map(|newer| unsafe { newer.SetAutoSetFocus(false) }) {
+            Ok(Ok(())) => {}
+            // 設定できなくても操作はできる。裏で押したアプリが前に出ることがある
+            Ok(Err(e)) | Err(e) => eprintln!("UI Automation の AutoSetFocus を切れなかった（裏で押すと前に出ることがある）: {e}"),
         }
         Ok(UIAutomation::from(automation))
     }
@@ -1451,11 +1680,48 @@ mod windows_impl {
         if w <= 0 || h <= 0 {
             return Err("ウィンドウの大きさが 0（最小化している？）".into());
         }
-        let mut bgra = vec![0u8; (w * h * 4) as usize];
+        // 大きすぎるウィンドウ（ふつうの画面の何倍も）は撮らない。メモリを取りすぎないように
+        const MAX_SIDE: i32 = 16_384;
+        if w > MAX_SIDE || h > MAX_SIDE {
+            return Err(format!("ウィンドウが大きすぎて撮れない（{w}×{h}）"));
+        }
+        let size = (w as usize).checked_mul(h as usize).and_then(|n| n.checked_mul(4)).ok_or("ウィンドウが大きすぎて撮れない")?;
+        let mut bgra = vec![0u8; size];
         let printed = unsafe {
-            let screen = GetDC(None);
-            let dc = CreateCompatibleDC(Some(screen));
-            let bitmap = CreateCompatibleBitmap(screen, w, h);
+            // 作ったものは、途中で失敗しても全部片づける（Drop）
+            struct Gdi {
+                screen: windows::Win32::Graphics::Gdi::HDC,
+                dc: windows::Win32::Graphics::Gdi::HDC,
+                bitmap: windows::Win32::Graphics::Gdi::HBITMAP,
+            }
+            impl Drop for Gdi {
+                fn drop(&mut self) {
+                    unsafe {
+                        if !self.bitmap.is_invalid() {
+                            let _ = DeleteObject(self.bitmap.into());
+                        }
+                        if !self.dc.is_invalid() {
+                            let _ = DeleteDC(self.dc);
+                        }
+                        if !self.screen.is_invalid() {
+                            ReleaseDC(None, self.screen);
+                        }
+                    }
+                }
+            }
+            let mut gdi = Gdi { screen: GetDC(None), dc: Default::default(), bitmap: Default::default() };
+            if gdi.screen.is_invalid() {
+                return Err("画面を撮る準備ができなかった（GetDC）".into());
+            }
+            gdi.dc = CreateCompatibleDC(Some(gdi.screen));
+            if gdi.dc.is_invalid() {
+                return Err("画面を撮る準備ができなかった（CreateCompatibleDC）".into());
+            }
+            gdi.bitmap = CreateCompatibleBitmap(gdi.screen, w, h);
+            if gdi.bitmap.is_invalid() {
+                return Err("画面を撮る準備ができなかった（CreateCompatibleBitmap）".into());
+            }
+            let (dc, bitmap) = (gdi.dc, gdi.bitmap);
             let old = SelectObject(dc, bitmap.into());
             let printed = PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(PW_RENDERFULLCONTENT)).as_bool();
             let mut info = BITMAPINFO {
@@ -1473,15 +1739,13 @@ mod windows_impl {
             };
             SelectObject(dc, old);
             let lines = GetDIBits(dc, bitmap, 0, h as u32, Some(bgra.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
-            let _ = DeleteObject(bitmap.into());
-            let _ = DeleteDC(dc);
-            ReleaseDC(None, screen);
+            drop(gdi);
             printed && lines == h
         };
         if !printed {
             return Err("ウィンドウの画像を撮れなかった".into());
         }
-        let rgb: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+        let rgb: Vec<u8> = bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
         let image = image::RgbImage::from_raw(w as u32, h as u32, rgb).ok_or("画像を作れなかった")?;
         // ウィンドウのまわりの見えない縁（大きさを変えるつまみ。撮ると黒い帯になる）を切り落とす
         let mut frame = RECT::default();
@@ -1686,12 +1950,6 @@ mod windows_impl {
         }
     }
 
-    /// 「触らせないアプリ」に入っているか（実行ファイルの名前で、大文字小文字と .exe のあるなしを気にせず比べる）
-    fn is_blocked(app: &str, blocked: &[String]) -> bool {
-        let name = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
-        let app = name(app);
-        !app.is_empty() && blocked.iter().any(|b| name(b) == app)
-    }
 
     /// `pid` の、見えているいちばん大きいウィンドウ
     fn find_window(automation: &UIAutomation, pid: u32) -> Result<UIElement, String> {
@@ -1737,6 +1995,11 @@ mod windows_impl {
     }
 }
 
+#[cfg(not(windows))]
+pub(crate) fn hide_current_cursor() -> Option<()> {
+    None
+}
+
 /// Windows のほかでは、ビルドできるようにするだけ（NEMU.の手のパーツは動かない）
 #[cfg(not(windows))]
 mod stub {
@@ -1760,6 +2023,18 @@ mod stub {
             false
         }
         pub fn use_chrome(&mut self) -> Result<(), String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn start_button(&self, _blocked: &[String]) -> Result<Point, String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn click_start(&mut self, _at: Point, _blocked: &[String]) -> Result<(), String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn launcher_active(&self) -> bool {
+            false
+        }
+        pub fn refresh_start_search(&mut self, _blocked: &[String]) -> Result<bool, String> {
             Err(ONLY_WINDOWS.into())
         }
         pub fn open_app(&mut self, _name: &str, _blocked: &[String]) -> Result<String, String> {
@@ -1825,7 +2100,7 @@ mod stub {
         pub fn type_into(&mut self, _id: usize, _text: &str) -> Result<Done, String> {
             Err(ONLY_WINDOWS.into())
         }
-        pub fn type_with_keyboard(&self, _id: usize, _text: &str) -> Result<(), String> {
+        pub fn type_with_keyboard(&self, _id: usize, _text: &str) -> Result<bool, String> {
             Err(ONLY_WINDOWS.into())
         }
         pub fn submit(&mut self, _id: usize, _text: &str) -> Result<Done, String> {

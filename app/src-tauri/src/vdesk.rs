@@ -59,20 +59,19 @@ impl Away {
         if self.moved.iter().any(|m| m.hwnd == hwnd) {
             return true;
         }
-        // 使う人がいま前に出しているウィンドウを覚える。それを AI が操作する（移す）なら、前に戻す先はない
-        let front = win::front_of_user();
-        if front == hwnd {
+        // いま前にあるのが移すウィンドウ自身なら（NEMU. が開いたばかりのアプリは、ふつう自分で前に出る）、
+        // 前に覚えた使う人のウィンドウをそのまま使う
+        self.note_front(hwnd);
+        if self.user_front == hwnd {
             self.user_front = 0;
-        } else if front != 0 && !self.moved.iter().any(|m| m.hwnd == front) {
-            self.user_front = front;
         }
         let from = winvd::get_desktop_by_window(win::vd(hwnd)).ok().and_then(|d| d.get_id().ok()).map(|g| g.to_u128().to_le_bytes());
         if winvd::move_window_to_desktop(self.desktop, &win::vd(hwnd)).is_err() {
             return false;
         }
         self.moved.push(Moved { hwnd, from });
-        // 移したウィンドウが前のままだと、使う人が打ったキーが見えないアプリに入る。移すと Windows が別のウィンドウを
-        // 前に出すこともある（実機で、Discord から Claude のアプリに替わった）ので、どちらでも使う人のウィンドウを前に戻す
+        // 移したウィンドウが前のままだと、使う人が打ったキーが見えないアプリに入る。移すと Windows が使う人の別のアプリを
+        // 前に出すこともあるので、どちらでも使う人のウィンドウを前に戻す
         win::give_back_front(hwnd, self.user_front);
         true
     }
@@ -80,6 +79,20 @@ impl Away {
     #[cfg(not(windows))]
     pub fn take(&mut self, _hwnd: isize) -> bool {
         false
+    }
+
+    /// いま前にあるウィンドウを、使う人のものとして覚える（NEMU. 自身・移したウィンドウ・`except` なら覚えない）。
+    /// AI が操作するたびに（アプリを開く前にも）呼ぶ
+    pub fn note_front(&mut self, except: isize) {
+        #[cfg(windows)]
+        {
+            let front = win::front_of_user();
+            if front != 0 && front != except && !self.moved.iter().any(|m| m.hwnd == front) {
+                self.user_front = front;
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = except;
     }
 
     /// 「NEMU.」の仮想デスクトップに移しているウィンドウ
@@ -218,12 +231,14 @@ mod probe {
         let user_desktop = winvd::get_current_desktop().ok().and_then(|d| d.get_id().ok());
         line(desktops > 0, "仮想デスクトップの API", format!("いまの数 {desktops}"));
 
+        // アプリでの順番と同じに、使う人のウィンドウを覚えてから（裏で操作すると決めてから）開く
+        let mut screen = Screen::new().expect("UI Automation が使えない");
+        screen.go_away(true);
         let child = std::process::Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", FORM])
             .spawn()
             .expect("PowerShell を起動できない");
         let _form = Form(child);
-        let mut screen = Screen::new().expect("UI Automation が使えない");
         let since = Instant::now();
         let id = loop {
             let windows = screen.windows(&[]).unwrap_or_default();

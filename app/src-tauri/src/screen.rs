@@ -460,6 +460,11 @@ mod windows_impl {
                 if self.place.is_none() {
                     self.place = crate::vdesk::Away::begin();
                 }
+                // 使う人がいま前に出しているウィンドウを覚えておく（移したあとに前に戻すため。いま選んでいるウィンドウは除く）
+                let chosen = if self.chosen { self.hwnd().map(|h| h.0 as isize).unwrap_or(0) } else { 0 };
+                if let Some(place) = self.place.as_mut() {
+                    place.note_front(chosen);
+                }
                 self.take_window();
             } else if let Some(place) = self.place.as_mut() {
                 place.bring_back();

@@ -33,8 +33,9 @@ type Outgoing = (Value, Sender<Result<Value, String>>);
 
 /// いまのつながり（何番目のつながりかと、頼みを渡す口）
 static LINK: Mutex<Option<(u64, Sender<Outgoing>)>> = Mutex::new(None);
-/** 拡張から、頼んでいないのに届く知らせ（タブを閉じたなど）を受け取る */
-static ON_NOTICE: OnceLock<Box<dyn Fn(&Value) + Send + Sync>> = OnceLock::new();
+/// 拡張から、頼んでいないのに届く知らせ（タブを閉じたなど）を受け取るもの
+type OnNotice = Box<dyn Fn(&Value) + Send + Sync>;
+static ON_NOTICE: OnceLock<OnNotice> = OnceLock::new();
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static STARTED: AtomicBool = AtomicBool::new(false);

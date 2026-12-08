@@ -103,6 +103,16 @@ const POINT_ELBOW = { out: 1.1, back: 0.35 };
 const POINT_ROLL = { ready: -0.2, press: 1.25 };
 /** 手の向きのうち、前腕を長軸まわりに回して受け持つ割合（残りは手首） */
 const POINT_FOREARM_TWIST = 0.85;
+/**
+ * 体の横を人差し指でつつく（Motion.poke）ときの、指先の場所。腕の長さ（肩から指先）に対する割合。
+ * 構え：肩から、つつく側の外へ out、前へ front、下へ down。ひじは曲げたまま、手を体の横に上げておく。
+ * 触れるところは、構えから指の向きへ reach 先（ひじを伸ばしきらず、前腕で突く）
+ */
+const POKE_READY = { out: 0.78, front: 0.15, down: 0.32, reach: 0.13 };
+/** つつく指の向き：外（1）に対して、前へ front、下へ down 傾ける */
+const POKE_DIR = { front: 0.2, down: 0.1 };
+/** つつく手の甲の向き（ラジアン）。0 で外、π/2 で上 */
+const POKE_ROLL = 1.15;
 /** カーソルになる：指さす向き（ラジアン。左上） */
 const POINT_ANGLE = (Math.PI * 3) / 4;
 /** 腕を下ろした形（z の角度。右腕はプラス、左腕はマイナス） */
@@ -468,6 +478,7 @@ export class HumanoidBody implements CharacterBody {
     const screen = Math.max(this.poseScroll(m), back);
     const tap = m.tap?.point;
     const front = Math.max(this.poseTap(m), this.poseTyping(m));
+    this.posePoke(m);
     // 待機の動き（ほかの動きをしていないときだけ来る）
     const idle = poseIdle(pose, this.rig, m, ARM_DOWN);
     this.drop += idle.drop;
@@ -516,6 +527,12 @@ export class HumanoidBody implements CharacterBody {
       const look = Math.max(Math.min(1, tap.turn * 1.25), tap.weight);
       addRotation(pose, "head", -clamp(Math.atan2(tap.above - this.height + 0.12, GAZE_DEPTH), -0.55, 0.55) * look,
         clamp(yaw, -0.65, 0.65) * look, 0);
+    } else if (m.poke) {
+      // つつく指先を見る：つつく側へ向き、少し下を見る。触れたときに小さくうなずく
+      const p = m.poke;
+      addRotation(pose, "head", (0.14 + 0.07 * p.bend) * p.ready, p.side * 0.42 * p.ready, 0);
+      this.eyeX = p.side * 0.7 * p.ready;
+      this.eyeY = -0.35 * p.ready;
     } else {
       this.lookAtCursor(m);
     }
@@ -544,6 +561,7 @@ export class HumanoidBody implements CharacterBody {
     this.reachLow(m);
     this.reachCrouch(m);
     this.reachTap(m);
+    this.reachPoke(m);
 
     const hand = this.reachK > 0 ? this.shoulder + this.armLength * this.reachK : 0;
     this.top = Math.max(this.height, hand, this.leapHand,
@@ -1359,12 +1377,63 @@ export class HumanoidBody implements CharacterBody {
       });
       return 0;
     }
-    // 場所がなければ、右手で体の前を押す（腕を前に上げ、ひじを伸ばす）
-    const r = this.pose_.rightUpperArm!;
-    r.x += -1.35 * k;
-    r.z += (0.35 - r.z) * k;
-    this.pose_.rightLowerArm?.multiplyScalar(1 - k);
-    return 1;
+    return 0;
+  }
+
+  /**
+   * 体の横を人差し指でつつく（Motion.poke）ときの、腕以外の形。上体をつつく側へ少しひねり、突くときは少し乗り出す。
+   * 手は人差し指だけを出し、触れると指先が少したわむ。脚は動かさない（座っていても同じ形でつつける）。腕は reachPoke で決める
+   */
+  private posePoke(m: Motion) {
+    const p = m.poke;
+    if (!p || m.tap?.point) return;
+    const k = p.ready;
+    const lean = Math.max(0, p.push) * k;
+    const back = Math.max(0, -p.push) * k;
+    addRotation(this.pose_, "spine", 0.04 * k + 0.035 * lean - 0.02 * back, p.side * 0.14 * k, 0);
+    addRotation(this.pose_, "chest", 0.02 * lean, p.side * (0.1 * k + 0.04 * lean), 0);
+    const arm = p.side === 1 ? "left" : "right";
+    const sign = arm === "left" ? 1 : -1;
+    // 構えた腕の肩を少し上げ、突くときは肩ごと前へ出す
+    addRotation(this.pose_, `${arm}Shoulder`, -0.05 * lean, -sign * 0.08 * lean, sign * (0.06 * k + 0.05 * lean));
+    FINGER_CHAINS.forEach((chain, finger) => {
+      const index = finger === 1;
+      // 人差し指は伸ばし、触れたときだけ少し曲げる。ほかの指は軽くにぎる
+      const curl = index ? 0.35 * p.bend * k : k * (finger === 0 ? 0.8 : 1);
+      chain.forEach((name, joint) => {
+        const bend = finger === 0 ? [0.25, 0.65, 0.55][joint] : [0.95, 1.2, 0.72][joint];
+        addRotation(this.pose_, `${arm}${name}`, 0, finger === 0 && joint === 0 ? sign * 0.45 * curl : 0,
+          -sign * bend * curl);
+      });
+    });
+  }
+
+  /**
+   * 体の横を人差し指でつつく腕。骨にポーズを当てたあとに呼ぶ。指先を、肩から見た構えの場所（POKE_READY）から、
+   * 指の向きへ push だけ動かす。肩の場所から測るので、立っていても座っていても同じようにつつける
+   */
+  private reachPoke(m: Motion) {
+    const p = m.poke;
+    if (!p || p.ready <= 0 || m.tap?.point || this.reachK > 0 || m.low || m.typing) return;
+    const arm = p.side === 1 ? "left" : "right";
+    this.tappingHand = arm;
+    const { up, at } = this.boneFinder(m);
+    const s = at(`${arm}UpperArm`);
+    if (!s) return;
+    const L = this.armLength;
+    const front = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    const out = new THREE.Vector3(p.side * Math.cos(this.yaw), 0, -p.side * Math.sin(this.yaw));
+    const direction = out.clone().addScaledVector(front, POKE_DIR.front);
+    direction.y = -POKE_DIR.down;
+    direction.normalize();
+    const tip = s
+      .addScaledVector(out, POKE_READY.out * L + p.aim.x)
+      .addScaledVector(front, POKE_READY.front * L + p.aim.z);
+    tip.y += -POKE_READY.down * L + p.aim.y;
+    tip.addScaledVector(direction, POKE_READY.reach * L * p.push);
+    // ひじは下へ、少し外と後ろへ張る
+    const pole = new THREE.Vector3(0, -1, 0).addScaledVector(out, 0.35).addScaledVector(front, -0.3);
+    this.aimIndex(arm, tip, direction, out, pole, POKE_ROLL, p.ready, up);
   }
 
   /** 正規化ボーンの最後の節から、人差し指の先端を求める。 */
@@ -1422,19 +1491,35 @@ export class HumanoidBody implements CharacterBody {
     const target = press.clone().addScaledVector(pressDir, -pull).addScaledVector(out, POINT_READY.out * L);
     // extend は、伸ばす前に少しマイナスになる（押す前に手を引く）
     target.lerp(press, point.extend);
-    const direction = pressDir;
     const pole = new THREE.Vector3(-point.side * 0.35, -1, -0.10);
     pole.addScaledVector(out, POINT_ELBOW.out * point.elbow).addScaledVector(front, -POINT_ELBOW.back * point.elbow);
+    const roll = POINT_ROLL.ready + (POINT_ROLL.press - POINT_ROLL.ready) * point.roll;
+    this.aimIndex(arm, target, pressDir, out, pole, roll, tap.k, up);
+  }
+
+  /**
+   * 人差し指の先を tip（足もとの真ん中を原点にした 3D の位置。メートル）へ持っていき、指を direction へ向ける。
+   * 指先の長さを引いた場所に手首が届くように肩とひじを動かし（ひじは pole の向きへ張る）、手首と前腕で、
+   * 人差し指の向きと手の甲の向きを合わせる。手の甲は、out（腕の側の外）から上へ roll ラジアン回した向き。k は度合い
+   */
+  private aimIndex(
+    arm: "left" | "right", tip: THREE.Vector3, direction: THREE.Vector3, out: THREE.Vector3, pole: THREE.Vector3,
+    roll: number, k: number, up: number,
+  ) {
+    const root = this.object.parent ?? this.object;
+    const wrist = this.rig.bones[`${arm}Hand`];
+    // 人差し指は、まっすぐ伸ばしたときの先で合わせる（指を曲げても、手首は動かさない）
+    const finger = this.indexReach(arm);
+    const length = finger && wrist ? wrist.localToWorld(finger.clone()).distanceTo(wrist.getWorldPosition(new THREE.Vector3())) : 0;
     if (!wrist?.parent || !finger || length < 1e-4) {
-      this.reachArm(arm, target, pole, tap.k, up);
+      this.reachArm(arm, tip, pole, k, up);
       return;
     }
     // 手首から見た、人差し指の先の向きと手の甲の向き（T ポーズで手の甲は上）
     const axis = finger.normalize();
     const backOfHand = new THREE.Vector3(0, 1, 0).addScaledVector(axis, -axis.y).normalize();
-    this.reachArm(arm, target.addScaledVector(direction, -length), pole, tap.k, up, wrist);
+    this.reachArm(arm, tip.clone().addScaledVector(direction, -length), pole, k, up, wrist);
     // 手の向き：人差し指を direction へ、手の甲を back へ向ける
-    const roll = POINT_ROLL.ready + (POINT_ROLL.press - POINT_ROLL.ready) * point.roll;
     const back = out.clone().multiplyScalar(Math.cos(roll));
     back.y = Math.sin(roll);
     back.addScaledVector(direction, -back.dot(direction)).normalize();
@@ -1455,12 +1540,12 @@ export class HumanoidBody implements CharacterBody {
       if (twist.lengthSq() > 1e-8) {
         twist.normalize();
         if (twist.w < 0) twist.set(-twist.x, -twist.y, -twist.z, -twist.w);
-        const share = new THREE.Quaternion().slerp(twist, POINT_FOREARM_TWIST * tap.k);
+        const share = new THREE.Quaternion().slerp(twist, POINT_FOREARM_TWIST * k);
         forearm.quaternion.multiply(share);
         local.premultiply(share.invert());
       }
     }
-    wrist.quaternion.slerp(local, tap.k);
+    wrist.quaternion.slerp(local, k);
   }
 
   /** タイピング：両手を体の前に出し、ひじを曲げて、キーボードの上に置く。体の前で手を動かしている度合いを返す */

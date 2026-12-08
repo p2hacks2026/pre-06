@@ -65,6 +65,13 @@ export interface Motion {
       extend: number;
     };
   } | null;
+  /**
+   * ani_クリック のうち、体の横を人差し指でつつくもの（透明なパネル・物理キー）。脚は使わない（座っていても同じ形でつつける）。
+   * ready は腕を構えている度合い（0〜1。ひじを曲げて手を体の横に上げ、人差し指だけを出す）。push は指を出している度合い
+   * （0 = 構え、1 = 触れたところ。マイナスは、ためて引いているか、はね返って手前に来ている）。bend は触れて指がたわむ度合い（0〜1）。
+   * aim はつつく場所の、構えからのずれ（メートル。x は外、y は上、z は前）。side はつつく手の側（1 = 画面の右）
+   */
+  poke: { ready: number; push: number; bend: number; aim: { x: number; y: number; z: number }; side: 1 | -1 } | null;
   /** タイピング：手を出している度合い、いま打った手（0 か 1）、最後にキーを打ってからの時間 */
   typing: { k: number; hand: number; sinceKey: number } | null;
   /** スクロール：構えている度合いと、手の高さ（0 = ひざの前、1 = 頭の上） */

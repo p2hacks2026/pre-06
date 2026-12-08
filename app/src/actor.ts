@@ -546,8 +546,7 @@ export class Actor extends FollowActor {
       names.add("ani_歩く");
     }
     if (this.jumping) names.add("ani_ジャンプ");
-    // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
-    if (this.flying) names.add("flyTo");
+    if (this.flying) names.add("ani_ジェットパックで飛ぶ");
     if (this.crouching) names.add("ani_しゃがむ");
     if (this.hopT >= 0) names.add("ani_はねる");
     // 透明なパネルを押すのは、ani_クリック のくり返し
@@ -894,7 +893,8 @@ export class Actor extends FollowActor {
       this.ground = f.toY;
       up = FLY_HOVER * (1 - smooth(k));
       out.air = 1 - smooth((k - 0.6) / 0.4);
-      out.face = 1 - smooth(k / 0.8);
+      // 空中で正面へ向き直ると、コートのすそが大きく振られて脚に巻きつくので、足がついてから向き直る
+      out.face = 1;
       out.tilt = -0.2 * (1 - smooth(k / 0.5)) * Math.min(1, Math.abs(f.toX - f.fromX) / PX_PER_METER / 1.2);
       out.flame = (0.85 - 0.35 * k) * flicker;
     } else {
@@ -904,6 +904,7 @@ export class Actor extends FollowActor {
       out.bend = 0.4 * Math.sin(Math.min(1, k * 1.6) * Math.PI * 0.5) * (1 - smooth(k));
       out.flame = 0.4 * (1 - smooth(k / 0.3));
       out.pack = 1 - smooth(k);
+      out.face = 1 - smooth(k);
       if (k >= 1) {
         this.flying = null;
         f.onDone?.(false);

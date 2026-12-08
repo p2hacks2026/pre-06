@@ -112,6 +112,11 @@ const FLY_TURN = 1.25;
 const FLY_TILT = 0.42;
 /** ジェットパックの大きさの基準にする背の高さ（メートル）。背の高さに合わせて大きさを変える */
 const PACK_BASE_HEIGHT = 1.4;
+/** ジェットパックのタンクの、真ん中からの横の位置と半径（メートル。PACK_BASE_HEIGHT のとき） */
+const TANK_X = 0.064;
+const TANK_R = 0.056;
+/** 髪や服のゆれをタンクからはなしておく、すきま（メートル） */
+const TANK_GAP = 0.025;
 /**
  * スマホ：出し始める度合い（0〜1。両手が体の前でそろうころ）、傾ける角度（ラジアン）、
  * 両方の手首の真ん中から上・前へずらす長さ（メートル。idle-pose.ts の PHONE_ARM の持ち方で、指のすぐ後ろにスマホが来る長さ）。
@@ -192,6 +197,11 @@ export interface HumanoidModel {
   settle?(m: Motion, dx: number, dy: number, floor: number): void;
   /** 置いた直後に1回呼ぶ（ゆれものを、いまの位置で止めておく） */
   reset?(): void;
+  /**
+   * 体に持たせた道具（ジェットパックなど）に、髪や服のゆれ（spring bone）が突きぬけないよう、当たりを付ける。
+   * parent の中の offset から tail までの棒（カプセル）。返す関数で、棒の太さ（ワールドの長さ）を変える（0 で当たらない）
+   */
+  addCollider?(parent: THREE.Object3D, offset: THREE.Vector3, tail: THREE.Vector3): (radius: number) => void;
   dispose(): void;
 }
 
@@ -260,7 +270,13 @@ export class HumanoidBody implements CharacterBody {
   /** スマホを出している度合い（0〜1） */
   private phoneShow = 0;
   /** 飛ぶときに背負うジェットパック。胸の骨について動く（placeJetpack） */
-  private readonly jetpack: { group: THREE.Group; flames: THREE.Mesh[]; parts: THREE.Mesh[] };
+  private readonly jetpack: {
+    group: THREE.Group;
+    flames: THREE.Mesh[];
+    parts: THREE.Mesh[];
+    /** タンクの当たりの太さを変える（髪や服のゆれをよけさせる） */
+    colliders: ((radius: number) => void)[];
+  };
   /** ジェットパックを背負っている度合いと、火の強さ（0〜1） */
   private packShow = 0;
   private flame = 0;
@@ -358,8 +374,8 @@ export class HumanoidBody implements CharacterBody {
     };
     const flames: THREE.Mesh[] = [];
     const z = -0.065;
-    for (const x of [-0.064, 0.064]) {
-      add(new THREE.CapsuleGeometry(0.056, 0.19, 6, 16), shell, x, 0, z);
+    for (const x of [-TANK_X, TANK_X]) {
+      add(new THREE.CapsuleGeometry(TANK_R, 0.19, 6, 16), shell, x, 0, z);
       add(new THREE.CylinderGeometry(0.058, 0.058, 0.022, 16), accent, x, 0.075, z);
       add(new THREE.CylinderGeometry(0.032, 0.045, 0.05, 14), metal, x, -0.165, z);
       // 火：先が下を向く円すい。根もとを噴き出し口に合わせ、長さ（y）を火の強さで変える
@@ -378,7 +394,12 @@ export class HumanoidBody implements CharacterBody {
     }
     add(new THREE.BoxGeometry(0.2, 0.06, 0.11), band, 0, -0.03, z + 0.005);
     this.object.add(group);
-    return { group, flames, parts };
+    // タンクごとに、髪や服のゆれ（コートのすそなど）が突きぬけない当たりを付ける
+    const colliders = [-TANK_X, TANK_X].flatMap((x) => {
+      const set = this.model.addCollider?.(group, new THREE.Vector3(x, 0.13, z), new THREE.Vector3(x, -0.19, z));
+      return set ? [set] : [];
+    });
+    return { group, flames, parts, colliders };
   }
 
   /** ジェットパックを胸の骨の背中側に置く。背負っている度合いで大きさを、火の強さで火の長さを変える */
@@ -388,10 +409,13 @@ export class HumanoidBody implements CharacterBody {
     // 飛ぶのを途中でやめたときも、ぱっと消さずにしまう
     this.packShow = m.fly ? want : Math.max(0, this.packShow - dt * 4);
     this.flame = m.fly ? m.fly.flame : Math.max(0, this.flame - dt * 6);
-    const { group, flames } = this.jetpack;
+    const { group, flames, colliders } = this.jetpack;
     const chest = this.rig.bones.chest ?? this.rig.bones.spine;
     group.visible = this.packShow > 0.01 && !!chest;
-    if (!group.visible || !chest) return;
+    if (!group.visible || !chest) {
+      for (const set of colliders) set(0);
+      return;
+    }
     this.object.updateWorldMatrix(true, false);
     const at = this.object.worldToLocal(chest.getWorldPosition(new THREE.Vector3()));
     const turn = this.object.getWorldQuaternion(new THREE.Quaternion()).invert()
@@ -402,6 +426,10 @@ export class HumanoidBody implements CharacterBody {
     // 出すときは少し大きくなってから落ち着く（ぽんと出る）
     const pop = this.packShow < 1 ? 1 + 0.15 * Math.sin(this.packShow * Math.PI) : 1;
     group.scale.setScalar(size * this.packShow * pop);
+    // 当たり（VRMSpringBoneCollider）は updateWorldMatrix で場所を測り直すので、子までそろえる
+    group.updateWorldMatrix(true, true);
+    const scale = group.getWorldScale(new THREE.Vector3()).x;
+    for (const set of colliders) set((TANK_R + TANK_GAP) * scale);
     for (const [i, flame] of flames.entries()) {
       const f = this.flame;
       flame.visible = f > 0.02;

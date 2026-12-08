@@ -79,6 +79,7 @@
 | ani_タイピング | キーボードを打つように手を動かす動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
 | ani_カーソルになる | 浮かんで、指先をマウスカーソルにつけて動く動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
 | ani_回される | 使う人が Ctrl を押しながらドラッグして、NEMU. を回しているあいだの動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_ジェットパックで飛ぶ | 背中にジェットパックを出し、火をつけて浮き上がり、画面の中の遠いところ・高いところへ飛んでいく動き。着く場所の上で止まってから下りて、ひざで受けとめる。 | タコ山田（`noriakiumei`）、2026年12月9日 01:05 JST、[Claude のプロジェクトのスレッド](https://claude.ai/code/project/chan_01Btc54GtwFx8SqU879QSR1J?thread=cmsg_01Btc54GtwFx8SqU879QSR1J5e6qtC5Bf7Us2Nah4Lz8A6)。名前の案から「ani_ジェットパックで飛ぶ」を選んだ |
 | ani_考え中 | 状態が「考え中」のあいだの動き。首をかしげるように、ゆっくり左右へゆれる。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
 | ani_作業中 | 状態が「作業中」のあいだの動き。せかせかと小さくはねる。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
 | ani_確認待ち | 状態が「確認待ち」のあいだの動き。のぞきこむように前へ傾く。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |

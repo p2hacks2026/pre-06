@@ -107,8 +107,8 @@ export const FLY_ARC = 0.18;
 export const FLY_ARC_MAX = 0.7;
 /** 着く場所の上で止まってから、火を弱めて下りるまで */
 export const FLY_DESCEND = 0.6;
-/** 足がついてから、ひざで受けとめて立つまで */
-export const FLY_LAND = 0.4;
+/** 足がついてから、ひざで受けとめて立ち、正面へ向き直るまで */
+export const FLY_LAND = 0.7;
 /** しゃがむ：下がる時間と立ち上がる時間（秒）、しゃがんでいる長さを指定しなかったときの長さ（秒） */
 export const CROUCH_DOWN = 1.35;
 export const CROUCH_UP = 1.5;

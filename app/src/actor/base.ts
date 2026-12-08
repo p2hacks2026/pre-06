@@ -6,6 +6,7 @@ import { clamp, PX_PER_METER, Stage } from "../stage";
 import { EDGE, GRAVITY, TRANSITION_TIME, WALK_SPEED } from "./timing";
 import { type LowPress, castShadow } from "./curves";
 import { PatClock } from "./pat";
+import { type Ledge, SitClock } from "./sit";
 import { ThinkClock } from "./think";
 
 // Actor の土台：いまの状態（どこにいて何をしているか）と、動きを始める・割りこむときの共通の手順。
@@ -47,7 +48,14 @@ export class ActorBase {
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。null なら床（タスクバーの上） */
   protected ground: number | null = null;
   /** つかまれている（ドラッグされている）とき：つかんだ場所と足もとの差（CSS ピクセル）と、動かした量 */
-  protected drag: { offX: number; offY: number; moved: number; originalGround: number | null } | null = null;
+  protected drag: {
+    offX: number;
+    offY: number;
+    moved: number;
+    originalGround: number | null;
+    /** 使う人が足もとを動かしたい高さ（床より下へも。CSS ピクセル）。床より下へ押しこんだら、タスクバーの上の端に腰かける */
+    wantY: number;
+  } | null = null;
   /** 使う人が回した向き（ラジアン）。足もとの真ん中を通る縦の軸で、体の入れ物ごと回す */
   protected spin = 0;
   /** Ctrl＋ドラッグで回しているとき：前のカーソルの横の位置と、動かした量（CSS ピクセル） */
@@ -178,6 +186,15 @@ export class ActorBase {
   protected overHead = false;
   /** 吹き出しでしゃべっているあいだ。待機の動きをしない */
   talking = false;
+  /** ふちに腰かける（`sit`）の時間割 */
+  protected readonly sitClock = new SitClock();
+  /** 腰かけているあいだに来た指示：立ち上がってから始めるので、それまで終わりを知らせずに持っておく */
+  protected pendingDone?: (interrupted: boolean) => void;
+  /**
+   * タスク（AI に任せる）のために立ち上がったときの、もとのふちと腰かけていた場所（x）。
+   * タスクが終わったら、ここへ戻って座り直す。使う人が動かしたら忘れる
+   */
+  protected returnSeat: { ledge: Ledge; x: number } | null = null;
 
   constructor(
     protected readonly stage: Stage,
@@ -235,17 +252,43 @@ export class ActorBase {
     this.hopT = -1;
     this.crouchAmount = this.crouchTurn = this.floatLift = this.floating = 0;
     this.rest = 0;
-    return () => done?.(true);
+    // 腰かけていて、立ち上がるのを待っていた指示も、ここで止められたことにする
+    const pending = this.pendingDone;
+    this.pendingDone = undefined;
+    return () => {
+      done?.(true);
+      pending?.(true);
+    };
   }
 
-  /** つかまれている間は手動操作を優先する。追従は、指示された動きが終わってから再開する。 */
-  protected startMotion(onDone: ((interrupted: boolean) => void) | undefined, start: () => void) {
+  /**
+   * つかまれている間は手動操作を優先する。追従は、指示された動きが終わってから再開する。
+   * 腰かけているときは、はっと顔を上げて立ち上がってから始める（seated の動きは、座ったまま始める）
+   */
+  protected startMotion(
+    onDone: ((interrupted: boolean) => void) | undefined,
+    start: () => void,
+    seated = false,
+  ) {
     if (this.drag) {
       onDone?.(true);
       return;
     }
     const notify = this.interruptMotion();
-    start();
+    if (this.sitClock.active && !seated) {
+      // タスクの途中で立ち上がるなら、終わったら戻って座り直せるよう、腰かけていた場所を覚えておく
+      const ledge = this.sitClock.ledge;
+      if (ledge && !this.sitClock.rising && this.state !== "idle" && this.state !== "done") {
+        this.returnSeat = { ledge, x: this.x };
+      }
+      this.pendingDone = onDone;
+      this.sitClock.stand(true, () => {
+        this.pendingDone = undefined;
+        start();
+      });
+    } else {
+      start();
+    }
     notify();
   }
 

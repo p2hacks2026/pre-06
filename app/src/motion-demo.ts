@@ -1,10 +1,12 @@
 import type { CharacterDef, IdleAct } from "./character";
 import type { AgentState, BodyCommand } from "./messages";
+import { toggleDummyWindows } from "./dummy-windows";
 import type { Stage } from "./stage";
 
 /**
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
  * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、N：はねる、P：クリック、A：立って押す、U：背伸びジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：飛び降りて押す、B：つかまれる、R：回される、D：撫でられる、0：曲に合わせて揺れる、9：ゆっくりの曲で揺れる、E：登場、Q：退場、S：スクロール、T：タイピング、O：透明なパネルを押す、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する、K：状態を順に出す）で、バックエンドと同じ指示を体に送る。
+ * ふちに腰かける・立つは「,」のキーかボタン。ダミーのウィンドウ（腰かけるふち）は「/」のキーかボタンで出す・しまう。
  * 影は H のキーかボタンでつける・消す。動きの名前の札は Y のキーかボタンで出す・消す。
  * 待機の動きは、I のキーかボタンで待ち時間を次の段階まで飛ばす。動きごとのボタンで、その動きを今すぐ見せる。
  * キャラは、数字のキー（1：NEMU.、2：仮の体、3：スライム。並びは characters/index.ts の一覧）かボタンで替える。
@@ -103,6 +105,8 @@ export function setupMotionDemo(
       label: "状態",
       command: () => ({ type: "status", state: states[state++ % states.length] }),
     },
+    // ふちに腰かける・立つ（sit）。ダミーのウィンドウを出してから、NEMU. をつかんでふちの近くで離しても座る
+    { key: ",", label: "座る・立つ", command: () => ({ type: "sit" }) },
     ...characters.map((c, i) => ({
       key: String(i + 1),
       label: c.name,
@@ -116,6 +120,11 @@ export function setupMotionDemo(
     button.addEventListener("click", () => send(m.command()));
     el.append(button);
   }
+  // ダミーのウィンドウ（腰かけるふちを確かめる）。体への指示ではないので、ここで出し入れする
+  const dummy = document.createElement("button");
+  dummy.textContent = "ダミーのウィンドウ（/）";
+  dummy.addEventListener("click", () => toggleDummyWindows());
+  el.append(dummy);
   // 待機の動きを1つずつ見せる
   for (const [act, label] of IDLE_LABELS) {
     const button = document.createElement("button");
@@ -124,6 +133,7 @@ export function setupMotionDemo(
     el.append(button);
   }
   window.addEventListener("keydown", (e) => {
+    if (e.key === "/" && !e.repeat) toggleDummyWindows();
     const m = motions.find((m) => m.key === e.key.toLowerCase());
     if (m && !e.repeat) send(m.command());
   });
@@ -141,4 +151,5 @@ const IDLE_LABELS: [IdleAct, string][] = [
   ["phone", "スマホ"],
   ["doze", "居眠り"],
   ["startle", "はっと気づく"],
+  ["swing", "足ぶらぶら（座る）"],
 ];

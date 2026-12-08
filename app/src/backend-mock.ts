@@ -1,4 +1,5 @@
 import type { Backend } from "./backend";
+import { dummyLedges } from "./dummy-windows";
 import type { BodyCommand } from "./messages";
 
 /**
@@ -13,6 +14,8 @@ export function connect(): Backend {
   return {
     name: "browser",
     stageInfo: async () => ({ floorY: null }),
+    // 本物のウィンドウの代わりに、ダミーのウィンドウ（「ダミーのウィンドウ」のボタンで出す）
+    ledges: async () => dummyLedges(),
     async onCommand(handler) {
       toBody = handler;
     },
@@ -44,7 +47,9 @@ export function connect(): Backend {
     },
     // ブラウザでは曲を聞いているかが分からないので、何も届かない（「動きを見る」→「曲に合わせて揺れる」で見られる）
     async onMusic() {},
-    // ブラウザではクリックを下に通せないので、何もしない
-    setClickThrough: async () => {},
+    // ブラウザではほかのアプリにクリックを通せないので、ページの中（ダミーのウィンドウ）に通す
+    setClickThrough: async (through) => {
+      document.body.classList.toggle("click-through", through);
+    },
   };
 }

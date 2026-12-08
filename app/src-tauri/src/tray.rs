@@ -434,6 +434,7 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "motion-pat" => sample(app, SampleMotion::Pat),
         "motion-groove" => sample(app, SampleMotion::Groove),
         "motion-groove-slow" => sample(app, SampleMotion::GrooveSlow),
+        "motion-sit" => send_to_body(app, BodyCommand::Sit { on: None }),
         "motion-enter" => sample(app, SampleMotion::Enter),
         "motion-exit" => sample(app, SampleMotion::Exit),
         "motion-say" => send_to_body(app, BodyCommand::SaySample),

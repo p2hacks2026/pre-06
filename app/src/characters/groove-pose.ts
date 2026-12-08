@@ -92,7 +92,7 @@ export function poseGroove(pose: Pose, rig: Rig, m: Motion): GrooveResult {
 
   // 上半身：体重を乗せた側へ傾き、腰を少しひねる。胸は沈むときに少し前へ
   const lean = SWAY_LEAN * side + DRIFT.lean * drifted(0.15);
-  addRotation(pose, "hips", 0, SWAY_TWIST * side + DRIFT.twist * drift, 0);
+  addRotation(pose, "hips", 0, (SWAY_TWIST * side + DRIFT.twist * drift) * legs, 0);
   addRotation(pose, "spine", 0, -SWAY_TWIST * 0.5 * side, -lean * 0.6);
   addRotation(pose, "chest", 0.03 * sink * bounce, 0, -lean * 0.4);
   // 頭：ひざより遅れてうなずき、腰より遅れて横へ傾く。鳴り始めには、顔を上げて少し首をかしげる（お？）
@@ -108,7 +108,9 @@ export function poseGroove(pose: Pose, rig: Rig, m: Motion): GrooveResult {
   const shrug = SHRUG * pulse(b - SHRUG_LAG, 0.2, 0.25) * Math.max(bounce, g.nod * 0.5);
   addRotation(pose, "rightShoulder", 0, 0, -shrug);
   addRotation(pose, "leftShoulder", 0, 0, shrug);
-  // 腕：上半身が傾いても、重さで下がったまま（肩と上半身の傾きの分を戻す）。ふりこのように遅れて振れ、ひじはゆるく曲げる
+  // 腕：上半身が傾いても、重さで下がったまま（肩と上半身の傾きの分を戻す）。ふりこのように遅れて振れ、ひじはゆるく曲げる。
+  // 座っているときは、手をふちについたまま（腕は上半身についていくだけ）
+  if (legs <= 0) return out;
   const swing = ARM_SWING * sideLate(ARM_LAG) + DRIFT.arm * drifted(DRIFT.armLag);
   for (const arm of ["right", "left"] as const) {
     const sign = arm === "right" ? 1 : -1;

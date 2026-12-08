@@ -19,6 +19,7 @@
   {"id": "motion-pat", "group": "motion", "label": "頭を撫でられる", "symbol": "♡"},
   {"id": "motion-groove", "group": "motion", "label": "曲に合わせて揺れる", "symbol": "♫"},
   {"id": "motion-groove-slow", "group": "motion", "label": "曲に合わせて揺れる（ゆっくりの曲）", "symbol": "♪"},
+  {"id": "motion-sit", "group": "motion", "label": "座る・立ち上がる", "symbol": "⌙"},
   {"id": "motion-enter", "group": "motion", "label": "登場", "symbol": "⇡", "ani": "ani_登場"},
   {"id": "motion-exit", "group": "motion", "label": "退場（また出てくる）", "symbol": "⇣", "ani": "ani_退場"},
   {"id": "motion-say", "group": "motion", "label": "セリフを試す", "symbol": "❝"},
@@ -39,6 +40,7 @@
   {"id": "idle-phone", "group": "idle", "label": "スマホ", "symbol": "▯", "ani": "ani_スマホ"},
   {"id": "idle-doze", "group": "idle", "label": "居眠り", "symbol": "z", "ani": "ani_居眠り"},
   {"id": "idle-startle", "group": "idle", "label": "はっと気づく", "symbol": "‼", "ani": "ani_はっと気づく"},
+  {"id": "idle-swing", "group": "idle", "label": "足ぶらぶら（座って）", "symbol": "∿"},
   {"id": "follow-chase", "group": "pointer", "label": "マウスを追いかける", "symbol": "⇢"},
   {"id": "follow-become", "group": "pointer", "label": "カーソルになる", "symbol": "↖", "ani": "ani_カーソルになる"},
   {"id": "follow-off", "group": "pointer", "label": "マウスとあそぶのをやめる", "symbol": "■"}

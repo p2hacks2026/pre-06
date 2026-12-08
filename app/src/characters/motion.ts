@@ -4,13 +4,15 @@ import * as THREE from "three";
 // 決めた理由は docs/decisions/008-motion-by-code.md。
 
 export const TYPING_FINGERS = ["Index", "Middle", "Ring", "Little"] as const;
-const fingerBones = (["left", "right"] as const).flatMap(side =>
-  TYPING_FINGERS.flatMap(finger =>
-    (["Proximal", "Intermediate", "Distal"] as const).map(joint => `${side}${finger}${joint}` as const),
-  ),
-);
-
 /** 動かす骨。名前は VRM の humanoid の骨と同じ */
+export const FINGER_CHAINS = [
+  ["ThumbMetacarpal", "ThumbProximal", "ThumbDistal"],
+  ["IndexProximal", "IndexIntermediate", "IndexDistal"],
+  ["MiddleProximal", "MiddleIntermediate", "MiddleDistal"],
+  ["RingProximal", "RingIntermediate", "RingDistal"],
+  ["LittleProximal", "LittleIntermediate", "LittleDistal"],
+] as const;
+
 export const BONES = [
   "hips",
   "spine",
@@ -24,7 +26,9 @@ export const BONES = [
   "rightLowerArm",
   "leftHand",
   "rightHand",
-  ...fingerBones,
+  ...(["left", "right"] as const).flatMap((side) =>
+    FINGER_CHAINS.flatMap((chain) => chain.map((joint) => `${side}${joint}` as const)),
+  ),
   "leftUpperLeg",
   "leftLowerLeg",
   "rightUpperLeg",

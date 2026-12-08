@@ -3,7 +3,31 @@ use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 static OPENING: Mutex<()> = Mutex::new(());
 
+/// NEMU. を右クリックしたとき：チャットのウィンドウが開いていれば閉じ、開いていなければ開く
 #[tauri::command]
+pub async fn toggle_settings(app: AppHandle) -> Result<(), String> {
+    if close_settings(&app) {
+        return Ok(());
+    }
+    open_settings(app).await
+}
+
+/// チャットのウィンドウが開いていて（最小化していない）見えていれば閉じて true を返す。
+/// NEMU. をクリック・右クリックしたときに使う。最小化しているときは閉じない（右クリックで元に戻す）
+pub fn close_settings(app: &AppHandle) -> bool {
+    let Some(window) = app.get_webview_window("settings") else { return false };
+    let shown = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
+    if !shown {
+        return false;
+    }
+    if let Err(e) = window.close() {
+        eprintln!("チャットのウィンドウを閉じられなかった: {e}");
+        return false;
+    }
+    true
+}
+
+/// チャットのウィンドウを開く（開いていれば前に出す）。AI の確認（`confirm.rs`）からも呼ぶ
 pub async fn open_settings(app: AppHandle) -> Result<(), String> {
     if crate::tray::is_quitting() {
         return Ok(());

@@ -101,24 +101,7 @@ impl Screen {
     pub(super) fn click_on_owner(&self, at: Point, kind: crate::screen::ClickKind, pid: u32) -> Result<(), String> {
         in_pixels(|| {
             self.check_owner(at, pid)?;
-            let mut input = Enigo::new(&Settings::default()).map_err(err)?;
-            let previous = input.location().map_err(err)?;
-            let _cursor = HiddenClickCursor::at(at);
-            let button = if kind == crate::screen::ClickKind::Right { Button::Right } else { Button::Left };
-            let clicked = input.move_mouse(at.x, at.y, Coordinate::Abs).and_then(|_| {
-                input.button(button, Direction::Click)?;
-                if kind == crate::screen::ClickKind::Double {
-                    input.button(button, Direction::Click)?;
-                }
-                Ok(())
-            });
-            // SendInput は入力をキューに入れる。対象が処理する前に戻すと、押し下げや
-            // 押し上げの時点でカーソルが対象の外にあり、クリックが成立しないことがある。
-            if clicked.is_ok() {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            let _ = input.move_mouse(previous.0, previous.1, Coordinate::Abs);
-            clicked.map_err(err)
+            mouse_click(at, kind)
         })
     }
 
@@ -376,4 +359,31 @@ impl Screen {
             Err("押す場所が、ほかのウィンドウに隠れている".into())
         }
     }
+}
+
+/// 画面の `at` を、どのウィンドウの上かを確かめずに、本物のマウスで左クリックする（デバッグ用の「クリックを試す」。使う人が選んだ点を押す）
+pub fn click_anywhere(at: Point) -> Result<(), String> {
+    in_pixels(|| mouse_click(at, crate::screen::ClickKind::Left))
+}
+
+/// `at` へマウスを動かして押し、元の場所に戻す。物理ピクセルで呼ぶ（`in_pixels` の中）
+fn mouse_click(at: Point, kind: crate::screen::ClickKind) -> Result<(), String> {
+    let mut input = Enigo::new(&Settings::default()).map_err(err)?;
+    let previous = input.location().map_err(err)?;
+    let _cursor = HiddenClickCursor::at(at);
+    let button = if kind == crate::screen::ClickKind::Right { Button::Right } else { Button::Left };
+    let clicked = input.move_mouse(at.x, at.y, Coordinate::Abs).and_then(|_| {
+        input.button(button, Direction::Click)?;
+        if kind == crate::screen::ClickKind::Double {
+            input.button(button, Direction::Click)?;
+        }
+        Ok(())
+    });
+    // SendInput は入力をキューに入れる。対象が処理する前に戻すと、押し下げや
+    // 押し上げの時点でカーソルが対象の外にあり、クリックが成立しないことがある。
+    if clicked.is_ok() {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let _ = input.move_mouse(previous.0, previous.1, Coordinate::Abs);
+    clicked.map_err(err)
 }

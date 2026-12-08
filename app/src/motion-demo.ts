@@ -58,6 +58,8 @@ export function setupMotionDemo(
     { key: "p", label: "クリック", command: () => ({ type: "tap" }) },
     // 裏操作モードのパネル（#187）。もう一度押すとしまう
     { key: "o", label: "パネル", command: () => ({ type: "panel", on: (panelOn = !panelOn) }) },
+    // デバッグ用の画面の「クリックを試す」と同じ。画面を押すと、NEMU. がそこまで行って押す（右クリックで終わる）
+    { key: "d", label: "クリックを試す", command: () => ({ type: "pickPoint", on: true }) },
     // 画面のまん中の、いま立っているところから手が届かない高さを、跳んで押す（タスクトレイのメニューと同じ見本）
     { key: "u", label: "背伸びジャンプで押す", command: () => ({ type: "pressSample", style: "stretch" }) },
     { key: "l", label: "大ジャンプで押す", command: () => ({ type: "pressSample", style: "leap" }) },

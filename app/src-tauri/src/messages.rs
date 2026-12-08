@@ -60,6 +60,8 @@ pub enum BodyCommand {
         x: Option<f64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         y: Option<f64>,
+        /// キーボード操作など、体の前で短く押す見せ方
+        front: bool,
     },
     /// `text` をキーボードで打っているように手を動かす（本当には打たない）。手もとに打った文字が出る。
     /// `x` があれば、先にその真下まで歩く。打ち終わったら `Done` を返す
@@ -76,6 +78,8 @@ pub enum BodyCommand {
     FollowCursor { mode: FollowMode },
     /// 体の前に透明なパネルを出して、指でちょんちょん押しつづける（`on` が false でしまう）。裏操作モードで AI に任せているあいだ（#187）
     Panel { on: bool },
+    /// デバッグ用の「クリックを試す」：`on` が true のあいだ、画面のどこでもクリックを受け取り、押された点を `BodyEvent::Picked` で返す（右クリックで `PickCancelled`）。1回受け取ったら、体が自分でやめる
+    PickPoint { on: bool },
     /// `seconds` 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする
     Scroll {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -268,6 +272,10 @@ pub enum BodyEvent {
     Shadow { on: bool },
     /// 終了の演出が終わった
     QuitFinished,
+    /// `PickPoint` のあいだに、使う人が (x, y)（NEMU. のウィンドウの左上からの CSS ピクセル）を左クリックした
+    Picked { x: f64, y: f64 },
+    /// `PickPoint` のあいだに、使う人が右クリックした（やめる）
+    PickCancelled,
 }
 
 /// 体に指示を送る

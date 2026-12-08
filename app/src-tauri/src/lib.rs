@@ -39,7 +39,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             brain::body_event,
             stage::stage_info,
-            settings::open_settings,
+            settings::toggle_settings,
             settings::play_motion,
             settings::set_shadow,
             glass::glass_backdrop,
@@ -63,6 +63,8 @@ pub fn run() {
             confirm::set_blocked_apps,
             confirm::set_background,
             preview::ai_takeover,
+            ai::ai_manual_start,
+            ai::ai_manual_stop,
             folder::open_nemu_folder,
             tasks::tasks_list,
             tasks::task_again,

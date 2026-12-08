@@ -9,6 +9,7 @@
     "core:window:allow-set-ignore-cursor-events",
     "allow-body-event",
     "allow-stage-info",
+    "allow-window-ledges",
     "allow-toggle-settings"
   ]
 }

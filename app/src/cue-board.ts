@@ -105,10 +105,12 @@ export class CueBoard {
     const chars = Array.from(topic.replace(/\s+/g, "　"));
     const upright: Record<string, string> = { "「": "﹁", "」": "﹂", "『": "﹃", "』": "﹄", "（": "︵", "）": "︶" };
     const rotate = /[\u0020-\u007eー]/;
+    const startsWithPunctuation = /[、。！？!?」』）]/;
     let fontSize = 74;
     let step = fontSize * 1.08;
     let rows = Math.floor((height - 96) / step);
-    while (Math.ceil(chars.length / rows) * step * 1.16 > width - 82) {
+    while (Math.ceil(chars.length / rows) * step * 1.16 > width - 82 ||
+      (fontSize > 40 && chars.some((char, i) => i > 0 && i % rows === 0 && startsWithPunctuation.test(char)))) {
       fontSize -= 2;
       step = fontSize * 1.08;
       rows = Math.floor((height - 96) / step);

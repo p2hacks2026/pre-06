@@ -6,17 +6,34 @@ import { setupMemoryView } from "./memory-view";
 import { setupGlass } from "./glass";
 import MOTION_LIST from "./motions.json";
 import { setupRoutines } from "./routine";
+import UI_LIST from "./ui.json";
 
-// ---- チャットの画面と設定の画面の切り替え。右上の設定マークで設定へ、左上の「‹」でチャットに戻る ----
+// ---- チャットの画面と設定の画面とデバッグ用の画面の切り替え。右上の設定マークで設定へ、左上の「‹」で1つ戻る ----
 const chatView = document.querySelector<HTMLElement>("#chat")!;
 const settingsView = document.querySelector<HTMLElement>("#settings")!;
-function showView(view: "chat" | "settings") {
+const debugView = document.querySelector<HTMLElement>("#debug")!;
+function showView(view: "chat" | "settings" | "debug") {
   chatView.hidden = view !== "chat";
   settingsView.hidden = view !== "settings";
+  debugView.hidden = view !== "debug";
   if (view === "chat") document.querySelector<HTMLTextAreaElement>("#input")!.focus();
 }
 document.querySelector("#open-settings")!.addEventListener("click", () => showView("settings"));
 document.querySelector("#back-to-chat")!.addEventListener("click", () => showView("chat"));
+document.querySelector("#open-debug")!.addEventListener("click", () => showView("debug"));
+document.querySelector("#back-from-debug")!.addEventListener("click", () => showView("settings"));
+
+// ---- 欄を、UI の一覧（ui.json）の種別で、使う人向けの設定とデバッグ用の画面に分ける ----
+// 使う人向け（user）は設定の画面、デバッグ用（debug）はデバッグ用の画面。一覧にない欄は、使う人に見せないようにデバッグ用に置く。
+// 欄を足すときは、<section> に data-ui="<id>" を付けて、ui.json の settings に種別と一緒に足す（docs/ui.md）。
+// 足し忘れると、Rust のテスト（src-tauri/src/ui.rs）で CI が落ちる
+const SETTINGS_KIND = new Map(UI_LIST.settings.map((e) => [e.id, e.kind]));
+for (const section of document.querySelectorAll<HTMLElement>("section[data-ui]")) {
+  const kind = SETTINGS_KIND.get(section.dataset.ui ?? "");
+  if (!kind) console.error(`設定画面の欄 ${section.dataset.ui} が app/src/ui.json にない`);
+  const view = kind === "user" ? settingsView : debugView;
+  if (section.parentElement !== view) view.insertBefore(section, view.querySelector(".settings-footer"));
+}
 document.querySelector("#clear-chat")!.addEventListener("click", async () => {
   try {
     await clearChat();
@@ -39,10 +56,14 @@ const MOTION_PANELS = [
 ] as const;
 
 const status = document.querySelector<HTMLElement>("#motion-status")!;
+/** デバッグ用の画面の知らせ */
+const debugStatus = document.querySelector<HTMLElement>("#debug-status")!;
 const desktop = isTauri();
 setupGlass(desktop && /Windows/.test(navigator.userAgent));
 
 function showActions(container: HTMLElement, actions: Motion[]) {
+  // 知らせは、ボタンがある画面の下に出す
+  const say = (text: string) => ((container.closest("#debug") ? debugStatus : status).textContent = text);
   for (const action of actions) {
     const button = document.createElement("button");
     button.type = "button";
@@ -58,10 +79,10 @@ function showActions(container: HTMLElement, actions: Motion[]) {
     button.addEventListener("click", async () => {
       try {
         await invoke("play_motion", { motion: action.id });
-        status.textContent = `「${action.label}」を送信しました`;
+        say(`「${action.label}」を送信しました`);
       } catch (error) {
         console.error(error);
-        status.textContent = "動きを再生できませんでした";
+        say("動きを再生できませんでした");
       }
     });
     container.append(button);
@@ -105,7 +126,7 @@ window.addEventListener("focus", showMotionLabel);
 motionLabelSwitch.addEventListener("change", () => {
   const on = motionLabelSwitch.checked;
   localStorage.setItem(MOTION_LABEL_KEY, on ? "on" : "off");
-  status.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
+  debugStatus.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
 });
 
 // ---- AI に任せる（#164）：フルアクセスモード。オンなら、取り消せない操作の前にも聞かない ----
@@ -225,7 +246,7 @@ async function showAppIcons() {
 
 void showAppIcons();
 void setupChat();
-void setupRoutines(status, chosenBrainId);
+void setupRoutines(status, chosenBrainId, debugStatus);
 void setupMemoryView(status);
 for (const [selector, group] of MOTION_PANELS) {
   showActions(document.querySelector<HTMLElement>(selector)!, MOTIONS.filter((m) => m.group === group));
@@ -263,5 +284,5 @@ if (desktop) {
     drag = undefined;
   });
 } else {
-  status.textContent = "動きを試すには NEMU. のデスクトップ版を開いてください。";
+  debugStatus.textContent = "動きを試すには NEMU. のデスクトップ版を開いてください。";
 }

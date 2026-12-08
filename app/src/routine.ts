@@ -54,7 +54,12 @@ async function save() {
   else localStorage.setItem(MOCK_KEY, JSON.stringify(routines));
 }
 
-export async function setupRoutines(status: HTMLElement, brain: () => string | null) {
+/**
+ * ルーティンの欄（使う人向け）と、ルーティンを試す欄（デバッグ用。#261）を作る。
+ * `status` は設定の画面の知らせ、`debugStatus` はデバッグ用の画面の知らせ
+ */
+export async function setupRoutines(status: HTMLElement, brain: () => string | null, debugStatus: HTMLElement) {
+  const tries = document.querySelector<HTMLUListElement>("#routine-tries")!;
   const list = document.querySelector<HTMLUListElement>("#routines")!;
 
   /** 文字を打っているあいだは、少し待ってからまとめて保存する */
@@ -154,35 +159,13 @@ export async function setupRoutines(status: HTMLElement, brain: () => string | n
     ask.setAttribute("aria-label", "NEMU. にしてほしいこと");
     ask.addEventListener("input", () => {
       routine.ask = ask.value;
+      tries.replaceChildren(...routines.map(tryRow));
       saveSoon();
     });
 
-    // 3段目：試す・消す
+    // 3段目：消す（試すのはデバッグ用の画面。tryRow）
     const buttons = document.createElement("div");
     buttons.className = "routine-buttons";
-    const tryButton = document.createElement("button");
-    tryButton.type = "button";
-    tryButton.className = "action";
-    tryButton.textContent = "いま試す";
-    tryButton.addEventListener("click", async () => {
-      tryButton.disabled = true;
-      status.textContent = "NEMU. が話題を考えています…";
-      try {
-        if (desktop) {
-          const line = await invoke<string | null>("routine_try", { brain: brain(), routine });
-          status.textContent =
-            line === null
-              ? "いまは知らせることがありませんでした（あるときだけ「！」が出ます）"
-              : "NEMU. の頭に「！」が出ました。NEMU. をクリックしてみてください";
-        } else {
-          status.textContent = "（ブラウザのダミー）デスクトップ版では、ここで NEMU. の頭に「！」が出ます";
-        }
-      } catch (error) {
-        status.textContent = String(error);
-      } finally {
-        tryButton.disabled = false;
-      }
-    });
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "text-button";
@@ -192,14 +175,49 @@ export async function setupRoutines(status: HTMLElement, brain: () => string | n
       render();
       saveSoon(0);
     });
-    buttons.append(tryButton, remove);
+    buttons.append(remove);
 
     item.append(top, ask, buttons);
     return item;
   }
 
+  /** デバッグ用の画面の「いま試す」。時刻を待たずに、そのルーティンで NEMU. に話題を考えさせる */
+  function tryRow(routine: Routine) {
+    const item = document.createElement("li");
+    item.className = "routine-row";
+    const tryButton = document.createElement("button");
+    tryButton.type = "button";
+    tryButton.className = "action";
+    tryButton.textContent = "いま試す";
+    tryButton.addEventListener("click", async () => {
+      tryButton.disabled = true;
+      debugStatus.textContent = "NEMU. が話題を考えています…";
+      try {
+        if (desktop) {
+          const line = await invoke<string | null>("routine_try", { brain: brain(), routine });
+          debugStatus.textContent =
+            line === null
+              ? "いまは知らせることがありませんでした（あるときだけ「！」が出ます）"
+              : "NEMU. の頭に「！」が出ました。NEMU. をクリックしてみてください";
+        } else {
+          debugStatus.textContent = "（ブラウザのダミー）デスクトップ版では、ここで NEMU. の頭に「！」が出ます";
+        }
+      } catch (error) {
+        debugStatus.textContent = String(error);
+      } finally {
+        tryButton.disabled = false;
+      }
+    });
+    const ask = document.createElement("span");
+    ask.className = "grow";
+    ask.textContent = routine.ask || "（してほしいことが空）";
+    item.append(tryButton, ask);
+    return item;
+  }
+
   function render() {
     list.replaceChildren(...routines.map(row));
+    tries.replaceChildren(...routines.map(tryRow));
   }
 
   document.querySelector("#add-routine")!.addEventListener("click", () => {

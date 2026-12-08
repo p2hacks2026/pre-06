@@ -47,6 +47,8 @@ import {
 import { castShadow, easeClick, smooth } from "./actor/curves";
 import { FollowActor } from "./actor/follow";
 import { CursorWatch } from "./actor/watch";
+import { GrooveClock } from "./actor/groove";
+import type { Music } from "./backend";
 import type { PatEvent } from "./actor/pat";
 import { AIR_LEDGE, FLOOR_LEDGE, type Ledge } from "./actor/sit";
 
@@ -102,6 +104,19 @@ const STATE_NAMES: Partial<Record<AgentState, string>> = {
 export class Actor extends FollowActor {
   /** 近くのカーソルを見る度合い */
   private readonly watch = new CursorWatch();
+  /** 曲に合わせて揺れる（groove）の時間割 */
+  private readonly grooveClock = new GrooveClock();
+
+  constructor(...args: ConstructorParameters<typeof FollowActor>) {
+    super(...args);
+    // 曲が鳴り始めたら、待機の動きをやめる（スマホ・居眠り中なら、はっと気づく）
+    this.grooveClock.onSongStart = () => this.idleClock.wake(true);
+  }
+
+  /** 使う人が聞いている曲の様子（#204）。Rust から 0.1 秒ごとに届く */
+  setMusic(music: Music) {
+    this.grooveClock.setMusic(music);
+  }
   /** 腰かけられるウィンドウの上のふち（バックエンドが知らせる。setLedges）。床（タスクバーの上の端）は入れない */
   private ledges: readonly Ledge[] = [];
   /** 前のコマの、腰かけている様子 */
@@ -744,6 +759,7 @@ export class Actor extends FollowActor {
     if (sitName) names.add(sitName);
     // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
     if (this.patClock.motion) names.add("pat");
+    if (this.grooveClock.moving) names.add("groove");
     // 考え中は、体のゆれではなく考えるポーズ（thinkClock）で見せる
     const state = STATE_NAMES[this.state];
     const shown = this.state === "thinking" ? this.thinkClock.amount : this.stateAmount;
@@ -861,10 +877,21 @@ export class Actor extends FollowActor {
       this.crouchAmount <= 0.01 && !this.jumping && !this.sitClock.active;
     const think = this.thinkClock.update(dt, this.state === "thinking", thinkOk);
     this.overHead = patOk && c !== null && Math.hypot(c.x - headSpot.x, c.y - headSpot.y) <= headSpot.r;
+    // 曲に合わせて揺れる（#204）。ほかの動き・撫でられているあいだ・AI の状態の動きのあいだ・腰かける／立つ途中は揺れない。
+    // 待機の動き（座っているときの足ぶらぶらも）をしているときは、終わるのを待ってから揺れ始める
+    const grooveOk =
+      patOk && !pat && !this.busy && !this.dodge && this.hopT < 0 && this.crouchAmount <= 0.01 &&
+      (this.state === "idle" || this.state === "done") && !this.idle && !sitMoving;
+    const groove = this.grooveClock.update(dt, grooveOk);
+    // 腰かけきっているときは、脚を使わずに上半身だけで揺れる（腰かける・立つ途中は揺れない）
+    if (groove) groove.legs = this.sitClock.seated ? 0 : 1;
     // ほかの動きをしていなければ、待機の動きをする。何か始まったら、すぐやめる（重ねない。#146）
     const idleBusy =
       this.busy ||
       pat !== null ||
+      // 揺れているあいだと、揺れ始めるのを待っているあいだは、待機の動きを始めない
+      this.grooveClock.moving ||
+      (this.grooveClock.wants && !this.idle) ||
       this.talking ||
       this.hopT >= 0 ||
       this.dodge !== null ||
@@ -937,6 +964,7 @@ export class Actor extends FollowActor {
       emotion: this.emotion,
       idle,
       pat,
+      groove,
       sit,
       think,
       rest: this.rest,

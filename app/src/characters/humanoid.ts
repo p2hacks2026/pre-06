@@ -4,6 +4,7 @@ import type { CharacterBody, IdleAct, Low, LowReach, Motion } from "../character
 import { LeapFeet } from "./leap-feet";
 import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
+import { poseGroove } from "./groove-pose";
 import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, swingBody } from "./sit-pose";
 import { poseThink } from "./think-pose";
 import { clamp, PX_PER_METER } from "../stage";
@@ -497,6 +498,10 @@ export class HumanoidBody implements CharacterBody {
     const pat = posePat(pose, this.rig, m);
     this.drop += pat.drop;
     this.rise += pat.rise;
+    // 曲に合わせて揺れる（ほかの動きをしていないときだけ来る）
+    const groove = poseGroove(pose, this.rig, m);
+    this.drop += groove.drop;
+    this.rise += groove.rise;
     // 考え中（ほかの動きをしていないときだけ来る。上半身だけ）
     const think = poseThink(pose, m);
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
@@ -553,7 +558,7 @@ export class HumanoidBody implements CharacterBody {
     if (idle.plant > 0) {
       this.drop += plantFeet(pose, this.rig, this.hipHalf, this.hipFront, planted, (pose.hips?.y ?? 0) * idle.plant);
     }
-    this.shift += idle.shift / Math.cos(planted) + pat.shift;
+    this.shift += idle.shift / Math.cos(planted) + pat.shift + groove.shift;
     // ふちに腰かける：脚は腰かけた形に置きかえ、脚で決まる体の上下・横のずれを消す（上半身の動きは残す）
     swingBody(pose, m);
     const sit = poseSit(pose, this.rig, m, this.seatHeight, this.drop);

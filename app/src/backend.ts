@@ -7,6 +7,22 @@ export interface StageInfo {
   floorY: number | null;
 }
 
+/** 使う人が聞いている曲の様子（src-tauri/src/music/ の MusicPayload と同じ形） */
+export interface Music {
+  /** 曲を聞いているか */
+  playing: boolean;
+  /** 曲の番号。曲が鳴り始めるたびに 1 増える */
+  song: number;
+  /** テンポ。まだ分からなければ 0 */
+  bpm: number;
+  /** 送ったときに、拍のどこか（0 で拍ちょうど、0.5 で拍と拍のまん中） */
+  phase: number;
+  /** 拍がどれくらいはっきりしているか（0〜1） */
+  confidence: number;
+  /** いまの大きさが、ここ十数秒の平均の何倍か（サビで 1 を超える） */
+  energy: number;
+}
+
 /**
  * 体から見たバックエンド。Tauri の中では Rust（backend-tauri.ts）、
  * ブラウザだけで開いたときはダミー（backend-mock.ts）につながる。
@@ -28,6 +44,8 @@ export interface Backend {
    * button はマウスのボタンを押しているか（ほかのアプリの上でも。何かをドラッグしているか見るのに使う）
    */
   onCursor(handler: (x: number, y: number, inside: boolean, button: boolean) => void): Promise<void>;
+  /** 使う人が聞いている曲の様子を受け取る（#204）。曲を聞いているあいだは 0.1 秒ごと、止まったときに 1 回届く */
+  onMusic(handler: (music: Music) => void): Promise<void>;
   /** true でクリックを下のアプリに通し、false で NEMU. が受け取る */
   setClickThrough(through: boolean): Promise<void>;
 }

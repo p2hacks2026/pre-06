@@ -73,7 +73,9 @@ export type BodyCommand =
    * hop：その場で小さくはねる（NEMU. をクリックしたとき）。press：立ったまま横の高いところへ手を伸ばして押す（押すふりだけ）。
    * grab：マウスでつかんで持ち上げ、左右にゆらして、はなす。spin：Ctrl＋ドラッグのように後ろまで回して、正面へ戻す。
    * enter：起動したときの、下から出てくる動き。exit：終了のセリフを出して消え、また出てくる（アプリは終わらない）。
-   * pat：マウスで頭を撫でられる（撫でる → わしゃわしゃ → 撫でつづける → 手が離れる）
+   * pat：マウスで頭を撫でられる（撫でる → わしゃわしゃ → 撫でつづける → 手が離れる）。
+   * groove：曲が流れているふりをして、曲に合わせて揺れる（鳴り始め → 乗ったり休んだり → 曲が止まる。#204）。
+   * grooveSlow：groove のゆっくりの曲（74 BPM）。体を横にゆったり揺らす乗り方が多くなる
    */
   | { type: "sample"; motion: SampleMotion }
   /** pressAt で押したまま待っている体を、着地させる（バックエンドがクリックを送り終えたとき） */
@@ -117,7 +119,7 @@ export type BodyCommand =
 export type PressStyle = "stretch" | "leap";
 
 /** 見本（sample）で見せる動き */
-export type SampleMotion = "hop" | "press" | "grab" | "spin" | "enter" | "exit" | "pat";
+export type SampleMotion = "hop" | "press" | "grab" | "spin" | "enter" | "exit" | "pat" | "groove" | "grooveSlow";
 
 /** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
 export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";

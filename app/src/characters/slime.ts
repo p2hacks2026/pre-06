@@ -325,8 +325,10 @@ class SlimeBody implements CharacterBody {
     if (c) {
       const dx = clamp((c.x - c.feetX) / PX_PER_METER, -1, 1);
       const dy = clamp((c.groundY - c.y) / PX_PER_METER - HEIGHT * 0.5, -1, 1);
-      this.face.position.x = dx * 0.06;
-      this.face.position.y = dy * 0.04;
+      // 少しずつ見るとき（近くのカーソルを見る・ちらっと見る）は、見る度合いだけカーソルへ寄せる。目のないキャラなので、顔ごと寄せる
+      const w = Math.max(c.weight ?? 1, c.eyes ?? 0);
+      this.face.position.x = (dx * w + glance * (1 - w)) * 0.06;
+      this.face.position.y = dy * 0.04 * w;
     } else {
       this.face.position.x += (glance * 0.06 - this.face.position.x) * Math.min(1, dt * 6);
       this.face.position.y *= 1 - Math.min(1, dt * 6);

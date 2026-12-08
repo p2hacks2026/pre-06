@@ -44,6 +44,7 @@ import {
 } from "./actor/timing";
 import { castShadow, easeClick, smooth } from "./actor/curves";
 import { FollowActor } from "./actor/follow";
+import { CursorWatch } from "./actor/watch";
 import type { PatEvent } from "./actor/pat";
 
 // アプリ側の共通の口。指示（歩く・押す・しゃべる・表情など）を受け取り、いつ・どこへ・何をしているかを決める。
@@ -81,6 +82,9 @@ const STATE_NAMES: Partial<Record<AgentState, string>> = {
 };
 
 export class Actor extends FollowActor {
+  /** 近くのカーソルを見る度合い */
+  private readonly watch = new CursorWatch();
+
   /** キャラの体を替える。前の体は捨てる。動きの途中でも、そのまま新しい体で続ける */
   setBody(body: CharacterBody) {
     this.transition = null;
@@ -633,12 +637,31 @@ export class Actor extends FollowActor {
       this.floating > 0.01 ||
       this.chase.phase !== "idle" ||
       Math.abs(moved) > 0.01;
-    const idlePose = this.idleClock.update(dt, idleBusy, this.body.idleActs);
+    // 近くで動いているカーソルに気を取られているあいだは、きょろきょろしない（見るものがあるので）
+    const attending = this.watch.attending;
+    if (attending) this.idleClock.drop("look");
+    const idleActs = attending ? this.body.idleActs.filter((act) => act !== "look") : this.body.idleActs;
+    const idlePose = this.idleClock.update(dt, idleBusy, idleActs);
     this.idle = this.commandActive || this.drag ? null : idlePose;
     // 立って待っている度合い。止まって少ししてからゆっくり上がり、何か始まったらすぐ下がる
     if (idleBusy) this.rest = Math.max(0, this.rest - dt / REST_OUT);
     else if (this.idleClock.idleFor > REST_DELAY) this.rest = Math.min(1, this.rest + dt / REST_IN);
     const idle = this.idle;
+    // 近くにカーソルがあれば、そちらを見る（#274）。ほかの動き・大きな待機の動きのあいだは見ない。
+    // 撫でられているあいだは、撫でられる動きを先にする。手が離れたあとは、また見る（撫でる前は、近づく手を見上げる）
+    const calm = !idle || idle.act === "shift" || idle.act === "toeTap" || (idle.act === "look" && attending);
+    const watchOk =
+      calm && !this.busy && !this.dodge && !this.spinDrag && !this.follow && !this.gaze &&
+      (!pat || pat.after > 0.05) &&
+      this.floating <= 0.01 && this.held <= 0.01 && this.crouchAmount <= 0.01;
+    const bodyHeight = this.body.height * PX_PER_METER;
+    const watch = this.watch.update(
+      dt,
+      c,
+      { x: this.x, y: this.groundY - this.lift * PX_PER_METER - bodyHeight * 0.6 },
+      bodyHeight,
+      watchOk,
+    );
     const m: Motion = {
       dt,
       time: this.time,
@@ -666,7 +689,9 @@ export class Actor extends FollowActor {
           ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
           : this.gaze
             ? { ...this.gaze, feetX: this.x, groundY: this.groundY, screen: true }
-            : null,
+            : watch
+              ? { ...watch, feetX: this.x, groundY: this.groundY }
+              : null,
       emotion: this.emotion,
       idle,
       pat,

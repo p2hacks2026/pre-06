@@ -504,6 +504,12 @@ mod windows_impl {
             self.away()
         }
 
+        /// 実機の実験用：最後に前を戻したときの様子
+        #[cfg(test)]
+        pub fn front_note_for_probe(&self) -> String {
+            self.place.as_ref().map(|p| p.last_front.clone()).unwrap_or_default()
+        }
+
         /// 「NEMU.」の仮想デスクトップに移したウィンドウ（ハンドルの数値）
         fn moved(&self) -> Vec<isize> {
             self.place.as_ref().map(|p| p.windows()).unwrap_or_default()

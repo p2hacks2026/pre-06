@@ -25,7 +25,9 @@ pub struct Away {
     desktop: winvd::Desktop,
     moved: Vec<Moved>,
     /// 使う人が最後に前に出していたウィンドウ（移したあとに前に戻す）
-        user_front: isize,
+    user_front: isize,
+    /// 最後に前を戻したときの様子（実機の実験で、どこで失敗したかを見るため）
+    pub last_front: String,
 }
 
 impl Away {
@@ -42,7 +44,7 @@ impl Away {
                 let _ = d.set_name(NAME);
                 Some(d)
             })?;
-        Some(Self { desktop, moved: Vec::new(), user_front: win::front_of_user() })
+        Some(Self { desktop, moved: Vec::new(), user_front: win::front_of_user(), last_front: String::new() })
     }
 
     #[cfg(not(windows))]
@@ -69,10 +71,22 @@ impl Away {
         if winvd::move_window_to_desktop(self.desktop, &win::vd(hwnd)).is_err() {
             return false;
         }
-        self.moved.push(Moved { hwnd, from });
         // 移したウィンドウが前のままだと、使う人が打ったキーが見えないアプリに入る。移すと Windows が使う人の別のアプリを
         // 前に出すこともあるので、どちらでも使う人のウィンドウを前に戻す
-        win::give_back_front(hwnd, self.user_front);
+        let (restored, note) = win::give_back_front(hwnd, self.user_front);
+        self.last_front = note;
+        if !restored && win::front_is(hwnd) {
+            // 戻せず、見えないウィンドウが前に残った。キーが見えないアプリに入らないよう、使う人の画面に戻して、移さずに裏で操作する
+            if let Some(back) = from
+                .map(|id| winvd::get_desktop(windows058::core::GUID::from_u128(u128::from_le_bytes(id))))
+                .or_else(|| winvd::get_current_desktop().ok())
+            {
+                let _ = winvd::move_window_to_desktop(back, &win::vd(hwnd));
+            }
+            self.last_front.push_str("、戻せないので移すのをやめた");
+            return false;
+        }
+        self.moved.push(Moved { hwnd, from });
         true
     }
 
@@ -147,8 +161,9 @@ const NAME: &str = "NEMU.";
 #[cfg(windows)]
 mod win {
     use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow, SwitchToThisWindow,
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow, SwitchToThisWindow,
     };
 
     /// winvd が使う版の HWND
@@ -168,22 +183,49 @@ mod win {
         }
     }
 
+    /// いま前にあるのが `hwnd` か
+    pub fn front_is(hwnd: isize) -> bool {
+        unsafe { GetForegroundWindow() }.0 as isize == hwnd
+    }
+
     /// 移したあと、前のウィンドウが使う人のウィンドウ `user` でなくなっていたら、`user` を前に戻す。
-    /// `user` がない（0・閉じられた・移したウィンドウ自身）なら何もしない（前に出すと、使う人の画面が「NEMU.」に切りかわるので）
-    pub fn give_back_front(moved: isize, user: isize) {
+    /// `user` がない（0・閉じられた・移したウィンドウ自身）なら何もしない（前に出すと、使う人の画面が「NEMU.」に切りかわるので）。
+    /// 前にないアプリからの SetForegroundWindow は Windows に断られる（実機で、戻らなかった）ので、
+    /// いま前にあるウィンドウのスレッドに入力をつないでから頼み、本当に戻ったかを見て、数回やり直す。
+    /// 戻ったか（`user` がないときも true）と、様子を返す
+    pub fn give_back_front(moved: isize, user: isize) -> (bool, String) {
         std::thread::sleep(std::time::Duration::from_millis(150));
         if user == 0 || user == moved || !unsafe { IsWindow(Some(HWND(user as _))) }.as_bool() {
-            return;
+            return (true, format!("戻す先なし（{user:#x}）"));
         }
-        let front = unsafe { GetForegroundWindow() };
-        if front.0 as isize == user {
-            return;
+        let target = HWND(user as _);
+        for attempt in 1..=4 {
+            let front = unsafe { GetForegroundWindow() };
+            if front == target {
+                return (true, format!("{user:#x} が前（{attempt} 回目で確かめた）"));
+            }
+            let set = unsafe {
+                let me = GetCurrentThreadId();
+                let theirs = GetWindowThreadProcessId(front, None);
+                let attached = theirs != 0 && theirs != me && AttachThreadInput(me, theirs, true).as_bool();
+                let _ = BringWindowToTop(target);
+                let set = SetForegroundWindow(target).as_bool();
+                if attached {
+                    let _ = AttachThreadInput(me, theirs, false);
+                }
+                set
+            };
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            if front_is(user) {
+                return (true, format!("{user:#x} に戻した（{attempt} 回目、SetForegroundWindow={set}）"));
+            }
+            if attempt == 3 {
+                unsafe { SwitchToThisWindow(target, true) };
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
         }
-        let user = HWND(user as _);
-        // SetForegroundWindow は、前にないアプリからは断られることがあるので、だめなら SwitchToThisWindow で戻す
-        if !unsafe { SetForegroundWindow(user) }.as_bool() {
-            unsafe { SwitchToThisWindow(user, true) };
-        }
+        let now = unsafe { GetForegroundWindow() }.0 as isize;
+        (now == user, format!("{user:#x} に戻せなかった（いま {now:#x}）"))
     }
 }
 
@@ -257,7 +299,7 @@ mod probe {
         line(now == user_desktop, "使う人の仮想デスクトップは変わらない", "");
         line(screen.away_for_probe(), "使い捨てのウィンドウは「NEMU.」にある", "");
         let f = front();
-        line(f == user_front, "使う人のウィンドウが前に戻った", format!("前 {user_front:#x} → いま {f:#x}"));
+        line(f == user_front, "使う人のウィンドウが前に戻った", format!("前 {user_front:#x} → いま {f:#x}。{}", screen.front_note_for_probe()));
         let listed = screen.windows(&[]).unwrap_or_default().iter().any(|w| w.title.contains("NEMU away probe"));
         line(listed, "移したあとも list_windows に出る", "");
 
@@ -301,7 +343,7 @@ mod probe {
                 let used = screen.use_chrome();
                 line(used.is_ok() && screen.away_for_probe(), "専用の Chrome を「NEMU.」に移す", format!("{used:?}"));
                 let f = front();
-                line(f == user_front, "Chrome を移したあと、使う人のウィンドウが前に戻った", format!("{f:#x}（テスト中は PC に触らない）"));
+                line(f == user_front, "Chrome を移したあと、使う人のウィンドウが前に戻った", format!("{f:#x}。{}", screen.front_note_for_probe()));
                 std::thread::sleep(Duration::from_millis(1500));
                 let items = screen.read().unwrap_or_default();
                 line(!items.is_empty(), "専用の Chrome を読む", format!("{} 個", items.len()));

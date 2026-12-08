@@ -28,7 +28,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ani_ジャンプ | `jump` | `actor.ts` | 「動きを見る」→「ジャンプ」 |
 | ani_しゃがむ | `crouch` | `actor.ts` | 「動きを見る」→「しゃがむ」 |
 | ani_クリック | `tap` | `actor.ts` | 「動きを見る」→「クリック」 |
-| ani_立って押す | `pressAt`（`style` なし。体に渡すのは `Motion` の `press`） | `actor.ts`、`character.ts` | 「動きを見る」→「立って押す」。AI が、立ったまま手が届く高さのところを押すときにも出る |
+| ani_立って押す | `pressAt`（`style` なし。体に渡すのは `Motion` の `press`） | `actor.ts`、`character.ts` | 「動きを見る」→「立って押す」。AI が押すときは、クリックの腕がない体（スライムなど）だけ。NEMU. は ani_クリック か ani_背伸びジャンプで押す にする |
 | ani_背伸びジャンプで押す | `pressAt` の `style` が `"stretch"`（`Leap`） | `messages.ts`、`character.ts` | 「動きを見る」→「背伸びジャンプで押す」 |
 | ani_大ジャンプで押す | `pressAt` の `style` が `"leap"`（`Leap`） | `messages.ts`、`character.ts` | 「動きを見る」→「大ジャンプで押す」 |
 | ani_しゃがんで押す | `Low` の `kind` が `"squat"` | `character.ts` | 「動きを見る」→「しゃがんで押す」 |
@@ -67,7 +67,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ほかのアプリで何かをドラッグして、NEMU. に近づける（NEMU. がよける） | ani_歩く | `dodge` |
 | 「動きを見る」→「状態：できた」 | ani_はねる | `status` の `state` が `"done"` |
 | 頭の上に ！ の印が出るとき（NEMU. から話したいことがあるとき） | ani_はねる | `notice` |
-| AI がボタンなどを押すとき（歩いていって押す） | ani_歩く → 押し方の名前（ani_立って押す・ani_背伸びジャンプで押す・ani_大ジャンプで押す・ani_しゃがんで押す・ani_腹ばいで押す・ani_飛び降りて押す のどれか） | `pressAt`・`pressForAction` |
+| AI がボタンなどを押すとき（歩いていって押す） | ani_歩く → 押し方の名前（ani_クリック・ani_背伸びジャンプで押す・ani_大ジャンプで押す・ani_しゃがんで押す・ani_腹ばいで押す・ani_飛び降りて押す のどれか。人がするように選ぶ：手を下ろした高さより上は横を向いて人差し指で押す（届かなければつま先立ち）、それでも届かなければ跳ぶ。クリックの腕がない体は ani_立って押す も出る） | `pressAt`・`pressForAction` |
 | 場所を決めて文字を打つとき（歩いていって打つ） | ani_歩く → ani_タイピング | `typeText` |
 
 ## 名前のない動き

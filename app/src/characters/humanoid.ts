@@ -16,6 +16,7 @@ import {
   plantFeet,
   type Pose,
   type Rig,
+  soleOf,
   squatLegs,
   walkPose,
 } from "./motion";
@@ -79,6 +80,8 @@ const SWING_AT_TAKEOFF = 0.9;
 /** 後ろを向いて押すとき、画面の中の押す場所を見る：目から画面までの距離（メートル） */
 const GAZE_DEPTH = 0.6;
 const POINT_DEPTH = 0.03;
+/** クリックで指が届かない高さは、つま先立ちになって届かせる：かかとを上げるいちばん大きい角度（ラジアン） */
+const TAP_TIPTOE = 0.7;
 /** 立ったまま押すとき、肩から人差し指の先までの長さのうち、ここまでを届く範囲とする割合 */
 const POINT_REACH = 1.0;
 /**
@@ -185,6 +188,8 @@ export class HumanoidBody implements CharacterBody {
   private readonly rig: Rig;
   private readonly leapFeet: LeapFeet;
   private leapFootPitch = 0;
+  /** クリックでつま先立ちになっている、かかとの角度（ラジアン） */
+  private tapPitch = 0;
   private readonly pose_: Pose = {};
   private readonly shoulder: number;
   private readonly armLength: number;
@@ -506,7 +511,7 @@ export class HumanoidBody implements CharacterBody {
     if (this.object.parent) {
       const up = m.lift + this.rise - this.drop;
       if (m.leap) this.drop += this.leapFeet.apply(this.object.parent, m.leap, up, this.leapFootPitch);
-      if (tap) this.drop += this.leapFeet.applyClick(this.object.parent, tap.side, tap.turn, up);
+      if (tap) this.drop += this.leapFeet.applyClick(this.object.parent, tap.side, tap.turn, up, this.tapPitch);
     }
     this.reachLow(m);
     this.reachCrouch(m);
@@ -527,11 +532,45 @@ export class HumanoidBody implements CharacterBody {
   }
 
   pointTapOffset(above: number): number | null {
+    // 肩の高さのままで届かない分は、つま先立ちで体を上げる。上げても届かなければ、クリックでは押さない
+    const toes = this.tapTiptoe(above);
+    if (toes === null) return null;
     // 腕が背中に隠れないよう横に立つ。対象が高い・低いときは、腕が届く範囲まで寄る。
-    const lateralSq = this.pointReach() ** 2 - (above - this.shoulder) ** 2 - POINT_DEPTH ** 2;
+    const lateralSq = this.pointReach() ** 2 - (above - toes - this.shoulder) ** 2 - POINT_DEPTH ** 2;
     if (lateralSq <= 0) return null;
     const offset = Math.min(this.height * 0.29, Math.sqrt(lateralSq) + this.height * 0.035);
     return offset >= this.height * 0.2 ? offset : null;
+  }
+
+  /**
+   * クリックで above（足もとからの高さ、メートル）を押すとき、つま先立ちで体を上げる高さ（メートル）。
+   * かかとをつけたままで届けば 0。つま先立ちになっても届かなければ null
+   */
+  private tapTiptoe(above: number): number | null {
+    // 横に 0.2 × 背の高さ（pointTapOffset のいちばん近い立ち位置）離れて、腕を斜め上へ伸ばしきったときの指先の高さ
+    const top = this.shoulder +
+      Math.sqrt(Math.max(0, this.pointReach() ** 2 - POINT_DEPTH ** 2 - (this.height * 0.165) ** 2));
+    if (above <= top) return 0;
+    const need = above - top + 0.002;
+    return need <= this.tiptoeRise(TAP_TIPTOE) ? need : null;
+  }
+
+  /** かかとを angle ラジアン上げて、つま先立ちになったときに体が上がる高さ（メートル） */
+  private tiptoeRise(angle: number): number {
+    const { toe, ankle } = soleOf(this.rig);
+    return toe * Math.sin(angle) - ankle * (1 - Math.cos(angle));
+  }
+
+  /** 体を rise メートル上げるには、かかとを何ラジアン上げればよいか（TAP_TIPTOE まで） */
+  private tiptoeAngle(rise: number): number {
+    let lo = 0;
+    let hi = TAP_TIPTOE;
+    for (let i = 0; i < 20; i++) {
+      const mid = (lo + hi) / 2;
+      if (this.tiptoeRise(mid) < rise) lo = mid;
+      else hi = mid;
+    }
+    return hi;
   }
 
   /** 立ったまま人差し指で押せる長さ（肩から人差し指の先まで）。指の骨がなければ、腕の長さから見つもる */
@@ -1230,6 +1269,7 @@ export class HumanoidBody implements CharacterBody {
   /** ani_クリック。体の前で手を出しているなら、その度合い（0〜1）を返す（横を向くのに使う） */
   private poseTap(m: Motion): number {
     const p = m.tap;
+    this.tapPitch = 0;
     // 押しているあいだ（pressAt）は、腕をそちらに使っているので重ねない
     if (!p || this.reachK > 0) return 0;
     const k = p.k;
@@ -1237,6 +1277,12 @@ export class HumanoidBody implements CharacterBody {
     addRotation(this.pose_, "spine", 0.08 * k, 0, 0);
     if (p.point) {
       const { side, turn, weight, finger: pointWeight, indexBend } = p.point;
+      // 手を伸ばすにつれて、届かない分だけつま先立ちになる（足の置き方は leapFeet.applyClick が tapPitch で決める）
+      const toes = (this.tapTiptoe(p.point.above) ?? 0) * k;
+      if (toes > 0) {
+        this.rise += toes;
+        this.tapPitch = this.tiptoeAngle(toes);
+      }
       const arm = side === 1 ? "left" : "right";
       const sign = arm === "left" ? 1 : -1;
       // 腰が先に回り、肩は足を置くころに追いつく。腕を出すにつれて胸が対象へ近づく。

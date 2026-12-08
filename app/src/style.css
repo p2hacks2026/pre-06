@@ -493,3 +493,46 @@ body.picking, body.picking canvas { cursor: crosshair; }
   box-shadow: 0 4px 16px #0006;
   pointer-events: none;
 }
+
+/* ブラウザで開いたときの、ダミーのウィンドウ（dummy-windows.ts）。NEMU. が上のふちに腰かけられるか確かめる。NEMU. より後ろに出す */
+.dummy-window {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  border: 1px solid #b9c3cf;
+  border-radius: 8px;
+  background: #f8fafc;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 14%);
+  overflow: hidden;
+}
+
+#stage-viewport {
+  z-index: 10;
+}
+
+/* ブラウザだけ（backend-mock.ts）：NEMU. の外のクリックを、下のダミーのウィンドウに通す */
+body.click-through #stage {
+  pointer-events: none;
+}
+
+.dummy-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 4px 0 12px;
+  background: #eef2f6;
+  font: 13px/1 var(--font-ui);
+  color: #44505c;
+  cursor: grab;
+}
+
+.dummy-title button {
+  width: 36px;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  font-size: 16px;
+  cursor: pointer;
+}

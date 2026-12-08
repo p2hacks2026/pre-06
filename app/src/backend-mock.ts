@@ -1,4 +1,5 @@
 import type { Backend } from "./backend";
+import { dummyLedges } from "./dummy-windows";
 import type { BodyCommand } from "./messages";
 
 /**
@@ -13,6 +14,8 @@ export function connect(): Backend {
   return {
     name: "browser",
     stageInfo: async () => ({ floorY: null }),
+    // 本物のウィンドウの代わりに、ダミーのウィンドウ（「ダミーのウィンドウ」のボタンで出す）
+    ledges: async () => dummyLedges(),
     async onCommand(handler) {
       toBody = handler;
     },
@@ -42,7 +45,9 @@ export function connect(): Backend {
       window.addEventListener("pointerup", send);
       document.documentElement.addEventListener("pointerleave", () => handler(0, 0, false, false));
     },
-    // ブラウザではクリックを下に通せないので、何もしない
-    setClickThrough: async () => {},
+    // ブラウザではほかのアプリにクリックを通せないので、ページの中（ダミーのウィンドウ）に通す
+    setClickThrough: async (through) => {
+      document.body.classList.toggle("click-through", through);
+    },
   };
 }

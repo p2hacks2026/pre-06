@@ -102,9 +102,33 @@ const CROUCH_HOLD = 1.5;
 const TAP_OUT = 0.14;
 const TAP_HOLD = 0.08;
 const TAP_BACK = 0.22;
+/**
+ * 対象を押すクリック（秒）：向き直る時間（POINT_TURN）、腕を動かし始める時刻（POINT_REACH）、指先が届く時刻（POINT_CONTACT）。
+ * 腕は、向き直り終わる前から動かし始める
+ */
 const POINT_TURN = 0.48;
-const POINT_REACH = 0.36;
-const POINT_CONTACT = 0.78;
+const POINT_REACH = 0.28;
+const POINT_CONTACT = 1.0;
+/**
+ * 腕を動かし始めてから指先が届くまで（0〜1）の、どこからどこまでで動かすか。順に、少しずつ重ねる：
+ * ひじを外へ張って曲げる（raise）→ 人差し指だけを出した手の形にする（shape）→ 人差し指を曲げる（hook）→
+ * 前腕を回す（roll）→ 押す場所へ手を伸ばす（extend）。人差し指は、届く直前に伸ばす（poke）。ひじは、伸ばすあいだに戻す（tuck）
+ */
+const POINT_STAGES = {
+  raise: [0, 0.36],
+  shape: [0.14, 0.4],
+  hook: [0.3, 0.5],
+  roll: [0.46, 0.76],
+  extend: [0.6, 1],
+  poke: [0.84, 1],
+  tuck: [0.62, 1],
+} as const;
+/** 指先が届いたときにも残す、ひじの張り（0〜1） */
+const POINT_ELBOW_KEEP = 0.35;
+/** 伸ばす前に、手を引く大きさ（構えた所から押す場所までの長さに対する割合） */
+const POINT_WINDUP = 0.15;
+/** 伸ばす速さの山を、どれだけ終わりへ寄せるか（1 で真ん中。大きいほど、届く直前が速い） */
+const POINT_SNAP = 1.4;
 const POINT_WITHDRAW = 0.38;
 const POINT_RETURN_TURN = 0.15;
 const POINT_RETURN_TIME_SCALE = 1.45;
@@ -1661,19 +1685,25 @@ export class Actor {
       const returning = 1 - easeClick(withdraw / POINT_WITHDRAW);
       const progress = (p.t - POINT_REACH) / (POINT_CONTACT - POINT_REACH);
       const turn = easeClick(p.t / POINT_TURN) * (1 - easeClick((withdraw - POINT_RETURN_TURN) / POINT_TURN));
+      const S = POINT_STAGES;
+      const stage = ([from, to]: readonly [number, number]) => easeClick((progress - from) / (to - from));
       return {
-        k: easeClick(progress) * returning,
+        k: stage(S.raise) * returning,
         point: {
           dx: (p.target.x - this.x) / PX_PER_METER,
           above: (this.groundY - p.target.y) / PX_PER_METER,
           side: p.target.side,
           turn,
-          weight: easeClick((p.t - POINT_REACH * 0.62) / (POINT_CONTACT - POINT_REACH * 0.62)) * returning,
-          finger: easeClick((progress - 0.12) / 0.21) * returning,
-          elbow: easeClick(progress / 0.36) * (1 - easeClick((progress - 0.64) / 0.36)) * returning,
-          indexBend: easeClick((progress - 0.30) / 0.22) * (1 - easeClick((progress - 0.69) / 0.25)) * returning,
-          // 人差し指を曲げた位置から、右腕は手元から見て反時計回りに戻しながら押す。
-          roll: (easeClick(progress / 0.48) - 0.16 * easeClick((progress - 0.54) / 0.37)) * returning,
+          weight: stage([0.2, 1]) * returning,
+          finger: stage(S.shape) * returning,
+          elbow: stage(S.raise) * (1 - (1 - POINT_ELBOW_KEEP) * stage(S.tuck)) * returning,
+          indexBend: stage(S.hook) * (1 - stage(S.poke)) * returning,
+          // 人差し指を曲げてから、右腕は NEMU. から指先を見て反時計回りに回し、そのあと伸ばして押す。
+          roll: stage(S.roll),
+          // 人差し指を曲げて前腕を回すあいだ、手を少し引いてから伸ばす
+          // 押す場所へは、終わりぎわまで速さを残して届かせる（そっと置かず、ポチッと押す）
+          extend: easeClick(clamp((progress - S.extend[0]) / (S.extend[1] - S.extend[0]), 0, 1) ** POINT_SNAP) -
+            POINT_WINDUP * Math.sin(Math.PI * clamp((progress - S.hook[0]) / (S.extend[0] + 0.12 - S.hook[0]), 0, 1)),
         },
       };
     }

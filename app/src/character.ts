@@ -40,7 +40,11 @@ export interface Motion {
   leap: Leap | null;
   /** 低いところを押す（pressAt で、押す場所が手を下ろした高さより低いとき）。していなければ null */
   low: Low | null;
-  /** クリック：手を出す度合いと、画面を押す場所（足もとから右・上）。turn は方向転換、weight は重心移動の度合い。 */
+  /**
+   * クリック：手を出す度合いと、画面を押す場所（足もとから右・上）。turn は方向転換、weight は重心移動の度合い。
+   * 腕は、次の順に少しずつ重ねて動かす（どれも 0〜1）：elbow ひじを体の外へ張って曲げる → finger 人差し指だけを出した手の形 →
+   * indexBend 人差し指を曲げる → roll 前腕を回して手の甲を上へ向ける（右腕は NEMU. から指先を見て反時計回り）→ extend 構えた所から押す場所へ手を伸ばす（伸ばす前に少しマイナスになり、手を引く）
+   */
   tap: {
     k: number;
     point?: {
@@ -53,6 +57,7 @@ export interface Motion {
       elbow: number;
       indexBend: number;
       roll: number;
+      extend: number;
     };
   } | null;
   /** タイピング：手を出している度合い、いま打った手（0 か 1）、最後にキーを打ってからの時間 */

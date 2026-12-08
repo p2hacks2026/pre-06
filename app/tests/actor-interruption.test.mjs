@@ -102,13 +102,17 @@ test("the arm accelerates and slows down, starting before the second step of the
   actor.tap(actor.x + 85, actor.groundY - PX_PER_METER);
   advance(actor, 46);
   const delta = (frame) => frames[frame][0] - frames[frame - 1][0];
-  assert.ok(delta(33) > 3 * delta(22));
-  assert.ok(delta(33) > 3 * delta(44));
-  assert.deepEqual(frames[16].slice(0, 1), [0]);
+  const start = frames.findIndex(([arm]) => arm > 0);
+  const end = frames.findIndex(([arm]) => arm >= 1);
+  const middle = Math.round((start + end) / 2);
+  assert.ok(start > 0 && end > start + 6);
+  assert.ok(delta(middle) > 3 * delta(start + 1));
+  assert.ok(delta(middle) > 3 * delta(end - 1));
+  assert.ok(frames[start][1] > 0.5 && frames[start][1] < 1);
   assert.ok(frames.some(([arm, turn, weight]) => arm > 0 && turn > 0.5 && turn < 1 && weight > 0));
 });
 
-test("the elbow leads, the index finger bends, and the forearm rotates before contact", () => {
+test("the elbow leads, the index finger bends, the forearm rotates, and then the arm reaches the contact", () => {
   const body = createPlaceholderBody();
   const actor = makeActor(body);
   const frames = [];
@@ -122,12 +126,18 @@ test("the elbow leads, the index finger bends, and the forearm rotates before co
   advanceUntil(actor, () => contact !== null, "expected a contact after the arm preparation");
   const out = frames.findIndex((point) => point.elbow > 0.5);
   const bent = frames.findIndex((point) => point.indexBend > 0.9);
-  const rolled = frames.findIndex((point, index) => index > bent && point.roll < 0.9);
+  const rolled = frames.findIndex((point) => point.roll > 0.5);
+  const reached = frames.findIndex((point) => point.extend > 0.5);
   assert.ok(out >= 0 && out < bent);
-  assert.ok(bent < rolled && rolled < frames.length - 1);
+  assert.ok(bent < rolled && rolled < reached && reached < frames.length - 1);
   assert.equal(frames[bent].finger, 1);
+  assert.ok(frames[bent].roll < 0.1);
+  // 伸ばす前に、手を少し引く
+  assert.ok(frames.slice(bent, reached).some((point) => point.extend < -0.05));
   assert.equal(contact.indexBend, 0);
-  assert.ok(contact.roll < frames[bent].roll);
+  assert.equal(contact.roll, 1);
+  assert.ok(Math.abs(contact.extend - 1) < 1e-9);
+  assert.ok(contact.elbow > 0.2 && contact.elbow < 0.5);
 });
 
 for (const side of [-1, 1]) {

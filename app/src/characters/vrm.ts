@@ -42,6 +42,8 @@ const EMOTIONS = ["happy", "angry", "sad", "relaxed", "surprised"] as const;
 const EXTRA_EXPRESSIONS = ["yawn", "drowsy", "squeeze", "pout", "laugh", "teary", "cat"] as const;
 /** ほおを赤くする表情の名前（NEMU. のモデルに足してある。ほかの表情に重ねられる） */
 const BLUSH = "blush";
+/** 目を閉じる表情。NEMU. のモデルでは、上へ広くぼかしたほおの赤み（別の板）を自分で出すので、BLUSH を重ねない（重ねると赤みが濃くなる） */
+const CLOSED_EYE_BLUSH = ["happy", "laugh", "yawn"];
 /** 2D の顔で、口の絵だけを替える表情（目の絵は替えないので、まばたきを重ねられる） */
 const MOUTH_ONLY = "cat";
 /** 撫でる手（カーソル）が髪をよける太さ（半径。メートル）と、画面の奥・手前へ伸ばす長さ（メートル） */
@@ -203,7 +205,8 @@ function vrmModel(loaded: VRM): HumanoidModel {
     const emotion = pat ? "neutral" : m.emotion;
     for (const name of EMOTIONS) em.setValue(name, name === emotion || name === expression ? 1 : 0);
     for (const name of EXTRA_EXPRESSIONS) em.setValue(name, name === expression ? 1 : 0);
-    if (em.getExpression(BLUSH)) em.setValue(BLUSH, pat?.blush ?? 0);
+    const ownBlush = CLOSED_EYE_BLUSH.includes(expression ?? emotion);
+    if (em.getExpression(BLUSH)) em.setValue(BLUSH, ownBlush ? 0 : pat?.blush ?? 0);
 
     const t = m.time - nextBlink; // まばたきを始めてからの時間
     const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）

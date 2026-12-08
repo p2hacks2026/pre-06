@@ -86,11 +86,9 @@ pub struct Report {
     pub promoted: Vec<(String, f64)>,
 }
 
-/// 夢日記を書いてもらう頭脳（頼む文 → 日記の本文）
-pub type Diary<'a> = &'a dyn Fn(&str) -> Option<String>;
-
-/// Dreaming を 1 回する。`diary` は夢日記を書いてもらう頭脳（なければ書かない）
-pub fn sweep(store: &Store, now: NaiveDateTime, diary: Option<Diary>) -> Result<Report, String> {
+/// Dreaming を 1 回する。夢日記は、このあとに `diary_prompt` で頼んで `append_diary` で足す
+/// （頭脳の答えを待つあいだ、記憶のファイルの鍵をかけたままにしないため）
+pub fn sweep(store: &Store, now: NaiveDateTime) -> Result<Report, String> {
     let mut report = Report::default();
     let mut phase = recall::load_phase(store);
     let stamp = now.format("%Y-%m-%dT%H:%M:%S").to_string();
@@ -180,16 +178,6 @@ pub fn sweep(store: &Store, now: NaiveDateTime, diary: Option<Diary>) -> Result<
         report.promoted.iter().map(|(s, score)| format!("長期記憶に移した：{s}（点数 {score:.2}）")),
         "長期記憶に移すものはなかった",
     );
-    if let Some(write) = diary {
-        if !report.light.is_empty() || !report.promoted.is_empty() || !report.themes.is_empty() {
-            if let Some(text) = write(&diary_prompt(&report)) {
-                let text = text.trim();
-                if !text.is_empty() {
-                    entry.push_str(&format!("\n### 夢日記\n\n{text}\n"));
-                }
-            }
-        }
-    }
     let dreams = store.dreams_path();
     let mut body = files::read(&dreams)?;
     if body.trim().is_empty() {
@@ -217,8 +205,26 @@ fn push_list(out: &mut String, items: impl Iterator<Item = String>, empty: &str)
     }
 }
 
-/// 夢日記を頼む文
-fn diary_prompt(report: &Report) -> String {
+/// 夢日記を DREAMS.md の終わり（いちばん新しい夢）に足す
+pub fn append_diary(store: &Store, text: &str) -> Result<(), String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(());
+    }
+    let dreams = store.dreams_path();
+    let mut body = files::read(&dreams)?;
+    if !body.ends_with('\n') {
+        body.push('\n');
+    }
+    body.push_str(&format!("\n### 夢日記\n\n{text}\n"));
+    files::write(&dreams, &body)
+}
+
+/// 夢日記を頼む文。書くことがなければ None
+pub fn diary_prompt(report: &Report) -> Option<String> {
+    if report.light.is_empty() && report.promoted.is_empty() && report.themes.is_empty() {
+        return None;
+    }
     let mut text = String::from(
         "あなたは NEMU.（ねむ）。使う人のデスクトップに住む小さなキャラクター。いま夜で、眠りながら今日のことを整理した。\n\
          下のかけらから、NEMU. の夢日記を 2〜4 文で書いて。やわらかい話し言葉、敬語なし。かけらにないことは作らない。日記の本文だけを出す。\n\n",
@@ -232,7 +238,7 @@ fn diary_prompt(report: &Report) -> String {
     for (s, _) in &report.promoted {
         text.push_str(&format!("- ずっと覚えておくことにした：{s}\n"));
     }
-    text
+    Some(text)
 }
 
 #[cfg(test)]
@@ -285,15 +291,10 @@ mod tests {
             assert_eq!(hits[0].chunk.snippet, "毎朝 Rust の勉強をしている", "{query}");
             recall::record(&store, query, &hits[..1], Signal::Recall, false, at(day, "12:00")).unwrap();
         }
-        let asked = std::cell::Cell::new(false);
-        let write = |prompt: &str| {
-            asked.set(true);
-            assert!(prompt.contains("毎朝 Rust の勉強をしている"));
-            Some("Rust の夢を見たよ。".to_string())
-        };
-        let report = sweep(&store, at("2026-12-09", "03:00"), Some(&write)).unwrap();
-        assert!(asked.get());
+        let report = sweep(&store, at("2026-12-09", "03:00")).unwrap();
         assert_eq!(report.promoted.len(), 1, "{report:?}");
+        assert!(diary_prompt(&report).unwrap().contains("毎朝 Rust の勉強をしている"));
+        append_diary(&store, "Rust の夢を見たよ。").unwrap();
         let long = store.read_rel("MEMORY.md").unwrap();
         assert!(long.contains("- 毎朝 Rust の勉強をしている [score="), "{long}");
         assert!(!long.contains("雨"));
@@ -302,7 +303,7 @@ mod tests {
         assert!(dreams.contains("Rust の夢を見たよ。"));
         assert_eq!(load_state(&store).last_day.as_deref(), Some("2026-12-09"));
         // 2 回目は移さない（もう移したので）
-        let again = sweep(&store, at("2026-12-10", "03:00"), None).unwrap();
+        let again = sweep(&store, at("2026-12-10", "03:00")).unwrap();
         assert!(again.promoted.is_empty());
         assert_eq!(store.read_rel("MEMORY.md").unwrap().matches("毎朝 Rust").count(), 1);
     }
@@ -318,7 +319,7 @@ mod tests {
         }
         // 記録には残したまま、日記からだけ消す（行がなくなったとき）
         store.edit("memory/2026-12-01.md", "- 09:00 ひみつの店に行った\n", "").unwrap();
-        let report = sweep(&store, at("2026-12-09", "03:00"), None).unwrap();
+        let report = sweep(&store, at("2026-12-09", "03:00")).unwrap();
         assert!(report.promoted.is_empty());
         assert!(!store.read_rel("MEMORY.md").unwrap().contains("ひみつ"));
     }

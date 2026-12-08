@@ -89,7 +89,7 @@ pub fn init(app: &AppHandle) {
             eprintln!("{e}");
         }
     }
-    start_dreaming(app.clone());
+    start_dreaming();
 }
 
 /// `use_pc` で使うアプリと、いまのチャットの頭脳を知らせる（返事を作る前に呼ぶ）
@@ -482,7 +482,7 @@ pub fn set_memory_dreaming(enabled: bool) -> Result<(), String> {
 }
 
 /// Dreaming の時計：1 分ごとに見て、3 時を過ぎていて今日まだなら、する
-fn start_dreaming(app: AppHandle) {
+fn start_dreaming() {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(60));
         if crate::tray::is_quitting() {
@@ -492,11 +492,17 @@ fn start_dreaming(app: AppHandle) {
         if !locked(|s| dreaming::due(&dreaming::load_state(s), now)) {
             continue;
         }
-        // 夢日記は、別に CLI を 1 回だけ起動して書いてもらう（チャットの会話には混ぜない）
-        let diary = |prompt: &str| ask_once(&app, prompt);
-        let result = locked(|s| dreaming::sweep(s, now, Some(&diary)));
+        let result = locked(|s| dreaming::sweep(s, now));
         match result {
-            Ok(report) => eprintln!("Dreaming：{} 件を長期記憶に移した", report.promoted.len()),
+            Ok(report) => {
+                eprintln!("Dreaming：{} 件を長期記憶に移した", report.promoted.len());
+                // 夢日記は、別に CLI を 1 回だけ起動して書いてもらう（チャットの会話には混ぜない。待つあいだは鍵をかけない）
+                if let Some(text) = dreaming::diary_prompt(&report).and_then(|prompt| ask_once(&prompt)) {
+                    if let Err(e) = locked(|s| dreaming::append_diary(s, &text)) {
+                        eprintln!("夢日記を書けなかった: {e}");
+                    }
+                }
+            }
             Err(e) => {
                 eprintln!("Dreaming できなかった: {e}");
                 // 次の 1 分でまたやり直さないよう、今日はしたことにする
@@ -511,7 +517,7 @@ fn start_dreaming(app: AppHandle) {
 }
 
 /// NEMU.の頭脳の CLI を、道具なしで 1 回だけ起動して答えをもらう（夢日記）。使えなければ None
-fn ask_once(_app: &AppHandle, prompt: &str) -> Option<String> {
+fn ask_once(prompt: &str) -> Option<String> {
     use std::io::{Read, Write};
     use std::process::{Command, Stdio};
     let (brain, exe) = crate::cli::BRAINS.iter().find_map(|&b| b.find().map(|exe| (b, exe)))?;

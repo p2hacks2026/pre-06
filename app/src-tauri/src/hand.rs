@@ -2,15 +2,13 @@
 //! 道具は「ウィンドウの一覧・アプリを開く・画面を読む・押す・文字を入れる・キーを押す・スクロールする」。押す・入れる・スクロールは、NEMU. が体で演じてから本当に操作し、
 //! 操作のあとの画面の一覧を返す（AI が読み直すための往復を減らすため。実機で、往復が遅さの大きな部分だった）。
 //! NEMU. に話させたいことは、操作の `say` に入れる（話すだけの往復をなくすため）。
-//! サーバーは `127.0.0.1` だけで待ち、URL に毎回ちがう文字を入れて、ほかのアプリから呼ばれにくくする。
+//! サーバーは `127.0.0.1` だけで待ち、URL に毎回ちがう文字を入れて、ほかのアプリから呼ばれにくくする（`mcp.rs`）。
 //! 道具の呼び出しは、AI に任せているあいだだけ受け付け、`ai.rs` のNEMU.の手のパーツのスレッドに渡す（UI Automation の要素はスレッドをまたげないため）。
 
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
-use rmcp::transport::streamable_http_server::{StreamableHttpServerConfig, StreamableHttpService};
 use rmcp::model::{CallToolResult, ContentBlock as Content};
 use rmcp::{schemars, tool, tool_router, ErrorData};
 use serde::Deserialize;
@@ -57,39 +55,8 @@ pub fn serve() -> Result<String, String> {
     if let Some(url) = URL.get() {
         return Ok(url.clone());
     }
-    let url = tauri::async_runtime::block_on(async {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .map_err(|e| format!("MCP サーバーを立てられなかった: {e}"))?;
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        let path = format!("/mcp-{}", secret());
-        let service = StreamableHttpService::new(
-            || Ok(Hand),
-            Arc::new(LocalSessionManager::default()),
-            StreamableHttpServerConfig::default(),
-        );
-        let router = axum::Router::new().nest_service(&path, service);
-        tauri::async_runtime::spawn(async move {
-            if let Err(e) = axum::serve(listener, router).await {
-                eprintln!("MCP サーバーが止まった: {e}");
-            }
-        });
-        Ok::<_, String>(format!("http://127.0.0.1:{port}{path}"))
-    })?;
+    let url = crate::mcp::serve("MCP サーバー", Hand)?;
     Ok(URL.get_or_init(|| url).clone())
-}
-
-/// URL に入れる、毎回ちがう文字
-fn secret() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    hasher.write_u128(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0),
-    );
-    format!("{:016x}", hasher.finish())
 }
 
 /// AI から見た道具

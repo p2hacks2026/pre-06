@@ -10,14 +10,13 @@
 //! - user：使う人について覚えていること（会話から足していく）
 //! - recent：最近の出来事の短いメモ（古いものから消す）
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::{schemars, tool, tool_router, ErrorData};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 use tauri::AppHandle;
 
 /// 最近の出来事を残す数
@@ -151,175 +150,140 @@ pub fn set_chat(app: &AppHandle, codex: bool) {
     CODEX.store(codex, Ordering::Relaxed);
 }
 
-/// 記憶の MCP サーバーを立てて（2回目からは立てたもの）、つなぐ URL を返す。
-/// URL にはでたらめな文字列を入れ、ほかのアプリから当てずっぽうでつながれないようにする
+/// 記憶の MCP サーバーを立てて（2回目からは立てたもの）、つなぐ URL を返す（立て方は `mcp.rs`）
 pub fn serve(file: PathBuf) -> Result<String, String> {
     if let Some(url) = URL.get() {
         return Ok(url.clone());
     }
     MEMORY.get_or_init(|| Mutex::new(Memory::load(file)));
-    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("記憶のサーバーを立てられなかった: {e}"))?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let route = format!("/mcp-{}", secret());
-    let url = format!("http://127.0.0.1:{port}{route}");
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let route = route.clone();
-            std::thread::spawn(move || {
-                if let Err(e) = handle(stream, &route) {
-                    eprintln!("記憶のサーバー: {e}");
-                }
-            });
-        }
-    });
+    let url = crate::mcp::serve("記憶のサーバー", Tools)?;
     Ok(URL.get_or_init(|| url).clone())
 }
 
-fn secret() -> String {
-    use std::collections::hash_map::RandomState;
-    use std::hash::{BuildHasher, Hasher};
-    let mut h = RandomState::new().build_hasher();
-    h.write_u128(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0),
-    );
-    format!("{:016x}", h.finish())
+/// 頭脳の CLI から見た道具
+#[derive(Clone)]
+struct Tools;
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct UsePcArgs {
+    /// 使う人が頼んだことを、どのアプリでするかと一緒に書く（例：「MusicBee で曲をかける」）。使う人が言っていない曲名・アーティストなどは足さない
+    task: String,
 }
 
-/// HTTP のリクエスト1つを読んで答える（MCP の Streamable HTTP の、JSON で1回答える形だけ）
-fn handle(stream: TcpStream, route: &str) -> std::io::Result<()> {
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut first = String::new();
-    reader.read_line(&mut first)?;
-    let mut parts = first.split_whitespace();
-    let method = parts.next().unwrap_or("").to_string();
-    let path = parts.next().unwrap_or("").to_string();
-    let mut length = 0usize;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line)? == 0 || line == "\r\n" || line == "\n" {
-            break;
-        }
-        if let Some((name, value)) = line.split_once(':') {
-            if name.trim().eq_ignore_ascii_case("content-length") {
-                length = value.trim().parse().unwrap_or(0);
-            }
-        }
-    }
-    let mut body = vec![0u8; length.min(1 << 20)];
-    reader.read_exact(&mut body)?;
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Layer {
+    /// 使う人について分かったこと（好み・よく頼むこと・名前など）
+    User,
+    /// 今日あったこと
+    Recent,
+}
 
-    let mut out = stream;
-    if path != route {
-        return respond(&mut out, "404 Not Found", None);
+#[derive(Deserialize, schemars::JsonSchema)]
+struct RememberArgs {
+    /// 使う人のことは user、今日あったことは recent
+    layer: Layer,
+    /// 覚えること（1 つ、短い文で）
+    text: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct ForgetArgs {
+    /// この言葉をふくむ記憶を全部消す
+    query: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct RecallArgs {
+    /// この言葉をふくむものだけ読む。空なら全部
+    #[serde(default)]
+    query: String,
+}
+
+#[tool_router(server_handler)]
+impl Tools {
+    #[tool(
+        description = "使う人のパソコンのアプリやブラウザを、実際に操作する。音楽をかける・アプリで何かする・Web のページを開いて操作する、のように画面の操作がいる頼みごとに使う（調べて答えるだけなら使わない）。終わるのは待たずに返る。"
+    )]
+    async fn use_pc(&self, Parameters(args): Parameters<UsePcArgs>) -> Result<String, ErrorData> {
+        blocking(move || use_pc(args.task.trim())).await
     }
-    if method != "POST" {
-        // 通知を受け取るための GET（SSE）は出さない
-        return respond(&mut out, "405 Method Not Allowed", None);
+
+    #[tool(
+        description = "NEMU. の記憶に書く。使う人について分かったこと（好み・よく頼むこと・名前など）は layer=user、今日あったことは layer=recent。1 回に 1 つ、短い文で。"
+    )]
+    async fn remember(&self, Parameters(args): Parameters<RememberArgs>) -> Result<String, ErrorData> {
+        blocking(move || remember(matches!(args.layer, Layer::Recent), args.text.trim())).await
     }
-    let Ok(msg) = serde_json::from_slice::<Value>(&body) else {
-        return respond(&mut out, "400 Bad Request", None);
-    };
-    match answer(&msg) {
-        Some(reply) => respond(&mut out, "200 OK", Some(reply)),
-        // 通知（id なし）には中身なしで答える
-        None => respond(&mut out, "202 Accepted", None),
+
+    #[tool(
+        description = "NEMU. の記憶から消す。使う人に「〜は忘れて」と言われたときに使う。query をふくむ記憶を全部消して、消したものを返す。"
+    )]
+    async fn forget(&self, Parameters(args): Parameters<ForgetArgs>) -> Result<String, ErrorData> {
+        blocking(move || forget_matching(args.query.trim())).await
+    }
+
+    #[tool(
+        description = "NEMU. の記憶を読む。query を入れるとその言葉をふくむものだけ、空なら全部。使う人について答える前に使う。"
+    )]
+    async fn recall(&self, Parameters(args): Parameters<RecallArgs>) -> Result<String, ErrorData> {
+        blocking(move || recall(args.query.trim())).await
     }
 }
 
-fn respond(out: &mut TcpStream, status: &str, body: Option<Value>) -> std::io::Result<()> {
-    let body = body.map(|b| b.to_string()).unwrap_or_default();
-    write!(
-        out,
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    )?;
-    out.flush()
+/// 道具の中身は、ファイルの読み書きや NEMU. の体を動かす準備で止まることがあるので、tokio のスレッドの外でする
+async fn blocking(work: impl FnOnce() -> String + Send + 'static) -> Result<String, ErrorData> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| ErrorData::internal_error(e.to_string(), None))
 }
 
-/// JSON-RPC の1つに答える。通知なら None
-fn answer(msg: &Value) -> Option<Value> {
-    let id = msg.get("id")?.clone();
-    let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
-    let params = msg.get("params").cloned().unwrap_or(Value::Null);
-    let result = match method {
-        "initialize" => json!({
-            "protocolVersion": params.get("protocolVersion").cloned().unwrap_or(json!("2025-06-18")),
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": "nemu-memory", "version": "0.1.0" },
-        }),
-        "ping" => json!({}),
-        "tools/list" => json!({ "tools": tools() }),
-        "tools/call" => {
-            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            let text = call(name, &args);
-            json!({ "content": [{ "type": "text", "text": text }] })
-        }
-        _ => {
-            return Some(json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": { "code": -32601, "message": "Method not found" },
-            }))
-        }
-    };
-    Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+/// 記憶をロックして `work` をする。読めなければ None
+fn with_memory<T>(work: impl FnOnce(&mut Memory) -> T) -> Option<T> {
+    let mut memory = MEMORY.get()?.lock().ok()?;
+    Some(work(&mut memory))
 }
 
-fn call(name: &str, args: &Value) -> String {
-    if name == "use_pc" {
-        return use_pc(args.get("task").and_then(Value::as_str).unwrap_or("").trim());
+fn remember(recent: bool, text: &str) -> String {
+    if text.is_empty() {
+        return "覚えることが空っぽ".into();
     }
-    let Some(memory) = MEMORY.get() else {
-        return "記憶を読めない".into();
+    match with_memory(|m| m.remember(recent, text.to_string())) {
+        None => "記憶を読めない".into(),
+        Some(Ok(())) => "覚えた".into(),
+        Some(Err(e)) => format!("覚えられなかった（{e}）"),
+    }
+}
+
+fn recall(query: &str) -> String {
+    with_memory(|m| m.recall(query)).unwrap_or_else(|| "記憶を読めない".into())
+}
+
+fn forget_matching(query: &str) -> String {
+    if query.is_empty() {
+        return "消すものの言葉が空っぽ（全部は消さない）".into();
+    }
+    let gone = match with_memory(|m| m.forget_matching(query)) {
+        None => return "記憶を読めない".into(),
+        Some(Ok(gone)) => gone,
+        Some(Err(e)) => return format!("忘れられなかった。記憶はそのまま（{e}）"),
     };
-    let Ok(mut memory) = memory.lock() else {
-        return "記憶を読めない".into();
-    };
-    match name {
-        "remember" => {
-            let text = args.get("text").and_then(Value::as_str).unwrap_or("").trim();
-            if text.is_empty() {
-                return "覚えることが空っぽ".into();
-            }
-            let recent = args.get("layer").and_then(Value::as_str) == Some("recent");
-            match memory.remember(recent, text.to_string()) {
-                Ok(()) => "覚えた".into(),
-                Err(e) => format!("覚えられなかった（{e}）"),
-            }
-        }
-        "recall" => memory.recall(args.get("query").and_then(Value::as_str).unwrap_or("")),
-        "forget" => {
-            let query = args.get("query").and_then(Value::as_str).unwrap_or("").trim();
-            if query.is_empty() {
-                return "消すものの言葉が空っぽ（全部は消さない）".into();
-            }
-            let gone = match memory.forget_matching(query) {
-                Ok(gone) => gone,
-                Err(e) => return format!("忘れられなかった。記憶はそのまま（{e}）"),
-            };
-            // 会話の流れを新しくし、忘れたものがあればチャットの記録からも消す（返事が終わってから。`chat::forgot`）。
-            // 当てはまる記憶がなかったときは、関係ないやりとりを消さないように、ことばを渡さない
-            if let Some(app) = APP.get() {
-                let words = if gone.is_empty() {
-                    Vec::new()
-                } else {
-                    let mut words = gone.clone();
-                    words.push(query.to_string());
-                    words
-                };
-                crate::chat::forgot(app, words);
-            }
-            if gone.is_empty() {
-                format!("「{query}」をふくむ記憶はなかった")
-            } else {
-                format!("忘れた:\n{}", gone.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n"))
-            }
-        }
-        _ => format!("知らない道具: {name}"),
+    // 会話の流れを新しくし、忘れたものがあればチャットの記録からも消す（返事が終わってから。`chat::forgot`）。
+    // 当てはまる記憶がなかったときは、関係ないやりとりを消さないように、ことばを渡さない
+    if let Some(app) = APP.get() {
+        let words = if gone.is_empty() {
+            Vec::new()
+        } else {
+            let mut words = gone.clone();
+            words.push(query.to_string());
+            words
+        };
+        crate::chat::forgot(app, words);
+    }
+    if gone.is_empty() {
+        format!("「{query}」をふくむ記憶はなかった")
+    } else {
+        format!("忘れた:\n{}", gone.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n"))
     }
 }
 
@@ -337,46 +301,6 @@ fn use_pc(task: &str) -> String {
     } else {
         "いまほかの操作をしているところなので、任せられなかった。終わってからもう一度頼んでと答える。".into()
     }
-}
-
-fn tools() -> Value {
-    json!([
-        {
-            "name": "use_pc",
-            "description": "使う人のパソコンのアプリやブラウザを、実際に操作する。音楽をかける・アプリで何かする・Web のページを開いて操作する、のように画面の操作がいる頼みごとに使う（調べて答えるだけなら使わない）。task には、使う人が頼んだことを、どのアプリでするかと一緒に書く（例：「MusicBee で曲をかける」）。使う人が言っていない曲名・アーティストなどは足さない。終わるのは待たずに返る。",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "task": { "type": "string" } },
-                "required": ["task"]
-            }
-        },
-        {
-            "name": "remember",
-            "description": "NEMU. の記憶に書く。使う人について分かったこと（好み・よく頼むこと・名前など）は layer=user、今日あったことは layer=recent。1 回に 1 つ、短い文で。",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "layer": { "type": "string", "enum": ["user", "recent"] },
-                    "text": { "type": "string" }
-                },
-                "required": ["layer", "text"]
-            }
-        },
-        {
-            "name": "forget",
-            "description": "NEMU. の記憶から消す。使う人に「〜は忘れて」と言われたときに使う。query をふくむ記憶を全部消して、消したものを返す。",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "query": { "type": "string" } },
-                "required": ["query"]
-            }
-        },
-        {
-            "name": "recall",
-            "description": "NEMU. の記憶を読む。query を入れるとその言葉をふくむものだけ、空なら全部。使う人について答える前に使う。",
-            "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } }
-        }
-    ])
 }
 
 /// 設定画面に見せる記憶1つ（#165）
@@ -465,6 +389,62 @@ fn now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// HTTP で 1 回送って、答えの見出しと中身を返す
+    fn post(url: &str, session: Option<&str>, body: &str) -> (String, String) {
+        use std::io::{Read, Write};
+        let rest = url.strip_prefix("http://").unwrap();
+        let (host, path) = rest.split_at(rest.find('/').unwrap());
+        let mut stream = std::net::TcpStream::connect(host).unwrap();
+        stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        let session = session.map(|s| format!("Mcp-Session-Id: {s}\r\n")).unwrap_or_default();
+        write!(
+            stream,
+            "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\n{session}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut answer = String::new();
+        let _ = stream.read_to_string(&mut answer);
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap_or((&answer, ""));
+        (head.to_string(), body.to_string())
+    }
+
+    /// 頭脳の CLI と同じ順で話しかけて、記憶の道具が 4 つ見えること（外部監査⑰で rmcp に替えたので）
+    #[test]
+    fn memory_server_lists_tools() {
+        let url = crate::mcp::serve("記憶のサーバー", Tools).unwrap();
+        let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}"#;
+        let mut tries = 0;
+        let (head, body) = loop {
+            let answer = post(&url, None, init);
+            if answer.0.starts_with("HTTP/1.1 200") || tries > 20 {
+                break answer;
+            }
+            tries += 1;
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        assert!(body.contains("serverInfo"), "{body}");
+        let session = head
+            .lines()
+            .find_map(|l| l.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("mcp-session-id")).map(|(_, v)| v.trim().to_string()))
+            .expect("Mcp-Session-Id がない");
+        post(&url, Some(&session), r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+        let (head, body) = post(&url, Some(&session), r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        for tool in ["use_pc", "remember", "recall", "forget"] {
+            assert!(body.contains(&format!("\"name\":\"{tool}\"")), "{tool} がない: {body}");
+        }
+        assert!(body.contains("\"recent\""), "layer の候補がない: {body}");
+        // 道具を呼べる（記憶はまだ読んでいないので、読めないと答える）
+        let (_, body) = post(
+            &url,
+            Some(&session),
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"recall","arguments":{}}}"#,
+        );
+        assert!(body.contains("記憶を読めない"), "{body}");
+    }
 
     #[test]
     fn forgets_only_matching_notes() {

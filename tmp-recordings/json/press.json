@@ -1,0 +1,12 @@
+{
+  "id": "press",
+  "ffmpegExit": 0,
+  "frames": 1177,
+  "meanMs": 6.9,
+  "p50Ms": 6.9,
+  "p99Ms": 7.1,
+  "maxMs": 7.4,
+  "over33": 0,
+  "over50": 0,
+  "errors": []
+}

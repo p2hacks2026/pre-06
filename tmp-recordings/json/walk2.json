@@ -1,0 +1,12 @@
+{
+  "id": "walk2",
+  "ffmpegExit": 0,
+  "frames": 1182,
+  "meanMs": 6.9,
+  "p50Ms": 6.9,
+  "p99Ms": 7.1,
+  "maxMs": 7.3,
+  "over33": 0,
+  "over50": 0,
+  "errors": []
+}

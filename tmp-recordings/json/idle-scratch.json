@@ -1,0 +1,12 @@
+{
+  "id": "idle-scratch",
+  "ffmpegExit": 0,
+  "frames": 1201,
+  "meanMs": 7,
+  "p50Ms": 6.9,
+  "p99Ms": 13.9,
+  "maxMs": 20.7,
+  "over33": 0,
+  "over50": 0,
+  "errors": []
+}

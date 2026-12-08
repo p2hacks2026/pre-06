@@ -1,0 +1,12 @@
+{
+  "id": "drop",
+  "ffmpegExit": 0,
+  "frames": 1177,
+  "meanMs": 7,
+  "p50Ms": 7,
+  "p99Ms": 13.7,
+  "maxMs": 20.9,
+  "over33": 0,
+  "over50": 0,
+  "errors": []
+}

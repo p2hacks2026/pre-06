@@ -1,0 +1,12 @@
+{
+  "id": "idle-look",
+  "ffmpegExit": 0,
+  "frames": 1242,
+  "meanMs": 7,
+  "p50Ms": 6.9,
+  "p99Ms": 13.8,
+  "maxMs": 14.2,
+  "over33": 0,
+  "over50": 0,
+  "errors": []
+}

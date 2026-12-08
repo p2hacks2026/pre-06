@@ -1,0 +1,12 @@
+{
+  "id": "idle-yawn",
+  "ffmpegExit": 0,
+  "frames": 1170,
+  "meanMs": 7,
+  "p50Ms": 6.9,
+  "p99Ms": 7.5,
+  "maxMs": 20.8,
+  "over33": 0,
+  "over50": 0,
+  "errors": []
+}

@@ -1,0 +1,12 @@
+{
+  "id": "scrollup",
+  "ffmpegExit": 0,
+  "frames": 1232,
+  "meanMs": 7,
+  "p50Ms": 7,
+  "p99Ms": 7.2,
+  "maxMs": 14,
+  "over33": 0,
+  "over50": 0,
+  "errors": []
+}

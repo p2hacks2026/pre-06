@@ -1,0 +1,12 @@
+{
+  "id": "idle-phone",
+  "ffmpegExit": 0,
+  "frames": 2006,
+  "meanMs": 7.1,
+  "p50Ms": 6.9,
+  "p99Ms": 7.4,
+  "maxMs": 111.2,
+  "over33": 3,
+  "over50": 1,
+  "errors": []
+}

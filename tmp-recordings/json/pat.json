@@ -1,0 +1,12 @@
+{
+  "id": "pat",
+  "ffmpegExit": 0,
+  "frames": 1124,
+  "meanMs": 7.6,
+  "p50Ms": 7,
+  "p99Ms": 14,
+  "maxMs": 41.7,
+  "over33": 2,
+  "over50": 0,
+  "errors": []
+}

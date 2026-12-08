@@ -1,0 +1,548 @@
+﻿{
+    "become":  {
+                   "id":  "become",
+                   "ffmpegExit":  0,
+                   "frames":  1310,
+                   "meanMs":  7,
+                   "p50Ms":  6.9,
+                   "p99Ms":  7.3,
+                   "maxMs":  14.2,
+                   "over33":  0,
+                   "over50":  0,
+                   "errors":  [
+
+                              ]
+               },
+    "crouch":  {
+                   "id":  "crouch",
+                   "ffmpegExit":  0,
+                   "frames":  1180,
+                   "meanMs":  7,
+                   "p50Ms":  6.9,
+                   "p99Ms":  7.2,
+                   "maxMs":  14,
+                   "over33":  0,
+                   "over50":  0,
+                   "errors":  [
+
+                              ]
+               },
+    "ctrldrag":  {
+                     "id":  "ctrldrag",
+                     "ffmpegExit":  0,
+                     "frames":  1234,
+                     "meanMs":  7,
+                     "p50Ms":  6.9,
+                     "p99Ms":  7.4,
+                     "maxMs":  13.8,
+                     "over33":  0,
+                     "over50":  0,
+                     "errors":  [
+
+                                ]
+                 },
+    "done":  {
+                 "id":  "done",
+                 "ffmpegExit":  0,
+                 "frames":  1389,
+                 "meanMs":  7,
+                 "p50Ms":  6.9,
+                 "p99Ms":  13.9,
+                 "maxMs":  27.8,
+                 "over33":  0,
+                 "over50":  0,
+                 "errors":  [
+
+                            ]
+             },
+    "drag":  {
+                 "id":  "drag",
+                 "ffmpegExit":  0,
+                 "frames":  1163,
+                 "meanMs":  7,
+                 "p50Ms":  6.9,
+                 "p99Ms":  13.8,
+                 "maxMs":  14.2,
+                 "over33":  0,
+                 "over50":  0,
+                 "errors":  [
+
+                            ]
+             },
+    "drop":  {
+                 "id":  "drop",
+                 "ffmpegExit":  0,
+                 "frames":  1177,
+                 "meanMs":  7,
+                 "p50Ms":  7,
+                 "p99Ms":  13.7,
+                 "maxMs":  20.9,
+                 "over33":  0,
+                 "over50":  0,
+                 "errors":  [
+
+                            ]
+             },
+    "enter":  {
+                  "id":  "enter",
+                  "ffmpegExit":  0,
+                  "frames":  1207,
+                  "meanMs":  7.1,
+                  "p50Ms":  7,
+                  "p99Ms":  13.9,
+                  "maxMs":  20.9,
+                  "over33":  0,
+                  "over50":  0,
+                  "errors":  [
+
+                             ]
+              },
+    "exit":  {
+                 "id":  "exit",
+                 "ffmpegExit":  0,
+                 "frames":  1214,
+                 "meanMs":  7.1,
+                 "p50Ms":  6.9,
+                 "p99Ms":  13.9,
+                 "maxMs":  20.8,
+                 "over33":  0,
+                 "over50":  0,
+                 "errors":  [
+
+                            ]
+             },
+    "grab":  {
+                 "id":  "grab",
+                 "ffmpegExit":  0,
+                 "frames":  1221,
+                 "meanMs":  7.1,
+                 "p50Ms":  6.9,
+                 "p99Ms":  13.9,
+                 "maxMs":  20.8,
+                 "over33":  0,
+                 "over50":  0,
+                 "errors":  [
+
+                            ]
+             },
+    "hop":  {
+                "id":  "hop",
+                "ffmpegExit":  0,
+                "frames":  1240,
+                "meanMs":  7,
+                "p50Ms":  6.9,
+                "p99Ms":  7.2,
+                "maxMs":  13.8,
+                "over33":  0,
+                "over50":  0,
+                "errors":  [
+
+                           ]
+            },
+    "idle-doze":  {
+                      "id":  "idle-doze",
+                      "ffmpegExit":  0,
+                      "frames":  2039,
+                      "meanMs":  7,
+                      "p50Ms":  6.9,
+                      "p99Ms":  7.2,
+                      "maxMs":  14,
+                      "over33":  0,
+                      "over50":  0,
+                      "errors":  [
+
+                                 ]
+                  },
+    "idle-look":  {
+                      "id":  "idle-look",
+                      "ffmpegExit":  0,
+                      "frames":  1242,
+                      "meanMs":  7,
+                      "p50Ms":  6.9,
+                      "p99Ms":  13.8,
+                      "maxMs":  14.2,
+                      "over33":  0,
+                      "over50":  0,
+                      "errors":  [
+
+                                 ]
+                  },
+    "idle-neck":  {
+                      "id":  "idle-neck",
+                      "ffmpegExit":  0,
+                      "frames":  1192,
+                      "meanMs":  7,
+                      "p50Ms":  6.9,
+                      "p99Ms":  7.2,
+                      "maxMs":  14,
+                      "over33":  0,
+                      "over50":  0,
+                      "errors":  [
+
+                                 ]
+                  },
+    "idle-phone":  {
+                       "id":  "idle-phone",
+                       "ffmpegExit":  0,
+                       "frames":  2006,
+                       "meanMs":  7.1,
+                       "p50Ms":  6.9,
+                       "p99Ms":  7.4,
+                       "maxMs":  111.2,
+                       "over33":  3,
+                       "over50":  1,
+                       "errors":  [
+
+                                  ]
+                   },
+    "idle-scratch":  {
+                         "id":  "idle-scratch",
+                         "ffmpegExit":  0,
+                         "frames":  1201,
+                         "meanMs":  7,
+                         "p50Ms":  6.9,
+                         "p99Ms":  13.9,
+                         "maxMs":  20.7,
+                         "over33":  0,
+                         "over50":  0,
+                         "errors":  [
+
+                                    ]
+                     },
+    "idle-shift":  {
+                       "id":  "idle-shift",
+                       "ffmpegExit":  0,
+                       "frames":  1188,
+                       "meanMs":  7,
+                       "p50Ms":  6.9,
+                       "p99Ms":  7.2,
+                       "maxMs":  21.1,
+                       "over33":  0,
+                       "over50":  0,
+                       "errors":  [
+
+                                  ]
+                   },
+    "idle-startle":  {
+                         "id":  "idle-startle",
+                         "ffmpegExit":  0,
+                         "frames":  1180,
+                         "meanMs":  7,
+                         "p50Ms":  6.9,
+                         "p99Ms":  7.2,
+                         "maxMs":  14,
+                         "over33":  0,
+                         "over50":  0,
+                         "errors":  [
+
+                                    ]
+                     },
+    "idle-stretch":  {
+                         "id":  "idle-stretch",
+                         "ffmpegExit":  0,
+                         "frames":  1187,
+                         "meanMs":  6.9,
+                         "p50Ms":  6.9,
+                         "p99Ms":  7.2,
+                         "maxMs":  7.7,
+                         "over33":  0,
+                         "over50":  0,
+                         "errors":  [
+
+                                    ]
+                     },
+    "idle-toeTap":  {
+                        "id":  "idle-toeTap",
+                        "ffmpegExit":  0,
+                        "frames":  1249,
+                        "meanMs":  7,
+                        "p50Ms":  6.9,
+                        "p99Ms":  13.8,
+                        "maxMs":  21.1,
+                        "over33":  0,
+                        "over50":  0,
+                        "errors":  [
+
+                                   ]
+                    },
+    "idle-yawn":  {
+                      "id":  "idle-yawn",
+                      "ffmpegExit":  0,
+                      "frames":  1170,
+                      "meanMs":  7,
+                      "p50Ms":  6.9,
+                      "p99Ms":  7.5,
+                      "maxMs":  20.8,
+                      "over33":  0,
+                      "over50":  0,
+                      "errors":  [
+
+                                 ]
+                  },
+    "jump":  {
+                 "id":  "jump",
+                 "ffmpegExit":  0,
+                 "frames":  1201,
+                 "meanMs":  6.9,
+                 "p50Ms":  6.9,
+                 "p99Ms":  7.2,
+                 "maxMs":  7.3,
+                 "over33":  0,
+                 "over50":  0,
+                 "errors":  [
+
+                            ]
+             },
+    "leap":  {
+                 "id":  "leap",
+                 "ffmpegExit":  0,
+                 "frames":  1179,
+                 "meanMs":  7,
+                 "p50Ms":  6.9,
+                 "p99Ms":  7.2,
+                 "maxMs":  13.9,
+                 "over33":  0,
+                 "over50":  0,
+                 "errors":  [
+
+                            ]
+             },
+    "move":  {
+                 "id":  "move",
+                 "ffmpegExit":  0,
+                 "frames":  1460,
+                 "meanMs":  7,
+                 "p50Ms":  6.9,
+                 "p99Ms":  7.2,
+                 "maxMs":  20.8,
+                 "over33":  0,
+                 "over50":  0,
+                 "errors":  [
+
+                            ]
+             },
+    "pat":  {
+                "id":  "pat",
+                "ffmpegExit":  0,
+                "frames":  1124,
+                "meanMs":  7.6,
+                "p50Ms":  7,
+                "p99Ms":  14,
+                "maxMs":  41.7,
+                "over33":  2,
+                "over50":  0,
+                "errors":  [
+
+                           ]
+            },
+    "press":  {
+                  "id":  "press",
+                  "ffmpegExit":  0,
+                  "frames":  1177,
+                  "meanMs":  6.9,
+                  "p50Ms":  6.9,
+                  "p99Ms":  7.1,
+                  "maxMs":  7.4,
+                  "over33":  0,
+                  "over50":  0,
+                  "errors":  [
+
+                             ]
+              },
+    "prone":  {
+                  "id":  "prone",
+                  "ffmpegExit":  0,
+                  "frames":  1179,
+                  "meanMs":  6.9,
+                  "p50Ms":  6.9,
+                  "p99Ms":  7.3,
+                  "maxMs":  7.5,
+                  "over33":  0,
+                  "over50":  0,
+                  "errors":  [
+
+                             ]
+              },
+    "scroll":  {
+                   "id":  "scroll",
+                   "ffmpegExit":  0,
+                   "frames":  1264,
+                   "meanMs":  7,
+                   "p50Ms":  6.9,
+                   "p99Ms":  13.6,
+                   "maxMs":  14,
+                   "over33":  0,
+                   "over50":  0,
+                   "errors":  [
+
+                              ]
+               },
+    "scrollup":  {
+                     "id":  "scrollup",
+                     "ffmpegExit":  0,
+                     "frames":  1232,
+                     "meanMs":  7,
+                     "p50Ms":  7,
+                     "p99Ms":  7.2,
+                     "maxMs":  14,
+                     "over33":  0,
+                     "over50":  0,
+                     "errors":  [
+
+                                ]
+                 },
+    "spin":  {
+                 "id":  "spin",
+                 "ffmpegExit":  0,
+                 "frames":  1202,
+                 "meanMs":  7,
+                 "p50Ms":  6.9,
+                 "p99Ms":  7.2,
+                 "maxMs":  20.8,
+                 "over33":  0,
+                 "over50":  0,
+                 "errors":  [
+
+                            ]
+             },
+    "squat":  {
+                  "id":  "squat",
+                  "ffmpegExit":  0,
+                  "frames":  1176,
+                  "meanMs":  6.9,
+                  "p50Ms":  6.9,
+                  "p99Ms":  7.3,
+                  "maxMs":  7.6,
+                  "over33":  0,
+                  "over50":  0,
+                  "errors":  [
+
+                             ]
+              },
+    "stretch":  {
+                    "id":  "stretch",
+                    "ffmpegExit":  0,
+                    "frames":  1176,
+                    "meanMs":  6.9,
+                    "p50Ms":  6.9,
+                    "p99Ms":  7.2,
+                    "maxMs":  7.5,
+                    "over33":  0,
+                    "over50":  0,
+                    "errors":  [
+
+                               ]
+                },
+    "tap":  {
+                "id":  "tap",
+                "ffmpegExit":  0,
+                "frames":  1176,
+                "meanMs":  6.9,
+                "p50Ms":  6.9,
+                "p99Ms":  7.2,
+                "maxMs":  7.6,
+                "over33":  0,
+                "over50":  0,
+                "errors":  [
+
+                           ]
+            },
+    "thinking":  {
+                     "id":  "thinking",
+                     "ffmpegExit":  0,
+                     "frames":  1372,
+                     "meanMs":  7.1,
+                     "p50Ms":  6.9,
+                     "p99Ms":  14,
+                     "maxMs":  27.8,
+                     "over33":  0,
+                     "over50":  0,
+                     "errors":  [
+
+                                ]
+                 },
+    "trouble":  {
+                    "id":  "trouble",
+                    "ffmpegExit":  0,
+                    "frames":  1402,
+                    "meanMs":  7,
+                    "p50Ms":  6.9,
+                    "p99Ms":  7.2,
+                    "maxMs":  20.8,
+                    "over33":  0,
+                    "over50":  0,
+                    "errors":  [
+
+                               ]
+                },
+    "type":  {
+                 "id":  "type",
+                 "ffmpegExit":  0,
+                 "frames":  1224,
+                 "meanMs":  7,
+                 "p50Ms":  6.9,
+                 "p99Ms":  7.2,
+                 "maxMs":  55.4,
+                 "over33":  1,
+                 "over50":  1,
+                 "errors":  [
+
+                            ]
+             },
+    "waiting":  {
+                    "id":  "waiting",
+                    "ffmpegExit":  0,
+                    "frames":  1351,
+                    "meanMs":  7.2,
+                    "p50Ms":  6.9,
+                    "p99Ms":  14,
+                    "maxMs":  34.7,
+                    "over33":  1,
+                    "over50":  0,
+                    "errors":  [
+
+                               ]
+                },
+    "walk":  {
+                 "id":  "walk",
+                 "ffmpegExit":  0,
+                 "frames":  1181,
+                 "meanMs":  6.9,
+                 "p50Ms":  6.9,
+                 "p99Ms":  7.2,
+                 "maxMs":  7.3,
+                 "over33":  0,
+                 "over50":  0,
+                 "errors":  [
+
+                            ]
+             },
+    "walk2":  {
+                  "id":  "walk2",
+                  "ffmpegExit":  0,
+                  "frames":  1182,
+                  "meanMs":  6.9,
+                  "p50Ms":  6.9,
+                  "p99Ms":  7.1,
+                  "maxMs":  7.3,
+                  "over33":  0,
+                  "over50":  0,
+                  "errors":  [
+
+                             ]
+              },
+    "working":  {
+                    "id":  "working",
+                    "ffmpegExit":  0,
+                    "frames":  1344,
+                    "meanMs":  7,
+                    "p50Ms":  6.9,
+                    "p99Ms":  13.8,
+                    "maxMs":  21.3,
+                    "over33":  0,
+                    "over50":  0,
+                    "errors":  [
+
+                               ]
+                }
+}

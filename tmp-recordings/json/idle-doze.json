@@ -1,0 +1,12 @@
+{
+  "id": "idle-doze",
+  "ffmpegExit": 0,
+  "frames": 2039,
+  "meanMs": 7,
+  "p50Ms": 6.9,
+  "p99Ms": 7.2,
+  "maxMs": 14,
+  "over33": 0,
+  "over50": 0,
+  "errors": []
+}

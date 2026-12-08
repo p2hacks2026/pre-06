@@ -1,0 +1,12 @@
+{
+  "id": "enter",
+  "ffmpegExit": 0,
+  "frames": 1207,
+  "meanMs": 7.1,
+  "p50Ms": 7,
+  "p99Ms": 13.9,
+  "maxMs": 20.9,
+  "over33": 0,
+  "over50": 0,
+  "errors": []
+}

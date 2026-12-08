@@ -47,6 +47,20 @@ export class ActorBase {
     air: number;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
+  /**
+   * ジェットパックで飛ぶ（flyTo）。t は始めてからの時間（秒）。足もとの位置は (fromX, fromY) から (toX, toY) へ（CSS ピクセル）。
+   * cruise は横へ飛ぶ時間（秒）、arc は飛ぶ道をふくらませる高さ（メートル）
+   */
+  protected flying: {
+    t: number;
+    fromX: number;
+    fromY: number;
+    toX: number;
+    toY: number;
+    cruise: number;
+    arc: number;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。null なら床（タスクバーの上） */
   protected ground: number | null = null;
   /** つかまれている（ドラッグされている）とき：つかんだ場所と足もとの差（CSS ピクセル）と、動かした量 */
@@ -241,11 +255,12 @@ export class ActorBase {
     }
     this.patClock.stop();
     this.thinkClock.stop();
-    const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.crouching?.onDone ??
+    const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.flying?.onDone ?? this.crouching?.onDone ??
       this.scrolling?.onDone ?? this.tapping?.onDone ?? this.typing?.onDone;
     this.walk = null;
     this.press = null;
     this.jumping = null;
+    this.flying = null;
     this.crouching = null;
     this.scrolling = null;
     this.tapping = null;
@@ -321,6 +336,7 @@ export class ActorBase {
       this.scrolling !== null ||
       this.tapping !== null ||
       this.jumping !== null ||
+      this.flying !== null ||
       this.crouching !== null ||
       this.hopT >= 0
     );

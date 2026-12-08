@@ -24,7 +24,7 @@ const PRESS_LAND = 0.49;
  * 後ろを向いてジャンプで押す（pressAt の style）。人の動きに合わせた時間（秒）と高さ（メートル）。
  * stretch：背伸び（つま先立ちを POP_COUNT 回すばやくくり返す）→ 届かない → かがんでジャンプ。leap：最初から深くかがんで大きく跳ぶ
  */
-const LEAP_TURN = 0.4; // 後ろを向く・向き直る
+const LEAP_TURN = 0.52; // 後ろを向く・向き直る
 const LEAP_REACH = 0.7; // 手を前へ出してから、まっすぐ上へ伸ばす
 const POP_COUNT = 3; // つま先立ちの回数
 const POP_TIME = 0.5; // つま先立ち 1 回（すばやく上がり、少しこらえて下り、ひと息つく）

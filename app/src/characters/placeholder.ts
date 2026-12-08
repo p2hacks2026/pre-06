@@ -86,13 +86,13 @@ export function createPlaceholderBody(): HumanoidBody {
     limb(shin, SHIN, 0.08, "-y");
     const foot = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 8), dark);
     foot.scale.set(1, 0.6, 1.5);
-    foot.position.set(0, -SHIN + 0.03, 0.04);
-    shin.add(foot);
+    foot.position.set(0, 0.03, 0.04);
+    joint(shin, 0, -SHIN, `${side}Foot`).add(foot);
   }
 
   return new HumanoidBody({
     object: group,
-    rig: { bones, thigh: THIGH, shin: SHIN },
+    rig: { bones, thigh: THIGH, shin: SHIN, sole: { toe: 0.16, heel: 0.08, ankle: 0.018 } },
     height: PLACEHOLDER_HEIGHT,
     shoulder: HIP + SHOULDER_UP,
     armLength: UPPER_ARM + LOWER_ARM + 0.04,

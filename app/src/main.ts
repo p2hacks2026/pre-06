@@ -1,3 +1,4 @@
+import "./fonts";
 import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
 import { SPIN_PER_PX } from "./actor/timing";

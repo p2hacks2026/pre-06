@@ -30,6 +30,8 @@
 
 | 用語 | 資料での使われ方 | 出どころ |
 | --- | --- | --- |
+| 頭脳 | チャットで選ぶ Claude Code・Codex や、そのモデルの表示を説明するときに使われている。 | 2026年12月7日 [Issue #159](https://github.com/p2hacks2026/pre-06/issues/159)「チャットの頭脳（Claude Code・Codex）」、2026年12月8日 [Issue #195](https://github.com/p2hacks2026/pre-06/issues/195)「頭脳・モデルを選ぶボタン」。 |
+| 仮の体 | キャラ切り替えの選択肢や、VRM がない場合の動作確認に出てくる。 | 2026年12月7日 [PR #125](https://github.com/p2hacks2026/pre-06/pull/125)「『仮の体』『NEMU.』にも戻せる」、2026年12月8日 [PR #196](https://github.com/p2hacks2026/pre-06/pull/196)「仮の体（VRM がないとき）でも同じ動きになる」。 |
 
 ## 使わない
 

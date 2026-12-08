@@ -48,8 +48,9 @@ const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコン
 
 /// 返事を作っているあいだ true（同時に2つ頼まない）
 static BUSY: AtomicBool = AtomicBool::new(false);
-/// 忘れたこと（ことば）。考えている途中に忘れたら、返事が終わってから会話の流れを新しくする（`settle_forgotten`）
-static FORGOT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// 忘れたこと（ことば）。Some なら、返事が終わってから会話の流れを新しくする（`settle_forgotten`）。
+/// ことばが空なら、会話の流れを新しくするだけ（記憶に当てはまるものがなかったとき）
+static FORGOT: Mutex<Option<Vec<String>>> = Mutex::new(None);
 /// 止めてと言われたら true
 static STOP: AtomicBool = AtomicBool::new(false);
 /// ルーティン（#162）のひとことを作っているあいだ true。途中の文字をチャットの画面に流さない
@@ -61,6 +62,7 @@ static AGENT: Mutex<Option<Agent>> = Mutex::new(None);
 static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
     partial: String::new(),
     done: Vec::new(),
+    forgot: Vec::new(),
 });
 
 struct Inbox {
@@ -68,6 +70,8 @@ struct Inbox {
     partial: String,
     /// 終わったが、まだチャットの画面に渡していない返事
     done: Vec<Answer>,
+    /// 忘れたが、まだチャットの画面の記録から消していないことば（画面を閉じていても、開いたときに消す）
+    forgot: Vec<String>,
 }
 
 /// 頭脳のモデルの候補（`chat_models` の答え）。頭脳ごとに、初めて聞かれたときに CLI から取っておく
@@ -164,6 +168,8 @@ pub struct ChatStatus {
     partial: String,
     /// まだチャットの画面に渡していない返事（渡したら消す）
     done: Vec<Answer>,
+    /// 忘れたことば。チャットの画面は、これをふくむやりとりを記録から消す（渡したら消す）
+    forgot: Vec<String>,
 }
 
 /// 返事の途中（チャットの画面の `chat-delta` イベント）。`all` はそこまでの全部
@@ -371,12 +377,14 @@ pub fn chat_status() -> ChatStatus {
             busy,
             partial: String::new(),
             done: Vec::new(),
+            forgot: Vec::new(),
         };
     };
     ChatStatus {
         busy,
         partial: if busy { inbox.partial.clone() } else { String::new() },
         done: std::mem::take(&mut inbox.done),
+        forgot: std::mem::take(&mut inbox.forgot),
     }
 }
 
@@ -398,6 +406,10 @@ pub fn chat_forget(app: AppHandle) -> Result<(), String> {
     if let Ok(mut inbox) = INBOX.lock() {
         inbox.partial.clear();
         inbox.done.clear();
+        inbox.forgot.clear();
+    }
+    if let Ok(mut forgot) = FORGOT.lock() {
+        *forgot = None;
     }
     memory::forget(memory_file(&app)?);
     Ok(())
@@ -423,17 +435,16 @@ pub fn memory_forget(app: AppHandle, note: memory::NoteView) -> Result<(), Strin
 /// 記憶から `words` を忘れた（設定画面の「忘れる」・チャットで「〜は忘れて」）。外部監査⑬：
 /// 記憶のファイルから消しても、頭脳の CLI の会話の中とチャットの記録には残っていたので、そこからも消す。
 /// - 頭脳の CLI を止めて、次に話しかけたら新しい会話で始める（覚えていることは記憶から読み直す）
-/// - チャットの画面に `chat-forgot` を送り、そのことばをふくむやりとりを記録から消してもらう
+/// - そのことばをふくむやりとりを、チャットの記録から消す（`chat_status` の `forgot` で画面に渡す。
+///   画面を閉じていても、次に開いたときに消える）
 /// - ルーティンが前に知らせたことからも消す
 ///
+/// `words` が空なら（記憶に当てはまるものがなかったとき）、会話の流れを新しくするだけで、記録は消さない。
 /// 考えている途中なら、返事が終わってからする（返事の途中で頭脳を止めないように）
 pub fn forgot(app: &AppHandle, words: Vec<String>) {
-    let words: Vec<String> = words.into_iter().map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect();
-    if words.is_empty() {
-        return;
-    }
+    let words = words.into_iter().map(|w| w.trim().to_string()).filter(|w| !w.is_empty());
     if let Ok(mut forgot) = FORGOT.lock() {
-        forgot.extend(words);
+        forgot.get_or_insert_with(Vec::new).extend(words);
     }
     if !BUSY.load(Ordering::SeqCst) {
         settle_forgotten(app);
@@ -442,16 +453,19 @@ pub fn forgot(app: &AppHandle, words: Vec<String>) {
 
 /// 忘れたことが残っていれば、会話の流れを新しくして、チャットの記録とルーティンからも消す
 fn settle_forgotten(app: &AppHandle) {
-    let words = FORGOT.lock().map(|mut f| std::mem::take(&mut *f)).unwrap_or_default();
+    let Some(words) = FORGOT.lock().ok().and_then(|mut f| f.take()) else {
+        return;
+    };
+    shutdown();
     if words.is_empty() {
         return;
     }
-    shutdown();
     if let Ok(mut inbox) = INBOX.lock() {
         inbox.done.retain(|a| !words.iter().any(|w| a.text.contains(w.as_str())));
+        inbox.forgot.extend(words.iter().cloned());
     }
     crate::routine::forget_told(&words);
-    let _ = app.emit_to("settings", "chat-forgot", &words);
+    let _ = app.emit_to("settings", "chat-done", ());
 }
 
 /// 起動しっぱなしの頭脳を止める（NEMU. を終了するとき）

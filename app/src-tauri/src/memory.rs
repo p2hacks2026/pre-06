@@ -284,10 +284,16 @@ fn call(name: &str, args: &Value) -> String {
                 return "消すものの言葉が空っぽ（全部は消さない）".into();
             }
             let gone = memory.forget_matching(query);
-            // 会話の流れとチャットの記録からも消す（返事が終わってから。`chat::forgot`）
+            // 会話の流れを新しくし、忘れたものがあればチャットの記録からも消す（返事が終わってから。`chat::forgot`）。
+            // 当てはまる記憶がなかったときは、関係ないやりとりを消さないように、ことばを渡さない
             if let Some(app) = APP.get() {
-                let mut words = gone.clone();
-                words.push(query.to_string());
+                let words = if gone.is_empty() {
+                    Vec::new()
+                } else {
+                    let mut words = gone.clone();
+                    words.push(query.to_string());
+                    words
+                };
                 crate::chat::forgot(app, words);
             }
             if gone.is_empty() {

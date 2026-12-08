@@ -25,7 +25,7 @@ type Turn = { from: "user" | "nemu"; text: string; failed?: boolean; stopped?: b
 /** chat.rs の Answer と同じ */
 type Answer = { text: string; stopped: boolean; failed: boolean };
 /** chat.rs の ChatStatus と同じ */
-type ChatStatus = { busy: boolean; partial: string; done: Answer[] };
+type ChatStatus = { busy: boolean; partial: string; done: Answer[]; forgot: string[] };
 
 const HISTORY_KEY = "nemu.chat.history";
 const BRAIN_KEY = "nemu.chat.brain";
@@ -362,8 +362,10 @@ async function send(text: string) {
 async function collect() {
   const status = await invoke<ChatStatus>("chat_status").catch((error) => {
     console.error(error);
-    return { busy: false, partial: "", done: [] } as ChatStatus;
+    return { busy: false, partial: "", done: [], forgot: [] } as ChatStatus;
   });
+  // 忘れたこと（閉じているあいだに忘れた分も）を先に記録から消す（外部監査⑬）
+  if (status.forgot.length > 0) forgetTurns(status.forgot);
   for (const answer of status.done) {
     history.push({ from: "nemu", text: answer.text, stopped: answer.stopped, failed: answer.failed });
   }
@@ -456,7 +458,7 @@ input.addEventListener("keydown", (event) => {
 });
 
 /**
- * NEMU. が忘れたこと（chat.rs の forgot）を、チャットの記録からも消す（外部監査⑬）。
+ * NEMU. が忘れたこと（chat.rs の forgot。chat_status の forgot で届く）を、チャットの記録からも消す（外部監査⑬）。
  * そのことばをふくむやりとりを消し、忘れたことと、会話の流れを新しくしたことを 1 行残す
  */
 function forgetTurns(words: string[]) {
@@ -484,7 +486,6 @@ export async function setupChat() {
     await listen<{ all: string }>("chat-delta", (event) => onDelta(event.payload.all));
     await listen("chat-done", () => void collect());
     await listen("ai-confirm", () => void showConfirm());
-    await listen<string[]>("chat-forgot", (event) => forgetTurns(event.payload));
     await showConfirm();
     // 閉じているあいだに届いた返事と、考えている途中なら、その続き
     await collect();

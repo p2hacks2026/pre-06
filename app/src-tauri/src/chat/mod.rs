@@ -425,7 +425,9 @@ pub fn memory_forget(app: AppHandle, note: memory::NoteView) -> Result<(), Strin
 /// `words` が空なら（記憶に当てはまるものがなかったとき）、会話の流れを新しくするだけで、記録は消さない。
 /// 考えている途中なら、返事が終わってからする（返事の途中で頭脳を止めないように）
 pub fn forgot(app: &AppHandle, words: Vec<String>) {
-    let words = words.into_iter().map(|w| w.trim().to_string()).filter(|w| !w.is_empty());
+    let words: Vec<String> = words.into_iter().map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect();
+    // 任せた作業の記録と「！」からは、返事を待たずに消す
+    crate::tasks::forget(app, &words);
     if let Ok(mut forgot) = FORGOT.lock() {
         forgot.get_or_insert_with(Vec::new).extend(words);
     }
@@ -448,7 +450,6 @@ fn settle_forgotten(app: &AppHandle) {
         inbox.forgot.extend(words.iter().cloned());
     }
     crate::routine::forget_told(&words);
-    crate::tasks::forget(app, &words);
     let _ = app.emit_to("settings", "chat-done", ());
 }
 

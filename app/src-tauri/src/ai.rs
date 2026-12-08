@@ -169,6 +169,8 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
             log.write("stopped", "");
             log.append_file("ai_stderr", &work.join("stderr.txt"));
             if preview::taken_over() {
+                // 「NEMU.」の仮想デスクトップに移していたら、使う人の画面に戻して前に出す
+                screen.hand_over();
                 return Ok("ここからはおまかせするね".into());
             }
             return Ok("止めたよ".into());
@@ -216,6 +218,9 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
 /// 道具の呼び出し1つを行う。返すのは、ログに書く名前と、AI への返事（操作のあとの画面の一覧）
 fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, Result<String, String>) {
     let behind = behind(performer);
+    // 裏で操作するあいだは、操作するウィンドウを「NEMU.」の仮想デスクトップに移す（外部監査 差2、`vdesk.rs`）。
+    // 全身で動くときは、本物のマウスで押せるように使う人の画面に戻す
+    screen.go_away(behind);
     match job {
         Job::Windows => ("list_windows", list_windows(performer, screen)),
         Job::ClickStart => (

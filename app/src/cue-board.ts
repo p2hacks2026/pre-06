@@ -27,13 +27,12 @@ export function cueFacing(cue: CuePose | null) {
 }
 
 export function cueBoardLayout(height: number, cue: CuePose) {
-  // 背を向けている間の +Z は画面の奥。板の細い縁を画面に向けてつかみ、右脇から運び出す。
-  const edgeOn = cue.raised ? Math.PI / 2 : -Math.PI / 2;
-  const pickup = [-0.13, 0.39, cue.raised ? 0.35 : 0.41, edgeOn] as const;
+  // 背を向けている間の +Z は画面の奥。両手が届く手前側の角をつかむ。
+  const pickup = [0, 0.65, cue.raised ? 0.30 : 0.33, -Math.PI / 2] as const;
   // 引き出した板は体と同じ方向のまま運び、横向きのときは板も縁だけが見える。
-  const side = [-0.26, 0.40, 0.29, 0] as const;
-  const forward = [-0.27, 0.45, 0.27, 0] as const;
-  const front = [cue.raised ? -0.235 : -0.03, cue.raised ? 0.80 : 0.51, cue.raised ? 0.27 : 0.28, 0] as const;
+  const side = [-0.06, 0.64, 0.19, 0] as const;
+  const forward = [-0.03, 0.66, 0.21, 0] as const;
+  const front = [0, cue.raised ? 0.48 : 0.57, cue.raised ? 0.20 : 0.185, 0] as const;
   const progress = cue.progress;
   const [from, to, start, end] = progress < CUE_AT_SIDE
     ? [pickup, side, CUE_SWING_START, CUE_AT_SIDE] as const
@@ -43,7 +42,7 @@ export function cueBoardLayout(height: number, cue: CuePose) {
   const blend = cueEase(progress, start, end);
   const mix = (index: 0 | 1 | 2 | 3) => THREE.MathUtils.lerp(from[index], to[index], blend);
   return {
-    width: height * (cue.raised ? 0.34 : 0.48),
+    width: height * (cue.raised ? 0.34 : 0.41),
     height: height * (cue.raised ? 0.48 : 0.30),
     x: height * mix(0),
     y: height * mix(1),
@@ -52,16 +51,20 @@ export function cueBoardLayout(height: number, cue: CuePose) {
   };
 }
 
-/** 板の中心から、手首を置く縁までの差。板の向きが変わっても同じ場所をつかむ。 */
-export function cueGripOffset(board: ReturnType<typeof cueBoardLayout>, side: -1 | 1, raised: boolean) {
-  // 左手は横長なら上辺、縦長なら体に近い側の下寄りを取る。
-  const edge = board.width * (raised ? 0.53 : side < 0 ? -0.53 : 0.19);
-  const gripHeight = board.height * (raised ? (side < 0 ? 0.14 : -0.19) : side < 0 ? 0.34 : 0.53);
+/** 左手は手前の上角をつかみ、上辺をたどって反対側へ回り、正面で右手と同じ高さにそろう。 */
+export function cueGrip(board: ReturnType<typeof cueBoardLayout>, side: -1 | 1, cue: CuePose) {
+  const across = side === 1 ? cueEase(cue.progress, 0.56, 0.74) : 0;
+  const down = side === 1 ? cueEase(cue.progress, 0.74, 0.90) : 1;
+  const edge = board.width * THREE.MathUtils.lerp(-0.53, 0.53, across);
+  const holdHeight = cue.raised ? 0.29 : 0.34;
+  const gripHeight = board.height * THREE.MathUtils.lerp(0.53, holdHeight, down);
   // 手首と袖口は板の裏に置き、指先が縁にかかる余裕を残す。
   const face = -0.065;
-  const cos = Math.cos(board.yaw);
-  const sin = Math.sin(board.yaw);
-  return new THREE.Vector3(edge * cos + face * sin, gripHeight, face * cos - edge * sin);
+  return {
+    offset: new THREE.Vector3(edge, gripHeight, face).applyAxisAngle(THREE.Object3D.DEFAULT_UP, board.yaw),
+    inward: new THREE.Vector3(side === -1 ? 1 : -down, THREE.MathUtils.lerp(-1, -0.32, down), 0.5)
+      .applyAxisAngle(THREE.Object3D.DEFAULT_UP, board.yaw),
+  };
 }
 
 export function cuePageAngle(flip: number) {
@@ -93,7 +96,7 @@ export class CueBoard {
 
     const layout = cueBoardLayout(height, cue);
     this.object.position.set(layout.x, layout.y, layout.z);
-    if (rightWrist) this.object.position.copy(rightWrist).sub(cueGripOffset(layout, -1, cue.raised));
+    if (rightWrist) this.object.position.copy(rightWrist).sub(cueGrip(layout, -1, cue).offset);
     this.object.scale.set(layout.width, layout.height, 1);
     this.object.rotation.y = layout.yaw;
     this.page.rotation.x = cuePageAngle(cue.flip);

@@ -77,6 +77,9 @@ const KNOCK = { twist: 0.3, knees: 0.07, shins: 0.11 };
 const SWING_AT_TAKEOFF = 0.9;
 /** 後ろを向いて押すとき、画面の中の押す場所を見る：目から画面までの距離（メートル） */
 const GAZE_DEPTH = 0.6;
+/** 目が向ききる角度（ラジアン）。頭はこれより大きく回るので、目のほうが先にカーソルへ向く */
+const EYE_YAW = 0.45;
+const EYE_PITCH = 0.3;
 const POINT_DEPTH = 0.03;
 /** 立ったまま押すとき、肩から人差し指の先までの長さのうち、ここまでを届く範囲とする割合 */
 const POINT_REACH = 1.0;
@@ -158,6 +161,11 @@ export interface HumanoidModel {
   shoulderX: number;
   /** 止まっているとき、ゆっくり左右に向きを変える（顔の表情がない仮の体を、生きているように見せる） */
   idleSway?: boolean;
+  /**
+   * 目を向ける向きを決める（settle の前に、毎フレーム呼ぶ）。x は顔から見て画面の右、y は上がプラス（-1〜1）。0 は正面。
+   * 目を動かせない体は、決めなくてよい
+   */
+  eyes?(x: number, y: number): void;
   /** 骨にポーズを当て、足もとの位置に置いたあとに呼ぶ（表情、服、ゆれもの） */
   settle?(m: Motion, dx: number, dy: number, floor: number): void;
   /** 置いた直後に1回呼ぶ（ゆれものを、いまの位置で止めておく） */
@@ -198,6 +206,9 @@ export class HumanoidBody implements CharacterBody {
   private facingScreen = 0;
   /** 体の向き（ラジアン。0 が正面、プラスで画面の右を向く） */
   private yaw = 0;
+  /** 目を向ける向き（-1〜1。x は画面の右、y は上がプラス）。見るものがなければ 0 */
+  private eyeX = 0;
+  private eyeY = 0;
   /** 押す動きの進み（0 = 立っている、1 = 手が押す場所に届いている） */
   private reachK = 0;
   private tappingHand: "left" | "right" | null = null;
@@ -397,6 +408,8 @@ export class HumanoidBody implements CharacterBody {
     for (const name of Object.keys(pose) as BoneName[]) pose[name]!.set(0, 0, 0);
     addRotation(pose, "rightUpperArm", 0, 0, ARM_DOWN);
     addRotation(pose, "leftUpperArm", 0, 0, -ARM_DOWN);
+    this.eyeX = 0;
+    this.eyeY = 0;
     this.drop = 0;
     this.rise = 0;
     // 呼吸：止まっているあいだは、胸と肩が上下するのが見えるくらいに
@@ -510,6 +523,7 @@ export class HumanoidBody implements CharacterBody {
 
   settle(m: Motion, dx: number, dy: number, offsetY: number) {
     this.placePhone();
+    this.model.eyes?.(this.eyeX, this.eyeY);
     this.model.settle?.(m, dx, dy, -offsetY);
   }
 
@@ -1386,7 +1400,7 @@ export class HumanoidBody implements CharacterBody {
     return k;
   }
 
-  /** 追いかけているときは、頭をカーソルのほうへ向ける */
+  /** 追いかけているとき・近くのカーソルを見るときは、頭と目をカーソルのほうへ向ける */
   private lookAtCursor(m: Motion) {
     const c = m.look;
     if (!c) return;
@@ -1410,7 +1424,13 @@ export class HumanoidBody implements CharacterBody {
     }
     // 体が回っている分（使う人が回した分も）は差し引く
     const yaw = clamp(Math.atan2(dx, 1.2), -0.9, 0.9) - this.yaw - m.spin;
-    addRotation(this.pose_, "head", -clamp(Math.atan2(dy, 1.5), -0.5, 0.6), clamp(yaw, -0.9, 0.9), 0);
+    const w = c.weight ?? 1;
+    const pitch = clamp(Math.atan2(dy, 1.5), -0.5, 0.6);
+    addRotation(this.pose_, "head", -pitch * w, clamp(yaw, -0.9, 0.9) * w, 0);
+    // 目は頭より小さい角度で向ききるので、先にカーソルへ向く。体が横や後ろを向いているときは、目は向けない
+    const facing = clamp((1.3 - Math.abs(yaw)) / 0.4, 0, 1) * (c.eyes ?? 1);
+    this.eyeX = clamp(yaw / EYE_YAW, -1, 1) * facing;
+    this.eyeY = clamp(pitch / EYE_PITCH, -1, 1) * facing;
   }
 
   /**

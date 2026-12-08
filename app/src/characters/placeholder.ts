@@ -15,6 +15,8 @@ const HEAD_UP = 0.74; // 腰から頭の真ん中まで
 const HEAD_R = 0.24;
 /** まばたき 1 回の長さ（秒） */
 const BLINK_TIME = 0.16;
+/** 目の横の位置（右目・左目） */
+const EYE_X = [-0.08, 0.08];
 /** 背の高さ。VRM もこの高さにそろえて出す */
 export const PLACEHOLDER_HEIGHT = HIP + HEAD_UP + HEAD_R;
 
@@ -61,7 +63,9 @@ export function createPlaceholderBody(): HumanoidBody {
   face.position.y = 0.2;
   head.add(face);
   // 目。向いている方向が分かるように
-  const eyes = [-0.08, 0.08].map((x) => {
+  const eyeWant = { x: 0, y: 0 };
+  const eyeNow = { x: 0, y: 0 };
+  const eyes = EYE_X.map((x) => {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), dark);
     eye.position.set(x, 0.22, HEAD_R - 0.02);
     eye.scale.z = 0.5;
@@ -124,6 +128,15 @@ export function createPlaceholderBody(): HumanoidBody {
       if (t > BLINK_TIME) nextBlink = m.time + 2 + Math.random() * 3;
       const closed = Math.max(blink, idleFace(m).closed);
       for (const eye of eyes) eye.scale.y = Math.max(0.12, 1 - closed);
+      // 目の向き：黒目だけの目なので、目ごと少し寄せる
+      const follow = Math.min(1, m.dt * 16);
+      eyeNow.x += (eyeWant.x - eyeNow.x) * follow;
+      eyeNow.y += (eyeWant.y - eyeNow.y) * follow;
+      eyes.forEach((eye, i) => eye.position.set(EYE_X[i] + eyeNow.x * 0.022, 0.22 + eyeNow.y * 0.018, HEAD_R - 0.02));
+    },
+    eyes(x, y) {
+      eyeWant.x = x;
+      eyeWant.y = y;
     },
     dispose() {
       group.traverse((o) => {

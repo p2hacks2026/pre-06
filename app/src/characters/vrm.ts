@@ -28,6 +28,8 @@ const SWAY_MAX_Y = 2;
 const FLOOR_ABOVE = 0.05;
 /** まばたき：1回の長さ（秒） */
 const BLINK_TIME = 0.16;
+/** 目がカーソルを追いかける速さ（大きいほど速い） */
+const EYE_FOLLOW = 18;
 /** 2D の顔で、半目の絵に切り替える表情の名前（VRM の決まった表情にはないので、NEMU. のモデルに足してある） */
 const HALF_CLOSED = "sleepy";
 
@@ -146,11 +148,22 @@ function vrmModel(loaded: VRM): HumanoidModel {
   const floorAt = new THREE.Vector3();
   const upright = new THREE.Quaternion();
   let nextBlink = 2;
+  /** 目を向けたい向きと、いまの向き（-1〜1。x は画面の右、y は上がプラス） */
+  const eyeWant = { x: 0, y: 0 };
+  const eyeNow = { x: 0, y: 0 };
 
   /** 表情とまばたき */
   const updateFace = (m: Motion) => {
     const em = loaded.expressionManager;
     if (!em) return;
+    // 目の向き。ぱっと動いて止まるように、速めに追いかける。顔は画面のほうを向いているので、画面の右は顔の左
+    const follow = Math.min(1, m.dt * EYE_FOLLOW);
+    eyeNow.x += (eyeWant.x - eyeNow.x) * follow;
+    eyeNow.y += (eyeWant.y - eyeNow.y) * follow;
+    em.setValue("lookLeft", Math.max(0, eyeNow.x));
+    em.setValue("lookRight", Math.max(0, -eyeNow.x));
+    em.setValue("lookUp", Math.max(0, eyeNow.y));
+    em.setValue("lookDown", Math.max(0, -eyeNow.y));
     // 待機の動き（あくび・居眠りなど）の顔。モデルにその表情がなければ、目を閉じる度合いだけ使う
     const idle = idleFace(m);
     const expression = idle.expression && em.getExpression(idle.expression) ? idle.expression : null;
@@ -180,6 +193,10 @@ function vrmModel(loaded: VRM): HumanoidModel {
     shoulder: shoulder ? shoulder.y : height * 0.82,
     armLength: shoulder && hand ? shoulder.distanceTo(hand) * 1.15 : height * 0.38,
     shoulderX: shoulder && hips ? Math.abs(shoulder.x - hips.x) : height * 0.1,
+    eyes(x, y) {
+      eyeWant.x = x;
+      eyeWant.y = y;
+    },
     settle(m, dx, dy, floorY) {
       updateFace(m);
       // しゃがむ・腹ばいになるあいだは、コートを腕に合わせない（形は立った姿勢で作ってある）

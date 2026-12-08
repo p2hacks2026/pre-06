@@ -70,6 +70,11 @@ export class IdleClock {
     }
   }
 
+  /** いまの待機の動きが act なら、やめる（待ち時間は戻さない）。近くのカーソルを見始めたら、きょろきょろをやめるのに使う */
+  drop(act: IdleAct) {
+    if (this.current?.act === act) this.fading = true;
+  }
+
   /**
    * 確かめるため（タスクトレイの「待機を見る」）：act を今すぐ始める。act を省くと、待ち時間を次の段階まで飛ばす
    */

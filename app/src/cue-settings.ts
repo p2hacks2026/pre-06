@@ -24,8 +24,7 @@ function readPartners(): CuePartner[] {
 
 export async function setupCueSettings(desktop: boolean) {
   if (!desktop) return;
-  const toggle = document.querySelector<HTMLButtonElement>("#cue-toggle")!;
-  const edit = document.querySelector<HTMLButtonElement>("#cue-edit")!;
+  const stop = document.querySelector<HTMLButtonElement>("#cue-stop")!;
   const start = document.querySelector<HTMLButtonElement>("#cue-start")!;
   const form = document.querySelector<HTMLFormElement>("#cue-form")!;
   const savedLabel = document.querySelector<HTMLLabelElement>("#cue-saved-label")!;
@@ -45,8 +44,12 @@ export async function setupCueSettings(desktop: boolean) {
     const before = snapshot;
     snapshot = next;
     if (before && Boolean(before.config) === Boolean(next.config) && before.unavailable === next.unavailable) return;
-    toggle.textContent = next.config ? "カンペを終了する" : "カンペを有効にする";
-    edit.hidden = !next.config;
+    if (!before && next.config) {
+      name.value = next.config.name;
+      features.value = next.config.features;
+      save.checked = next.config.save;
+    }
+    stop.hidden = !next.config;
     start.textContent = next.config ? "変更を反映" : "カンペを始める";
     const controls = "「！」をクリックするとカンペが出るよ。カンペをクリックすると次のお題に変わるよ。";
     const trigger = next.unavailable
@@ -55,43 +58,34 @@ export async function setupCueSettings(desktop: boolean) {
     info.textContent = next.config ? `${controls} ${trigger}` : "";
   }
 
-  function openForm() {
-    form.reset();
+  function refreshPartners() {
     partners = readPartners();
     saved.replaceChildren(
       new Option("選択してください", ""),
       ...partners.map((p, index) => new Option(p.name || p.features.split("\n")[0], String(index))),
     );
     savedLabel.hidden = partners.length === 0;
-    name.value = snapshot?.config?.name ?? "";
-    features.value = snapshot?.config?.features ?? "";
-    save.checked = snapshot?.config?.save ?? false;
-    form.hidden = false;
-    name.focus();
   }
 
   async function configure(config: CueConfig | null) {
     if (busy) return false;
     busy = true;
-    toggle.disabled = edit.disabled = start.disabled = true;
+    stop.disabled = start.disabled = true;
     try {
       await invoke("configure_cue", { config });
-      form.hidden = true;
       return true;
     } catch {
       info.textContent = "カンペの設定を変更できませんでした。";
       return false;
     } finally {
       busy = false;
-      toggle.disabled = edit.disabled = start.disabled = false;
+      stop.disabled = start.disabled = false;
     }
   }
 
-  toggle.addEventListener("click", () => {
-    if (snapshot?.config) void configure(null);
-    else openForm();
+  stop.addEventListener("click", async () => {
+    if (await configure(null)) form.reset();
   });
-  edit.addEventListener("click", openForm);
 
   saved.addEventListener("change", () => {
     const partner = saved.value === "" ? undefined : partners[Number(saved.value)];
@@ -101,7 +95,7 @@ export async function setupCueSettings(desktop: boolean) {
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (busy) return;
+    if (start.disabled || busy) return;
     const partner = { name: name.value.trim(), features: features.value.trim() };
     const keep = save.checked && Boolean(partner.name || partner.features);
     const topics = makeCueTopics(partner.features);
@@ -113,6 +107,7 @@ export async function setupCueSettings(desktop: boolean) {
       const remaining = partners.filter(p => !(matches(p, partner) || (previous && matches(p, previous))));
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify([...remaining, partner]));
+        refreshPartners();
       } catch {
         info.textContent = "相手の情報を保存できませんでした。今回のカンペでは使えます。";
       }
@@ -120,9 +115,10 @@ export async function setupCueSettings(desktop: boolean) {
   });
 
   try {
+    refreshPartners();
     await listen<CueSnapshot>("cue-session", ({ payload }) => showStatus(payload));
     showStatus(await invoke<CueSnapshot>("cue_status"));
-    toggle.disabled = false;
+    start.disabled = false;
   } catch {
     info.textContent = "カンペの状態を取得できませんでした。";
   }

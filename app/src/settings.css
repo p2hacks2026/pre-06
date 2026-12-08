@@ -544,7 +544,7 @@ h2 { font-size: 17px; font-weight: 650; }
 .memory-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .memory-notes small { color: var(--muted); font-size: 11px; white-space: nowrap; }
 
-#cue-form:not([hidden]) {
+#cue-form {
   display: grid;
   gap: 8px;
   margin-top: 8px;
@@ -575,8 +575,6 @@ h2 { font-size: 17px; font-weight: 650; }
 }
 
 #cue-form textarea { resize: vertical; }
-
-#cue-edit { margin-left: 10px; }
 
 .cue-actions {
   display: flex;

@@ -4,7 +4,7 @@ import { Bubble } from "./bubble";
 import { CUE_SHOW_TEXT, cueEase, cuePageAngle, type CuePose } from "./cue-board";
 import type { CueSnapshot } from "./cue-session";
 
-const REVEAL_MS = 1040;
+const REVEAL_MS = 1600;
 const FLIP_MS = 280;
 const READ_MS = 12000;
 type Target = HTMLButtonElement;

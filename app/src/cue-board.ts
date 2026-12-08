@@ -3,16 +3,27 @@ import { PX_PER_METER } from "./stage";
 
 export type CuePose = { progress: number; raised: boolean; flip: number };
 
-export const CUE_PICKUP = 0.32;
-export const CUE_SHOW_TEXT = 0.9;
+export const CUE_REACH_START = 0.20;
+export const CUE_PICKUP = 0.43;
+export const CUE_SHOW_TEXT = 0.93;
 
-const CUE_SWING_START = 0.39;
-const CUE_AT_SIDE = 0.58;
-const CUE_AT_FRONT = 0.76;
+const CUE_BACK = 0.32;
+const CUE_SWING_START = 0.48;
+const CUE_AT_SIDE = 0.62;
+const CUE_AT_FRONT = 0.79;
+const CUE_FACE_FRONT = 0.90;
 
 export function cueEase(progress: number, start: number, end: number) {
   const k = THREE.MathUtils.clamp((progress - start) / (end - start), 0, 1);
   return k * k * (3 - 2 * k);
+}
+
+/** 背を向けて板をつかむ間は止まり、板を運び始めるのと一緒に正面へ戻る。 */
+export function cueFacing(cue: CuePose | null) {
+  if (!cue) return 0;
+  return Math.PI * (
+    cueEase(cue.progress, 0, CUE_BACK) - cueEase(cue.progress, CUE_SWING_START, CUE_FACE_FRONT)
+  );
 }
 
 export function cueBoardLayout(height: number, cue: CuePose) {

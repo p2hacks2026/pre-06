@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { CharacterBody, IdleAct, Low, LowReach, Motion } from "../character";
-import { CUE_PICKUP, cueBoardLayout, cueEase, cueGripOffset, type CuePose } from "../cue-board";
+import { CUE_PICKUP, CUE_REACH_START, cueBoardLayout, cueEase, cueFacing, cueGripOffset, type CuePose } from "../cue-board";
 import { LeapFeet } from "./leap-feet";
 import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { clamp, PX_PER_METER } from "../stage";
@@ -173,6 +173,7 @@ export class HumanoidBody implements CharacterBody {
   private facingScreen = 0;
   /** 体の向き（ラジアン。0 が正面、プラスで画面の右を向く） */
   private yaw = 0;
+  private cueYaw = 0;
   /** 押す動きの進み（0 = 立っている、1 = 手が押す場所に届いている） */
   private reachK = 0;
   /** 後ろを向いてジャンプで押すとき、伸ばした指先の高さ（足もとから、浮いた分を除く。メートル） */
@@ -422,13 +423,16 @@ export class HumanoidBody implements CharacterBody {
     const yawBefore = this.yaw;
     this.yaw = m.leap ? SCROLL_TURN * back : this.yaw + (turn - this.yaw) * Math.min(1, dt * 10);
     // 足踏みは、後ろを向く・向き直るときだけ。しゃがむ・手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ
-    const about = this.facingScreen > 0.005 ? 1 : 0;
+    const cueYaw = cueFacing(m.cue);
+    const cueTurn = m.cue ? cueYaw - this.cueYaw : 0;
+    this.cueYaw = cueYaw;
+    const about = m.cue || this.facingScreen > 0.005 ? 1 : 0;
     if (m.leap) {
       this.turnWeight = this.turnPhase = 0; // ジャンプの足踏みは段階の進みに合わせる
     } else {
-      this.stepTurn(dt, this.yaw - yawBefore, about * (1 - this.walkWeight) * (1 - m.floating) * (1 - m.held));
+      this.stepTurn(dt, this.yaw - yawBefore + cueTurn, about * (1 - this.walkWeight) * (1 - m.floating) * (1 - m.held));
     }
-    this.lookAtCursor(m);
+    if (!m.cue) this.lookAtCursor(m);
     // 待機：体の向きを変えても、足は床の元の場所に残す。腰は横へずらす（足を残してあるので、画面の横へそのまま動かす）
     const planted = this.yaw * idle.plant;
     if (idle.plant > 0) {
@@ -489,13 +493,13 @@ export class HumanoidBody implements CharacterBody {
     const board = cueBoardLayout(this.height, cue);
     const grip = new THREE.Vector3(board.x, board.y, board.z).add(cueGripOffset(board, -1, cue.raised));
     // 腰の横へ手を逃がしてから背中へ回す。持ち上げ始めたら手首を板の縁に合わせ続ける。
-    const reach = cueEase(cue.progress, 0, CUE_PICKUP);
+    const reach = cueEase(cue.progress, CUE_REACH_START, CUE_PICKUP);
     const outside = Math.sin(Math.PI * reach) * this.height * 0.11;
     grip.x -= outside;
-    const elbowDepth = 0.25 - 0.45 * cueEase(cue.progress, 0.55, 0.8);
+    const elbowDepth = 0.25 - 0.45 * cueEase(cue.progress, 0.62, 0.85);
     this.reachCueWrist("right", grip, new THREE.Vector3(-0.9, -1, elbowDepth), reach, up, board.yaw, cue.raised);
 
-    const support = cueEase(cue.progress, 0.77, 0.96);
+    const support = cueEase(cue.progress, 0.82, 0.98);
     if (support > 0) {
       const right = this.cueWrist();
       if (right) {

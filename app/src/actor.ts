@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { CharacterBody, IdleAct, IdleMotion, Leap, Low, LowReach, Motion } from "./character";
-import { CueBoard, type CuePose } from "./cue-board";
+import { CueBoard, cueFacing, type CuePose } from "./cue-board";
 import { IdleClock } from "./idle";
 import type { AgentState, Emotion, LowSample, PressStyle } from "./messages";
 import { clamp, PX_PER_METER, Stage } from "./stage";
@@ -925,6 +925,7 @@ export class Actor {
       this.floating > 0.01 ||
       this.crouchAmount > 0.01;
     const stateBob = this.updateState(dt, busy);
+    this.root.rotation.y = this.spin + cueFacing(activeCue);
     const body = this.body;
     body.pose(m);
     this.lift = this.lift + body.rise + hop + stateBob;
@@ -947,7 +948,6 @@ export class Actor {
     }
     this.lift = offsetY + body.drop;
     this.root.position.set(feet.x, feet.y + offsetY, 0);
-    this.root.rotation.y = this.spin;
     body.settle(m, this.root.position.x - lastX, this.root.position.y - lastY, offsetY);
     this.cueBoard.update(m.cue, body.height, m.cue ? body.cueWrist?.() : undefined);
   }

@@ -549,7 +549,7 @@ export class Actor extends FollowActor {
     // 首をいきなりカーソルへ向けるとかくつくので、見始めと見終わりは少しずつ向ける（glanceWeight）
     const glanceWeight =
       c && idle?.act === "look" && idle.side > 0
-        ? smooth((idle.t / idle.time - 0.3) / GLANCE_TURN) * smooth((0.62 - idle.t / idle.time) / GLANCE_TURN)
+        ? smooth((idle.t / idle.time - 0.4) / GLANCE_TURN) * smooth((0.62 - idle.t / idle.time) / GLANCE_TURN)
         : 0;
     const glance = glanceWeight > 0;
     const m: Motion = {

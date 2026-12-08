@@ -389,8 +389,12 @@ mod windows_impl {
         pid: u32,
         window: UIElement,
         condition: UICondition,
+        /// 「NEMU.」の仮想デスクトップに移したウィンドウを読む条件（見えていないことになるので、画面の外かを見ない）
+        any_place: UICondition,
         /// ページの中身（Document）を探す条件
         document: UICondition,
+        /// 裏で操作するときの「NEMU.」の仮想デスクトップ（`vdesk.rs`）。None なら使う人の画面のまま
+        place: Option<crate::vdesk::Away>,
         /// 最後に読んだ要素（`Item::id` の順）
         last: Vec<(UIElement, Item)>,
         /// 最後に一覧にしたウィンドウ（`Window::id` の順）と、そのハンドル・プロセス
@@ -421,9 +425,9 @@ mod windows_impl {
                     None => one,
                 });
             }
-            let condition = automation
-                .create_and_condition(onscreen, kinds.expect("KINDS は空でない"))
-                .map_err(err)?;
+            let kinds = kinds.expect("KINDS は空でない");
+            let any_place = automation.create_and_condition(kinds.clone(), automation.create_true_condition().map_err(err)?).map_err(err)?;
+            let condition = automation.create_and_condition(onscreen, kinds).map_err(err)?;
             let document = automation
                 .create_property_condition(UIProperty::ControlType, Variant::from(ControlType::Document as i32), None)
                 .map_err(err)?;
@@ -433,7 +437,9 @@ mod windows_impl {
                 pid: 0,
                 window,
                 condition,
+                any_place,
                 document,
+                place: None,
                 last: Vec::new(),
                 listed: Vec::new(),
                 cdp: None,
@@ -447,6 +453,57 @@ mod windows_impl {
             self.chrome_pid = pid;
         }
 
+        /// 裏で操作するか（`ai.rs` の `behind`）。裏なら、選んだウィンドウを「NEMU.」の仮想デスクトップに移して操作する
+        /// （外部監査 差2）。裏でなくなったら（全身で本物のマウスを使う）、移したウィンドウを使う人の画面に戻す
+        pub fn go_away(&mut self, on: bool) {
+            if on {
+                if self.place.is_none() {
+                    self.place = crate::vdesk::Away::begin();
+                }
+                self.take_window();
+            } else if let Some(place) = self.place.as_mut() {
+                place.bring_back();
+            }
+        }
+
+        /// 「代わりにやる」：移したウィンドウを使う人の画面に戻して、いま選んでいるウィンドウを前に出す
+        pub fn hand_over(&mut self) {
+            self.go_away(false);
+            if self.chosen {
+                let _ = self.front();
+            }
+        }
+
+        /// いま選んでいるウィンドウを「NEMU.」の仮想デスクトップに移す（裏で操作していて、まだ移していなければ）
+        fn take_window(&mut self) {
+            if !self.chosen {
+                return;
+            }
+            let Ok(hwnd) = self.hwnd() else { return };
+            if let Some(place) = self.place.as_mut() {
+                place.take(hwnd.0 as isize);
+            }
+        }
+
+        /// いま選んでいるウィンドウを、「NEMU.」の仮想デスクトップに移しているか
+        fn away(&self) -> bool {
+            match (self.place.as_ref(), self.hwnd()) {
+                (Some(place), Ok(hwnd)) => place.has(hwnd.0 as isize),
+                _ => false,
+            }
+        }
+
+        /// 実機の実験（`vdesk.rs` の probe_away）用
+        #[cfg(test)]
+        pub fn away_for_probe(&self) -> bool {
+            self.away()
+        }
+
+        /// 「NEMU.」の仮想デスクトップに移したウィンドウ（ハンドルの数値）
+        fn moved(&self) -> Vec<isize> {
+            self.place.as_ref().map(|p| p.windows()).unwrap_or_default()
+        }
+
         /// 専用の Chrome をもう開いたか
         pub fn has_chrome(&self) -> bool {
             self.chrome_pid != 0
@@ -454,10 +511,11 @@ mod windows_impl {
 
         /// これから専用の Chrome を読む・操作する
         pub fn use_chrome(&mut self) -> Result<(), String> {
-            self.window = find_window(&self.automation, self.chrome_pid)?;
+            self.window = find_window(&self.automation, self.chrome_pid, &self.moved())?;
             self.pid = self.chrome_pid;
             self.chosen = true;
             self.last.clear();
+            self.take_window();
             Ok(())
         }
 
@@ -610,7 +668,7 @@ mod windows_impl {
             // ウィンドウは Win32 で数える。UI Automation で1つずつ聞くと、固まりかけのアプリ（LINE など）に待たされて、
             // 実機で一覧に数秒かかり、アプリを開いて待つあいだ（何度も一覧にする）が 20 秒を超えた
             let mut listed = Vec::new();
-            for top in top_windows() {
+            for top in top_windows_with(&self.moved()) {
                 if top.pid == std::process::id() || (self.chrome_pid != 0 && top.pid == self.chrome_pid) {
                     continue;
                 }
@@ -631,7 +689,7 @@ mod windows_impl {
                 id: 0,
                 app: "chrome.exe".into(),
                 title: if self.has_chrome() {
-                    find_window(&self.automation, self.chrome_pid)
+                    find_window(&self.automation, self.chrome_pid, &self.moved())
                         .and_then(|w| w.get_name().map_err(err))
                         .map(|t| clip(&t, 80))
                         .unwrap_or_default()
@@ -670,6 +728,7 @@ mod windows_impl {
             self.chosen = true;
             self.last.clear();
             self.shot_frame = None;
+            self.take_window();
             Ok(())
         }
 
@@ -691,7 +750,8 @@ mod windows_impl {
             }
             // タブを開いたあとなどで、ウィンドウが入れ替わっていることがある
             if self.window.get_bounding_rectangle().is_err() {
-                self.window = find_window(&self.automation, self.pid)?;
+                self.window = find_window(&self.automation, self.pid, &self.moved())?;
+                self.take_window();
             }
             let frame = self.window.get_bounding_rectangle().map_err(err)?;
             // ページの中身の範囲（Chrome では、最初の Document がいまのタブのページ）
@@ -699,10 +759,7 @@ mod windows_impl {
                 .on_nemu_chrome()
                 .then(|| self.page_rect())
                 .flatten();
-            let found = self
-                .window
-                .find_all(TreeScope::Descendants, &self.condition)
-                .map_err(err)?;
+            let found = self.parts()?;
             let mut last = Vec::new();
             for element in found {
                 if last.len() >= MAX_ITEMS {
@@ -750,13 +807,35 @@ mod windows_impl {
             Ok(items)
         }
 
+        /// いまのウィンドウの中の、押せるもの・入れられるもの（`KINDS`）。
+        /// 「NEMU.」の仮想デスクトップに移したウィンドウでは、画面の外かを見ず、子のウィンドウ（文字欄など）からも集める
+        /// （実機の実験で、移すと子のウィンドウがトップのウィンドウの中身の一覧から抜けた）
+        fn parts(&self) -> Result<Vec<UIElement>, String> {
+            if !self.away() {
+                return self.window.find_all(TreeScope::Descendants, &self.condition).map_err(err);
+            }
+            let mut found = self.window.find_all(TreeScope::Descendants, &self.any_place).map_err(err)?;
+            let mut seen: std::collections::HashSet<Vec<i32>> = found.iter().filter_map(|e| e.get_runtime_id().ok()).collect();
+            for child in child_windows(self.hwnd()?) {
+                let Ok(element) = self.automation.element_from_handle(child.into()) else { continue };
+                let Ok(inside) = element.find_all(TreeScope::Subtree, &self.any_place) else { continue };
+                for part in inside {
+                    if part.get_runtime_id().is_ok_and(|id| seen.insert(id)) {
+                        found.push(part);
+                    }
+                }
+            }
+            Ok(found)
+        }
+
         /// `id` のものが、いまどこにあるか（読んだあとに動いていたら、新しい場所）
         pub fn locate(&self, id: usize) -> Result<Item, String> {
             let (element, item) = self.element(id)?;
             let rect = element
                 .get_bounding_rectangle()
                 .map_err(|_| "画面が変わって、それはもうない。read_screen で画面を読み直して")?;
-            if rect.get_width() <= 0 || element.is_offscreen().unwrap_or(true) {
+            // 「NEMU.」の仮想デスクトップに移したウィンドウは、全部が画面の外ということになるので見ない
+            if rect.get_width() <= 0 || (!self.away() && element.is_offscreen().unwrap_or(true)) {
                 return Err("それは画面の外にある。read_screen で画面を読み直して".into());
             }
             Ok(Item {
@@ -859,7 +938,7 @@ mod windows_impl {
                 ControlType::CheckBox,
                 ControlType::RadioButton,
             ];
-            let Ok(parts) = in_pixels(|| self.window.find_all(TreeScope::Descendants, &self.condition)) else {
+            let Ok(parts) = in_pixels(|| self.parts()) else {
                 return false;
             };
             // `at` が入る部品のうち、いちばん小さいもの（一覧の項目の中のボタンなら、ボタンのほう）
@@ -1356,6 +1435,25 @@ mod windows_impl {
         None
     }
 
+    /// `top` の中の子のウィンドウ（孫もふくむ。見えているものだけ）
+    fn child_windows(top: windows::Win32::Foundation::HWND) -> Vec<windows::Win32::Foundation::HWND> {
+        use windows::core::BOOL;
+        use windows::Win32::Foundation::{HWND, LPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, IsWindowVisible};
+        unsafe extern "system" fn collect(hwnd: HWND, all: LPARAM) -> BOOL {
+            // SAFETY: `all` は下の `EnumChildWindows` に渡した `Vec<HWND>` を指す
+            unsafe { (*(all.0 as *mut Vec<HWND>)).push(hwnd) };
+            true.into()
+        }
+        let mut all: Vec<HWND> = Vec::new();
+        unsafe {
+            let _ = EnumChildWindows(Some(top), Some(collect), LPARAM(&mut all as *mut Vec<HWND> as isize));
+        }
+        all.retain(|&h| unsafe { IsWindowVisible(h) }.as_bool());
+        all.truncate(200);
+        all
+    }
+
     /// いちばん上のウィンドウ
     pub(super) struct TopWindow {
         pub hwnd: windows::Win32::Foundation::HWND,
@@ -1366,7 +1464,8 @@ mod windows_impl {
 
     /// デスクトップに出ている（最小化をふくむ）タイトルのある、いちばん上のウィンドウ。前にあるものから順に。
     /// 見えないもの・隠れている（cloaked。ほかの仮想デスクトップ、止まっているストアのアプリ）もの・ツールのウィンドウは入れない
-    pub(super) fn top_windows() -> Vec<TopWindow> {
+    /// ただし `moved`（「NEMU.」の仮想デスクトップに移したウィンドウ）は、隠れていても入れる
+    pub(super) fn top_windows_with(moved: &[isize]) -> Vec<TopWindow> {
         use windows::core::BOOL;
         use windows::Win32::Foundation::{HWND, LPARAM, RECT};
         use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
@@ -1395,7 +1494,7 @@ mod windows_impl {
                     &mut cloaked as *mut u32 as *mut std::ffi::c_void,
                     std::mem::size_of::<u32>() as u32,
                 );
-                if read.is_ok() && cloaked != 0 {
+                if read.is_ok() && cloaked != 0 && !moved.contains(&(hwnd.0 as isize)) {
                     return None;
                 }
                 let minimized = IsIconic(hwnd).as_bool();
@@ -1693,8 +1792,8 @@ mod windows_impl {
         !app.is_empty() && blocked.iter().any(|b| name(b) == app)
     }
 
-    /// `pid` の、見えているいちばん大きいウィンドウ
-    fn find_window(automation: &UIAutomation, pid: u32) -> Result<UIElement, String> {
+    /// `pid` の、見えているいちばん大きいウィンドウ。`moved`（「NEMU.」の仮想デスクトップに移したウィンドウ）は、見えていなくてもよい
+    fn find_window(automation: &UIAutomation, pid: u32, moved: &[isize]) -> Result<UIElement, String> {
         let root = automation.get_root_element().map_err(err)?;
         let mine = automation
             .create_property_condition(UIProperty::ProcessId, Variant::from(pid as i32), None)
@@ -1705,7 +1804,8 @@ mod windows_impl {
             .filter_map(|w| {
                 let rect = w.get_bounding_rectangle().ok()?;
                 let area = i64::from(rect.get_width()) * i64::from(rect.get_height());
-                (area > 0 && !w.is_offscreen().unwrap_or(true)).then_some((area, w))
+                let away = w.get_native_window_handle().is_ok_and(|h| moved.contains(&(windows::Win32::Foundation::HWND::from(h).0 as isize)));
+                (area > 0 && (away || !w.is_offscreen().unwrap_or(true))).then_some((area, w))
             })
             .max_by_key(|(area, _)| *area)
             .map(|(_, w)| w)
@@ -1756,6 +1856,8 @@ mod stub {
             Err(ONLY_WINDOWS.into())
         }
         pub fn set_chrome(&mut self, _pid: u32) {}
+        pub fn go_away(&mut self, _on: bool) {}
+        pub fn hand_over(&mut self) {}
         pub fn has_chrome(&self) -> bool {
             false
         }

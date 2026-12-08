@@ -20,6 +20,7 @@ mod settings;
 mod shortcut_icon;
 mod stage;
 mod tray;
+mod vdesk;
 
 use tauri::Manager;
 

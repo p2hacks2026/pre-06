@@ -12,13 +12,13 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 
 | 動きの名前 | コードでの名前 | 場所 | 見かた |
 | --- | --- | --- | --- |
-| ani_登場 | `opening` | `main.ts` | アプリを起動する |
-| ani_退場 | `quit`（`fadeOut`） | `messages.ts`、`main.ts` | タスクトレイのメニューの「NEMU. を終了」 |
+| ani_登場 | `opening` | `main.ts` | アプリを起動する。「動きを見る」→「登場」でも出る |
+| ani_退場 | `quit`（`fadeOut`） | `messages.ts`、`main.ts` | タスクトレイのメニューの「NEMU. を終了」。「動きを見る」→「退場（また出てくる）」でも出る（アプリは終わらない） |
 | ani_歩く | `walkTo` | `actor.ts` | 「動きを見る」→「歩く」 |
 | ani_ジャンプ | `jump` | `actor.ts` | 「動きを見る」→「ジャンプ」 |
 | ani_しゃがむ | `crouch` | `actor.ts` | 「動きを見る」→「しゃがむ」 |
 | ani_クリック | `tap` | `actor.ts` | 「動きを見る」→「クリック」 |
-| ani_立って押す | `pressAt`（`style` なし。体に渡すのは `Motion` の `press`） | `actor.ts`、`character.ts` | メニューにはない。AI が、立ったまま手が届く高さのところを押すときに出る |
+| ani_立って押す | `pressAt`（`style` なし。体に渡すのは `Motion` の `press`） | `actor.ts`、`character.ts` | 「動きを見る」→「立って押す」。AI が、立ったまま手が届く高さのところを押すときにも出る |
 | ani_背伸びジャンプで押す | `pressAt` の `style` が `"stretch"`（`Leap`） | `messages.ts`、`character.ts` | 「動きを見る」→「背伸びジャンプで押す」 |
 | ani_大ジャンプで押す | `pressAt` の `style` が `"leap"`（`Leap`） | `messages.ts`、`character.ts` | 「動きを見る」→「大ジャンプで押す」 |
 | ani_しゃがんで押す | `Low` の `kind` が `"squat"` | `character.ts` | 「動きを見る」→「しゃがんで押す」 |
@@ -27,9 +27,9 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ani_スクロール | `scroll` | `actor.ts` | 「動きを見る」→「スクロール」 |
 | ani_タイピング | `typeText`（体に渡すのは `Motion` の `typing`） | `actor.ts`、`character.ts` | 「動きを見る」→「タイピング」 |
 | ani_カーソルになる | `followCursor` の `mode` が `"become"` | `messages.ts`、`actor.ts` | 「動きを見る」→「カーソルになる」 |
-| ani_つかまれる | `grab`・`dragTo`・`letGo` | `actor.ts` | NEMU. をマウスでつかんで動かす |
-| ani_回される | `startSpin`・`spinTo`・`endSpin` | `actor/follow.ts` | Ctrl を押しながら NEMU. を左右にドラッグする |
-| ani_はねる | `hop` | `actor.ts` | NEMU. をクリックする |
+| ani_つかまれる | `grab`・`dragTo`・`letGo` | `actor.ts` | NEMU. をマウスでつかんで動かす。「動きを見る」→「つかまれる」でも出る |
+| ani_回される | `startSpin`・`spinTo`・`endSpin` | `actor/follow.ts` | Ctrl を押しながら NEMU. を左右にドラッグする。「動きを見る」→「回される」でも出る |
+| ani_はねる | `hop` | `actor.ts` | NEMU. をクリックする。「動きを見る」→「はねる」でも出る |
 | ani_考え中 | `status` の `state` が `"thinking"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：考え中」 |
 | ani_作業中 | `status` の `state` が `"working"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：作業中」 |
 | ani_確認待ち | `status` の `state` が `"waiting"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：確認待ち」 |
@@ -78,6 +78,8 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | `say`・`saySample` | 吹き出しにセリフを出し、表情を変える |
 | `release` | 押したまま待っている手を戻す合図 |
 | `pressSample`・`pressLowSample` | 押し方の見本を出す（「動きを見る」から。出る動きは「名前のある動き」の押し方） |
+| `sample` | ふだんは決まった場面でしか出ない動きの見本を出す（「動きを見る」と設定の画面から。出る動きは ani_はねる・ani_立って押す・ani_つかまれる・ani_回される・ani_登場・ani_退場） |
+| `motionLabel` | いま動いているアニメーションの名前を、NEMU. の足もとの札に出す・消す |
 | `idle` | 待機の動きを今すぐ見せる（「待機を見る」から） |
 | `followCursor` の `mode` が `"off"` | マウスを追いかける・カーソルになるのをやめる |
 | `status` の `state` が `"idle"` | 状態をなしに戻す |

@@ -63,6 +63,13 @@ export type BodyCommand =
    * とびおりる見本は、落ちる高さが要るので、床の近くにいるときは、先に高いところへ移る
    */
   | { type: "pressLowSample"; how: LowSample }
+  /**
+   * 見本：ふだんは決まった場面でしか出ない動きを、今すぐ見せる（設定の画面とタスクトレイの「動きを見る」から）。
+   * hop：その場で小さくはねる（NEMU. をクリックしたとき）。press：立ったまま横の高いところへ手を伸ばして押す（押すふりだけ）。
+   * grab：マウスでつかんで持ち上げ、左右にゆらして、はなす。spin：Ctrl＋ドラッグのように後ろまで回して、正面へ戻す。
+   * enter：起動したときの、下から出てくる動き。exit：終了のセリフを出して消え、また出てくる（アプリは終わらない）
+   */
+  | { type: "sample"; motion: SampleMotion }
   /** pressAt で押したまま待っている体を、着地させる（バックエンドがクリックを送り終えたとき） */
   | { type: "release"; id: number }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
@@ -78,6 +85,8 @@ export type BodyCommand =
   | { type: "saySample" }
   /** キャラを替える。character は app/src/characters/index.ts の一覧の id（"nemu"・"dummy"・"slime"） */
   | { type: "setCharacter"; character: string }
+  /** いま動いているアニメーションの名前を、足もとの札に出す・消す（#241）。on を省くと切り替える。選んだものは、次に起動したときも同じ */
+  | { type: "motionLabel"; on?: boolean }
   /** 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ */
   | { type: "setShadow"; on: boolean }
   /**
@@ -95,6 +104,9 @@ export type BodyCommand =
  * どちらも、いちばん高いところで touched を返し、着地して向き直ったら done を返す（release は待たない）
  */
 export type PressStyle = "stretch" | "leap";
+
+/** 見本（sample）で見せる動き */
+export type SampleMotion = "hop" | "press" | "grab" | "spin" | "enter" | "exit";
 
 /** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
 export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";

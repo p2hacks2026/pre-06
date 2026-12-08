@@ -198,6 +198,16 @@ export class PressActor extends ActorBase {
   }
 
   /**
+   * 見本で立ったまま押す場所（CSS ピクセル）：いま立っているところの横（画面のまん中の側）の、跳ばずに手が届く高さ。
+   * 低いところを押す動きにならないよう、下ろした手より上にする
+   */
+  sampleStand(): { x: number; y: number } {
+    const side = this.x < this.stage.width / 2 ? 1 : -1;
+    const above = Math.max(this.body.reach * 0.85, (this.body.low?.hand ?? 0) + 0.15, this.body.height * 0.5);
+    return { x: this.x + side * SAMPLE_LOW_AWAY, y: this.groundY - above * PX_PER_METER };
+  }
+
+  /**
    * 見本で低いところを押す場所（CSS ピクセル）：いま立っているところの横（画面のまん中の側）の、how の動きになる高さ。
    * 足もとから測る。腹ばいの見本は、足もとの下に画面がなければ（床にいて、タスクバーが低いとき）、画面の下の端まで
    */

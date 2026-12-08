@@ -15,6 +15,7 @@ import { Coat } from "./coat";
 import { HumanoidBody, type HumanoidModel } from "./humanoid";
 import { idleFace } from "./idle-pose";
 import { patFace } from "./pat-pose";
+import { thinkFace } from "./think-pose";
 import { BONES, type BoneName, type Rig } from "./motion";
 import { PLACEHOLDER_HEIGHT } from "./placeholder";
 
@@ -200,7 +201,10 @@ function vrmModel(loaded: VRM): HumanoidModel {
     const idle = idleFace(m);
     // 撫でられているあいだは、その顔を先にする（しゃべっている表情よりも）
     const pat = patFace(m);
-    const wanted = pat ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback) : idle.expression;
+    // 考え中の顔（口をとがらせる・ぱっと思いつく）。待機の動きは考え中には来ない
+    const think = thinkFace(m);
+    const thinking = think && (em.getExpression(think.expression) ? think.expression : think.fallback);
+    const wanted = pat ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback) : thinking ?? idle.expression;
     const expression = wanted && em.getExpression(wanted) ? wanted : null;
     const emotion = pat ? "neutral" : m.emotion;
     for (const name of EMOTIONS) em.setValue(name, name === emotion || name === expression ? 1 : 0);

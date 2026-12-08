@@ -40,7 +40,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ani_つかまれる | `grab`・`dragTo`・`letGo` | `actor.ts` | NEMU. をマウスでつかんで動かす。「動きを見る」→「つかまれる」でも出る |
 | ani_回される | `startSpin`・`spinTo`・`endSpin` | `actor/follow.ts` | Ctrl を押しながら NEMU. を左右にドラッグする。「動きを見る」→「回される」でも出る |
 | ani_はねる | `hop` | `actor.ts` | NEMU. をクリックする。「動きを見る」→「はねる」でも出る |
-| ani_考え中 | `status` の `state` が `"thinking"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：考え中」 |
+| ani_考え中 | `status` の `state` が `"thinking"` | `messages.ts`、`actor.ts`、`actor/think.ts`、`characters/think-pose.ts` | 「動きを見る」→「状態：考え中」 |
 | ani_作業中 | `status` の `state` が `"working"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：作業中」 |
 | ani_確認待ち | `status` の `state` が `"waiting"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：確認待ち」 |
 | ani_困った | `status` の `state` が `"trouble"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：困った」 |

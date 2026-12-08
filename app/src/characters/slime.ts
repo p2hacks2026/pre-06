@@ -305,6 +305,17 @@ class SlimeBody implements CharacterBody {
       }
     }
 
+    // 考え中：タメで少しつぶれてから、手の側へ首をかしげるように傾き、少し背を低くして考えこむ。
+    // 指でとんとんする代わりに、小さくぷるっと伸びる。考えが抜けたら、ぴょこっと伸びる
+    const th = m.think;
+    let thinkEyes = { x: 0, y: 0, w: 0 };
+    if (th) {
+      const k = th.k;
+      sy *= 1 - 0.08 * th.ready - 0.04 * k + 0.03 * th.tap * k + 0.14 * th.release;
+      lean += 0.16 * th.side * th.tilt * k;
+      thinkEyes = { x: th.gaze.x, y: th.gaze.y, w: k * (1 - th.release) };
+    }
+
     this.front += (front - this.front) * Math.min(1, dt * 8);
     this.facingScreen += ((s ? s.k : 0) - this.facingScreen) * Math.min(1, dt * 6);
     const still = 1 - w;
@@ -330,8 +341,12 @@ class SlimeBody implements CharacterBody {
       this.face.position.x = (dx * w + glance * (1 - w)) * 0.06;
       this.face.position.y = dy * 0.04 * w;
     } else {
-      this.face.position.x += (glance * 0.06 - this.face.position.x) * Math.min(1, dt * 6);
-      this.face.position.y *= 1 - Math.min(1, dt * 6);
+      // 考え中は、目を上のほう・横へ泳がせる（目のないキャラなので、顔ごと寄せる）
+      const tw = thinkEyes.w;
+      const wantX = glance * 0.06 * (1 - tw) + thinkEyes.x * 0.05 * tw;
+      const wantY = thinkEyes.y * 0.035 * tw;
+      this.face.position.x += (wantX - this.face.position.x) * Math.min(1, dt * 6);
+      this.face.position.y += (wantY - this.face.position.y) * Math.min(1, dt * 6);
     }
     this.yawn = yawn;
   }

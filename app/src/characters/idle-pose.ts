@@ -17,8 +17,11 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "phone",
   "doze",
   "startle",
+  "swing",
 ];
 
+/** 座って船をこぐ：頭がゆっくり落ちて、かくんと起きる 1 回の長さ（秒） */
+const ROW_TIME = 3.4;
 /** 居眠り：こっくりこっくりする時間、しゃがみこむ時間（秒）。そのあとは、しゃがんだまま寝る */
 export const DOZE_NOD = 9;
 const DOZE_SIT = 1.8;
@@ -117,6 +120,17 @@ export function dozeSit(t: number): number {
 export function dozeNod(t: number): number {
   const base = smooth(t / 3);
   return base * (0.85 + 0.15 * Math.sin((t / NOD_TIME) * Math.PI * 2 - Math.PI / 2));
+}
+
+/**
+ * 座って居眠り：船をこぐ。頭がゆっくり落ちていき、落ちきるとかくんと起き、また落ちる（0〜1）。
+ * 最初の 1 回は、起きているところからゆっくり落ちる
+ */
+export function rowNod(t: number): number {
+  const c = (t % ROW_TIME) / ROW_TIME;
+  const fall = smooth(c / 0.8) ** 1.6;
+  const jerk = c < 0.8 ? 1 : 1 - smooth((c - 0.8) / 0.07);
+  return fall * jerk;
 }
 
 /** 腕の z（上下）を、右腕なら z、左腕なら -z にして足す */
@@ -441,8 +455,10 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
     }
     case "doze": {
       // こっくりこっくり → しゃがみこんで、ひざに手を置き、背中を丸めて寝る
+      // 腰かけているときは、船をこいで（かくんと起きるのをくり返す）から、背中を丸めて寝る（しゃがまない。脚は sit-pose.ts が決める）
+      const seated = m.sit?.k ?? 0;
       const sit = dozeSit(i.t) * a;
-      const nod = dozeNod(i.t) * (1 - dozeSit(i.t)) * a;
+      const nod = (dozeNod(i.t) * (1 - seated) + rowNod(i.t) * seated) * (1 - dozeSit(i.t)) * a;
       // 頭が落ちるのといっしょに、上半身も前と横へ少し傾く
       // 足は床につけたまま（腰は傾けない）。傾く向きは変えず、下がった頭が少しだけ上下にゆれる
       addRotation(pose, "head", 0.4 * nod, 0, 0.06 * s * nod);
@@ -473,6 +489,9 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       addRotation(pose, "chest", 0.2 * sit, 0, 0);
       break;
     }
+    case "swing":
+      // 足ぶらぶらは、腰かけた脚で見せる（sit-pose.ts）
+      break;
     case "startle": {
       // はっと気づく：前にしていた動き（スマホ・居眠り）からすばやく戻りながら、背すじが伸び、腕が少し開き、ぴょこっと浮く
       if (i.prev) {
@@ -506,6 +525,8 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
  */
 export function idleFace(m: Motion): { expression: string | null; closed: number } {
   const none = { expression: null, closed: 0 };
+  // 腰かけていて、タスクが来て、はっと顔を上げた
+  if (m.sit && m.sit.alert > 0.3 && m.emotion === "neutral") return { expression: "surprised", closed: 0 };
   const i = m.idle;
   if (!i || m.emotion !== "neutral" || i.w < 0.5) return none;
   const k = i.t / i.time;

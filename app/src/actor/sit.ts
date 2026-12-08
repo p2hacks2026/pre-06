@@ -1,0 +1,181 @@
+import type { Sit } from "../character";
+import { clamp } from "../stage";
+import { smooth } from "./curves";
+
+// ふちに腰かける（`sit`）の時間割。ウィンドウの上のふちやタスクバーの上の端に、Desktop Mate のように腰かける。
+// ここで決めるのは「いつ座り、いつ立つか」と、その途中の度合いだけ。見せ方（骨の角度）はキャラの体に任せる。
+// 動きは、実際の人がふちに腰かける・立ち上がるときの順にする（タメ → 動く → はずみ）：
+// - 座る：ひざを曲げて腰を落とす（ふちに手をつく）→ 脚をふちの前へ下ろして腰かける → 少し沈んで落ち着く
+// - 落とされて座る（ドラッグで置かれた）：お尻からストンとのる → 脚が前へ振れてから下がる → 落ち着く
+// - 立つ：はっと顔を上げる（タスクが来たとき）→ ふちに手をついて前へかがむ → 脚をふちの上へ引き上げる → 立ち上がる
+
+/** 腰かけるふち。y はふちの高さ、left・right はふちの両端（ウィンドウの左上からの CSS ピクセル）。id は 0 なら床（タスクバーの上の端） */
+export interface Ledge {
+  id: number;
+  left: number;
+  right: number;
+  y: number;
+  /** ほかのウィンドウに隠れていない部分（[左, 右] の並び）。なければ、ふち全体が見えている */
+  open?: readonly (readonly [number, number])[];
+}
+
+/** 床（タスクバーの上の端）の id */
+export const FLOOR_LEDGE = 0;
+/** 立っている高さにある見えない足場（ドラッグで宙に置いた場所）の id。動かない */
+export const AIR_LEDGE = -1;
+
+/** 座る（ふちの上に立ったところから）・落とされて座る・はっと顔を上げる・立ち上がるの長さ（秒） */
+export const SIT_DOWN = 1.35;
+export const SIT_DROP = 0.75;
+export const STAND_ALERT = 0.42;
+export const STAND_UP = 1.2;
+
+type Phase = "down" | "drop" | "sat" | "alert" | "up";
+
+export class SitClock {
+  /** 腰かけている（腰かける途中・立ち上がる途中も含む）ふち。座っていなければ null */
+  ledge: Ledge | null = null;
+  private phase: Phase | null = null;
+  private t = 0;
+  /** 立ち上がったら呼ぶ */
+  private onUp?: () => void;
+  /** 斜めに向く側（Sit.face） */
+  face: 1 | -1 = -1;
+
+  /** 腰かけている（腰かける途中・立ち上がる途中も含む） */
+  get active(): boolean {
+    return this.phase !== null;
+  }
+
+  /** 腰かけきって、じっとしている */
+  get seated(): boolean {
+    return this.phase === "sat" || this.phase === "drop";
+  }
+
+  /** 立ち上がる途中（顔を上げる・立ち上がる） */
+  get rising(): boolean {
+    return this.phase === "alert" || this.phase === "up";
+  }
+
+  /** いまの段階の名前（足もとの札に出す）。座る途中は sit、立ち上がる途中は standUp */
+  get motionName(): "sit" | "standUp" | null {
+    if (!this.phase) return null;
+    return this.rising ? "standUp" : "sit";
+  }
+
+  /**
+   * ledge に腰かける。dropped は、ドラッグで置かれた（お尻がもうふちの高さにある）とき。
+   * そうでなければ、ふちの上に立ったところから腰を下ろす
+   */
+  sit(ledge: Ledge, dropped: boolean) {
+    this.ledge = ledge;
+    this.phase = dropped ? "drop" : "down";
+    this.t = 0;
+    this.onUp = undefined;
+  }
+
+  /**
+   * 立ち上がる。立ったら onUp を呼ぶ。alert なら、先にはっと顔を上げる（タスクが来たとき）。
+   * 立ち上がる途中にもう一度呼ばれたら、立ったあとにすることだけを替える（前の onUp は呼ばない）
+   */
+  stand(alert: boolean, onUp?: () => void) {
+    if (!this.phase) {
+      onUp?.();
+      return;
+    }
+    this.onUp = onUp;
+    if (this.rising) return;
+    // 座る途中なら、その場から立ち上がる（時間を、いまの形に近いところから始める）
+    this.phase = alert && this.phase === "sat" ? "alert" : "up";
+    this.t = 0;
+  }
+
+  /** すぐやめる（つかまれた・ふちがなくなった）。立ったあとにすることは呼ばない */
+  stop() {
+    this.phase = null;
+    this.ledge = null;
+    this.onUp = undefined;
+  }
+
+  /** 1 コマ進めて、いまの様子を返す。座っていなければ null */
+  update(dt: number): Sit | null {
+    const sit = this.step(dt);
+    return sit && { ...sit, face: this.face };
+  }
+
+  private step(dt: number): Omit<Sit, "face"> | null {
+    if (!this.phase) return null;
+    this.t += dt;
+    const t = this.t;
+    const ramp = (from: number, to: number, u: number) => smooth(clamp((u - from) / (to - from), 0, 1));
+    switch (this.phase) {
+      case "down": {
+        const u = t / SIT_DOWN;
+        if (u >= 1) {
+          this.phase = "sat";
+          this.t = 0;
+          return SAT;
+        }
+        // 先にふちへ手を伸ばし（タメ）、ひざを曲げて腰を落とし、脚をふちの前へ下ろす。最後に少し沈んで落ち着く
+        return {
+          k: ramp(0.08, 0.74, u),
+          tuck: Math.sin(Math.PI * clamp((u - 0.04) / 0.72, 0, 1)) * 0.85,
+          hands: ramp(0.02, 0.38, u),
+          lean: Math.sin(Math.PI * clamp(u / 0.7, 0, 1)) * 0.55,
+          alert: 0,
+          settle: u > 0.7 ? Math.sin(Math.PI * 2 * (u - 0.7) / 0.3) * (1 - (u - 0.7) / 0.3) * 0.7 : 0,
+        };
+      }
+      case "drop": {
+        const u = t / SIT_DROP;
+        if (u >= 1) {
+          this.phase = "sat";
+          this.t = 0;
+          return SAT;
+        }
+        // お尻がふちにのった勢いで、脚が前へ振れてから下がり、体が少し沈んではね返る。手はあとからふちにつく
+        return {
+          k: 1,
+          tuck: Math.max(0, Math.sin(Math.PI * clamp(u / 0.55, 0, 1))) * 0.5,
+          hands: ramp(0.15, 0.6, u),
+          lean: 0,
+          alert: 0,
+          settle: Math.sin(Math.PI * 2 * u * 1.2) * (1 - u) * (1 - u),
+        };
+      }
+      case "sat":
+        return SAT;
+      case "alert": {
+        const u = t / STAND_ALERT;
+        if (u >= 1) {
+          this.phase = "up";
+          this.t = 0;
+          return this.step(0);
+        }
+        // ぴくっと顔を上げ（すばやく）、そのまま少し止まる
+        return { ...SAT, alert: u < 0.25 ? smooth(u / 0.25) : 1 - 0.35 * smooth((u - 0.25) / 0.75) };
+      }
+      case "up": {
+        const u = t / STAND_UP;
+        if (u >= 1) {
+          const done = this.onUp;
+          this.stop();
+          done?.();
+          return null;
+        }
+        // ふちに手をついて前へかがみ（タメ）、脚をふちの上へ引き上げ、手で押して立ち上がる。立ちきる前に少し伸び上がる
+        return {
+          k: 1 - ramp(0.32, 0.86, u),
+          tuck: Math.min(ramp(0.04, 0.36, u), 1 - ramp(0.5, 0.92, u)),
+          hands: 1 - ramp(0.5, 0.78, u),
+          lean: Math.min(ramp(0, 0.3, u), 1 - ramp(0.45, 0.9, u)) * 0.75,
+          alert: 0.65 * (1 - ramp(0, 0.3, u)),
+          settle: u > 0.86 ? -Math.sin(Math.PI * (u - 0.86) / 0.14) * 0.35 : 0,
+        };
+      }
+    }
+  }
+}
+
+/** 腰かけきって、じっとしているとき */
+const SAT: Omit<Sit, "face"> = { k: 1, tuck: 0, hands: 1, lean: 0, alert: 0, settle: 0 };

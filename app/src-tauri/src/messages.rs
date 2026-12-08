@@ -143,6 +143,11 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         on: Option<bool>,
     },
+    /// いま立っているところ（床かウィンドウの上のふち）に腰かける・立ち上がる（`sit`）。`on` を省くと切り替える
+    Sit {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        on: Option<bool>,
+    },
     /// 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ
     SetShadow { on: bool },
     /// 確かめるため：待機の動き（何も指示がないあいだの動き）を今すぐ見せる。

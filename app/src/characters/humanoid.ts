@@ -4,6 +4,7 @@ import type { CharacterBody, IdleAct, Low, LowReach, Motion } from "../character
 import { LeapFeet } from "./leap-feet";
 import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
+import { poseSit, SEAT_PAD, SIT_YAW, swingBody } from "./sit-pose";
 import { clamp, PX_PER_METER } from "../stage";
 import {
   TYPING_FINGERS,
@@ -254,6 +255,8 @@ export class HumanoidBody implements CharacterBody {
   /** スマホを出している度合い（0〜1） */
   private phoneShow = 0;
   readonly low: LowReach;
+  readonly seatHeight: number;
+  readonly seatHang: number;
   /** 体を、向いているほうへずらしている長さ（メートル。マイナスなら後ろ）。しゃがむとき、足を動かさずに腰を後ろへ引くのに使う */
   private slide = 0;
   /** 立っているときの、腰の骨の高さ（メートル） */
@@ -287,6 +290,10 @@ export class HumanoidBody implements CharacterBody {
     this.phone = this.makePhone();
     this.hipsY = this.rig.bones.hips?.getWorldPosition(new THREE.Vector3()).y ?? model.height * 0.5;
     this.low = this.measureLow();
+    // 腰かける高さ：脚のつけ根の骨から、お尻の厚みの分だけ下。脚はふちから、すねの長さと少しだけ下がる
+    const legRoot = this.rig.bones.leftUpperLeg?.getWorldPosition(new THREE.Vector3()).y ?? this.hipsY;
+    this.seatHeight = legRoot - SEAT_PAD;
+    this.seatHang = this.rig.shin + this.rig.thigh * 0.15 + soleOf(this.rig).ankle;
   }
 
   /** スマホを作る。両手のあいだに置く（placePhone） */
@@ -489,7 +496,8 @@ export class HumanoidBody implements CharacterBody {
         : this.reachK > 0
           ? 0
           : this.walkDir * WALK_TURN * this.walkWeight +
-            (CROUCH_TURN * m.crouchTurn + HANDS_TURN * this.handsFront + SCROLL_TURN * this.facingScreen + idle.yaw) * still;
+            (CROUCH_TURN * m.crouchTurn + HANDS_TURN * this.handsFront + SCROLL_TURN * this.facingScreen +
+              idle.yaw * (1 - (m.sit?.k ?? 0)) + (m.sit ? SIT_YAW * m.sit.face * m.sit.k * (1 - m.sit.tuck) : 0)) * still;
     const yawBefore = this.yaw;
     this.yaw = tap
       ? tap.side * Math.PI / 2 * tap.turn
@@ -520,6 +528,15 @@ export class HumanoidBody implements CharacterBody {
       this.drop += plantFeet(pose, this.rig, this.hipHalf, this.hipFront, planted, (pose.hips?.y ?? 0) * idle.plant);
     }
     this.shift += idle.shift / Math.cos(planted) + pat.shift;
+    // ふちに腰かける：脚は腰かけた形に置きかえ、脚で決まる体の上下・横のずれを消す（上半身の動きは残す）
+    swingBody(pose, m);
+    const sit = poseSit(pose, this.rig, m, this.seatHeight, this.drop);
+    if (sit) {
+      this.drop = sit.drop;
+      this.rise *= 1 - sit.k;
+      this.shift *= 1 - sit.k;
+      this.slide *= 1 - sit.k;
+    }
     this.applyLean();
     if (this.model.idleSway && !m.leap && !tap) {
       this.object.rotation.y +=

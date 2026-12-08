@@ -1,3 +1,4 @@
+import type { Ledge } from "./actor/sit";
 import type { BodyCommand, BodyEvent } from "./messages";
 
 /** 舞台の情報 */
@@ -13,6 +14,11 @@ export interface StageInfo {
 export interface Backend {
   readonly name: "tauri" | "browser";
   stageInfo(): Promise<StageInfo>;
+  /**
+   * NEMU. が腰かけられるウィンドウの上のふち（ウィンドウの左上からの CSS ピクセル）。前にあるウィンドウから順に。
+   * 調べられないとき（Windows でない・バックエンドがまだ知らない）は空
+   */
+  ledges(): Promise<Ledge[]>;
   /** バックエンドからの指示を受け取る */
   onCommand(handler: (command: BodyCommand) => void): Promise<void>;
   /** 体で起きたことをバックエンドに知らせる */

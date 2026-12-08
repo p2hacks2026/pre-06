@@ -274,6 +274,9 @@ function handle(command: BodyCommand) {
     case "idle":
       nemu.playIdle(command.act);
       break;
+    case "sit":
+      nemu.sit(command.on);
+      break;
     case "quit": {
       // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
       if (!opening) break;
@@ -530,9 +533,10 @@ function placeMotionLabel() {
   if (!show) return;
   const text = names.join(" ＋ ");
   if (motionLabel.textContent !== text) motionLabel.textContent = text;
-  const below = nemu.groundY + 28 <= stage.height;
+  const below = nemu.feetY + 28 <= stage.height;
   motionLabel.style.left = `${below ? nemu.x : nemu.x + PX_PER_METER * 0.3}px`;
-  motionLabel.style.top = `${below ? nemu.groundY + 4 : nemu.groundY - 26}px`;
+  // 腰かけているときは、ふちの下へ下ろした足の下に出す
+  motionLabel.style.top = `${below ? nemu.feetY + 4 : nemu.groundY - 26}px`;
   motionLabel.style.transform = below ? "translateX(-50%)" : "none";
 }
 
@@ -722,12 +726,28 @@ function playSample(motion: SampleMotion) {
   }
 }
 
+// ---- 腰かけられるウィンドウの上のふち（sit）。腰かけている・つかまれている・戻って座り直すのを待っているあいだはこまめに、ほかはときどき聞く ----
+const LEDGE_EVERY = { near: 0.25, far: 2 };
+let ledgeWait = 0;
+let ledgeAsking = false;
+function pollLedges(dt: number) {
+  ledgeWait -= dt;
+  if (ledgeWait > 0 || ledgeAsking) return;
+  ledgeWait = nemu.sitting || nemu.holding ? LEDGE_EVERY.near : LEDGE_EVERY.far;
+  ledgeAsking = true;
+  void backend
+    .ledges()
+    .then((ledges) => nemu.setLedges(ledges))
+    .finally(() => (ledgeAsking = false));
+}
+
 // ---- 毎フレーム ----
 let last = performance.now();
 function frame(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   stepScript(dt);
+  pollLedges(dt);
   nemu.update(dt);
   if (nemu.typedThisFrame) {
     for (const side of ["left", "right"] as const) {

@@ -16,6 +16,7 @@ const TIMES: Record<IdleAct, number> = {
   phone: 11,
   doze: Infinity,
   startle: 0.9,
+  swing: 6.5,
 };
 /**
  * 段階が上がる待ち時間（秒）。1：あくび・のびなど、2：スマホ、3：居眠り
@@ -29,9 +30,11 @@ const GAP_MAX = 4.5;
 
 /** 段階ごとに選ぶ動きと、選ばれやすさ */
 function choices(stage: number): [IdleAct, number][] {
+  // swing（足ぶらぶら）は、腰かけているときだけ選ばれる（立っているときは、体が見せられる動きから外す）
   const list: [IdleAct, number][] = [
     ["look", 3],
     ["shift", 2],
+    ["swing", 3],
   ];
   if (stage >= 1) {
     list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1]);
@@ -83,7 +86,7 @@ export class IdleClock {
       this.current = this.start(act);
       this.fading = false;
       // あとで選ぶ動きが、見せた動きと同じ段階になるように
-      const stage = act === "doze" ? 3 : act === "phone" ? 2 : ["look", "shift"].includes(act) ? 0 : 1;
+      const stage = act === "doze" ? 3 : act === "phone" ? 2 : ["look", "shift", "swing"].includes(act) ? 0 : 1;
       this.idleFor = Math.max(this.idleFor, stage > 0 ? STAGES[stage - 1] : 0);
       return;
     }

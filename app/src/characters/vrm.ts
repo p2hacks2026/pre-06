@@ -22,6 +22,8 @@ import { PLACEHOLDER_HEIGHT } from "./placeholder";
 // モデルに入っていれば、コートの形（coat.ts）、2D の顔のまばたき、髪や服のゆれ（spring bone）も動かす。
 
 /** 横に移動したとき、髪や服のゆれに伝える割合。1 だと、歩いているあいだコートのすそが真後ろへ流れたままになる */
+/** 腰かけているとき、すその足場をどれだけ下げるか（メートル。脚より下まで） */
+const SEAT_FLOOR_DOWN = 2;
 const SWAY = 0.25;
 /** ゆれに伝える速さの上限（メートル/秒。横、縦）。つかんで急に動かしたときに、髪や服が暴れないようにする */
 const SWAY_MAX_X = 1;
@@ -249,7 +251,10 @@ function vrmModel(loaded: VRM): HumanoidModel {
       // 足場を、体の入れ物から見た高さ（floorY）に、水平に置く（体を回したり傾けたりしても、足場は動かない）
       const scene = loaded.scene;
       scene.updateWorldMatrix(true, false);
-      floorAt.set(0, floorY + FLOOR_ABOVE, 0);
+      // ふちに腰かけているときは、足場（ふち）の向こうまで下がらないので、すそはふちの前へ垂らす（足場を下げる）。
+      // 足場があると、すそがふちの上に広がって、正面から見ると羽のように横へ出る
+      const seat = m.sit ? m.sit.k * (1 - m.sit.tuck) * SEAT_FLOOR_DOWN : 0;
+      floorAt.set(0, floorY + FLOOR_ABOVE - seat, 0);
       scene.parent?.localToWorld(floorAt);
       floor.position.copy(scene.worldToLocal(floorAt));
       floor.quaternion.copy(scene.getWorldQuaternion(upright).invert());

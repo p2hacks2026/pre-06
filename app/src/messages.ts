@@ -52,7 +52,7 @@ export type BodyCommand =
    * 手が届いたら { type: "touched", id } を返し、release が来るまで押したまま待つ（5 秒たったら自分で戻る）。
    * 戻って着地したら done を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
    */
-  | { type: "pressAt"; id?: number; x: number; y: number; style?: PressStyle }
+  | { type: "pressAt"; id?: number; x: number; y: number; style?: PressStyle; adaptive?: boolean }
   /**
    * 見本：跳んで押す動きを見せる（押すふりだけ）。押す場所は、画面のまん中の、NEMU. がいま立っているところから手が届かない高さ。
    * 床からではなく足もとから測るので、高いところに立っているときは、押す場所が画面の上の外になることがある

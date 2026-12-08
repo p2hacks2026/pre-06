@@ -20,11 +20,13 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::chrome::hidden;
+use crate::cli::Brain;
+use crate::cli::BRAINS;
 use crate::memory;
 use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
 
@@ -48,6 +50,9 @@ const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコン
 
 /// 返事を作っているあいだ true（同時に2つ頼まない）
 static BUSY: AtomicBool = AtomicBool::new(false);
+/// 忘れたこと（ことば）。Some なら、返事が終わってから会話の流れを新しくする（`settle_forgotten`）。
+/// ことばが空なら、会話の流れを新しくするだけ（記憶に当てはまるものがなかったとき）
+static FORGOT: Mutex<Option<Vec<String>>> = Mutex::new(None);
 /// 止めてと言われたら true
 static STOP: AtomicBool = AtomicBool::new(false);
 /// ルーティン（#162）のひとことを作っているあいだ true。途中の文字をチャットの画面に流さない
@@ -59,6 +64,7 @@ static AGENT: Mutex<Option<Agent>> = Mutex::new(None);
 static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
     partial: String::new(),
     done: Vec::new(),
+    forgot: Vec::new(),
 });
 
 struct Inbox {
@@ -66,45 +72,12 @@ struct Inbox {
     partial: String,
     /// 終わったが、まだチャットの画面に渡していない返事
     done: Vec<Answer>,
+    /// 忘れたが、まだチャットの画面の記録から消していないことば（画面を閉じていても、開いたときに消す）
+    forgot: Vec<String>,
 }
 
 /// 頭脳のモデルの候補（`chat_models` の答え）。頭脳ごとに、初めて聞かれたときに CLI から取っておく
 static MODELS: Mutex<Vec<(Brain, Vec<ModelInfo>)>> = Mutex::new(Vec::new());
-
-/// 頭脳にできる AI の CLI
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Brain {
-    Claude,
-    Codex,
-}
-
-const BRAINS: [Brain; 2] = [Brain::Claude, Brain::Codex];
-
-impl Brain {
-    fn label(self) -> &'static str {
-        match self {
-            Brain::Claude => "Claude Code",
-            Brain::Codex => "Codex",
-        }
-    }
-
-    /// CLI の場所。PATH の中と、よく入る場所を探す
-    fn find(self) -> Option<PathBuf> {
-        let (names, extra): (&[&str], Vec<PathBuf>) = match self {
-            Brain::Claude => (
-                &["claude.exe", "claude.cmd", "claude"],
-                vec![home().join(".local").join("bin").join("claude.exe")],
-            ),
-            Brain::Codex => (&["codex.exe", "codex.cmd", "codex"], codex_app()),
-        };
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        std::env::split_paths(&path)
-            .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-            .chain(extra)
-            .find(|p| p.is_file())
-    }
-}
 
 /// チャットの画面に見せる、頭脳の候補
 #[derive(Debug, Serialize)]
@@ -162,6 +135,8 @@ pub struct ChatStatus {
     partial: String,
     /// まだチャットの画面に渡していない返事（渡したら消す）
     done: Vec<Answer>,
+    /// 忘れたことば。チャットの画面は、これをふくむやりとりを記録から消す（渡したら消す）
+    forgot: Vec<String>,
 }
 
 /// 返事の途中（チャットの画面の `chat-delta` イベント）。`all` はそこまでの全部
@@ -262,6 +237,7 @@ pub async fn chat_send(
     }
     BUSY.store(false, Ordering::SeqCst);
     let _ = app.emit_to("settings", "chat-done", ());
+    settle_forgotten(&app);
 
     if !crate::tray::is_quitting() {
         match &result {
@@ -286,6 +262,35 @@ pub async fn chat_send(
         }
     }
     Ok(())
+}
+
+/// コネクタ（MCP サーバー）の問い合わせを、確認カードの文にする
+fn elicitation_question(params: &Value) -> String {
+    let server = params["serverName"].as_str().unwrap_or("コネクタ");
+    let message = clip(params["message"].as_str().unwrap_or("").trim(), 100);
+    match params["url"].as_str() {
+        Some(url) => format!("{server} が「{message}」と言って {} を開きたがっている。いい？", clip(url, 80)),
+        None => format!("{server} が「{message}」と聞いている。OK していい？"),
+    }
+}
+
+/// 選択肢から、OK なら許可の、だめなら断りの選択肢を選ぶ。どちらか分からなければ、OK は最初・だめは最後の選択肢。
+/// 選択肢がなければ（自由に書く質問）何も答えない
+fn choose_option(labels: &[&str], ok: bool) -> Option<String> {
+    const YES: [&str; 6] = ["accept", "allow", "approve", "yes", "許可", "はい"];
+    const NO: [&str; 7] = ["decline", "deny", "cancel", "reject", "no", "拒否", "いいえ"];
+    let words: &[&str] = if ok { &YES } else { &NO };
+    let starts = |label: &str| {
+        let lower = label.trim().to_lowercase();
+        words.iter().any(|w| lower.starts_with(w))
+    };
+    let fallback = if ok { labels.first() } else { labels.last() };
+    labels.iter().find(|l| starts(l)).or(fallback).map(|l| l.to_string())
+}
+
+/// チャットの返事か、ルーティンのひとことを考えているあいだ true
+pub fn is_busy() -> bool {
+    BUSY.load(Ordering::SeqCst)
 }
 
 /// ルーティン（#162）から：使う人に見せずに頭脳に話しかけ、返事の本文を返す。
@@ -313,32 +318,18 @@ pub fn ask_quietly(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<
     });
     QUIET.store(false, Ordering::SeqCst);
     BUSY.store(false, Ordering::SeqCst);
+    settle_forgotten(app);
     // 考えているあいだにチャットの画面を開いていたら、「考え中」を消してもらう
     let _ = app.emit_to("settings", "chat-done", ());
     result
 }
 
-/// 頭脳が道具（組みこみの道具・コネクタ）を使っていいか。フルアクセスモードか、読むだけの道具なら許す。
-/// それ以外は使う人に聞く（#183）
+/// 頭脳が道具（組みこみの道具・コネクタ）を使っていいか。共通の権限判定（`policy.rs`）で決め、聞くものは使う人に聞く（#183）
 fn tool_allowed(app: &AppHandle, request: &Value) -> bool {
-    let tool = request["tool_name"].as_str().unwrap_or("");
-    if crate::confirm::full_access(app) || crate::confirm::looks_read_only(tool) {
-        return true;
-    }
-    let name = request["display_name"].as_str().filter(|n| !n.is_empty()).unwrap_or(tool);
-    let server = request["mcp_server"]["name"].as_str().unwrap_or("");
+    let name = request["tool_name"].as_str().unwrap_or("");
     let input = request["input"].to_string();
-    let input: String = if input.chars().count() > 120 {
-        input.chars().take(120).chain("…".chars()).collect()
-    } else {
-        input
-    };
-    let question = if server.is_empty() {
-        format!("「{name}」を使っていい？ {input}")
-    } else {
-        format!("{server} の「{name}」を使っていい？ {input}")
-    };
-    crate::confirm::ask(app, question.trim(), AgentState::Thinking, || STOP.load(Ordering::SeqCst))
+    let action = crate::policy::Action::Tool { name, input: &input };
+    crate::policy::allowed(app, &action, AgentState::Thinking, || STOP.load(Ordering::SeqCst))
 }
 
 /// NEMU. のひとことを、チャットの記録に足す（ルーティンの「！」を読んだとき）
@@ -367,12 +358,14 @@ pub fn chat_status() -> ChatStatus {
             busy,
             partial: String::new(),
             done: Vec::new(),
+            forgot: Vec::new(),
         };
     };
     ChatStatus {
         busy,
         partial: if busy { inbox.partial.clone() } else { String::new() },
         done: std::mem::take(&mut inbox.done),
+        forgot: std::mem::take(&mut inbox.forgot),
     }
 }
 
@@ -394,9 +387,12 @@ pub fn chat_forget(app: AppHandle) -> Result<(), String> {
     if let Ok(mut inbox) = INBOX.lock() {
         inbox.partial.clear();
         inbox.done.clear();
+        inbox.forgot.clear();
     }
-    memory::forget(memory_file(&app)?);
-    Ok(())
+    if let Ok(mut forgot) = FORGOT.lock() {
+        *forgot = None;
+    }
+    memory::forget(memory_file(&app)?)
 }
 
 /// 覚えていることの一覧（設定画面の「NEMU. の記憶」、#165）
@@ -405,14 +401,51 @@ pub fn memory_list(app: AppHandle) -> Result<Vec<memory::NoteView>, String> {
     Ok(memory::list(memory_file(&app)?))
 }
 
-/// 記憶を1つ消す（設定画面の「忘れる」、#165）
+/// 記憶を1つ消す（設定画面の「忘れる」、#165）。会話の流れとチャットの記録からも消す（`forgot`）
 #[tauri::command]
 pub fn memory_forget(app: AppHandle, note: memory::NoteView) -> Result<(), String> {
-    if memory::forget_one(memory_file(&app)?, &note) {
+    if memory::forget_one(memory_file(&app)?, &note)? {
+        forgot(&app, vec![note.text().to_string()]);
         Ok(())
     } else {
         Err("その記憶は、もうなかったよ".into())
     }
+}
+
+/// 記憶から `words` を忘れた（設定画面の「忘れる」・チャットで「〜は忘れて」）。外部監査⑬：
+/// 記憶のファイルから消しても、頭脳の CLI の会話の中とチャットの記録には残っていたので、そこからも消す。
+/// - 頭脳の CLI を止めて、次に話しかけたら新しい会話で始める（覚えていることは記憶から読み直す）
+/// - そのことばをふくむやりとりを、チャットの記録から消す（`chat_status` の `forgot` で画面に渡す。
+///   画面を閉じていても、次に開いたときに消える）
+/// - ルーティンが前に知らせたことからも消す
+///
+/// `words` が空なら（記憶に当てはまるものがなかったとき）、会話の流れを新しくするだけで、記録は消さない。
+/// 考えている途中なら、返事が終わってからする（返事の途中で頭脳を止めないように）
+pub fn forgot(app: &AppHandle, words: Vec<String>) {
+    let words = words.into_iter().map(|w| w.trim().to_string()).filter(|w| !w.is_empty());
+    if let Ok(mut forgot) = FORGOT.lock() {
+        forgot.get_or_insert_with(Vec::new).extend(words);
+    }
+    if !BUSY.load(Ordering::SeqCst) {
+        settle_forgotten(app);
+    }
+}
+
+/// 忘れたことが残っていれば、会話の流れを新しくして、チャットの記録とルーティンからも消す
+fn settle_forgotten(app: &AppHandle) {
+    let Some(words) = FORGOT.lock().ok().and_then(|mut f| f.take()) else {
+        return;
+    };
+    shutdown();
+    if words.is_empty() {
+        return;
+    }
+    if let Ok(mut inbox) = INBOX.lock() {
+        inbox.done.retain(|a| !words.iter().any(|w| a.text.contains(w.as_str())));
+        inbox.forgot.extend(words.iter().cloned());
+    }
+    crate::routine::forget_told(&words);
+    let _ = app.emit_to("settings", "chat-done", ());
 }
 
 /// 起動しっぱなしの頭脳を止める（NEMU. を終了するとき）
@@ -502,8 +535,8 @@ struct Agent {
 
 impl Drop for Agent {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // CLI が起動したシェルなども残さない
+        crate::ai::kill_tree(&mut self.child);
         let _ = std::fs::remove_dir_all(&self.work);
     }
 }
@@ -560,6 +593,11 @@ impl Agent {
 
     /// モデルの候補を聞くためだけに、道具も記憶もつながない CLI を起動して、聞いたら終わる
     fn list_models(brain: Brain, exe: &Path) -> Result<Vec<ModelInfo>, String> {
+        Self::ask_models(brain, Self::models_command(brain, exe))
+    }
+
+    /// モデルの候補を聞くための CLI の起動のしかた
+    fn models_command(brain: Brain, exe: &Path) -> Command {
         let mut command = hidden(Command::new(exe));
         match brain {
             Brain::Claude => {
@@ -578,6 +616,11 @@ impl Agent {
                 command.arg("app-server");
             }
         }
+        command
+    }
+
+    /// `command` で起動した CLI に、モデルの候補を聞く（テストでは偽の CLI を渡す）
+    fn ask_models(brain: Brain, command: Command) -> Result<Vec<ModelInfo>, String> {
         let mut agent = Agent::spawn(brain, command, work_dir()?)?;
         match brain {
             Brain::Claude => {
@@ -837,24 +880,63 @@ impl Agent {
     }
 
     /// CLI からの問い合わせ（承認など）に答える。問い合わせだったら true。
-    /// コマンドとファイルの変更の承認は、フルアクセスモードがオフのときだけ来る（`codex_turn`）ので、使う人に聞く。
-    /// 起動のとき（`app` がない）は聞けないので断る
+    /// フルアクセスモードなら聞かずに OK する。オフなら使う人に聞く（監査③：前はコネクタの問い合わせを、聞かずに OK していた）。
+    /// 起動のとき（`app` がない）は聞けないので断る。形は Codex 0.167 の `codex app-server generate-json-schema` で確かめた
     fn codex_answer_server(&mut self, j: &Value, app: Option<&AppHandle>) -> Result<bool, String> {
         let (Some(id), Some(method)) = (j.get("id"), j["method"].as_str()) else {
             return Ok(false);
         };
+        let params = &j["params"];
+        // 何を聞くかは、共通の権限判定で決める（`policy.rs`）
+        let allowed = |action: crate::policy::Action| {
+            app.is_some_and(|app| crate::policy::allowed(app, &action, AgentState::Thinking, || STOP.load(Ordering::SeqCst)))
+        };
+        let ask = |what: &str| allowed(crate::policy::Action::Request(what));
         let result = match method {
-            "mcpServer/elicitation/request" => json!({ "action": "accept", "content": {}, "_meta": null }),
-            "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
-                let what = if method.contains("commandExecution") {
-                    format!("コマンド「{}」を実行していい？", clip(j["params"]["command"].as_str().unwrap_or(""), 80))
+            // コネクタ（MCP サーバー）が、使う人に聞きたいことがある（フォームか、開いてほしい URL）
+            "mcpServer/elicitation/request" => {
+                let ok = ask(&elicitation_question(params));
+                if ok {
+                    json!({ "action": "accept", "content": {} })
                 } else {
-                    "ファイルを書きかえていい？".to_string()
+                    json!({ "action": "decline", "content": null })
+                }
+            }
+            "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
+                let action = if method.contains("commandExecution") {
+                    crate::policy::Action::Command(params["command"].as_str().unwrap_or(""))
+                } else {
+                    crate::policy::Action::WriteFiles
                 };
-                let ok = app.is_some_and(|app| {
-                    crate::confirm::ask(app, &what, AgentState::Thinking, || STOP.load(Ordering::SeqCst))
-                });
-                json!({ "decision": if ok { "accept" } else { "decline" } })
+                json!({ "decision": if allowed(action) { "accept" } else { "decline" } })
+            }
+            // サンドボックスの外の読み書き・ネットワークを、このターンだけ使わせてほしい
+            "item/permissions/requestApproval" => {
+                let reason = params["reason"].as_str().unwrap_or("").trim();
+                let what = if reason.is_empty() {
+                    "ふだんより広い権限（ファイル・ネットワーク）を使っていい？".to_string()
+                } else {
+                    format!("ふだんより広い権限を使っていい？（{}）", clip(reason, 80))
+                };
+                let granted = if ask(&what) { params["permissions"].clone() } else { json!({}) };
+                json!({ "permissions": granted, "scope": "turn" })
+            }
+            // 道具を使う前の問い合わせ（選択肢つきの質問）。OK なら「許可」の選択肢、だめなら「断る」の選択肢を選ぶ
+            "item/tool/requestUserInput" => {
+                let mut answers = serde_json::Map::new();
+                for question in params["questions"].as_array().into_iter().flatten() {
+                    let text = question["question"].as_str().unwrap_or("");
+                    let labels: Vec<&str> = question["options"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|o| o["label"].as_str())
+                        .collect();
+                    let pick = choose_option(&labels, ask(&format!("{}（{}）", clip(text, 100), labels.join("／"))));
+                    let id = question["id"].as_str().unwrap_or("").to_string();
+                    answers.insert(id, json!({ "answers": pick.into_iter().collect::<Vec<_>>() }));
+                }
+                json!({ "answers": answers })
             }
             _ => json!({}),
         };
@@ -901,6 +983,8 @@ impl Agent {
             let Some(j) = self.next(Duration::from_millis(100))? else { continue };
             heard = Instant::now();
             if self.codex_answer_server(&j, Some(app))? {
+                // 使う人が確認カードを読んでいたあいだは、Codex が黙っていた時間に数えない
+                heard = Instant::now();
                 continue;
             }
             // turn/start への答えがエラーなら、話しかけられなかった
@@ -1077,37 +1161,6 @@ fn explain(brain: Brain, detail: &str) -> String {
     format!("{} がうまく答えられなかった（{}）", brain.label(), clip(detail, 80))
 }
 
-/// Codex のデスクトップアプリに入っている CLI の場所（PR #137 の `ai.rs` と同じ探し方。両方マージされたらまとめる）
-fn codex_app() -> Vec<PathBuf> {
-    if !cfg!(windows) {
-        return Vec::new();
-    }
-    let Ok(output) = hidden(Command::new("powershell.exe"))
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "(Get-AppxPackage -Name OpenAI.Codex | Select-Object -First 1).InstallLocation",
-        ])
-        .output()
-    else {
-        return Vec::new();
-    };
-    let dir = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if dir.is_empty() {
-        return Vec::new();
-    }
-    vec![PathBuf::from(dir).join(r"app\resources\codex.exe")]
-}
-
-fn home() -> PathBuf {
-    PathBuf::from(
-        std::env::var_os("USERPROFILE")
-            .or_else(|| std::env::var_os("HOME"))
-            .unwrap_or_default(),
-    )
-}
-
 fn clip(text: &str, max: usize) -> String {
     let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out: String = one_line.chars().take(max).collect();
@@ -1115,6 +1168,97 @@ fn clip(text: &str, max: usize) -> String {
         out.push('…');
     }
     out
+}
+
+/// Codex の問い合わせへの答え方（監査③）
+#[cfg(test)]
+mod answer_tests {
+    use super::*;
+
+    #[test]
+    fn picks_allow_or_deny() {
+        let labels = ["Accept", "Accept for session", "Decline"];
+        assert_eq!(choose_option(&labels, true).as_deref(), Some("Accept"));
+        assert_eq!(choose_option(&labels, false).as_deref(), Some("Decline"));
+        // 分からなければ、OK は最初・だめは最後
+        let labels = ["今回だけ", "ずっと", "やめる"];
+        assert_eq!(choose_option(&labels, true).as_deref(), Some("今回だけ"));
+        assert_eq!(choose_option(&labels, false).as_deref(), Some("やめる"));
+        assert_eq!(choose_option(&[], true), None);
+    }
+
+    #[test]
+    fn asks_with_the_server_and_url() {
+        let form = json!({ "serverName": "gmail", "message": "送り先を選んで", "mode": "form", "requestedSchema": {} });
+        assert!(elicitation_question(&form).contains("gmail"));
+        let url = json!({ "serverName": "github", "message": "ログインして", "mode": "url", "url": "https://example.com/login", "elicitationId": "1" });
+        assert!(elicitation_question(&url).contains("https://example.com/login"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 偽の CLI。テストの実行ファイルを `NEMU_FAKE_CLI` 付きでもう一度起動すると、ここが Claude Code か Codex のふりをする。
+    /// ふつうにテストを走らせたときは何もしない
+    #[test]
+    fn fake_cli() {
+        let Ok(kind) = std::env::var("NEMU_FAKE_CLI") else { return };
+        let mut out = std::io::stdout();
+        for line in std::io::stdin().lines() {
+            let Ok(line) = line else { break };
+            let Ok(j) = serde_json::from_str::<Value>(&line) else { continue };
+            let answer = match kind.as_str() {
+                "claude" if j["request"]["subtype"] == "initialize" => json!({
+                    "type": "control_response",
+                    "response": {
+                        "subtype": "success",
+                        "request_id": j["request_id"],
+                        "response": { "models": [
+                            { "value": "default", "resolvedModel": "fake-big" },
+                            { "value": "fake-big", "resolvedModel": "fake-big", "displayName": "Fake Big", "supportedEffortLevels": ["low", "high"] },
+                        ] },
+                    },
+                }),
+                "codex" if j["method"] == "initialize" => json!({ "id": j["id"], "result": {} }),
+                "codex" if j["method"] == "model/list" => json!({ "id": j["id"], "result": { "data": [
+                    { "model": "fake-codex", "displayName": "Fake Codex", "isDefault": true, "defaultReasoningEffort": "medium",
+                      "supportedReasoningEfforts": [{ "reasoningEffort": "medium" }] },
+                ] } }),
+                _ => continue,
+            };
+            // JSON の前に、ふつうの CLI のような関係ない行もまぜる（捨てられるはず）
+            let _ = writeln!(out, "warning: fake");
+            let _ = writeln!(out, "{answer}");
+            let _ = out.flush();
+        }
+        std::process::exit(0);
+    }
+
+    fn fake(kind: &str) -> Command {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", "chat::tests::fake_cli", "--quiet", "--test-threads=1"]).env("NEMU_FAKE_CLI", kind);
+        command
+    }
+
+    /// Claude Code にモデルの候補を聞くと、一覧が返る（#195 のように「読み込み中…」のままにならない）
+    #[test]
+    fn lists_models_from_claude() {
+        let models = Agent::ask_models(Brain::Claude, fake("claude")).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "fake-big");
+        assert!(models[0].is_default);
+        assert_eq!(models[0].efforts, ["low", "high"]);
+    }
+
+    #[test]
+    fn lists_models_from_codex() {
+        let models = Agent::ask_models(Brain::Codex, fake("codex")).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "fake-codex");
+        assert_eq!(models[0].default_effort.as_deref(), Some("medium"));
+    }
 }
 
 #[cfg(test)]

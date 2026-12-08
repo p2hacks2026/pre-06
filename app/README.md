@@ -13,7 +13,7 @@ npm run app
 ```
 
 最初の起動は Rust のビルドで数分かかる。2回目からは速い。
-終わるときは、タスクトレイ（画面の右下）の NEMU. のアイコン（水色の丸。「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。
+終わるときは、タスクトレイ（画面の右下）の NEMU. のアイコン（「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。
 
 NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリに入っている（[`docs/decisions/009-model-in-lfs.md`](../docs/decisions/009-model-in-lfs.md)）。青い仮の体が出たら、LFS から取れていない。`git lfs install` と `git lfs pull` を実行する。
 

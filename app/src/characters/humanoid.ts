@@ -127,6 +127,16 @@ const SQUAT_YAW = 1.0;
 /** 押す場所が高めのときは、浅くしゃがむ：この高さ（メートル）より上で浅くしはじめ、手を下ろした高さでいちばん浅い（SQUAT_SHALLOW 倍） */
 const SQUAT_FULL_BELOW = 0.42;
 const SQUAT_SHALLOW = 0.6;
+/**
+ * 足もとのあたりを押すときは、しゃがんだまま前へかがむ（bow）：押す場所が from（メートル。足もとから）より低いほど深く、
+ * 足もとより depth 下でいちばん深い。背中（spine・chest）を前へ倒し、首（head）は押す場所を見下ろす。
+ * おしりは後ろへ引いて（back。メートル）、つりあいをとる
+ */
+const SQUAT_BOW = { from: 0.22, depth: 0.2, spine: 0.5, chest: 0.45, head: 0.6, back: 0.05, turn: 0.4 };
+/** しゃがんで押すとき、押す場所を、つま先からこれだけ前（体の真ん中から。メートル）より近くにしない（手が足に重なって見えないように） */
+const SQUAT_CLEAR = 0.17;
+/** 押す場所の上で、指先をいったん止める高さ（メートル）。そこから下へ、つんと押す */
+const POKE_HOVER = 0.07;
 /** 腕を伸ばして押すとき、腕の長さのこの割合まで伸ばす（伸ばしきらず、ひじを少し残す） */
 const ARM_STRETCH = 0.93;
 /**
@@ -917,6 +927,11 @@ export class HumanoidBody implements CharacterBody {
     return 1 - (1 - SQUAT_SHALLOW) * k;
   }
 
+  /** しゃがんで押すとき、前へかがむ度合い（0〜1）：押す場所が足もとに近いほど、足もとより下ほど深い */
+  private squatBow(above: number): number {
+    return clamp((SQUAT_BOW.from - above) / (SQUAT_BOW.from + SQUAT_BOW.depth), 0, 1);
+  }
+
   /**
    * 低いところを押すときの、腕以外の体の形を pose に足す（しゃがむ → 腹ばい）。腕は、骨に当てたあと reachLow で決める。
    * 腰が下がる量（drop）、体を向いているほうへずらす長さ（slide）、体の向き（yaw）を返す
@@ -935,11 +950,13 @@ export class HumanoidBody implements CharacterBody {
     const squatBack = rig.thigh * Math.sin(SQUAT.thigh * squat) - rig.shin * Math.sin(SQUAT.shin * squat);
     // 背中を丸めて、顔は起こす。手をつくとき（edge）は、もう少し前へかがむ
     const curl = l.kind === "squat" ? 1 : 1.25;
-    addRotation(pose, "spine", SQUAT.spine * curl * fold, 0, 0);
-    addRotation(pose, "chest", SQUAT.chest * curl * fold, 0, 0);
-    addRotation(pose, "head", SQUAT.head * fold, 0, 0);
+    // 足もとのあたりを押すときは、手を出しながら前へかがむ
+    const bow = l.kind === "squat" ? this.squatBow(l.above) * fold * (0.35 + 0.65 * l.reach) : 0;
+    addRotation(pose, "spine", SQUAT.spine * curl * fold + SQUAT_BOW.spine * bow, 0, 0);
+    addRotation(pose, "chest", SQUAT.chest * curl * fold + SQUAT_BOW.chest * bow, 0, 0);
+    addRotation(pose, "head", SQUAT.head * fold + SQUAT_BOW.head * bow, 0, 0);
     let drop = legs.drop;
-    let slide = -legs.back;
+    let slide = -legs.back - SQUAT_BOW.back * bow;
     if (p > 0) {
       // 腹ばい：腰の骨から体ごと前へ倒し、おなかを床につける。背中を少しそらし、ふちの下をのぞく。顔は使う人のほうへ少し向ける
       const lean = l.lean;
@@ -963,7 +980,8 @@ export class HumanoidBody implements CharacterBody {
       const hand = l.side > 0 ? "rightHand" : "leftHand";
       addRotation(pose, hand, 0, 0, 0.55 * Math.sin(time * 38) * l.flutter);
     }
-    const turn = l.kind === "squat" ? SQUAT_YAW : Math.PI / 2;
+    // 前へかがむときは、押す場所のほうへ、もう少し向く（かがんだ肩が、押す場所の上へ出るように）
+    const turn = l.kind === "squat" ? SQUAT_YAW + SQUAT_BOW.turn * this.squatBow(l.above) : Math.PI / 2;
     return { drop, slide, yaw: l.side * turn * Math.min(1, l.squat * 1.6) };
   }
 
@@ -1083,7 +1101,11 @@ export class HumanoidBody implements CharacterBody {
       this.reachArm(far, down, out.clone().multiplyScalar(0.6).addScaledVector(front, -1), l.squat, up);
       // 手前の腕：ひざの上に置いた手を、押す場所へ、つんと出す
       const rest = kNear.clone().add(v(0, 0.08, 0.07));
-      const hand = rest.lerp(target, l.reach);
+      // 足もとのあたりを押すときは、指先を押す場所の上へ運んでから、下へ、つんと押す（横から突かない）
+      const bow = this.squatBow(l.above);
+      const hover = target.clone().add(v(0, POKE_HOVER * bow, 0));
+      const k = bow > 0 ? clamp(l.reach / 0.75, 0, 1) : l.reach;
+      const hand = rest.lerp(hover, k).lerp(target, bow > 0 ? clamp((l.reach - 0.75) / 0.25, 0, 1) : 0);
       this.reachArm(near, hand, v(0, -0.5, 0.5).addScaledVector(front, -0.6), l.squat, up);
       return;
     }
@@ -1176,7 +1198,23 @@ export class HumanoidBody implements CharacterBody {
       applyPose(this.rig, {});
       return s;
     };
-    const squat = shoulderAt({ kind: "squat" });
+    const squat = (above: number) => shoulderAt({ kind: "squat", above, reach: 1 });
+    // しゃがんで押すときに立つところ：押す場所から、腕をほぼ伸ばしきった長さだけ横。ただし、つま先より前に押す場所が来るところより近くにはしない
+    const squatAt = (above: number) => {
+      const s = squat(above);
+      const dy = above - s.y;
+      return Math.max(SQUAT_CLEAR, s.x + Math.sqrt(Math.max(0.06 * 0.06, r * r - dy * dy - 0.03 * 0.03)));
+    };
+    // しゃがんで届くいちばん低いところ（足もとより下ならマイナス）。前へかがんで、ふちから下へ手を伸ばせる深さまで
+    let squatMin = Math.max(0, squat(0).y - r * 0.98);
+    if (squatMin === 0) {
+      for (let d = 0.01; d < 0.6; d += 0.01) {
+        const s = squat(-d);
+        const dy = -d - s.y;
+        if (r * r - dy * dy - 0.03 * 0.03 < 0.06 * 0.06 || Math.hypot(squatAt(-d) - s.x, dy) > r) break;
+        squatMin = -d;
+      }
+    }
     const prone = shoulderAt({ kind: "edge", prone: 1 });
     const leaned = shoulderAt({ kind: "edge", prone: 1, lean: 1 });
     const edgeAt = prone.x + 0.05;
@@ -1185,12 +1223,8 @@ export class HumanoidBody implements CharacterBody {
     const dropSide = 0.85 * L;
     return {
       hand: this.shoulder - L,
-      squatMin: Math.max(0, squat.y - r * 0.98),
-      squatAt: (above) => {
-        const s = shoulderAt({ kind: "squat", above });
-        const dy = above - s.y;
-        return s.x + Math.sqrt(Math.max(0.06 * 0.06, r * r - dy * dy - 0.03 * 0.03));
-      },
+      squatMin,
+      squatAt,
       edgeAt,
       edgeReach: [down(prone), down(leaned)],
       dropAt: this.shoulderX + dropSide,

@@ -248,8 +248,8 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       const headTurn = keys(k, [
         [0.05, 0],
         [0.18, 1],
-        [0.42, 1],
-        [0.55, -0.85],
+        [0.48, 1],
+        [0.62, -0.85],
         [0.78, -0.85],
         [0.92, 0],
       ]) * s * a;

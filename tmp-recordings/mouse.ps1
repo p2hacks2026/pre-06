@@ -16,6 +16,12 @@ if ($mode -eq "circle") {
     [M]::SetCursorPos([int]($cx + $r * [Math]::Cos($t)), [int]($cy + $r * [Math]::Sin($t))) | Out-Null
     Start-Sleep -Milliseconds 15
   }
+} elseif ($mode -eq "wiggle") {
+  while ($sw.Elapsed.TotalSeconds -lt $secs) {
+    $t = $sw.Elapsed.TotalSeconds / 1.0 * 2 * [Math]::PI
+    [M]::SetCursorPos([int]($cx + $r * [Math]::Sin($t)), $cy) | Out-Null
+    Start-Sleep -Milliseconds 15
+  }
 } elseif ($mode -eq "drag") {
   [M]::SetCursorPos($cx, $cy) | Out-Null; Start-Sleep -Milliseconds 300
   if ($mod -eq "ctrl") { [M]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero) }
@@ -31,4 +37,5 @@ if ($mode -eq "circle") {
   [M]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
   if ($mod -eq "ctrl") { [M]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero) }
 }
+
 

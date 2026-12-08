@@ -1,0 +1,28 @@
+{
+  "id": "ctrldrag",
+  "ffmpegExit": 0,
+  "box": {
+    "x": 550,
+    "y": 280,
+    "w": 900,
+    "h": 800
+  },
+  "nemuBefore": {
+    "cx": 1000,
+    "bottom": 1080,
+    "top": 380,
+    "h": 700
+  },
+  "nemuAfter": {
+    "cx": 1000,
+    "bottom": 1080,
+    "top": 380,
+    "h": 700
+  },
+  "frames": 1280,
+  "p50Ms": 6.9,
+  "p99Ms": 7.4,
+  "maxMs": 7.6,
+  "over33": 0,
+  "errors": []
+}

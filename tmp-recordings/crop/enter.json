@@ -1,0 +1,28 @@
+{
+  "id": "enter",
+  "ffmpegExit": 0,
+  "box": {
+    "x": 400,
+    "y": 280,
+    "w": 1200,
+    "h": 800
+  },
+  "nemuBefore": {
+    "cx": 1000,
+    "bottom": 1080,
+    "top": 380,
+    "h": 700
+  },
+  "nemuAfter": {
+    "cx": 1000,
+    "bottom": 1080,
+    "top": 380,
+    "h": 700
+  },
+  "frames": 1115,
+  "p50Ms": 7,
+  "p99Ms": 14,
+  "maxMs": 131.8,
+  "over33": 1,
+  "errors": []
+}

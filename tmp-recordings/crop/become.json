@@ -1,0 +1,28 @@
+{
+  "id": "become",
+  "ffmpegExit": 0,
+  "box": {
+    "x": 450,
+    "y": 0,
+    "w": 1100,
+    "h": 1080
+  },
+  "nemuBefore": {
+    "cx": 1000,
+    "bottom": 1080,
+    "top": 380,
+    "h": 700
+  },
+  "nemuAfter": {
+    "cx": 1305,
+    "bottom": 1080,
+    "top": 380,
+    "h": 700
+  },
+  "frames": 1318,
+  "p50Ms": 6.9,
+  "p99Ms": 7.2,
+  "maxMs": 20.9,
+  "over33": 0,
+  "errors": []
+}

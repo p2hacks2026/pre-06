@@ -1,0 +1,226 @@
+{
+  "tap": {
+    "id": "tap",
+    "ffmpegExit": 0,
+    "box": {
+      "x": 650,
+      "y": 280,
+      "w": 700,
+      "h": 800
+    },
+    "nemuBefore": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "nemuAfter": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "frames": 1175,
+    "p50Ms": 6.9,
+    "p99Ms": 7.3,
+    "maxMs": 7.5,
+    "over33": 0,
+    "errors": []
+  },
+  "idle-phone": {
+    "id": "idle-phone",
+    "ffmpegExit": 0,
+    "box": {
+      "x": 650,
+      "y": 280,
+      "w": 700,
+      "h": 800
+    },
+    "nemuBefore": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "nemuAfter": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "frames": 2033,
+    "p50Ms": 6.9,
+    "p99Ms": 7.3,
+    "maxMs": 20.8,
+    "over33": 0,
+    "errors": []
+  },
+  "exit": {
+    "id": "exit",
+    "ffmpegExit": 0,
+    "box": {
+      "x": 400,
+      "y": 280,
+      "w": 1200,
+      "h": 800
+    },
+    "nemuBefore": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "nemuAfter": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "frames": 1117,
+    "p50Ms": 7,
+    "p99Ms": 14,
+    "maxMs": 20.8,
+    "over33": 0,
+    "errors": []
+  },
+  "enter": {
+    "id": "enter",
+    "ffmpegExit": 0,
+    "box": {
+      "x": 400,
+      "y": 280,
+      "w": 1200,
+      "h": 800
+    },
+    "nemuBefore": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "nemuAfter": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "frames": 1115,
+    "p50Ms": 7,
+    "p99Ms": 14,
+    "maxMs": 131.8,
+    "over33": 1,
+    "errors": []
+  },
+  "pat": {
+    "id": "pat",
+    "ffmpegExit": 0,
+    "box": {
+      "x": 650,
+      "y": 280,
+      "w": 700,
+      "h": 800
+    },
+    "nemuBefore": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "nemuAfter": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "frames": 1172,
+    "p50Ms": 6.9,
+    "p99Ms": 7.5,
+    "maxMs": 13.9,
+    "over33": 0,
+    "errors": []
+  },
+  "become": {
+    "id": "become",
+    "ffmpegExit": 0,
+    "box": {
+      "x": 450,
+      "y": 0,
+      "w": 1100,
+      "h": 1080
+    },
+    "nemuBefore": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "nemuAfter": {
+      "cx": 1305,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "frames": 1318,
+    "p50Ms": 6.9,
+    "p99Ms": 7.2,
+    "maxMs": 20.9,
+    "over33": 0,
+    "errors": []
+  },
+  "drag": {
+    "id": "drag",
+    "ffmpegExit": 0,
+    "box": {
+      "x": 300,
+      "y": 0,
+      "w": 1050,
+      "h": 1080
+    },
+    "nemuBefore": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "nemuAfter": {
+      "cx": 700,
+      "bottom": 1015,
+      "top": 315,
+      "h": 700
+    },
+    "frames": 1173,
+    "p50Ms": 6.9,
+    "p99Ms": 7.3,
+    "maxMs": 13.8,
+    "over33": 0,
+    "errors": []
+  },
+  "ctrldrag": {
+    "id": "ctrldrag",
+    "ffmpegExit": 0,
+    "box": {
+      "x": 550,
+      "y": 280,
+      "w": 900,
+      "h": 800
+    },
+    "nemuBefore": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "nemuAfter": {
+      "cx": 1000,
+      "bottom": 1080,
+      "top": 380,
+      "h": 700
+    },
+    "frames": 1280,
+    "p50Ms": 6.9,
+    "p99Ms": 7.4,
+    "maxMs": 7.6,
+    "over33": 0,
+    "errors": []
+  }
+}

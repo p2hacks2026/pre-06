@@ -509,7 +509,6 @@ export function idleFace(m: Motion): { expression: string | null; closed: number
     case "startle":
       return { expression: "surprised", closed: 0 };
     default:
-      // 眠い時間帯は、ときどき半目になる
-      return i.sleepy > 0.8 && Math.sin(m.time * 0.37) > 0.6 ? { expression: "sleepy", closed: 0.5 } : none;
+      return none;
   }
 }

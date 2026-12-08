@@ -18,40 +18,26 @@ const TIMES: Record<IdleAct, number> = {
   startle: 0.9,
 };
 /**
- * 段階が上がる待ち時間（秒）。1：あくび・のびなど、2：スマホ、3：居眠り。
- * 眠い時間帯（sleepy が 1）は、SLEEPY_SHORTEN の割合だけ早く上がる
+ * 段階が上がる待ち時間（秒）。1：あくび・のびなど、2：スマホ、3：居眠り
  */
 const STAGES = [20, 90, 180];
-const SLEEPY_SHORTEN = 0.4;
 /** ほかの動きが来たとき、待機の動きを消すまでの時間（秒） */
 const FADE_OUT = 0.25;
 /** 動きと動きのあいだに、ただ立っている時間（秒。この範囲でばらつかせる） */
 const GAP_MIN = 1.5;
 const GAP_MAX = 4.5;
 
-/** 段階ごとに選ぶ動きと、選ばれやすさ。眠いほど、あくびが増える */
-function choices(stage: number, sleepy: number): [IdleAct, number][] {
+/** 段階ごとに選ぶ動きと、選ばれやすさ */
+function choices(stage: number): [IdleAct, number][] {
   const list: [IdleAct, number][] = [
     ["look", 3],
     ["shift", 2],
   ];
   if (stage >= 1) {
-    list.push(["yawn", 1 + 3 * sleepy], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2 - sleepy * 0.8], ["scratch", 1]);
+    list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1]);
   }
   if (stage >= 2) list.push(["phone", 4]);
   return list;
-}
-
-/**
- * 時間帯の眠さ（0〜1）。キャラ設定：夜は 2〜3 時まで開発していて、朝は全然起きられない。昼ごろもまだ少し眠い。
- * 15〜17 時ごろから開発を始めるので、夕方から夜はしゃきっとしている
- */
-export function sleepiness(date: Date): number {
-  const h = date.getHours() + date.getMinutes() / 60;
-  if (h >= 4 && h < 11) return 1;
-  if (h >= 11 && h < 15) return 0.6;
-  if (h >= 2 && h < 4) return 0.7;
-  return 0.15;
 }
 
 export class IdleClock {
@@ -63,7 +49,6 @@ export class IdleClock {
   private gap = GAP_MIN;
   private last: IdleAct | null = null;
 
-  constructor(private readonly now: () => Date = () => new Date()) {}
 
   /** いまの待機の動き */
   get motion(): IdleMotion | null {
@@ -89,17 +74,16 @@ export class IdleClock {
    * 確かめるため（タスクトレイの「待機を見る」）：act を今すぐ始める。act を省くと、待ち時間を次の段階まで飛ばす
    */
   play(act?: IdleAct) {
-    const short = 1 - SLEEPY_SHORTEN * this.sleepy;
     if (act) {
       this.current = this.start(act);
       this.fading = false;
       // あとで選ぶ動きが、見せた動きと同じ段階になるように
       const stage = act === "doze" ? 3 : act === "phone" ? 2 : ["look", "shift"].includes(act) ? 0 : 1;
-      this.idleFor = Math.max(this.idleFor, stage > 0 ? STAGES[stage - 1] * short : 0);
+      this.idleFor = Math.max(this.idleFor, stage > 0 ? STAGES[stage - 1] : 0);
       return;
     }
-    const next = STAGES.find((s) => s * short > this.idleFor + 0.5);
-    this.idleFor = next !== undefined ? next * short : this.idleFor;
+    const next = STAGES.find((s) => s > this.idleFor + 0.5);
+    this.idleFor = next ?? this.idleFor;
     if (this.current && this.current.act !== "doze") this.fading = true;
     this.gap = 0;
   }
@@ -121,7 +105,6 @@ export class IdleClock {
     if (busy) return null;
     if (c) {
       c.t += dt;
-      c.sleepy = this.sleepy;
       if (c.t >= c.time) this.end();
       return this.current;
     }
@@ -133,17 +116,12 @@ export class IdleClock {
     return this.current;
   }
 
-  private get sleepy(): number {
-    return sleepiness(this.now());
-  }
-
   private get stage(): number {
-    const short = 1 - SLEEPY_SHORTEN * this.sleepy;
-    return STAGES.filter((s) => this.idleFor >= s * short).length;
+    return STAGES.filter((s) => this.idleFor >= s).length;
   }
 
   private start(act: IdleAct): IdleMotion {
-    return { act, t: 0, time: TIMES[act], w: 1, side: Math.random() < 0.5 ? 1 : -1, sleepy: this.sleepy };
+    return { act, t: 0, time: TIMES[act], w: 1, side: Math.random() < 0.5 ? 1 : -1 };
   }
 
   private end() {
@@ -157,7 +135,7 @@ export class IdleClock {
   private pick(acts: readonly IdleAct[]): IdleAct | null {
     const stage = this.stage;
     if (stage >= 3 && acts.includes("doze")) return "doze";
-    const list = choices(stage, this.sleepy).filter(([a, w]) => acts.includes(a) && a !== this.last && w > 0);
+    const list = choices(stage).filter(([a, w]) => acts.includes(a) && a !== this.last && w > 0);
     const total = list.reduce((sum, [, w]) => sum + w, 0);
     let r = Math.random() * total;
     for (const [a, w] of list) {

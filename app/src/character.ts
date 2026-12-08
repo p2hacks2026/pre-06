@@ -93,8 +93,6 @@ export interface IdleMotion {
   w: number;
   /** 左右どちら向きにするか（1 か -1）。同じ動きでも毎回少し変える */
   side: number;
-  /** 眠さ（0〜1）。時間帯で決まる（朝〜昼は眠い） */
-  sleepy: number;
   /** はっと気づく（startle）とき：その前にしていた動き。そこからなめらかに戻す */
   prev?: IdleMotion;
 }

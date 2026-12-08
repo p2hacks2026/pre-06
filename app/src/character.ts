@@ -11,6 +11,9 @@ import type { Emotion } from "./messages";
  * 長さはメートル、時間は秒。進み具合（k）は 0〜1。動いていないものは null か 0。
  * キャラが持たない動作は、受け取って何もしなければ省略になる。そのキャラなりの代わりの動きで見せてもよい。
  */
+/** キーを打った手が、はねて戻るまでの時間（秒） */
+export const KEY_BOUNCE = 0.1;
+
 export interface Motion {
   /** 前のフレームからの時間と、動き始めてからの時間 */
   dt: number;
@@ -29,6 +32,8 @@ export interface Motion {
   held: number;
   /** しゃがんでいる度合い */
   crouch: number;
+  /** しゃがむ前に、ひざが見えるよう体の向きを変える度合い（0〜1）。しゃがむ前に足踏みして向きを変え、立ってから足踏みして向き直る */
+  crouchTurn: number;
   /** ジャンプ：crouch（かがむ）→ air（跳んでいる）→ land（着地してひざで受けとめる）と、その段階の進み */
   jump: { phase: "crouch" | "air" | "land"; k: number } | null;
   /**
@@ -41,7 +46,7 @@ export interface Motion {
   /** 低いところを押す（pressAt で、押す場所が手を下ろした高さより低いとき）。していなければ null */
   low: Low | null;
   /**
-   * クリック：手を出す度合いと、画面を押す場所（足もとから右・上）。turn は方向転換、weight は重心移動の度合い。
+   * ani_クリック：手を出す度合いと、画面を押す場所（足もとから右・上）。turn は方向転換、weight は重心移動の度合い。
    * 腕は、次の順に少しずつ重ねて動かす（どれも 0〜1）：elbow ひじを体の外へ張って曲げる → finger 人差し指だけを出した手の形 →
    * indexBend 人差し指を曲げる → roll 前腕を回して手の甲を上へ向ける（右腕は NEMU. から指先を見て反時計回り）→ extend 構えた所から押す場所へ手を伸ばす（伸ばす前に少しマイナスになり、手を引く）
    */
@@ -221,7 +226,8 @@ export interface CharacterBody {
   settle(m: Motion, dx: number, dy: number, offsetY: number): void;
   /** アプリに入れた直後に1回呼ぶ（ゆれものを、いまの位置で止めておく） */
   reset?(): void;
-  /** ポチの波紋を出す場所（人型なら右手の指先。3D の位置）。なければ null */
+  /** ani_クリック の波紋を出す場所（人型なら右手の指先。3D の位置）。なければ null */
+  typingTip?(side: "left" | "right"): THREE.Vector3 | null;
   fingertip(): THREE.Vector3 | null;
   /** 体を替えるときに呼ぶ。GPU のメモリを返す */
   dispose(): void;

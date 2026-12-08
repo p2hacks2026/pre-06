@@ -6,8 +6,10 @@
 //! Chrome 136 から、ふだんのプロフィールではこのポートが開かないが、NEMU. は専用のプロフィールなので使える。
 //! つなぐ先は、いま前に出ているタブ（UI Automation で読んだウィンドウのタイトルと同じタイトルのページ）。
 //! 1つの Chrome に、いくつつないでもよい（作業中の画面を流す `preview` は、別につなぐ）。
+//!
+//! ふだんの Chrome（使う人がログインしている Chrome）のタブは、NEMU. の Chrome 拡張を通して同じ命令を送る（`Cdp::extension`、`extension.rs`）。
 
-// Windows のほかでは `screen.rs` が使わないので、使われない警告を出さない
+// Windows のほかでは `screen/` が使わないので、使われない警告を出さない
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::io::{Read, Write};
@@ -34,12 +36,14 @@ pub struct Viewport {
     pub height: f64,
 }
 
-/// 専用の Chrome への接続
+/// 専用の Chrome か、ふだんの Chrome のタブへの接続
 pub struct Cdp {
     port: u16,
     /// いまつないでいるタブ（id と、つないだ口）
     page: Option<(String, WebSocket<TcpStream>)>,
     next_id: u64,
+    /// ふだんの Chrome のタブ（拡張を通して送る）。このときは `port`・`page` は使わない
+    tab: Option<i64>,
 }
 
 impl Cdp {
@@ -52,7 +56,7 @@ impl Cdp {
                 .ok()
                 .and_then(|text| text.lines().next().and_then(|l| l.trim().parse::<u16>().ok()))
             {
-                return Ok(Self { port, page: None, next_id: 1 });
+                return Ok(Self { port, page: None, next_id: 1, tab: None });
             }
             if since.elapsed() > Duration::from_secs(20) {
                 return Err("Chrome の DevTools につなげなかった".into());
@@ -61,13 +65,30 @@ impl Cdp {
         }
     }
 
+    /// ふだんの Chrome の `tab` のタブに、NEMU. の拡張を通して送る（`window_title` は使わない）
+    pub fn extension(tab: i64) -> Self {
+        Self { port: 0, page: None, next_id: 1, tab: Some(tab) }
+    }
+
+    /// Chrome がページ（タブ）を 1 つでも開いて、DevTools で読めるようになったか。
+    /// ウィンドウがほかのウィンドウの後ろに隠れていても分かる（監査⑥：前は UI Automation で「新しいタブ」ボタンを探していて、隠れると失敗した）
+    pub fn has_page(&self) -> bool {
+        self.get("/json/list")
+            .ok()
+            .and_then(|list| list.as_array().map(|pages| pages.iter().any(|t| t["type"] == "page")))
+            .unwrap_or(false)
+    }
+
     /// 同じ Chrome に、もう1つつなぐ（作業中の画面を流すスレッド用）
     pub fn another(&self) -> Self {
-        Self { port: self.port, page: None, next_id: 1 }
+        Self { port: self.port, page: None, next_id: 1, tab: self.tab }
     }
 
     /// 命令を1つ送って、答えを待つ。`window_title` は、いま前に出ているタブを選ぶための、Chrome のウィンドウのタイトル
     pub fn call(&mut self, window_title: &str, method: &str, params: Value) -> Result<Value, String> {
+        if let Some(tab) = self.tab {
+            return crate::extension::call("cdp", json!({ "tabId": tab, "method": method, "params": params }));
+        }
         self.attach(window_title)?;
         let id = self.next_id;
         self.next_id += 1;
@@ -127,20 +148,28 @@ impl Cdp {
 
     /// ページの (x, y)（CSS ピクセル）を左クリックする
     pub fn click(&mut self, window_title: &str, x: f64, y: f64) -> Result<(), String> {
+        self.click_as(window_title, x, y, "left", 1)
+    }
+
+    /// ページの (x, y)（CSS ピクセル）を `button`（left・right）で `clicks` 回（2 ならダブルクリック）押す
+    pub fn click_as(&mut self, window_title: &str, x: f64, y: f64, button: &str, clicks: u32) -> Result<(), String> {
         if let Ok(view) = self.viewport(window_title) {
             if let Ok(mut last) = LAST_PRESS.lock() {
                 *last = Some((x / view.width, y / view.height));
             }
         }
-        self.mouse(window_title, "mouseMoved", x, y, 0)?;
-        self.mouse(window_title, "mousePressed", x, y, 1)?;
-        self.mouse(window_title, "mouseReleased", x, y, 1)
+        self.mouse(window_title, "mouseMoved", x, y, "none", 0)?;
+        for count in 1..=clicks.max(1) {
+            self.mouse(window_title, "mousePressed", x, y, button, count)?;
+            self.mouse(window_title, "mouseReleased", x, y, button, count)?;
+        }
+        Ok(())
     }
 
-    fn mouse(&mut self, window_title: &str, kind: &str, x: f64, y: f64, clicks: u32) -> Result<(), String> {
+    fn mouse(&mut self, window_title: &str, kind: &str, x: f64, y: f64, button: &str, clicks: u32) -> Result<(), String> {
         let mut params = json!({ "type": kind, "x": x, "y": y });
         if clicks > 0 {
-            params["button"] = json!("left");
+            params["button"] = json!(button);
             params["clickCount"] = json!(clicks);
         }
         self.call(window_title, "Input.dispatchMouseEvent", params).map(|_| ())
@@ -192,6 +221,10 @@ impl Cdp {
 
     /// いまのタブを前に出す（使う人が引き取るとき）
     pub fn bring_to_front(&mut self, window_title: &str) -> Result<(), String> {
+        if let Some(tab) = self.tab {
+            // ふだんの Chrome は、タブを選んでウィンドウも前に出す
+            return crate::extension::call("front", json!({ "tabId": tab })).map(|_| ());
+        }
         self.call(window_title, "Page.bringToFront", json!({})).map(|_| ())
     }
 

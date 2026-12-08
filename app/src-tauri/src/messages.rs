@@ -51,7 +51,7 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         seconds: Option<f64>,
     },
-    /// ポチ：すばやく手を出して押し、戻す（クリックしているように見せるだけ）。
+    /// ani_クリック：すばやく手を出して押し、戻す（クリックしているように見せるだけ）。
     /// `x`・`y` があればその向きへ手を出し、なければ体の前を押す。手がいちばん出たときに `Touched`、戻ったら `Done` を返す
     Tap {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -110,6 +110,8 @@ pub enum BodyCommand {
     /// 見本：低いところを押す動きを見せる（押すふりだけ）。押す場所は、体がいま立っているところの横の、足もとから測った高さ。
     /// とびおりる見本は、落ちる高さが要るので、床の近くにいるときは、先に高いところへ移る
     PressLowSample { how: LowSample },
+    /// 見本：ふだんは決まった場面でしか出ない動きを、今すぐ見せる（設定の画面とタスクトレイの「動きを見る」から）
+    Sample { motion: SampleMotion },
     /// `PressAt` で押したまま待っている体を、着地させる（クリックを送り終えたとき）
     Release { id: u32 },
     /// 吹き出しにセリフを出し、そのあいだ表情を変える
@@ -134,6 +136,11 @@ pub enum BodyCommand {
     SaySample,
     /// キャラを替える。`character` は `app/src/characters/index.ts` の一覧の id
     SetCharacter { character: String },
+    /// いま動いているアニメーションの名前を、足もとの札に出す・消す（#241）。`on` を省くと切り替える
+    MotionLabel {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        on: Option<bool>,
+    },
     /// 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ
     SetShadow { on: bool },
     /// 確かめるため：待機の動き（何も指示がないあいだの動き）を今すぐ見せる。
@@ -164,15 +171,43 @@ pub enum AgentState {
     Trouble,
 }
 
-/// 状態（#163）を体に見せる
+/// 状態（#163）を体に見せる。
+/// 「できた」「困った」「何もしていない」にするとき、ほかのことがまだ続いていれば、そちらの状態を見せる（監査⑫）：
+/// AI に任せた作業の途中でチャットの返事が終わっても「できた」にせず「作業中」のまま、
+/// チャットの返事を考えている途中で任せた作業が終わったら「考え中」のまま（作業の結果は「！」や吹き出しで届く）
 pub fn show_state(app: &AppHandle, state: AgentState, text: Option<&str>) {
-    send_to_body(
-        app,
-        BodyCommand::Status {
-            state,
-            text: text.map(str::to_string),
-        },
-    );
+    let (state, text) = settle(state, text.map(str::to_string), crate::ai::is_running(), crate::chat::is_busy());
+    send_to_body(app, BodyCommand::Status { state, text });
+}
+
+/// `show_state` で、ほかに続いていることがあれば、そちらの状態にかえる
+fn settle(state: AgentState, text: Option<String>, working: bool, thinking: bool) -> (AgentState, Option<String>) {
+    let finished = matches!(state, AgentState::Idle | AgentState::Done | AgentState::Trouble);
+    if finished && working {
+        (AgentState::Working, Some(crate::ai::doing()).filter(|d| !d.is_empty()))
+    } else if finished && thinking {
+        (AgentState::Thinking, Some("考えているところだよ".to_string()))
+    } else {
+        (state, text)
+    }
+}
+
+/// 見本（`Sample`）で見せる動き。くわしくは `app/src/messages.ts` の `sample`
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SampleMotion {
+    /// その場で小さくはねる（NEMU. をクリックしたとき）
+    Hop,
+    /// 立ったまま、横の跳ばずに届く高さを押す（押すふりだけ）
+    Press,
+    /// マウスでつかまれて持ち上げられ、ゆらされて、はなされる
+    Grab,
+    /// Ctrl＋ドラッグのように後ろまで回されて、正面へ戻る
+    Spin,
+    /// 起動したときの、下から出てくる動き
+    Enter,
+    /// 終了のセリフを出して消え、また出てくる（アプリは終わらない）
+    Exit,
 }
 
 /// スクロールの向き
@@ -241,5 +276,35 @@ pub enum BodyEvent {
 pub fn send_to_body(app: &AppHandle, command: BodyCommand) {
     if let Err(e) = app.emit_to("main", "body-command", command) {
         eprintln!("体に指示を送れなかった: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 任せた作業の途中でチャットの返事が終わっても、「できた」にしない
+    #[test]
+    fn keeps_working_while_the_ai_works() {
+        let (state, _) = settle(AgentState::Done, Some("返事したよ".into()), true, false);
+        assert_eq!(state, AgentState::Working);
+        let (state, _) = settle(AgentState::Idle, None, true, false);
+        assert_eq!(state, AgentState::Working);
+    }
+
+    #[test]
+    fn keeps_thinking_while_the_chat_thinks() {
+        let (state, _) = settle(AgentState::Done, Some("任された作業ができたよ".into()), false, true);
+        assert_eq!(state, AgentState::Thinking);
+    }
+
+    #[test]
+    fn shows_the_state_when_nothing_else_runs() {
+        let (state, text) = settle(AgentState::Done, Some("返事したよ".into()), false, false);
+        assert_eq!(state, AgentState::Done);
+        assert_eq!(text.as_deref(), Some("返事したよ"));
+        // 確認を待つ・考え中は、ほかが続いていてもそのまま見せる
+        let (state, _) = settle(AgentState::Waiting, None, true, true);
+        assert_eq!(state, AgentState::Waiting);
     }
 }

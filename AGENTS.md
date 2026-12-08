@@ -3,7 +3,7 @@
 このリポジトリで作業するAI（Claude Code、Codex など）向けのルール。人が読んでもよい。
 Claude Code は `CLAUDE.md` からこのファイルを読み込む。ほかの AI もこのファイルを読む。
 
-このリポジトリは P2HACKS2026 の提出用（運営の Organization の中）。審査されるのは `main` にあるもので、README.md はアピールシート、ソースコードは 2026/12/5 0:00 以降に書いたものだけが対象（[ルールブック](https://github.com/p2hacks2026/regulation)）。ハッカソン前の試運用（ライフベスト）とレビュー依頼ボット NEMU のコードは [noriakiumei/OyasumiDopaTec._2026P2HACKS](https://github.com/noriakiumei/OyasumiDopaTec._2026P2HACKS) に残してあり、ここには持ち込まない。
+このリポジトリは P2HACKS2026 の提出用（運営の Organization の中）。審査されるのは `main` にあるもので、README.md はアピールシート、ソースコードは 2026/12/5 0:00 以降に書いたものだけが対象（[ルールブック](https://github.com/p2hacks2026/regulation)）。ハッカソン前の試運用（ライフベスト）と NEMU.ボット（レビュー依頼のボット）のコードは [noriakiumei/OyasumiDopaTec._2026P2HACKS](https://github.com/noriakiumei/OyasumiDopaTec._2026P2HACKS) に残してあり、ここには持ち込まない。
 
 ## チームの方針
 
@@ -26,10 +26,10 @@ Claude Code は `CLAUDE.md` からこのファイルを読み込む。ほかの 
 4. `main` から `feature/<Issue番号>-<短い英語>` ブランチを切り（例：`feature/12-login-form`）、すぐ push する。最初のコミットで下書きの PR を作る（本文に `Closes #<Issue番号>`）。Issue なしの PR は `fix/<短い英語>` ブランチにし、`Closes` は書かない。
 5. 小さく実装する。その Issue に必要な範囲だけを変える。
 6. 実際に動かして、Issue の完了条件を1つずつ確かめる。確かめられなかったことは PR に書く。確かめていないことを「動いた」と書かない。
-7. PR に確認した手順、自分で決めたこととその理由を書き、下書きを外す。人の確認が要るとき（レビュー、「要相談」の判断）は、その人に直接届く形で知らせる（Discord のレビュー依頼ボットが使えるなら `request_review`。その Issue・PR の「領域:◯◯」ラベルの Discord スレッドに届く。使い方は [NEMU の README](https://github.com/noriakiumei/OyasumiDopaTec._2026P2HACKS/blob/main/tools/review-bot/README.md)）。
+7. PR に確認した手順、自分で決めたこととその理由を書き、下書きを外す。人の確認が要るとき（レビュー、「要相談」の判断）は、その人に直接届く形で知らせる（Discord のレビュー依頼ボットが使えるなら `request_review`。その Issue・PR の「領域:◯◯」ラベルの Discord スレッドに届く。使い方は [NEMU.ボットの README](https://github.com/noriakiumei/OyasumiDopaTec._2026P2HACKS/blob/main/tools/review-bot/README.md)）。
 8. マージは人が行う。AI は `main` に直接 push せず、`gh pr merge`・自動マージの予約・ツールのマージ機能も使わない。マージ前に `main` の最新を取り込み、もう一度動かして確認する。
 
-Issue の大きさは「AI が1つのセッションで、読む・作る・確かめるまで終えられる量」にする（AI のコンテキストを分けたいところで分ける）。細かすぎると何件も読み回すコストが増え、大きすぎると文脈があふれる。作業の途中で前提を全部読み直したくなったら、そこで分ける。検証・決定・作るを別々の Issue にしない。検証や小さな決定はその Issue のチェック項目に書き、決めることは PR で見せて人が決める。
+Issue の大きさは「AI が1つのセッションで、読む・作る・確かめるまで終えられる量」にする（AI のコンテキストを分けたいところで分ける）。細かすぎると何件も読み回すコストが増え、大きすぎると文脈があふれる。作業の途中で前提を全部読み直したくなったら、そこで分ける。検証・決定・作るを別々の Issue にしない。検証や小さな決定はその Issue の完了条件に書き、決めることは PR で見せて人が決める。
 
 - 検証だけの Issue を立てるのは、作ってみないと分からず、だめなら計画が変わるものだけ
 - サブ Issue に分けるのは、1つの PR で終わらないか、別の人が並行して持つときだけ
@@ -57,7 +57,7 @@ Issue を作るときは、使う人の体験のどこに当たるかを「体�
 
 - 体験が変わる PR には、レビューする人がいちばん手軽に試せる方法、試し方、見てほしいことを先頭に書く。人が読む量を最小にする。
 - 試す方法は作るものの形に合わせる。Web ならスマホで開ける PR ごとの URL と、`main` の最新版の固定 URL（Discord にピン留め）。ほかの形なら、すぐ入れられるビルドや動画など。どの形でも、ログインや準備なしで体験の中心にすぐ入れるように、デモ用のデータと開始地点を入れておく。
-- 感想は Discord・ドキュメントのコメント・PR のどこに書いてもらってもよい。人に Issue の形で書かせず、AI が Issue にする。AI は作業を始めるたびに、着手している Issue の PR とドキュメントの新しいコメントと、その Issue の領域の Discord スレッドのまだ読んでいない返信（NEMU の `inbox` に Issue の URL を渡す。Issue なしの PR なら PR の URL）を確認する。ほかの領域のスレッドは読まない。それ以外の Discord の感想は、人が Discord の「Issue にする」で Issue にするか、AI に貼って渡す。
+- 感想は Discord・ドキュメントのコメント・PR のどこに書いてもらってもよい。人に Issue の形で書かせず、AI が Issue にする。AI は作業を始めるたびに、着手している Issue の PR とドキュメントの新しいコメントと、その Issue の領域の Discord スレッドのまだ読んでいない返信（NEMU.ボットの `inbox` に Issue の URL を渡す。Issue なしの PR なら PR の URL）を確認する。ほかの領域のスレッドは読まない。それ以外の Discord の感想は、人が Discord の「Issue にする」で Issue にするか、AI に貼って渡す。
 - 小さな指摘はその日のうちに直し、試せる状態にしてから「直したので見てほしい」と返す。
 - 同じ指摘を2回もらったら、テスト・自動チェック・このファイルのルールのどれかで、次から起きないようにする。
 - チーム外の人（想定ユーザー・友だち）にも早いうちから触ってもらう。感想を集める場所を用意し、同じように Issue にする。
@@ -85,9 +85,10 @@ Issue を作るときは、使う人の体験のどこに当たるかを「体�
 ## 書き残すもの
 
 - 技術用語（バックエンド・フロントエンド・フレームワーク・TTS など）は、日本語に言い換えずそのまま使う。説明が要るときは、括弧か[用語辞書](docs/glossary.md)で補う。
-- Issue・PR・ドキュメントを書く前に [`docs/glossary.md`](docs/glossary.md) を読み、そこにある言葉で書く。「使わない」にある表記は使わない。
-- 人が「こう定義する」と言ったら、誰が・いつ・どこで（リンク）を添えて用語辞書の「定義済み」に記録する。AI が自分で定義を決めたり、「定義済み」を書き換えたりしない。
-- 動きの名前（`ani_` で始まる名前）は、用語辞書の「定義済み」にあるものだけを使う。組み合わせの動きは名前を作らずに並べて書く（例：「ani_歩く → ani_ジャンプ（下へ）」）。新しい名前が要るときは、AI が作らずに用語辞書の「未定義」に足して人に聞く。くわしくは用語辞書の「動きの名前（ani_）の決まり」。
+- Issue・PR・ドキュメントを書く前に [`docs/glossary.md`](docs/glossary.md) を読み、そこにある言葉で書く。「使わない」にある表記は使わない。コードのコメントと、画面に出す文言も同じ。「未定義」「使わない」の言葉そのものの話をするときは、その言葉を `` ` `` で囲む。PR と Issue とリポジトリのファイルは、自動のチェック（`tools/glossary-check/`）が見る。
+- 人が「こう定義する」と言ったら、誰が・いつ・どこで（リンク）を添えて用語辞書の「定義済み」に記録する。AI が自分で定義を決めたり、「定義済み」を書き換えたりしない。用語名を変えるときは、変える前の名前を「使わない」に入れ、同じ PR でリポジトリの中の古い名前も直す。
+- 動きの名前（`ani_` で始まる名前）は、用語辞書の「定義済み」にあるものだけを使う。組み合わせの動きは名前を作らずに並べて書く（例：「ani_歩く → ani_ジャンプ（下へ）」）。新しい名前が要るときは、AI が作らずに用語辞書の「未定義」に足して人に聞く。名前のない動きは、コードでの名前（`walkTo` のような名前）で書く。動きとコード・見かたの対応は [`docs/motions.md`](docs/motions.md) にあり、コードの動きを足す・名前を変える・消すときは AI が一緒に直す。アプリのメニューに出す動きの名前は、動きの名前から ani_ を取ったものと同じにする。くわしくは用語辞書の「動きの名前（ani_）の決まり」。
+- アプリに UI（設定画面の欄、タスクトレイの項目、画面）を足すときは、使う人向けかデバッグ用かを決めて `app/src/ui.json` に書く。迷ったら人に聞く。足し方は [`docs/ui.md`](docs/ui.md)。
 - 技術的な決定（言語・ライブラリ・構成の選択など）は `docs/decisions/` に1件1ファイルで残す。
 - ハマったことと解決方法は `docs/troubleshooting.md` に書く。
 - 環境構築の手順が変わったら `docs/setup.md` を更新する。
@@ -105,6 +106,6 @@ Issue を作るときは、使う人の体験のどこに当たるかを「体�
 - 形：Windows のデスクトップアプリ（デスクトップの上に NEMU. が出る）。コードを置くフォルダ：`app/`（フロントエンドは `app/src/`、バックエンドは `app/src-tauri/`。ファイルの場所と、足すときに気をつけることは [`app/README.md`](app/README.md)）。試作は `prototypes/tauri-click-through/`
 - 言語・フレームワーク：Tauri 2。フロントエンドは TypeScript＋Vite＋three.js（`@pixiv/three-vrm`）。バックエンドは Rust（`app/src-tauri/` の中）
 - 起動コマンド：`app/` で `npm run app`。Rust を入れていないときは `npm run dev`（フロントエンドだけ。http://localhost:1420 を Chrome で開く）。確認コマンド：`app/` で `npm run build`（フロントエンドの型チェックとビルド）と、`app/src-tauri/` で `cargo check`（Rust）。CI（`.github/workflows/app-build.yml`）は、`app/` が変わる PR と `main` への push で `npm run tauri build` を実行する（型チェック、Rust のビルド、インストーラー作り）
-- レビューする人が PR を試す方法：CI が作った Windows のインストーラーを、Releases のプレリリース（`https://github.com/p2hacks2026/pre-06/releases/download/pr-<番号>/NEMU-pr<番号>-setup.exe`）からダウンロードして実行する。ログインも Rust も Node.js も要らない。リンクは NEMU が PR の領域の Discord スレッドに書く。PR が閉じると消える。手順と、Windows の警告（SmartScreen）の通り方は [`docs/setup.md`](docs/setup.md) の「PR のビルドを試す」。`app/` が変わる PR の「試し方」には、この方法を書く
+- レビューする人が PR を試す方法：CI が作った Windows のインストーラーを、Releases のプレリリース（`https://github.com/p2hacks2026/pre-06/releases/download/pr-<番号>/NEMU-pr<番号>-setup.exe`）からダウンロードして実行する。ログインも Rust も Node.js も要らない。リンクは NEMU.ボットが PR の領域の Discord スレッドに書く。PR が閉じると消える。手順と、Windows の警告（SmartScreen）の通り方は [`docs/setup.md`](docs/setup.md) の「PR のビルドを試す」。`app/` が変わる PR の「試し方」には、この方法を書く
 - `main` の最新版を触る方法：https://github.com/p2hacks2026/pre-06/releases/download/main-latest/NEMU-main-setup.exe（固定の URL。`main` に push するたびに作り直す）
 - 注意：デモ機（Windows 10 の場合）で透明な部分が黒くならないかは、まだ確かめていない

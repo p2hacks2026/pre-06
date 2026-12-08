@@ -1,0 +1,100 @@
+//! Claude Code（stream-json）との 1 回のやりとり：ことばを送り、返事を少しずつ流し、道具の許可に答える
+
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use tauri::AppHandle;
+
+use crate::cli::Brain;
+use super::{emit_delta, explain, tool_allowed, Agent, Reply, QUIET_LIMIT, START_LIMIT, STOP};
+
+impl Agent {
+    // ---- Claude Code ----
+    /// control_request を送って、答えを待つ（返事を作っていないときだけ使う）
+    pub(super) fn claude_control(&mut self, request: Value) -> Result<Value, String> {
+        let id = format!("c{}", self.next_id);
+        self.next_id += 1;
+        self.write(&json!({ "type": "control_request", "request_id": id, "request": request }))?;
+        let since = Instant::now();
+        loop {
+            if since.elapsed() > START_LIMIT {
+                return Err("Claude Code が答えなかった".into());
+            }
+            let Some(j) = self.next(Duration::from_millis(200))? else { continue };
+            let response = &j["response"];
+            if j["type"] == "control_response" && response["request_id"] == id.as_str() {
+                if response["subtype"] == "success" {
+                    return Ok(response["response"].clone());
+                }
+                return Err(explain(Brain::Claude, response["error"].as_str().unwrap_or("")));
+            }
+        }
+    }
+
+    pub(super) fn claude_turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
+        self.write(&json!({ "type": "user", "message": { "role": "user", "content": text } }))?;
+        // CLI が最後に何か出したとき（使う人に確認しているあいだも数えない）
+        let mut heard = Instant::now();
+        let mut sent_interrupt = false;
+        let mut streamed = String::new();
+        loop {
+            if !sent_interrupt && (STOP.load(Ordering::SeqCst) || heard.elapsed() > QUIET_LIMIT) {
+                sent_interrupt = true;
+                let id = format!("i{}", heard.elapsed().as_millis());
+                self.write(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": "interrupt" } }))?;
+            }
+            if heard.elapsed() > QUIET_LIMIT + Duration::from_secs(10) {
+                return Err(format!("{} から返事が来なくなったので、やめたよ", self.brain.label()));
+            }
+            let Some(j) = self.next(Duration::from_millis(100))? else { continue };
+            heard = Instant::now();
+            match j["type"].as_str() {
+                // 道具を使っていいか（コネクタ #183）
+                Some("control_request") if j["request"]["subtype"] == "can_use_tool" => {
+                    let answer = if tool_allowed(app, &j["request"]) {
+                        json!({ "behavior": "allow", "updatedInput": j["request"]["input"] })
+                    } else {
+                        json!({ "behavior": "deny", "message": "使う人が許さなかったので、この道具は使えない" })
+                    };
+                    heard = Instant::now();
+                    self.write(&json!({
+                        "type": "control_response",
+                        "response": { "subtype": "success", "request_id": j["request_id"], "response": answer },
+                    }))?;
+                }
+                Some("stream_event") => {
+                    let event = &j["event"];
+                    if event["type"] == "content_block_delta" {
+                        if let Some(delta) = event["delta"]["text"].as_str() {
+                            streamed.push_str(delta);
+                            emit_delta(app, delta);
+                        }
+                    }
+                    // 道具を呼んだあと、次の文が来たら区切る
+                    if event["type"] == "message_start" && !streamed.is_empty() && !streamed.ends_with('\n') {
+                        streamed.push('\n');
+                        emit_delta(app, "\n");
+                    }
+                }
+                Some("result") => {
+                    let ok = j["subtype"] == "success";
+                    let result = j["result"].as_str().unwrap_or("").trim().to_string();
+                    // 止めたときの結果は error_during_execution。本当のエラーと見分ける
+                    if sent_interrupt && STOP.load(Ordering::SeqCst) {
+                        return Ok(Reply { text: streamed.trim().to_string(), stopped: true });
+                    }
+                    if sent_interrupt {
+                        return Err(format!("{} から返事が来なくなったので、やめたよ", self.brain.label()));
+                    }
+                    if ok {
+                        let text = if result.is_empty() { streamed.trim().to_string() } else { result };
+                        return Ok(Reply { text, stopped: false });
+                    }
+                    return Err(explain(self.brain, &format!("{} {result}", j["subtype"])));
+                }
+                _ => {}
+            }
+        }
+    }
+}

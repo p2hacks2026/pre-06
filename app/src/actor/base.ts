@@ -1,0 +1,262 @@
+import * as THREE from "three";
+import type { CharacterBody, IdleMotion } from "../character";
+import { IdleClock } from "../idle";
+import type { AgentState, Emotion, PressStyle } from "../messages";
+import { clamp, PX_PER_METER, Stage } from "../stage";
+import { EDGE, GRAVITY, TRANSITION_TIME, WALK_SPEED } from "./timing";
+import { type LowPress, castShadow } from "./curves";
+
+// Actor の土台：いまの状態（どこにいて何をしているか）と、動きを始める・割りこむときの共通の手順。
+export class ActorBase {
+  /** 足もとの位置（ウィンドウの左からの CSS ピクセル） */
+  x = 0;
+
+  /** 足もとの位置に置く入れ物。キャラの体（body.object）をこの中に入れる */
+  protected readonly root = new THREE.Group();
+  /** まだどこにも動かされていない（最初の場所にいる） */
+  protected atHome = true;
+  protected walk: {
+    from: number;
+    to: number;
+    t: number;
+    time: number;
+    onArrive?: (interrupted: boolean) => void;
+    /** よけるための歩き（ほかの指示の歩きではない） */
+    dodge?: boolean;
+  } | null = null;
+  /** ほかのアプリで何かをドラッグしている（NEMU. の外で押したボタンを押したまま） */
+  protected outsideDrag = false;
+  /** よける動き。notice はカーソルに気づいて見ている、walk は歩いてよけている、rest はよけ終わって一息 */
+  protected dodge: { phase: "notice" | "walk" | "rest"; t: number; to: number } | null = null;
+  protected hopT = -1; // -1 ははねていない
+  /** いま何をしているか（#163）と、その状態になってからの時間、状態のゆれの強さ（0〜1） */
+  protected state: AgentState = "idle";
+  protected stateT = 0;
+  protected stateAmount = 0;
+  /** ジャンプ。t はジャンプを始めてからの時間（秒） */
+  protected jumping: {
+    t: number;
+    /** 別の高さへ跳び移るとき：跳ぶ前と着く先の、足もとの高さ（CSS ピクセル）。跳んでいる時間（秒） */
+    fromY?: number;
+    toY?: number;
+    air: number;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。null なら床（タスクバーの上） */
+  protected ground: number | null = null;
+  /** つかまれている（ドラッグされている）とき：つかんだ場所と足もとの差（CSS ピクセル）と、動かした量 */
+  protected drag: { offX: number; offY: number; moved: number; originalGround: number | null } | null = null;
+  /** 使う人が回した向き（ラジアン）。足もとの真ん中を通る縦の軸で、体の入れ物ごと回す */
+  protected spin = 0;
+  /** Ctrl＋ドラッグで回しているとき：前のカーソルの横の位置と、動かした量（CSS ピクセル） */
+  protected spinDrag: { lastX: number; moved: number } | null = null;
+  /** 正面へ戻している途中 */
+  protected spinBack = false;
+  /** つかまれている度合い（0〜1）。ぶらさがる形に使う */
+  protected held = 0;
+  /** しゃがむ。t はしゃがみ始めてからの時間、hold はしゃがんでいる長さ（秒） */
+  protected crouching: { t: number; hold: number; onDone?: (interrupted: boolean) => void } | null = null;
+  /** ani_クリック。画面上の対象か、手もとに出しているパネルを押す */
+  protected tapping: {
+    t: number;
+    target?: { x: number; y: number; side: 1 | -1 };
+    action?: { id?: number; released: boolean };
+    touched: boolean;
+    onTouch?: () => void;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /** 見本の ani_クリック で、次に押す側（交互に替える） */
+  protected tapSide: 1 | -1 = 1;
+  /** スクロール。down が true なら下へ（手を下へなでる） */
+  protected scrolling: {
+    t: number;
+    time: number;
+    down: boolean;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /** タイピング。shown はもう打った文字数、next は次の文字を打つ時刻（秒） */
+  protected typing: {
+    t: number;
+    text: string;
+    shown: number;
+    next: number;
+    /** 左右どちらの手で打っているか（1 文字ごとに替える） */
+    hand: number;
+    /** 最後に文字を打った時刻（秒） */
+    lastKey: number;
+    onKey?: (typed: string) => void;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /** 体の前の透明なパネルを出しているか（裏操作モード、#187）。shown は見えている度合い、next は次に押すまでの秒 */
+  protected panelOn = false;
+  protected panelShown = 0;
+  protected panelNext = 0;
+  protected onPanelPoke?: () => void;
+  /** マウスカーソルとのかかわり方。chase は追いかける、become はカーソルになる（指先がカーソルにつく） */
+  protected follow: "chase" | "become" | null = null;
+  /** 後ろを向いて跳んで押すとき、近づくところから見続ける押す場所（CSS ピクセル） */
+  protected gaze: { x: number; y: number } | null = null;
+  /** マウスカーソルの位置（ウィンドウの左上からの CSS ピクセル）。ウィンドウの外なら null */
+  protected cursor: { x: number; y: number } | null = null;
+  /**
+   * 追いかける動き。idle は止まっている、approach は大きく近づく、pause は手前で立ち止まる、creep はゆっくり寄る。
+   * v は横の速さ（CSS ピクセル/秒。プラスで右）、t は立ち止まってからの時間（秒）
+   */
+  protected chase: { phase: "idle" | "approach" | "pause" | "creep"; v: number; t: number } = {
+    phase: "idle",
+    v: 0,
+    t: 0,
+  };
+  /** カーソルになって浮いている度合い（0〜1）と、床から浮いている高さ（メートル） */
+  protected floating = 0;
+  protected floatLift = 0;
+  /** しゃがんでいる度合い（0〜1）。しゃがむときにだんだん変わる */
+  protected crouchAmount = 0;
+  /** しゃがむ前に体の向きを変える度合い（0〜1） */
+  protected crouchTurn = 0;
+  /**
+   * 押す動き。phase は rise（手を伸ばす・跳ぶ）→ hold（押したまま）→ land（戻る）。
+   * style があれば、後ろを向いてジャンプで押す（phase は使わず、t の時間割で進む。updateLeap）
+   */
+  protected press: {
+    x: number;
+    y: number;
+    id?: number;
+    style?: PressStyle;
+    phase: "rise" | "hold" | "land";
+    t: number;
+    released: boolean;
+    /** style の動き・低いところを押す動きで、もう onTouch を呼んだか */
+    touched?: boolean;
+    /** 低いところを押す動き（updateLow）。あれば phase は使わない */
+    low?: LowPress;
+    onTouch?: () => void;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /** 押す動きの進み（0 = 立っている、1 = 手が押す場所に届いている） */
+  protected reach = 0;
+  protected lift = 0; // 床からの高さ（メートル）
+  protected emotion: Emotion = "neutral";
+  protected time = 0;
+  protected transition: {
+    elapsed: number;
+    offsetY: number;
+    heightTime: number;
+    pose: {
+      object: THREE.Object3D;
+      position: THREE.Vector3;
+      rotation: THREE.Quaternion;
+      scale: THREE.Vector3;
+    }[];
+  } | null = null;
+  /** 待機の動き（何も指示がないあいだ）の時間割 */
+  protected readonly idleClock = new IdleClock();
+  protected idle: IdleMotion | null = null;
+  /** 何もしないで立っている度合い（0〜1。Motion.rest） */
+  protected rest = 0;
+  /** 吹き出しでしゃべっているあいだ。待機の動きをしない */
+  talking = false;
+
+  constructor(
+    protected readonly stage: Stage,
+    protected body: CharacterBody,
+  ) {
+    stage.scene.add(this.root);
+    this.root.add(body.object);
+    castShadow(body.object);
+    stage.clipInside(body.object);
+  }
+
+  /** 頭の上の高さ（ウィンドウの上からの CSS ピクセル） */
+  get headY(): number {
+    return this.groundY - (this.body.height - this.body.drop + this.lift) * PX_PER_METER;
+  }
+
+  protected beginTransition() {
+    if (this.time === 0) return;
+    const offsetY = this.root.position.y - this.stage.toWorld(this.x, this.groundY).y;
+    this.transition = {
+      elapsed: 0,
+      offsetY,
+      // 高いところで止めたときは、ポーズを切り替えながら元の高さへゆっくり下りる。
+      heightTime: Math.max(TRANSITION_TIME, Math.sqrt((2 * Math.max(0, offsetY)) / GRAVITY)),
+      pose: (this.body.poseObjects ?? [this.body.object]).map((object) => ({
+        object,
+        position: object.position.clone(),
+        rotation: object.quaternion.clone(),
+        scale: object.scale.clone(),
+      })),
+    };
+    this.body.resetMotion?.();
+  }
+
+  /** 状態を先に片づけ、次の動きを設定してから中断を通知する。 */
+  protected interruptMotion(forceTransition = false): () => void {
+    if (forceTransition || this.busy || this.dodge || this.chase.phase !== "idle" ||
+      this.floating > 0 || this.held > 0 || this.idle || this.rest > 0) {
+      this.beginTransition();
+    }
+    const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.crouching?.onDone ??
+      this.scrolling?.onDone ?? this.tapping?.onDone ?? this.typing?.onDone;
+    this.walk = null;
+    this.press = null;
+    this.jumping = null;
+    this.crouching = null;
+    this.scrolling = null;
+    this.tapping = null;
+    this.typing = null;
+    this.dodge = null;
+    this.gaze = null;
+    this.chase = { phase: "idle", v: 0, t: 0 };
+    this.hopT = -1;
+    this.crouchAmount = this.crouchTurn = this.floatLift = this.floating = 0;
+    this.rest = 0;
+    return () => done?.(true);
+  }
+
+  /** つかまれている間は手動操作を優先する。追従は、指示された動きが終わってから再開する。 */
+  protected startMotion(onDone: ((interrupted: boolean) => void) | undefined, start: () => void) {
+    if (this.drag) {
+      onDone?.(true);
+      return;
+    }
+    const notify = this.interruptMotion();
+    start();
+    notify();
+  }
+
+  protected startWalk(x: number, onArrive?: (interrupted: boolean) => void) {
+    this.atHome = false;
+    const to = this.clampX(x);
+    const time = Math.max(0.25, Math.abs(to - this.x) / WALK_SPEED);
+    this.walk = { from: this.x, to, t: 0, time, onArrive };
+  }
+
+  /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。床より下にはならない */
+  get groundY(): number {
+    return Math.min(this.ground ?? this.stage.floorY, this.stage.floorY);
+  }
+
+  /** ほかの指示の動きをしているか。このあいだは、よけない */
+  protected get busy(): boolean {
+    return this.drag !== null || this.follow === "become" || this.walk !== null || this.commandActive;
+  }
+
+  protected get commandActive(): boolean {
+    return (
+      (this.walk !== null && !this.walk.dodge) ||
+      this.press !== null ||
+      this.typing !== null ||
+      this.scrolling !== null ||
+      this.tapping !== null ||
+      this.jumping !== null ||
+      this.crouching !== null ||
+      this.hopT >= 0
+    );
+  }
+
+  protected clampX(x: number): number {
+    const w = this.stage.width;
+    return clamp(x, Math.min(EDGE, w / 2), Math.max(w - EDGE, w / 2));
+  }
+}

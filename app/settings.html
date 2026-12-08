@@ -10,6 +10,7 @@
   <body>
     <canvas id="glass-lens" aria-hidden="true"></canvas>
     <main id="chat" class="chat">
+      <ul id="tasks" class="tasks" aria-label="AI に任せた作業" hidden></ul>
       <ol id="messages" class="messages" aria-live="polite"></ol>
       <div id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden>
         <p id="confirm-text"></p>
@@ -40,7 +41,7 @@
         <h1>NEMU. の設定</h1>
       </header>
 
-      <section class="panel" aria-labelledby="transparency-title">
+      <section class="panel" data-ui="transparency" aria-labelledby="transparency-title">
         <div class="transparency-heading">
           <h2 id="transparency-title"><label for="glass-transparency">背景の透明度</label></h2>
           <output id="glass-value" for="glass-transparency">58%</output>
@@ -49,7 +50,7 @@
         <div class="transparency-scale" aria-hidden="true"><span>不透明</span><span>透明</span></div>
       </section>
 
-      <section class="panel" aria-labelledby="brain-title">
+      <section class="panel" data-ui="brain" aria-labelledby="brain-title">
         <div class="panel-heading">
           <h2 id="brain-title">NEMU. の頭脳（AI の CLI）</h2>
           <p>チャットの返事を考える AI です。この PC に入れて、自分のアカウントでログインしておいてください。</p>
@@ -59,7 +60,7 @@
         <button id="clear-chat" class="text-button" type="button">チャットの記録と NEMU. の記憶を消す</button>
       </section>
 
-      <section class="panel" aria-labelledby="memory-title">
+      <section class="panel" data-ui="memory" aria-labelledby="memory-title">
         <div class="panel-heading">
           <h2 id="memory-title">NEMU. の記憶</h2>
           <p>NEMU. がチャットで覚えたことです。この PC の中だけにあります。いらないものは「忘れる」で消せます。チャットで「〜は忘れて」と言っても消えます。</p>
@@ -67,12 +68,12 @@
         <div id="memory-list" class="memory-list"></div>
       </section>
 
-      <section class="panel" aria-labelledby="ai-title">
+      <section class="panel" data-ui="ai" aria-labelledby="ai-title">
         <h2 id="ai-title" class="panel-title">AI に任せる</h2>
         <label class="toggle">
           <span class="toggle-text">
             <span>全部任せる（フルアクセスモード）</span>
-            <small>オフのときは、送信・購入・削除・投稿のような取り消せない操作の前に、NEMU. が「押していい？」と聞きます。コネクタ（Gmail・カレンダー・GitHub など）で読む以外のことをするときも聞きます。PC の操作がいる頼みごとは、チャットで頼むと NEMU. が任せます。</small>
+            <small>オフのときは、送信・購入・削除・投稿のような取り消せない操作の前に、NEMU. が「押していい？」と聞きます。コネクタ（Gmail・カレンダー・GitHub など）は、道具の名前が get・list・search のような読むだけのことばで始まるもの以外を使う前に聞きます。Codex では、コマンドの実行・ファイルの書きかえ・コネクタからの問い合わせの前にも聞きます。オンのときは何も聞かずに進めます。PC の操作がいる頼みごとは、チャットで頼むと NEMU. が任せます。</small>
           </span>
           <input id="full-access" type="checkbox" role="switch" />
         </label>
@@ -94,7 +95,7 @@
         </p>
       </section>
 
-      <section class="panel" aria-labelledby="routine-title">
+      <section class="panel" data-ui="routine" aria-labelledby="routine-title">
         <div class="panel-heading">
           <h2 id="routine-title">ルーティン（NEMU. から話しかける）</h2>
           <p>決めた時刻や、しばらく話していないときに、NEMU. が話題を考えて頭に「！」を出します。「！」の NEMU. をクリックすると話しかけてきます。「ときどき見回る」は、サブスク（Claude）につないだコネクタで予定やメールを見て、知らせることがあるときだけ「！」を出します。</p>
@@ -103,20 +104,7 @@
         <button id="add-routine" class="text-button" type="button">ルーティンを足す</button>
       </section>
 
-      <section class="panel" aria-labelledby="motion-title">
-        <div class="panel-heading">
-          <h2 id="motion-title">NEMU. の動き</h2>
-          <p>ボタンを押して、デスクトップ上の NEMU. の動きを試せます。</p>
-        </div>
-        <div id="motions" class="actions"></div>
-      </section>
-
-      <section class="panel pointer-panel" aria-labelledby="pointer-title">
-        <h2 id="pointer-title">マウスとあそぶ</h2>
-        <div id="pointer-actions" class="actions"></div>
-      </section>
-
-      <section class="panel" aria-labelledby="look-title">
+      <section class="panel" data-ui="look" aria-labelledby="look-title">
         <h2 id="look-title" class="panel-title">見た目</h2>
         <label class="toggle">
           <span class="toggle-text">
@@ -134,6 +122,63 @@
 
       <footer class="settings-footer">
         <p id="motion-status" role="status"></p>
+        <button id="open-debug" class="text-button" type="button">デバッグ用の画面</button>
+      </footer>
+    </main>
+
+    <!-- デバッグ用の画面。作る人が動きなどを確かめるための欄を、使う人向けの設定と分けて置く。
+         どの欄をどちらに出すかは app/src/ui.json の kind で決まる（settings.ts が並べ直す）。足し方は docs/ui.md -->
+    <main id="debug" class="settings" hidden>
+      <header class="settings-heading">
+        <button id="back-from-debug" class="icon-button" type="button" title="設定に戻る" aria-label="設定に戻る">‹</button>
+        <h1>デバッグ</h1>
+      </header>
+      <p class="debug-note">作る人が動きなどを確かめるための画面です。</p>
+
+      <section class="panel" data-ui="motions" aria-labelledby="motion-title">
+        <div class="panel-heading">
+          <h2 id="motion-title">NEMU. の動き</h2>
+          <p>ボタンを押して、デスクトップ上の NEMU. の動きを試せます。</p>
+        </div>
+        <div id="motions" class="actions"></div>
+      </section>
+
+      <section class="panel pointer-panel" data-ui="state-actions" aria-labelledby="state-actions-title">
+        <h2 id="state-actions-title">状態ごとの動き</h2>
+        <div id="state-actions" class="actions"></div>
+      </section>
+
+      <section class="panel pointer-panel" data-ui="idle-actions" aria-labelledby="idle-actions-title">
+        <h2 id="idle-actions-title">待機の動き</h2>
+        <div id="idle-actions" class="actions"></div>
+      </section>
+
+      <section class="panel pointer-panel" data-ui="pointer" aria-labelledby="pointer-title">
+        <h2 id="pointer-title">マウスとあそぶ</h2>
+        <div id="pointer-actions" class="actions"></div>
+      </section>
+
+      <section class="panel" data-ui="routine-try" aria-labelledby="routine-try-title">
+        <div class="panel-heading">
+          <h2 id="routine-try-title">ルーティンを試す</h2>
+          <p>時刻を待たずに、そのルーティンで NEMU. に話題を考えさせます。</p>
+        </div>
+        <ul id="routine-tries" class="routines"></ul>
+      </section>
+
+      <section class="panel" data-ui="motion-label" aria-labelledby="motion-label-title">
+        <h2 id="motion-label-title" class="panel-title">動きの名前</h2>
+        <label class="toggle">
+          <span class="toggle-text">
+            <span>動きの名前を出す</span>
+            <small>いま動いているアニメーションの名前を、NEMU. の足もとに出します。</small>
+          </span>
+          <input id="motion-label" type="checkbox" role="switch" />
+        </label>
+      </section>
+
+      <footer class="settings-footer">
+        <p id="debug-status" role="status"></p>
       </footer>
     </main>
     <div id="resize-grip" class="resize-grip" aria-hidden="true" hidden></div>

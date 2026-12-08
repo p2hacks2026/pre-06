@@ -1,25 +1,34 @@
 mod ai;
 mod app_icon;
+mod blocked;
 mod brain;
 mod cdp;
 mod chat;
 mod chrome;
+mod cli;
 mod confirm;
 mod cursor;
 mod demo;
+mod extension;
 mod folder;
 mod glass;
 mod hand;
+mod mcp;
 mod memory;
 mod messages;
 mod perform;
+mod policy;
 mod preview;
 mod routine;
 mod screen;
 mod settings;
 mod shortcut_icon;
 mod stage;
+mod tab;
+mod tasks;
 mod tray;
+mod ui;
+mod vdesk;
 
 use tauri::Manager;
 
@@ -54,7 +63,12 @@ pub fn run() {
             confirm::set_blocked_apps,
             confirm::set_background,
             preview::ai_takeover,
-            folder::open_nemu_folder
+            folder::open_nemu_folder,
+            tasks::tasks_list,
+            tasks::task_again,
+            tasks::task_mine,
+            tasks::task_close,
+            tasks::task_stop
         ])
         .setup(|app| {
             let window = app
@@ -67,8 +81,11 @@ pub fn run() {
             window.show()?;
             cursor::watch(window);
             folder::init(app.handle());
+            // ふだんの Chrome に入れた NEMU. の拡張を待つ（`extension.rs`）
+            extension::start(app.handle().clone());
             tray::setup(app)?;
             app_icon::setup(app.handle());
+            tasks::start(app.handle());
             routine::start(app.handle().clone());
             Ok(())
         })

@@ -40,11 +40,11 @@ const SEAT_EDGE_GROW = 8;
 /** ふちの台が出てくるとき、上の面をどこから上げるか（メートル）。台の中に入っていたすそが、急に押し出されて跳ねないように */
 const SEAT_RISE_FROM = 0.3;
 /**
- * ふちの上の面にのったすそを、うしろへすべらせる度合い（押し上げる向きの、うしろ向きの成分）。
- * 0 だと、座って太ももに押し広げられた向きのまま横へ広がって、正面から見ると羽のように見える。
- * うしろへすべらせると、お尻のうしろで上の面に寝る
+ * ふちの上の面にのったすそを、前へすべらせる度合い（押し上げる向きの、手前向きの成分）。
+ * 椅子に座ったときのように、お尻と太ももの下を回って前の角から足のほうへ垂れる。
+ * 0 だと、座って太ももに押し広げられた向きのまま横へ広がって、正面から見ると羽のように見える
  */
-const SEAT_SLIDE_BACK = 0.5;
+const SEAT_SLIDE_FRONT = 0.8;
 /**
  * 腰かけているあいだの、すそ（腰から下がるゆれ）の性質。立っているときは形を保つ硬めの布だが、
  * 座ると太ももが前へ出て、すそを横へ押し広げて羽のように見える。座っているあいだは、重く（gravity）やわらかく（stiffness の倍率）、
@@ -75,8 +75,8 @@ class SeatBoxShape extends VRMSpringBoneColliderShape {
       distance = Math.hypot(dy, dz);
       target.set(0, dy / distance, dz / distance);
     } else if (dy > dz) {
-      // 上の面：真上でなく、少しうしろへ押し出す（上の面に届くまで押す）
-      target.set(0, 1, -SEAT_SLIDE_BACK).normalize();
+      // 上の面：真上でなく、少し前へ押し出す（上の面に届くまで押す）
+      target.set(0, 1, SEAT_SLIDE_FRONT).normalize();
       return (dy - r - objectRadius) / target.y;
     } else {
       distance = dz;
@@ -220,7 +220,7 @@ function vrmModel(loaded: VRM): HumanoidModel {
   };
   /**
    * 腰かけたふちの台。上がふちの高さ、前が前の面（太ももの中ほど）にそろえて置く。
-   * すそのゆれを、ふちの上の面（お尻のうしろも）にのせ、前の角を回して前の面へ垂らす。台の中へは入れない。
+   * すそのゆれを、ふちの上の面にのせ、前の角を回して前の面（足のほう）へ垂らす。台の中へは入れない。
    * 腰かけていないあいだは、ずっと下へ沈めておく
    */
   const edgeShape = new SeatBoxShape();

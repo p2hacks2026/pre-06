@@ -1,9 +1,11 @@
 // 動きの時間・高さ・速さ（actor.ts とその下の actor/ のファイルで使う）。
+// CSS ピクセルで決めている長さ・速さのうち、体の大きさに合わせるもの（export let）は、NEMU. の大きさ 100% のときの値。
+// 大きさを変えると（stage.ts の Stage.setSize）、scalePixels で同じ倍率をかける。足すときは BASE_PIXELS にも足す
 
 /** 移動の速さ（CSS ピクセル/秒） */
-export const WALK_SPEED = 500;
+export let WALK_SPEED = 500;
 /** 画面の左右の端から、これより外には出ない（CSS ピクセル） */
-export const EDGE = 60;
+export let EDGE = 60;
 /** はねる時間（秒）と高さ（メートル） */
 export const HOP_TIME = 0.45;
 export const HOP_HEIGHT = 0.18;
@@ -30,7 +32,7 @@ export const LEAP_MIN = 0.15;
 /** 見本で押す場所の高さ：手を上げた高さより、これだけ上（背伸びは届きそうで届かない高さ、大ジャンプは 1 m 近く上） */
 export const SAMPLE_ABOVE = { stretch: 0.21, leap: 0.85 };
 /** 見本で低いところを押す場所：いま立っているところから横へこれだけ（CSS ピクセル） */
-export const SAMPLE_LOW_AWAY = 150;
+export let SAMPLE_LOW_AWAY = 150;
 /** とびおりる見本で押す場所：腹ばいでいっぱいにのりだして届く深さより、これだけ下（メートル） */
 export const SAMPLE_DROP_BELOW = 0.25;
 export const GRAVITY = 9.8; // 跳ぶ・落ちる速さは重力に合わせる（メートル/秒²）
@@ -59,7 +61,7 @@ export const EDGE_GETUP = 0.32;
 /** 腹ばいで手を伸ばすとき、足場のふちは、押す場所のこれだけ手前（メートル） */
 export const EDGE_LIP = 0.11;
 /** 下へ伸ばした手の先から、これだけ下まで写す（CSS ピクセル。そでが手より先まである） */
-export const LOW_MARGIN = 40;
+export let LOW_MARGIN = 40;
 /** のりだす量がこれより小さければ、ぱたぱたせずにそのまま押す */
 export const LEAN_EASY = 0.12;
 /**
@@ -137,18 +139,18 @@ export const SCROLL_TIME = 1.8;
 export const KEY_INTERVAL = 0.13;
 export const TYPE_READY = 0.3;
 /** マウスを追いかける：カーソルとの横の距離がこれより離れたら歩き出す。カーソルのこれだけ手前で止まる（CSS ピクセル） */
-export const CHASE_START = 110;
-export const CHASE_STOP = 70;
+export let CHASE_START = 110;
+export let CHASE_STOP = 70;
 /**
  * マウスを追いかけるときの速さ。人が何かに近づくときのように、
  * 加速して上限の速さ（WALK_SPEED）で歩き、近づいたら減速して、カーソルの CHASE_PAUSE 手前でいったん止まる。
  * CHASE_PAUSE_TIME だけ立ち止まってから、CHASE_CREEP の速さでゆっくり CHASE_STOP まで寄る
  */
-export const CHASE_ACCEL = 900; // 加速の度合い（CSS ピクセル/秒²）
-export const CHASE_DECEL = 800; // 減速の度合い（CSS ピクセル/秒²）
-export const CHASE_PAUSE = 170; // いったん止まる距離（CSS ピクセル）
+export let CHASE_ACCEL = 900; // 加速の度合い（CSS ピクセル/秒²）
+export let CHASE_DECEL = 800; // 減速の度合い（CSS ピクセル/秒²）
+export let CHASE_PAUSE = 170; // いったん止まる距離（CSS ピクセル）
 export const CHASE_PAUSE_TIME = 0.45; // 立ち止まる時間（秒）
-export const CHASE_CREEP = 70; // ゆっくり寄る速さ（CSS ピクセル/秒）
+export let CHASE_CREEP = 70; // ゆっくり寄る速さ（CSS ピクセル/秒）
 /** カーソルになる：ついていく速さ（1/秒） */
 export const FLOAT_FOLLOW = 9;
 /** つかんでからこれだけ動かしたら、クリックでなくドラッグとみなす（CSS ピクセル） */
@@ -161,14 +163,14 @@ export const SPIN_RETURN = 4;
  * よける：ほかのアプリで何かをドラッグしているカーソルが近づいたら、横へ歩いてよける。
  * 体の中心からこの横の距離（CSS ピクセル）より近く、頭の DODGE_ABOVE 上から足もとまでに来たら、よけ始める
  */
-export const DODGE_NEAR = 90;
-export const DODGE_ABOVE = 140;
+export let DODGE_NEAR = 90;
+export let DODGE_ABOVE = 140;
 /** カーソルから横にこれだけ離れたところまで歩く（CSS ピクセル） */
-export const DODGE_CLEAR = 200;
+export let DODGE_CLEAR = 200;
 /** 気づいてカーソルのほうを見てから、歩き出すまでの時間（秒） */
 export const DODGE_NOTICE = 0.18;
 /** よけて歩く速さ（CSS ピクセル/秒）。ふだん（WALK_SPEED）より少し急ぎ足 */
-export const DODGE_SPEED = 620;
+export let DODGE_SPEED = 620;
 /** よけ終わってから、またよけるまでに最低これだけ待つ（秒）。行ったり来たりしすぎないように */
 export const DODGE_REST = 0.35;
 /**
@@ -178,3 +180,24 @@ export const DODGE_REST = 0.35;
 export const REST_DELAY = 0.6;
 export const REST_IN = 1.2;
 export const REST_OUT = 0.25;
+
+/** 大きさ 100% のときの値（上の export let の初めの値） */
+const BASE_PIXELS = { WALK_SPEED, EDGE, SAMPLE_LOW_AWAY, LOW_MARGIN, CHASE_START, CHASE_STOP, CHASE_ACCEL, CHASE_DECEL, CHASE_PAUSE, CHASE_CREEP, DODGE_NEAR, DODGE_ABOVE, DODGE_CLEAR, DODGE_SPEED };
+
+/** 体の大きさに合わせる長さ・速さ（CSS ピクセル）に、大きさの倍率（1 = 100%）をかける */
+export function scalePixels(size: number) {
+  WALK_SPEED = BASE_PIXELS.WALK_SPEED * size;
+  EDGE = BASE_PIXELS.EDGE * size;
+  SAMPLE_LOW_AWAY = BASE_PIXELS.SAMPLE_LOW_AWAY * size;
+  LOW_MARGIN = BASE_PIXELS.LOW_MARGIN * size;
+  CHASE_START = BASE_PIXELS.CHASE_START * size;
+  CHASE_STOP = BASE_PIXELS.CHASE_STOP * size;
+  CHASE_ACCEL = BASE_PIXELS.CHASE_ACCEL * size;
+  CHASE_DECEL = BASE_PIXELS.CHASE_DECEL * size;
+  CHASE_PAUSE = BASE_PIXELS.CHASE_PAUSE * size;
+  CHASE_CREEP = BASE_PIXELS.CHASE_CREEP * size;
+  DODGE_NEAR = BASE_PIXELS.DODGE_NEAR * size;
+  DODGE_ABOVE = BASE_PIXELS.DODGE_ABOVE * size;
+  DODGE_CLEAR = BASE_PIXELS.DODGE_CLEAR * size;
+  DODGE_SPEED = BASE_PIXELS.DODGE_SPEED * size;
+}

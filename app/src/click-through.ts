@@ -51,6 +51,8 @@ export class ClickThrough {
         this.nemu.holding ||
         this.nemu.spinning ||
         overNotice ||
+        // 撫でられているあいだは、頭がゆれて手が NEMU. から外れても受け取り続ける（カーソルが手の形のまま）
+        this.nemu.patted ||
         (c !== null && !this.nemu.passesClicksAt(c.x, c.y) && this.nemu.isNear(c.x, c.y) && this.stage.isOpaqueAt(c.x, c.y)));
 
     // 切り替えすぎると Windows 10 で透明な部分が黒くなる報告（tauri#15947）があるので、

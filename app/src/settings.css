@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  font-family: "Segoe UI", "Yu Gothic UI", system-ui, sans-serif;
+  font-family: var(--font-ui);
   color: #f4f1fb;
   background: #181923;
   --muted: #b9b6cb;
@@ -628,6 +628,7 @@ h2 { font-size: 17px; font-weight: 650; }
 /* デバッグ用の画面（#261） */
 .settings-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .debug-note { margin-bottom: 13px; font-size: 13px; color: var(--muted); }
+.font-credit { margin: 4px 0 12px; color: var(--muted); font-size: 11px; }
 
 /* ---- クリックを試す（デバッグ用） ---- */
 .manual-row { display: flex; gap: 8px; }

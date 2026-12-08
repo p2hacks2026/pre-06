@@ -197,7 +197,7 @@ $env:NEMU_WINDOW = "small"; npm run app
 
 ## AI に任せる（#14・#164・#187）
 
-PC の操作がいる頼みごとは、チャットで頼めばよい（チャットの頭脳が `use_pc` で任せる。`memory.rs`）。決まった頼みごとを試すだけなら、タスクトレイの NEMU. のアイコン →「AI に任せる」→「Claude Code：…」か「Codex：…」。どちらも、選んだ AI の CLI（`claude` か `codex`）を自分のアカウントでログインしておく（`claude` を一度起動してログイン、`codex login`）。Web を見るときは Chrome も要る。
+PC の操作がいる頼みごとは、チャットで頼めばよい（チャットの頭脳が `use_pc` で任せる。`memory/`）。決まった頼みごとを試すだけなら、タスクトレイの NEMU. のアイコン →「AI に任せる」→「Claude Code：…」か「Codex：…」。どちらも、選んだ AI の CLI（`claude` か `codex`）を自分のアカウントでログインしておく（`claude` を一度起動してログイン、`codex login`）。Web を見るときは Chrome も要る。
 
 1. NEMU. が AI（`claude -p` か `codex exec`）を起動し、NEMU.の手のパーツ（MCP サーバー、`hand.rs`）につなぐ
 2. AI はウィンドウの一覧（`list_windows`）から操作するアプリを選び、画面を読む（`read_screen` は UI Automation の一覧、`see` はそのウィンドウだけの画像）。Web なら 0 番の NEMU. 専用の Chrome を選ぶ（選んだときに別のプロフィールで開く）。一覧にないアプリは `open_app` で開く

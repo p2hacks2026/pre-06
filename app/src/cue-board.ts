@@ -27,15 +27,15 @@ export function cueFacing(cue: CuePose | null) {
 }
 
 export function cueBoardLayout(height: number, cue: CuePose) {
-  // 背中に手を回してから、板を立てて脇を通し、体の正面に戻して見せる。
-  const turn = cue.raised ? -1 : 1;
-  const back = [cue.raised ? -0.14 : -0.01, 0.55, -0.17, 0] as const;
-  const side = [-0.29, 0.55, -0.18, turn * 1.45] as const;
-  const forward = [-0.27, 0.59, 0.09, turn * 1.42] as const;
+  // 背を向けている間の +Z は画面の奥。板の細い縁を画面に向けてつかみ、右脇から運び出す。
+  const edgeOn = cue.raised ? Math.PI / 2 : -Math.PI / 2;
+  const pickup = [-0.13, 0.39, cue.raised ? 0.35 : 0.41, edgeOn] as const;
+  const side = [-0.26, 0.40, 0.29, edgeOn] as const;
+  const forward = [-0.27, 0.45, 0.27, edgeOn * 0.68] as const;
   const front = [cue.raised ? -0.33 : -0.03, cue.raised ? 0.80 : 0.51, cue.raised ? 0.23 : 0.24, 0] as const;
   const progress = cue.progress;
   const [from, to, start, end] = progress < CUE_AT_SIDE
-    ? [back, side, CUE_SWING_START, CUE_AT_SIDE] as const
+    ? [pickup, side, CUE_SWING_START, CUE_AT_SIDE] as const
     : progress < CUE_AT_FRONT
       ? [side, forward, CUE_AT_SIDE, CUE_AT_FRONT] as const
       : [forward, front, CUE_AT_FRONT, 1] as const;

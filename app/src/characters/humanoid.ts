@@ -492,12 +492,11 @@ export class HumanoidBody implements CharacterBody {
   private poseCue(cue: CuePose, up: number) {
     const board = cueBoardLayout(this.height, cue);
     const grip = new THREE.Vector3(board.x, board.y, board.z).add(cueGripOffset(board, -1, cue.raised));
-    // 腰の横へ手を逃がしてから背中へ回す。持ち上げ始めたら手首を板の縁に合わせ続ける。
+    // 向き直った先の低い位置へ右手を伸ばし、持ち上げてからも板の縁に合わせ続ける。
     const reach = cueEase(cue.progress, CUE_REACH_START, CUE_PICKUP);
     const outside = Math.sin(Math.PI * reach) * this.height * 0.11;
     grip.x -= outside;
-    const elbowDepth = 0.25 - 0.45 * cueEase(cue.progress, 0.62, 0.85);
-    this.reachCueWrist("right", grip, new THREE.Vector3(-0.9, -1, elbowDepth), reach, up, board.yaw, cue.raised);
+    this.reachCueWrist("right", grip, new THREE.Vector3(-0.9, -1, -0.2), reach, up, board.yaw, cue.raised);
 
     const support = cueEase(cue.progress, 0.82, 0.98);
     if (support > 0) {

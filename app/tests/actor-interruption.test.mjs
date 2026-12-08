@@ -7,12 +7,13 @@ import { createServer } from "vite";
 const vite = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
   configFile: false,
-  server: { middlewareMode: true },
+  server: { middlewareMode: true, ws: false },
   appType: "custom",
 });
 after(() => vite.close());
 
 const { Actor } = await vite.ssrLoadModule("/src/actor.ts");
+const { CUE_PICKUP } = await vite.ssrLoadModule("/src/cue-board.ts");
 const { createPlaceholderBody } = await vite.ssrLoadModule("/src/characters/placeholder.ts");
 const { createSlimeBody } = await vite.ssrLoadModule("/src/characters/slime.ts");
 const { PX_PER_METER } = await vite.ssrLoadModule("/src/stage.ts");
@@ -33,6 +34,23 @@ function makeActor(body) {
 
 function advance(actor, frames) {
   for (let frame = 0; frame < frames; frame++) actor.update(1 / 60);
+}
+
+for (const raised of [false, true]) {
+  test(`${raised ? "portrait" : "landscape"} cue is picked up edge-on behind the actor and shown in front`, () => {
+    const actor = makeActor(createPlaceholderBody());
+    actor.update(1 / 60, { progress: CUE_PICKUP - 0.01, raised, flip: 0 });
+    assert.equal(actor.cueBounds, null);
+
+    actor.update(1 / 60, { progress: CUE_PICKUP, raised, flip: 0 });
+    const board = actor.cueBoard.object;
+    assert.ok(board.getWorldPosition(new Vector3()).z < 0, "pickup should be farther from the viewer than the actor");
+    assert.ok(actor.cueBounds.width < 2, "only the edge should be visible at pickup");
+
+    actor.update(1 / 60, { progress: 1, raised, flip: 0 });
+    assert.ok(board.getWorldPosition(new Vector3()).z > 0, "the board should finish between the viewer and the actor");
+    assert.ok(actor.cueBounds.width > 2, "the front of the board should be visible");
+  });
 }
 
 function advanceUntil(actor, predicate, message) {

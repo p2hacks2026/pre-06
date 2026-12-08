@@ -46,6 +46,9 @@ import { ActorBase } from "./base";
 
 // Actor のうち、押す動き（ふつうに押す・後ろを向いて跳んで押す・低いところを押す）。
 export class PressActor extends ActorBase {
+  /** しゃがんで押す見本を出した回数（足もとと、足もとの少し下を、かわるがわる出す） */
+  private squatSamples = 0;
+
   protected startPress(
     x: number, y: number, onTouch?: () => void, onDone?: (interrupted: boolean) => void, style?: PressStyle, id?: number,
   ) {
@@ -217,8 +220,15 @@ export class PressActor extends ActorBase {
     const x = this.x + side * SAMPLE_LOW_AWAY;
     const [near, far] = reach?.edgeReach ?? [0.2, 0.3];
     if (how === "squat") {
+      // 足もとのボタンと、足もとの少し下（しゃがんで届くところ）を、かわるがわる押す
       const [min, hand] = reach ? [reach.squatMin, reach.hand] : [0.2, 0.7];
-      return { x, y: this.groundY - (min + 0.16 * (hand - min)) * PX_PER_METER };
+      this.squatSamples++;
+      const room = this.stage.height - this.groundY - 8;
+      if (min < 0 && this.squatSamples % 2 === 0 && room > 4) {
+        return { x, y: this.groundY + Math.min(-min * 0.7 * PX_PER_METER, room) };
+      }
+      const low = Math.max(0, min);
+      return { x, y: this.groundY - (low + 0.16 * (hand - low)) * PX_PER_METER };
     }
     if (how === "prone") {
       const room = this.stage.height - this.groundY - 8;

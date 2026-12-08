@@ -127,16 +127,16 @@ export class Actor extends FollowActor {
 
   /**
    * 足もとより下へ伸ばした手のいちばん下（ウィンドウの上からの CSS ピクセル）。キャンバスをここまで写す。
-   * 腹ばいで手を下へ伸ばしているあいだだけ。伸ばしていなければ -Infinity
+   * 腹ばいで手を下へ伸ばしているあいだと、しゃがんで足もとより下へ手を伸ばしているあいだだけ。伸ばしていなければ -Infinity
    */
   get bottomY(): number {
     const p = this.press;
-    return p?.low?.kind === "edge" ? p.y + LOW_MARGIN : -Infinity;
+    return p?.low && (p.low.kind === "edge" || p.y > this.groundY) ? p.y + LOW_MARGIN : -Infinity;
   }
 
   /**
    * 見えない足場（Stage.cut に渡す）。しゃがむ・腹ばいになっているあいだだけ、足もとの高さに置く。
-   * 腹ばいで手を下へ伸ばすときは、押す場所の手前をふちにして、その先は足場がないことにする
+   * 腹ばいで手を下へ伸ばすときと、しゃがんで足もとより下へ手を伸ばすときは、押す場所の手前をふちにして、その先は足場がないことにする
    */
   get footing(): { floor: number; edge?: number; side?: 1 | -1 } | null {
     const p = this.press;
@@ -144,7 +144,7 @@ export class Actor extends FollowActor {
     if (!p || !low) return null;
     const step = low.steps[low.at]?.[0];
     if (step === "air" || step === "land") return null;
-    if (low.kind === "squat") return { floor: this.groundY };
+    if (low.kind === "squat" && p.y <= this.groundY) return { floor: this.groundY };
     return { floor: this.groundY, edge: p.x - low.side * EDGE_LIP * PX_PER_METER, side: low.side };
   }
 

@@ -100,6 +100,7 @@ pub enum BodyCommand {
         y: f64,
         #[serde(skip_serializing_if = "Option::is_none")]
         style: Option<PressStyle>,
+        adaptive: bool,
     },
     /// 見本：跳んで押す動きを見せる（押すふりだけ）。押す場所は、画面のまん中の、体がいま立っているところから手が届かない高さ。
     /// 床からではなく足もとから測るので、高いところに立っているときは、押す場所が画面の上の外になることがある
@@ -161,15 +162,25 @@ pub enum AgentState {
     Trouble,
 }
 
-/// 状態（#163）を体に見せる
+/// 状態（#163）を体に見せる。
+/// 「できた」「困った」「何もしていない」にするとき、ほかのことがまだ続いていれば、そちらの状態を見せる（監査⑫）：
+/// AI に任せた作業の途中でチャットの返事が終わっても「できた」にせず「作業中」のまま、
+/// チャットの返事を考えている途中で任せた作業が終わったら「考え中」のまま（作業の結果は「！」や吹き出しで届く）
 pub fn show_state(app: &AppHandle, state: AgentState, text: Option<&str>) {
-    send_to_body(
-        app,
-        BodyCommand::Status {
-            state,
-            text: text.map(str::to_string),
-        },
-    );
+    let (state, text) = settle(state, text.map(str::to_string), crate::ai::is_running(), crate::chat::is_busy());
+    send_to_body(app, BodyCommand::Status { state, text });
+}
+
+/// `show_state` で、ほかに続いていることがあれば、そちらの状態にかえる
+fn settle(state: AgentState, text: Option<String>, working: bool, thinking: bool) -> (AgentState, Option<String>) {
+    let finished = matches!(state, AgentState::Idle | AgentState::Done | AgentState::Trouble);
+    if finished && working {
+        (AgentState::Working, Some(crate::ai::doing()).filter(|d| !d.is_empty()))
+    } else if finished && thinking {
+        (AgentState::Thinking, Some("考えているところだよ".to_string()))
+    } else {
+        (state, text)
+    }
 }
 
 /// スクロールの向き
@@ -238,5 +249,35 @@ pub enum BodyEvent {
 pub fn send_to_body(app: &AppHandle, command: BodyCommand) {
     if let Err(e) = app.emit_to("main", "body-command", command) {
         eprintln!("体に指示を送れなかった: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 任せた作業の途中でチャットの返事が終わっても、「できた」にしない
+    #[test]
+    fn keeps_working_while_the_ai_works() {
+        let (state, _) = settle(AgentState::Done, Some("返事したよ".into()), true, false);
+        assert_eq!(state, AgentState::Working);
+        let (state, _) = settle(AgentState::Idle, None, true, false);
+        assert_eq!(state, AgentState::Working);
+    }
+
+    #[test]
+    fn keeps_thinking_while_the_chat_thinks() {
+        let (state, _) = settle(AgentState::Done, Some("任された作業ができたよ".into()), false, true);
+        assert_eq!(state, AgentState::Thinking);
+    }
+
+    #[test]
+    fn shows_the_state_when_nothing_else_runs() {
+        let (state, text) = settle(AgentState::Done, Some("返事したよ".into()), false, false);
+        assert_eq!(state, AgentState::Done);
+        assert_eq!(text.as_deref(), Some("返事したよ"));
+        // 確認を待つ・考え中は、ほかが続いていてもそのまま見せる
+        let (state, _) = settle(AgentState::Waiting, None, true, true);
+        assert_eq!(state, AgentState::Waiting);
     }
 }

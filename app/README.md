@@ -42,6 +42,12 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが ■ のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory.rs`）。どれを使うかは、右上の設定マーク（⚙）→「NEMU. の頭脳」で選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
 `npm run dev`（ブラウザ）で http://localhost:1420/settings.html を開くと、ダミーの返事（`src/chat-mock.ts`）で画面を試せる。「エラー」を含めて送ると、失敗したときの見え方になる。
 
+## NEMU. から話しかける：ルーティン（#162）
+
+決めた時刻（毎日 9:00 など）や、しばらく話していないとき（60 分など）に、NEMU. がチャットの頭脳に話題を考えさせ、頭に「！」を出す。「！」の出ている NEMU. をクリックすると、ひとことを吹き出しで話し、チャットの記録にも残る。チャットと同じ会話なので、チャットで返事をすると話の続きになる。
+ルーティンは設定画面（⚙）の「ルーティン」で足す・消す・オンオフでき、「いま試す」で時刻を待たずに試せる。タスクトレイの「ルーティンを試す（「！」を出す）」でも、オンの最初のルーティンをすぐ出せる。一覧はアプリのデータのフォルダの `routines.json` に残る。
+ブラウザ（`npm run dev`）では、開発者ツールで `nemu.send({ type: "notice", on: true })` と送ると「！」の見た目を確かめられる。
+
 ## サブスクにつないだコネクタを使う（#183）
 
 チャットの頭脳（Claude Code）は、使う人がサブスクにつないだコネクタ（claude.ai で足した Gmail・Google カレンダー・GitHub など）と、`claude mcp add` で足した MCP サーバーをそのまま使う（`--strict-mcp-config` を付けずに起動する）。
@@ -172,9 +178,10 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src/characters/slime.ts` | スライム。骨も手足もないキャラの例 |
 | `src/motion-demo.ts` | 動きを1つずつ出すデモのボタンとキー（ブラウザのとき） |
 | `src/shadow.ts` | 影。キャラの形の影を、うしろのデスクトップに落とす（オンオフはトレイと設定画面） |
-| `src/bubble.ts` | 吹き出し |
+| `src/bubble.ts` | 吹き出しと、頭の上の「！」 |
 | `settings.html`・`src/settings.ts` | 右クリックで開くウィンドウ。チャットの画面と設定の画面 |
 | `src/chat.ts`・`src/chat-mock.ts` | チャットの画面。ブラウザのときはダミーの返事 |
+| `src/routine.ts` | 設定画面の「ルーティン」。ブラウザのときは localStorage に残す |
 | `src/click-through.ts` | マウスが NEMU. の上にあるときだけ、クリックを受け取る |
 | `src/messages.ts` | 体とバックエンドのあいだのメッセージの形 |
 | `src/backend*.ts` | バックエンドとのつなぎ。Tauri のときは Rust、ブラウザのときはダミー |
@@ -192,7 +199,8 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |
 | `src-tauri/src/chat.rs` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる |
 | `src-tauri/src/memory.rs` | NEMU. の記憶。CLI によらない記憶を、MCP サーバー（`remember`・`recall`）として出す |
-| `src-tauri/src/tray.rs` | タスクトレイのアイコン、AI に任せる、デモの開始、動きを1つずつ出す、キャラを替える、影をつける、終了 |
+| `src-tauri/src/routine.rs` | ルーティン。時刻やきっかけで頭脳に話題を考えさせ、「！」を出す。クリックされたら話す |
+| `src-tauri/src/tray.rs` | タスクトレイのアイコン、AI に任せる、ルーティンを試す、デモの開始、動きを1つずつ出す、キャラを替える、影をつける、終了 |
 
 決めたことと理由は、[`docs/decisions/`](../docs/decisions/) の 003（置き場所）・004（ウィンドウの形）・005（メッセージの形）・007（押す場所の取り方と押し方）・010（キャラの差し替え）・011（NEMU.の手のパーツ）。
 

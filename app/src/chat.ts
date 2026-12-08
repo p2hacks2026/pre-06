@@ -120,6 +120,11 @@ function chosenBrain(): BrainInfo | undefined {
   return brains.find((b) => b.id === saved && b.installed) ?? brains.find((b) => b.installed);
 }
 
+/** 選ばれている頭脳の id（ルーティンを試すときにも使う） */
+export function chosenBrainId(): string | null {
+  return chosenBrain()?.id ?? null;
+}
+
 function chooseBrain(id: string) {
   localStorage.setItem(BRAIN_KEY, id);
   showBrains();

@@ -63,6 +63,8 @@ export type BodyCommand =
   | { type: "release"; id: number }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
   | { type: "say"; id?: number; text: string; emotion?: Emotion }
+  /** 頭の上に「！」を出す・消す（ルーティン #162 で、NEMU. が話したいことがあるとき）。出しているあいだは、クリックされるまで消えない */
+  | { type: "notice"; on: boolean }
   /** 表示中のキャラのサンプルからセリフを一つ選んで出す */
   | { type: "saySample" }
   /** キャラを替える。character は app/src/characters/index.ts の一覧の id（"nemu"・"dummy"・"slime"） */

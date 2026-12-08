@@ -451,3 +451,36 @@ h2 { font-size: 17px; font-weight: 650; }
 .app-icon:has(input:focus-visible) { outline: 2px solid var(--violet); outline-offset: 2px; }
 .app-icon input { position: absolute; opacity: 0; pointer-events: none; }
 .app-icon img { width: 48px; height: 48px; }
+
+/* 設定の画面の「ルーティン」（#162） */
+.routines { display: grid; gap: 8px; margin: 0 0 6px; padding: 0; list-style: none; }
+.routine {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: linear-gradient(155deg, #303145, #242534);
+  font-size: 14px;
+}
+.routine:has(.routine-on:not(:checked)) .routine-when,
+.routine:has(.routine-on:not(:checked)) .routine-ask { opacity: 0.55; }
+.routine-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.routine-row .grow { flex: 1; }
+.routine select,
+.routine input[type="time"],
+.routine input[type="number"],
+.routine-ask {
+  padding: 5px 8px;
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: #1d1e2b;
+}
+.routine input[type="number"] { width: 64px; }
+.routine-ask { width: 100%; resize: vertical; min-height: 34px; }
+.routine select:focus, .routine input:focus, .routine-ask:focus { outline: none; border-color: #9674ce; }
+.routine .toggle { padding: 0; border: none; background: none; }
+.routine-buttons { display: flex; gap: 6px; }
+.routine-buttons .action { min-height: 0; padding: 4px 12px; }

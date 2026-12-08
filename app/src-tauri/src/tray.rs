@@ -1,7 +1,7 @@
 //! タスクトレイのアイコン。
 //! NEMU. のウィンドウはタスクバーに出ないので、終わるときはここのメニューから終了する。
 //! AI に任せる（`ai.rs`）、操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
-//! キャラの切り替えと、影をつける・消すのも、ここのメニューから。
+//! キャラの切り替えと、影をつける・消すのも、ここのメニューから。ルーティン（`routine.rs`）を時刻を待たずに試すのも。
 //! アイコンは設定の画面で選んだもの（`app_icon.rs`）。
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -163,6 +163,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         )?)?;
     }
     // 影をつけるかどうかは体が覚えている（次に起動したときも同じ）。はじめのチェックは体の知らせで合わせる
+    // ルーティン（#162）を、時刻を待たずに出す。できたら NEMU. の頭に「！」が出る
+    let routine = MenuItem::with_id(app, "routine-try", "ルーティンを試す（「！」を出す）", true, None::<&str>)?;
     let shadow = CheckMenuItem::with_id(app, "shadow", "影をつける", true, true, None::<&str>)?;
     app.manage(ShadowItem(shadow.clone()));
     let menu = Menu::with_items(
@@ -172,6 +174,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &characters,
             &shadow,
             &ai,
+            &routine,
             &demo,
             &PredefinedMenuItem::separator(app)?,
             &quit,
@@ -195,6 +198,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                 crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK, false);
             }
             "ai-stop" => crate::ai::stop(),
+            "routine-try" => crate::routine::try_first(app),
             // チェックはメニューが先に切り替えている。体に伝え、体からの知らせでチェックをもう一度合わせる
             "shadow" => {
                 let on = app.state::<ShadowItem>().0.is_checked().unwrap_or(true);

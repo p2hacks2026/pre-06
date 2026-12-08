@@ -58,7 +58,7 @@ pub fn watch(window: WebviewWindow) {
             std::thread::sleep(INTERVAL);
             // ウィンドウに何かを聞くたびにメインのスレッドを起こすので、毎回聞くのはマウスの位置だけにする。
             // ウィンドウの場所はめったに変わらないので、ときどき聞き直す
-            if tick % FRAME_EVERY == 0 {
+            if tick.is_multiple_of(FRAME_EVERY) {
                 frame = Frame::of(&window);
             }
             tick = tick.wrapping_add(1);

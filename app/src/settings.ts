@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
+import { setupGlass } from "./glass";
 import { setupRoutines } from "./routine";
 
 // ---- チャットの画面と設定の画面の切り替え。右上の設定マークで設定へ、左上の「‹」でチャットに戻る ----
@@ -48,6 +49,7 @@ const pointerActions: Motion[] = [
 
 const status = document.querySelector<HTMLElement>("#motion-status")!;
 const desktop = isTauri();
+setupGlass(desktop && /Windows/.test(navigator.userAgent));
 
 function showActions(container: HTMLElement, actions: Motion[]) {
   for (const action of actions) {

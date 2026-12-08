@@ -5,8 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>NEMU.</title>
     <link rel="stylesheet" href="/src/settings.css" />
+    <link rel="stylesheet" href="/src/liquid-glass.css" />
   </head>
   <body>
+    <canvas id="glass-lens" aria-hidden="true"></canvas>
     <main id="chat" class="chat">
       <ol id="messages" class="messages" aria-live="polite"></ol>
       <div id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden>
@@ -37,6 +39,15 @@
         <span class="brand-mark" aria-hidden="true"></span>
         <h1>NEMU. の設定</h1>
       </header>
+
+      <section class="panel" aria-labelledby="transparency-title">
+        <div class="transparency-heading">
+          <h2 id="transparency-title"><label for="glass-transparency">背景の透明度</label></h2>
+          <output id="glass-value" for="glass-transparency">58%</output>
+        </div>
+        <input id="glass-transparency" type="range" min="0" max="100" value="58" />
+        <div class="transparency-scale" aria-hidden="true"><span>不透明</span><span>透明</span></div>
+      </section>
 
       <section class="panel" aria-labelledby="brain-title">
         <div class="panel-heading">

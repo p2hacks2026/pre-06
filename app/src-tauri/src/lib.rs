@@ -27,6 +27,7 @@ mod stage;
 mod tab;
 mod tasks;
 mod tray;
+mod ui;
 mod vdesk;
 
 use tauri::Manager;

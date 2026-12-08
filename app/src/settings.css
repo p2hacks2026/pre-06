@@ -573,3 +573,7 @@ h2 { font-size: 17px; font-weight: 650; }
 }
 .memory-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .memory-notes small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+
+/* デバッグ用の画面（#261） */
+.settings-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.debug-note { margin-bottom: 13px; font-size: 13px; color: var(--muted); }

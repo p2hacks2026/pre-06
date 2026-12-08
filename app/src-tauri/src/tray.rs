@@ -3,12 +3,15 @@
 //! AI に任せる（`ai/`）、操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
 //! キャラの切り替えと、影をつける・消す、NEMU. を隠す、裏操作モード（#187）も、ここのメニューから。ルーティン（`routine.rs`）を時刻を待たずに試すのも。
 //! アイコンは設定の画面で選んだもの（`app_icon.rs`）。
+//! 使う人向けの項目はメニューの上に、デバッグ用の項目（動きを見る・キャラを替える・デモなど）は「デバッグ」のサブメニューにまとめる。
+//! どちらに出すかは UI の一覧（`app/src/ui.json`、`ui.rs`）で決める。
 
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
+    menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
     App, AppHandle, Manager, Wry,
 };
@@ -17,6 +20,7 @@ use crate::messages::{
     send_to_body, show_state, AgentState, BodyCommand, FollowMode, LowSample, PressStyle, SampleMotion,
     ScrollDirection,
 };
+use crate::ui::{ui_list, Kind};
 
 /// 「歩く」を選ぶたびに、左と右へ交互に歩く
 static WALK_LEFT: AtomicBool = AtomicBool::new(true);
@@ -97,15 +101,81 @@ fn request_quit(app: &AppHandle) {
     });
 }
 
+/// メニューの項目（作ったもの）。どこに入れるかは `place` が決める
+enum Built {
+    Item(MenuItem<Wry>),
+    Check(CheckMenuItem<Wry>),
+    Sub(Submenu<Wry>),
+}
+
+impl Built {
+    fn as_item(&self) -> &dyn IsMenuItem<Wry> {
+        match self {
+            Built::Item(i) => i,
+            Built::Check(i) => i,
+            Built::Sub(i) => i,
+        }
+    }
+}
+
+/// デバッグ用の項目をまとめるサブメニューの id
+pub const DEBUG_MENU: &str = "debug";
+/// UI の一覧の `in` で、メニューのいちばん上の段を指す名前
+pub const TOP_MENU: &str = "menu";
+
+/// 作った項目を、UI の一覧（`app/src/ui.json`）の順と種別で並べる。
+/// 使う人向けはメニューの上に、デバッグ用は「デバッグ」のサブメニューに入れる。
+/// `in` があれば、そのサブメニュー（`menu` ならメニューの上）に入れる。デバッグ用でも、決めた場所に残したいものはこれで置く。
+/// 一覧にない項目は、使う人に見せないように「デバッグ」に入れる（テストが落ちるので、ふつうは起きない）
+fn place(app: &App, made: Vec<(&str, Built)>) -> tauri::Result<Menu<Wry>> {
+    let menu = Menu::new(app)?;
+    let debug = Submenu::with_id(app, DEBUG_MENU, "デバッグ", true)?;
+    let made: HashMap<&str, Built> = made.into_iter().collect();
+    let mut placed = HashSet::new();
+    let list = ui_list();
+    for e in &list.tray {
+        let Some(built) = made.get(e.id.as_str()) else {
+            continue; // 「NEMU. を終了」など、ここに来ないもの（いちばん下に置く）
+        };
+        match (e.parent.as_deref(), e.kind) {
+            (Some(TOP_MENU), _) | (None, Kind::User) => menu.append(built.as_item())?,
+            (None, Kind::Debug) => debug.append(built.as_item())?,
+            (Some(p), _) => match made.get(p) {
+                Some(Built::Sub(s)) => s.append(built.as_item())?,
+                _ => {
+                    eprintln!("UI の一覧の {} の in（{p}）がサブメニューではないので、デバッグに入れた", e.id);
+                    debug.append(built.as_item())?;
+                }
+            },
+        }
+        placed.insert(e.id.as_str());
+    }
+    for (id, built) in &made {
+        if !placed.contains(id) {
+            eprintln!("タスクトレイの項目 {id} が UI の一覧（app/src/ui.json）にないので、デバッグに入れた");
+            debug.append(built.as_item())?;
+        }
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&debug)?;
+    Ok(menu)
+}
+
 pub fn setup(app: &App) -> tauri::Result<()> {
+    // 項目を作る。どこに出すか（使う人向けはメニューの上、デバッグ用は「デバッグ」のサブメニュー）は、
+    // ここではなく UI の一覧（`app/src/ui.json`）の種別で決まる（`place`）。項目を足したら、一覧にも足す（docs/ui.md）
+    let mut made: Vec<(&str, Built)> = Vec::new();
     let quit = MenuItem::with_id(app, "quit", "NEMU. を終了", true, None::<&str>)?;
-    let demo = MenuItem::with_id(
-        app,
+    made.push((
         "demo",
-        "デモ：Chrome で「明日の天気」を調べる",
-        true,
-        None::<&str>,
-    )?;
+        Built::Item(MenuItem::with_id(
+            app,
+            "demo",
+            "デモ：Chrome で「明日の天気」を調べる",
+            true,
+            None::<&str>,
+        )?),
+    ));
     // 裏操作モード（#187）：オンなら本物のマウス・キーボードを使わずに裏で操作し、NEMU. はその場で透明なパネルを指で押す
     let background = CheckMenuItem::with_id(
         app,
@@ -117,32 +187,40 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     )?;
     app.manage(BackgroundItem(background.clone()));
     // AI に任せる（#14）。使う人が自分のアカウントでログインした Claude Code か Codex を使う
-    let ai = Submenu::with_items(
-        app,
-        "AI に任せる",
-        true,
-        &[
-            &MenuItem::with_id(
-                app,
-                "ai-claude",
-                format!("Claude Code：{}", crate::ai::TASK),
-                true,
-                None::<&str>,
-            )?,
-            &MenuItem::with_id(
-                app,
-                "ai-codex",
-                format!("Codex：{}", crate::ai::TASK),
-                true,
-                None::<&str>,
-            )?,
-            &MenuItem::with_id(app, "ai-stop", "AI を止める", true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &background,
-            // ふだんの Chrome（ログインしたまま）のタブを操作できるようにする拡張を入れる（`extension.rs`）
-            &MenuItem::with_id(app, "ai-chrome-extension", "ふだんの Chrome とつなぐ（拡張を入れる）", true, None::<&str>)?,
-        ],
-    )?;
+    made.push(("ai", Built::Sub(Submenu::with_id(app, "ai", "AI に任せる", true)?)));
+    made.push((
+        "ai-claude",
+        Built::Item(MenuItem::with_id(
+            app,
+            "ai-claude",
+            format!("Claude Code：{}", crate::ai::TASK),
+            true,
+            None::<&str>,
+        )?),
+    ));
+    made.push((
+        "ai-codex",
+        Built::Item(MenuItem::with_id(
+            app,
+            "ai-codex",
+            format!("Codex：{}", crate::ai::TASK),
+            true,
+            None::<&str>,
+        )?),
+    ));
+    made.push(("ai-stop", Built::Item(MenuItem::with_id(app, "ai-stop", "AI を止める", true, None::<&str>)?)));
+    made.push(("ai-background", Built::Check(background)));
+    // ふだんの Chrome（ログインしたまま）のタブを操作できるようにする拡張を入れる（`extension.rs`）
+    made.push((
+        "ai-chrome-extension",
+        Built::Item(MenuItem::with_id(
+            app,
+            "ai-chrome-extension",
+            "ふだんの Chrome とつなぐ（拡張を入れる）",
+            true,
+            None::<&str>,
+        )?),
+    ));
     // 「動きを見る」は、動きの一覧（`app/src/motions.json`）から作る。設定の画面と同じ一覧
     let list = motion_list();
     let item = |m: &MotionEntry, label: String| MenuItem::with_id(app, m.id.as_str(), label, true, None::<&str>);
@@ -154,16 +232,13 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         motions.append(&item(m, format!("状態：{}", m.label))?)?;
     }
     motions.append(&PredefinedMenuItem::separator(app)?)?;
+    made.push(("motions", Built::Sub(motions.clone())));
     // 待機の動き（何も指示がないあいだの動き）。待ち時間を飛ばすか、動きを1つずつ見る
     let idle = Submenu::with_id(app, "idle", "待機を見る", true)?;
     for m in list.iter().filter(|m| m.group == "idle") {
         idle.append(&item(m, m.label.clone())?)?;
     }
-    motions.append(&idle)?;
-    motions.append(&PredefinedMenuItem::separator(app)?)?;
-    for m in list.iter().filter(|m| m.group == "pointer") {
-        motions.append(&item(m, m.label.clone())?)?;
-    }
+    made.push(("idle", Built::Sub(idle)));
     let characters = Submenu::with_id(app, "characters", "キャラを替える", true)?;
     for CharacterEntry { id, name } in character_list() {
         characters.append(&MenuItem::with_id(
@@ -174,29 +249,33 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             None::<&str>,
         )?)?;
     }
-    // 影をつけるかどうかは体が覚えている（次に起動したときも同じ）。はじめのチェックは体の知らせで合わせる
+    made.push(("characters", Built::Sub(characters)));
     // ルーティン（#162）を、時刻を待たずに出す。できたら NEMU. の頭に「！」が出る
-    let routine = MenuItem::with_id(app, "routine-try", "ルーティンを試す（「！」を出す）", true, None::<&str>)?;
+    made.push((
+        "routine-try",
+        Built::Item(MenuItem::with_id(app, "routine-try", "ルーティンを試す（「！」を出す）", true, None::<&str>)?),
+    ));
+    // 影をつけるかどうかは体が覚えている（次に起動したときも同じ）。はじめのチェックは体の知らせで合わせる
     let shadow = CheckMenuItem::with_id(app, "shadow", "影をつける", true, true, None::<&str>)?;
     app.manage(ShadowItem(shadow.clone()));
+    made.push(("shadow", Built::Check(shadow)));
     // いま動いているアニメーションの名前の札（#241）。オン・オフは体が覚えている（設定の画面でも変えられる）ので、チェックにはしない
-    let motion_label = MenuItem::with_id(app, "motion-label", "動きの名前を出す・消す", true, None::<&str>)?;
-    let hide = CheckMenuItem::with_id(app, "hide", "NEMU. を隠す", true, false, None::<&str>)?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &motions,
-            &characters,
-            &shadow,
-            &motion_label,
-            &hide,
-            &ai,
-            &routine,
-            &demo,
-            &PredefinedMenuItem::separator(app)?,
-            &quit,
-        ],
-    )?;
+    made.push((
+        "motion-label",
+        Built::Item(MenuItem::with_id(app, "motion-label", "動きの名前を出す・消す", true, None::<&str>)?),
+    ));
+    made.push((
+        "hide",
+        Built::Check(CheckMenuItem::with_id(app, "hide", "NEMU. を隠す", true, false, None::<&str>)?),
+    ));
+    let menu = place(app, made)?;
+    // 「動きを見る」のいちばん下（「待機を見る」のあと）に、マウスとあそぶ（マウスを追いかける・カーソルになる）
+    motions.append(&PredefinedMenuItem::separator(app)?)?;
+    for m in list.iter().filter(|m| m.group == "pointer") {
+        motions.append(&item(m, m.label.clone())?)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&quit)?;
     let tray = TrayIconBuilder::with_id(crate::app_icon::TRAY_ID)
         .icon(crate::app_icon::image(&crate::app_icon::current(
             app.handle(),

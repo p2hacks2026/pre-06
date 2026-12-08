@@ -978,6 +978,11 @@ mod windows_impl {
                     }
                     Ok(())
                 });
+                // SendInput は入力をキューに入れる。対象が処理する前に戻すと、押し下げや
+                // 押し上げの時点でカーソルが対象の外にあり、クリックが成立しないことがある。
+                if clicked.is_ok() {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
                 let _ = input.move_mouse(previous.0, previous.1, Coordinate::Abs);
                 clicked.map_err(err)
             })

@@ -15,6 +15,8 @@ export interface Ledge {
   left: number;
   right: number;
   y: number;
+  /** ウィンドウの下の端（影をウィンドウの面に落とすのに使う）。床・宙の足場にはない */
+  bottom?: number;
   /** ほかのウィンドウに隠れていない部分（[左, 右] の並び）。なければ、ふち全体が見えている */
   open?: readonly (readonly [number, number])[];
 }

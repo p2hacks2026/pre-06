@@ -194,6 +194,12 @@ export class Actor extends FollowActor {
     return this.sitClock.active;
   }
 
+  /** 腰かけているウィンドウ（影をその面に落とす）。床・宙の足場に座っている・立ち上がる途中・座っていないなら null */
+  get seatWindow(): Ledge | null {
+    const ledge = this.sitClock.ledge;
+    return ledge && ledge.id > 0 && ledge.bottom !== undefined && !this.sitClock.rising ? ledge : null;
+  }
+
   /** 床（タスクバーの上の端）のふち */
   private get floorLedge(): Ledge {
     return { id: FLOOR_LEDGE, left: 0, right: this.stage.width, y: this.stage.floorY };

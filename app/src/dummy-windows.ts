@@ -37,7 +37,7 @@ export function dummyLedges(): Ledge[] {
         return out.filter(([p, q]) => q - p > 1);
       });
     }
-    return { id: d.id, left, right, y: d.y, open };
+    return { id: d.id, left, right, y: d.y, bottom: d.y + d.h, open };
   });
 }
 

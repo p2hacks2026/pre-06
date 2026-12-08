@@ -723,7 +723,7 @@ export class Actor extends FollowActor {
     const d = this.drag;
     if (!d) return false;
     this.drag = null;
-    this.held = 0;
+    // つかまれていた度合い（held）は、すぐ 0 にせず、ゆっくり下げて腕を下ろす（updateFollow が下げる）
     if (d.moved < DRAG_START) {
       this.ground = d.originalGround;
       this.beginTransition();

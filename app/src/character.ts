@@ -41,7 +41,20 @@ export interface Motion {
   /** 低いところを押す（pressAt で、押す場所が手を下ろした高さより低いとき）。していなければ null */
   low: Low | null;
   /** クリック：手を出す度合いと、画面を押す場所（足もとから右・上）。turn は方向転換、weight は重心移動の度合い。 */
-  tap: { k: number; point?: { dx: number; above: number; side: 1 | -1; turn: number; weight: number; finger: number } } | null;
+  tap: {
+    k: number;
+    point?: {
+      dx: number;
+      above: number;
+      side: 1 | -1;
+      turn: number;
+      weight: number;
+      finger: number;
+      elbow: number;
+      indexBend: number;
+      roll: number;
+    };
+  } | null;
   /** タイピング：手を出している度合い、いま打った手（0 か 1）、最後にキーを打ってからの時間 */
   typing: { k: number; hand: number; sinceKey: number } | null;
   /** スクロール：構えている度合いと、手の高さ（0 = ひざの前、1 = 頭の上） */

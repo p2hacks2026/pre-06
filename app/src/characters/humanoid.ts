@@ -76,6 +76,7 @@ const SWING_AT_TAKEOFF = 0.9;
 /** 後ろを向いて押すとき、画面の中の押す場所を見る：目から画面までの距離（メートル） */
 const GAZE_DEPTH = 0.6;
 const POINT_DEPTH = 0.11;
+const POINT_FOREARM_ROLL = Math.PI / 2;
 /** キーを打った手が、はねて戻るまでの時間（秒） */
 const KEY_BOUNCE = 0.1;
 /** カーソルになる：指さす向き（ラジアン。左上） */
@@ -1150,8 +1151,8 @@ export class HumanoidBody implements CharacterBody {
     // 体を少し前に倒して、押す勢いを見せる
     addRotation(this.pose_, "spine", 0.08 * k, 0, 0);
     if (p.point) {
-      const { side, turn, weight, finger: pointWeight } = p.point;
-      const arm = side === 1 ? "right" : "left";
+      const { side, turn, weight, finger: pointWeight, indexBend } = p.point;
+      const arm = side === 1 ? "left" : "right";
       const sign = arm === "left" ? 1 : -1;
       // 腰が先に回り、肩は足を置くころに追いつく。腕を出すにつれて胸が対象へ近づく。
       const twist = side * 0.14 * Math.sin(Math.PI * turn);
@@ -1163,7 +1164,9 @@ export class HumanoidBody implements CharacterBody {
       addRotation(this.pose_, `${arm}Shoulder`, -0.07 * weight, -sign * 0.13 * weight, sign * 0.23 * weight);
       FINGER_CHAINS.forEach((chain, finger) => {
         const index = finger === 1;
-        const curl = k * (index ? 0.24 * (1 - pointWeight) : 0.24 + 0.76 * pointWeight);
+        const curl = index
+          ? 0.24 * k * (1 - pointWeight) + 0.62 * indexBend
+          : k * (0.24 + 0.76 * pointWeight);
         chain.forEach((name, joint) => {
           const bend = finger === 0 ? [0.25, 0.65, 0.55][joint] : [0.95, 1.2, 0.72][joint];
           addRotation(this.pose_, `${arm}${name}`, 0, finger === 0 && joint === 0 ? sign * 0.45 * curl : 0,
@@ -1195,7 +1198,7 @@ export class HumanoidBody implements CharacterBody {
   private reachTap(m: Motion) {
     const tap = m.tap;
     const point = tap?.point;
-    this.tappingHand = point ? (point.side === 1 ? "right" : "left") : null;
+    this.tappingHand = point ? (point.side === 1 ? "left" : "right") : null;
     const arm = this.tappingHand;
     if (!point || !tap || !arm || tap.k <= 0) return;
     const shoulder = this.rig.bones[`${arm}UpperArm`];
@@ -1208,7 +1211,11 @@ export class HumanoidBody implements CharacterBody {
     const target = new THREE.Vector3(point.dx, point.above, at.z + POINT_DEPTH);
     const direction = new THREE.Vector3(point.side * 1.1, clamp((point.above - this.shoulder) * 0.65, -0.32, 0.32), -0.35).normalize();
     const tip = this.indexTip(arm);
-    const pole = new THREE.Vector3(-point.side * 0.35, -1, -0.18);
+    const pole = new THREE.Vector3(-point.side * 0.35, -1, -0.10);
+    // 構える間は体の外側へひじを張り、手を少し引いて曲げる。
+    pole.addScaledVector(new THREE.Vector3(point.side * Math.cos(this.yaw), 0, -point.side * Math.sin(this.yaw)),
+      0.62 * point.elbow);
+    target.addScaledVector(direction, -0.055 * point.elbow);
     if (!wrist?.parent || !tip) {
       this.reachArm(arm, target, pole, tap.k, up);
       return;
@@ -1222,6 +1229,13 @@ export class HumanoidBody implements CharacterBody {
     const q = wrist.getWorldQuaternion(new THREE.Quaternion());
     const localAxis = finger.normalize().applyQuaternion(q.invert());
     this.reachArm(arm, target.addScaledVector(direction, -length), pole, tap.k, up, wrist);
+    const forearm = this.rig.bones[`${arm}LowerArm`];
+    if (forearm && wrist.parent === forearm && wrist.position.lengthSq() > 1e-8) {
+      // 肘から手首への軸で前腕を回し、手首の位置を動かさずに手の甲をこちらへ向ける。
+      const axis = wrist.position.clone().normalize();
+      const roll = POINT_FOREARM_ROLL * point.roll * (arm === "right" ? 1 : -1);
+      forearm.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(axis, roll));
+    }
     wrist.getWorldQuaternion(q);
     const want = direction.applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()));
     const rotate = new THREE.Quaternion().setFromUnitVectors(localAxis.applyQuaternion(q), want);

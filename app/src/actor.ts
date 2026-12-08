@@ -107,6 +107,7 @@ const POINT_REACH = 0.36;
 const POINT_CONTACT = 0.78;
 const POINT_WITHDRAW = 0.38;
 const POINT_RETURN_TURN = 0.15;
+const POINT_RETURN_TIME_SCALE = 1.45;
 /** パネルを出してから、はじめに押すまで（秒） */
 const PANEL_READY = 0.5;
 /** スクロール：シャッターを1回動かす時間（秒）と、長さを指定しなかったときの長さ（秒） */
@@ -1651,7 +1652,7 @@ export class Actor {
     if (p.target) {
       // 必ず指さしが完成したフレームを描いてから通知し、実クリックは release まで待つ。
       if (!p.touched || (p.action && !p.action.released)) p.t = Math.min(p.t, POINT_CONTACT);
-      const withdraw = p.t - POINT_CONTACT - TAP_HOLD;
+      const withdraw = (p.t - POINT_CONTACT - TAP_HOLD) / POINT_RETURN_TIME_SCALE;
       if (withdraw >= POINT_RETURN_TURN + POINT_TURN) {
         this.tapping = null;
         p.onDone?.(false);
@@ -1668,7 +1669,11 @@ export class Actor {
           side: p.target.side,
           turn,
           weight: easeClick((p.t - POINT_REACH * 0.62) / (POINT_CONTACT - POINT_REACH * 0.62)) * returning,
-          finger: easeClick((progress - 0.56) / 0.44) * returning,
+          finger: easeClick((progress - 0.12) / 0.21) * returning,
+          elbow: easeClick(progress / 0.36) * (1 - easeClick((progress - 0.64) / 0.36)) * returning,
+          indexBend: easeClick((progress - 0.30) / 0.22) * (1 - easeClick((progress - 0.69) / 0.25)) * returning,
+          // 人差し指を曲げた位置から、右腕は手元から見て反時計回りに戻しながら押す。
+          roll: (easeClick(progress / 0.48) - 0.16 * easeClick((progress - 0.54) / 0.37)) * returning,
         },
       };
     }

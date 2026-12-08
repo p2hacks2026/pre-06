@@ -47,7 +47,7 @@ for (const side of [-1, 1]) {
     const x = actor.x + side * 96;
     const y = actor.groundY - 1.0 * PX_PER_METER;
     const notifications = [];
-    const arm = side === 1 ? "right" : "left";
+    const arm = side === 1 ? "left" : "right";
     const { head, hips, spine, [`${arm}Shoulder`]: shoulder, [`${arm}IndexProximal`]: index,
       [`${arm}MiddleProximal`]: middle } = body.rig.bones;
     actor.pressForAction(x, y, () => {
@@ -57,7 +57,7 @@ for (const side of [-1, 1]) {
       assert.ok(body.object.position.x * side > 0.045);
       assert.ok(spine.rotation.x > 0.08);
       assert.ok(Math.abs(hips.rotation.y) < 0.02);
-      assert.ok(shoulder.rotation.z * side < -0.12);
+      assert.ok(shoulder.rotation.z * side > 0.12);
       assert.equal(body.tappingHand, arm);
       assert.ok(Math.abs(head.rotation.x) > 0.1);
       assert.ok(head.rotation.y * side > 0.2);
@@ -106,6 +106,28 @@ test("the arm accelerates and slows down, starting before the second step of the
   assert.ok(delta(33) > 3 * delta(44));
   assert.deepEqual(frames[16].slice(0, 1), [0]);
   assert.ok(frames.some(([arm, turn, weight]) => arm > 0 && turn > 0.5 && turn < 1 && weight > 0));
+});
+
+test("the elbow leads, the index finger bends, and the forearm rotates before contact", () => {
+  const body = createPlaceholderBody();
+  const actor = makeActor(body);
+  const frames = [];
+  const pose = body.pose.bind(body);
+  body.pose = (motion) => {
+    if (motion.tap?.point) frames.push(motion.tap.point);
+    pose(motion);
+  };
+  let contact = null;
+  actor.tap(actor.x - 85, actor.groundY - PX_PER_METER, () => { contact = frames.at(-1); });
+  advanceUntil(actor, () => contact !== null, "expected a contact after the arm preparation");
+  const out = frames.findIndex((point) => point.elbow > 0.5);
+  const bent = frames.findIndex((point) => point.indexBend > 0.9);
+  const rolled = frames.findIndex((point, index) => index > bent && point.roll < 0.9);
+  assert.ok(out >= 0 && out < bent);
+  assert.ok(bent < rolled && rolled < frames.length - 1);
+  assert.equal(frames[bent].finger, 1);
+  assert.equal(contact.indexBend, 0);
+  assert.ok(contact.roll < frames[bent].roll);
 });
 
 for (const side of [-1, 1]) {

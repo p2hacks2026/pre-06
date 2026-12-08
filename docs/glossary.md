@@ -50,6 +50,7 @@
 | ani_スマホ | 指示がないまま 90 秒ほどたつと出る動き。スマホを見る。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
 | ani_居眠り | 指示がないまま 3 分ほどたつと出る動き。うとうとして「Zzz」が出る。眠い時間帯は早く出る。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
 | ani_はっと気づく | ani_スマホ・ani_居眠りの途中にカーソルが近づいたとき、はっと気づいて戻る動き。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
+| ani_つかまれる | 使う人がマウスで NEMU. をつかんで動かしているあいだの動き（コードでは `app/src/actor.ts` の `grab`・`dragTo`・`letGo`）。 | タコ山田（`noriakiumei`）、2026年12月8日 15:48 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508698830)。「ani_つかまれると一緒ならそれにして」 |
 
 ## 未定義
 
@@ -59,7 +60,6 @@
 | --- | --- | --- |
 | ani_立ち待ち | PR #184 で、立っているあいだ左右の足に交互に体重を乗せかえる動きの名前として使われている（AI がつけた名前。ani_体重移動と同じ動きかどうか未確認）。 | [PR #184](https://github.com/p2hacks2026/pre-06/pull/184)、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554) |
 | ani_体重移動 | PR #184 で、指示がないあいだにすぐ出る、体重を左右に移す動きの名前として使われている（AI がつけた名前。ani_立ち待ちと同じ動きかどうか未確認）。 | [PR #184](https://github.com/p2hacks2026/pre-06/pull/184)、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554) |
-| ani_つかまれる | 使う人がマウスで NEMU. をつかんで動かしているあいだの動きの名前として、用語の候補に出た（AI がつけた名前。未確認）。 | [PR #184](https://github.com/p2hacks2026/pre-06/pull/184)、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554) |
 
 ## 使わない
 

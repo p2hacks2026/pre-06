@@ -3,7 +3,7 @@ import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, IdleAct, Low, LowReach, Motion } from "../character";
 import { LeapFeet } from "./leap-feet";
 import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
-import { clamp, PX_PER_METER } from "../stage";
+import { clamp, PX_PER_METER, SIZE } from "../stage";
 import {
   TYPING_FINGERS,
   addRotation,
@@ -1392,7 +1392,7 @@ export class HumanoidBody implements CharacterBody {
     if (!c) return;
     const headY = c.groundY - (this.height - this.drop + (m.lift + this.rise + m.hop)) * PX_PER_METER;
     const dx = (c.x - c.feetX) / PX_PER_METER;
-    const dy = (headY + 40 - c.y) / PX_PER_METER; // 頭よりカーソルが上ならプラス
+    const dy = (headY + 40 * SIZE - c.y) / PX_PER_METER; // 頭よりカーソルが上ならプラス
     if (c.screen) {
       // 画面の中の場所は、体の後ろ側（画面の奥）にあるとして、そちらへ顔を向ける。
       // 体が正面を向いていて首だけでは向けないあいだは、見上げるだけにする

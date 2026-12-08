@@ -1,9 +1,11 @@
+import { SIZE } from "./stage";
+
 /**
  * 裏操作モードで AI に任せているあいだ（#187）、NEMU. の体の前に浮かぶ透明なパネル。
  * NEMU. が指でちょんちょん押すと、押したところが光る。中の線は、何かを操作しているように流れる（中身に意味はない）。
  * 位置は毎フレーム main.ts が NEMU. に合わせて動かす。押した指先の位置へ少しずつ寄せて、指がパネルに届いて見えるようにする
  */
-/** パネルの真ん中を、指先からどれだけ外へずらすか（CSS ピクセル） */
+/** パネルの真ん中を、指先からどれだけ外へずらすか（CSS ピクセル。NEMU. の大きさ 100% のとき） */
 const PANEL_OUTSIDE = 30;
 
 export class Panel {
@@ -29,16 +31,16 @@ export class Panel {
     this.el.style.left = `${x + off.x}px`;
     this.el.style.top = `${handY + off.y}px`;
     this.el.style.opacity = String(amount);
-    // 体の横にあるときは、体のほうへ少し向ける（奥行きがあるように見せる）
+    // 体の横にあるときは、体のほうへ少し向ける（奥行きがあるように見せる）。パネルの大きさは NEMU. の大きさに合わせる
     const side = Math.sign(off.x);
-    this.el.style.transform = `translate(-50%, -50%) perspective(400px) rotateY(${side * 18}deg) rotateX(6deg) scale(${0.85 + 0.15 * amount})`;
+    this.el.style.transform = `translate(-50%, -50%) perspective(400px) rotateY(${side * 18}deg) rotateX(6deg) scale(${SIZE * (0.85 + 0.15 * amount)})`;
   }
 
   /** 指がパネルに届いた。届いたところ（x, y）を光らせ、パネルをそこへ少し寄せる */
   poke(x: number, y: number, nemuX: number, handY: number) {
     // 指先がパネルの体に近いほうに届くよう、パネルは指先より少し外へ置く（顔や髪に重ねない）
     const side = Math.sign(x - nemuX) || -1;
-    const want = { x: x - nemuX + side * PANEL_OUTSIDE, y: y - handY };
+    const want = { x: x - nemuX + side * PANEL_OUTSIDE * SIZE, y: y - handY };
     this.offset = this.offset
       ? { x: this.offset.x + (want.x - this.offset.x) * 0.5, y: this.offset.y + (want.y - this.offset.y) * 0.5 }
       : want;

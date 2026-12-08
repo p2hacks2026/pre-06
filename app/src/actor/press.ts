@@ -1,6 +1,6 @@
 import type { Leap, Low, LowReach, Motion } from "../character";
 import type { LowSample, PressStyle } from "../messages";
-import { clamp, PX_PER_METER } from "../stage";
+import { clamp, PX_PER_METER, SIZE } from "../stage";
 import {
   DROP_DRIFT,
   DROP_LAND,
@@ -235,7 +235,7 @@ export class PressActor extends ActorBase {
     if (how !== "drop") return null;
     const reach = this.body.low;
     const need = ((reach?.edgeReach[1] ?? 0.3) + SAMPLE_DROP_BELOW + (reach?.dropMin ?? 0.9) + 0.2) * PX_PER_METER;
-    return this.stage.floorY - this.groundY >= need ? null : { x: this.x, y: this.stage.floorY - need - 40 };
+    return this.stage.floorY - this.groundY >= need ? null : { x: this.x, y: this.stage.floorY - need - 40 * SIZE };
   }
 
   /**
@@ -265,7 +265,7 @@ export class PressActor extends ActorBase {
     // 押す場所の、いまいる側に立つ。画面の端で立てなければ（とびおりる先がなければ）、反対側
     const fits = (s: number) =>
       this.clampX(x - s * away) === x - s * away &&
-      (!drops || this.clampX(x + s * (reach.dropAt * PX_PER_METER + 90)) === x + s * (reach.dropAt * PX_PER_METER + 90));
+      (!drops || this.clampX(x + s * (reach.dropAt * PX_PER_METER + 90 * SIZE)) === x + s * (reach.dropAt * PX_PER_METER + 90 * SIZE));
     let side: 1 | -1 = this.x <= x ? 1 : -1;
     if (!fits(side) && fits(-side)) side = -side as 1 | -1;
 

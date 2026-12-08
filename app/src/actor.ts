@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { CharacterBody, IdleAct, IdleMotion, Low, Motion } from "./character";
 import type { AgentState, Emotion, PressStyle } from "./messages";
-import { clamp, PX_PER_METER } from "./stage";
+import { clamp, PX_PER_METER, SIZE } from "./stage";
 import {
   CROUCH_DOWN,
   CROUCH_HOLD,
@@ -547,7 +547,7 @@ export class Actor extends FollowActor {
         w.onArrive?.(false);
       }
     } else if (this.atHome) {
-      this.x = Math.max(this.stage.width - 200, this.stage.width / 2);
+      this.x = Math.max(this.stage.width - 200 * SIZE, this.stage.width / 2);
     }
     this.updateFollow(dt);
     this.updateDodge(dt);

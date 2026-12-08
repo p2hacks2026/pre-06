@@ -3,15 +3,52 @@ import { PX_PER_METER } from "./stage";
 
 export type CuePose = { progress: number; raised: boolean; flip: number };
 
+export const CUE_PICKUP = 0.32;
+export const CUE_SHOW_TEXT = 0.9;
+
+const CUE_SWING_START = 0.39;
+const CUE_AT_SIDE = 0.58;
+const CUE_AT_FRONT = 0.76;
+
+export function cueEase(progress: number, start: number, end: number) {
+  const k = THREE.MathUtils.clamp((progress - start) / (end - start), 0, 1);
+  return k * k * (3 - 2 * k);
+}
+
 export function cueBoardLayout(height: number, cue: CuePose) {
-  const k = cue.progress;
+  // 背中に手を回してから、板を立てて脇を通し、体の正面に戻して見せる。
+  const turn = cue.raised ? -1 : 1;
+  const back = [cue.raised ? -0.14 : -0.01, 0.55, -0.17, 0] as const;
+  const side = [-0.29, 0.55, -0.18, turn * 1.45] as const;
+  const forward = [-0.27, 0.59, 0.09, turn * 1.42] as const;
+  const front = [cue.raised ? -0.33 : -0.03, cue.raised ? 0.80 : 0.51, cue.raised ? 0.23 : 0.24, 0] as const;
+  const progress = cue.progress;
+  const [from, to, start, end] = progress < CUE_AT_SIDE
+    ? [back, side, CUE_SWING_START, CUE_AT_SIDE] as const
+    : progress < CUE_AT_FRONT
+      ? [side, forward, CUE_AT_SIDE, CUE_AT_FRONT] as const
+      : [forward, front, CUE_AT_FRONT, 1] as const;
+  const blend = cueEase(progress, start, end);
+  const mix = (index: 0 | 1 | 2 | 3) => THREE.MathUtils.lerp(from[index], to[index], blend);
   return {
     width: height * (cue.raised ? 0.34 : 0.48),
     height: height * (cue.raised ? 0.48 : 0.30),
-    x: height * (0.15 * (1 - k) - (cue.raised ? 0.29 : 0) * k),
-    y: height * (0.40 * (1 - k) + (cue.raised ? 0.81 : 0.49) * k),
-    z: height * (0.11 + 0.05 * k),
+    x: height * mix(0),
+    y: height * mix(1),
+    z: height * mix(2),
+    yaw: mix(3),
   };
+}
+
+/** 板の中心から、手首を置く縁までの差。板の向きが変わっても同じ場所をつかむ。 */
+export function cueGripOffset(board: ReturnType<typeof cueBoardLayout>, side: -1 | 1, raised: boolean) {
+  // 横長は上寄りの両端を、縦長は体に近い側と下端を支える。
+  const edge = board.width * (raised ? (side < 0 ? 0.46 : 0.16) : side * 0.48);
+  const gripHeight = board.height * (raised ? (side < 0 ? 0.14 : -0.46) : 0.34);
+  const face = -0.02;
+  const cos = Math.cos(board.yaw);
+  const sin = Math.sin(board.yaw);
+  return new THREE.Vector3(edge * cos + face * sin, gripHeight, face * cos - edge * sin);
 }
 
 export function cuePageAngle(flip: number) {
@@ -28,6 +65,8 @@ export class CueBoard {
   constructor() {
     const frame = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.025), new THREE.MeshBasicMaterial({ color: 0x645547 }));
     const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.92), new THREE.MeshBasicMaterial({ color: 0xfffdf7, side: THREE.DoubleSide }));
+    frame.castShadow = true;
+    paper.castShadow = true;
     this.page.position.set(0, 0.46, 0.015);
     paper.position.y = -0.46;
     this.page.add(paper);
@@ -35,14 +74,15 @@ export class CueBoard {
     this.object.visible = false;
   }
 
-  update(cue: CuePose | null, height: number) {
-    this.object.visible = cue !== null;
-    if (!cue) return;
+  update(cue: CuePose | null, height: number, rightWrist?: THREE.Vector3 | null) {
+    this.object.visible = cue !== null && cue.progress >= CUE_PICKUP;
+    if (!cue || !this.object.visible) return;
 
     const layout = cueBoardLayout(height, cue);
     this.object.position.set(layout.x, layout.y, layout.z);
+    if (rightWrist) this.object.position.copy(rightWrist).sub(cueGripOffset(layout, -1, cue.raised));
     this.object.scale.set(layout.width, layout.height, 1);
-    this.object.rotation.y = -1.15 * (1 - cue.progress);
+    this.object.rotation.y = layout.yaw;
     this.page.rotation.x = cuePageAngle(cue.flip);
   }
 

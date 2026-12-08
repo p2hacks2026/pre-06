@@ -1,10 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Bubble } from "./bubble";
-import { cuePageAngle, type CuePose } from "./cue-board";
+import { CUE_SHOW_TEXT, cueEase, cuePageAngle, type CuePose } from "./cue-board";
 import type { CueSnapshot } from "./cue-session";
 
-const REVEAL_MS = 620;
+const REVEAL_MS = 1040;
 const FLIP_MS = 280;
 const READ_MS = 12000;
 type Target = HTMLButtonElement;
@@ -89,7 +89,7 @@ export class CueView {
     }
 
     const raw = Math.max(0, Math.min(1, (now - held.startedAt) / REVEAL_MS));
-    const progress = this.reducedMotion.matches ? 1 : 1 - (1 - raw) ** 3;
+    const progress = this.reducedMotion.matches ? 1 : raw;
     let flipProgress = 0;
     if (this.flip) {
       flipProgress = Math.max(0, Math.min(1, (now - this.flip.startedAt) / FLIP_MS));
@@ -107,15 +107,15 @@ export class CueView {
 
   place(x: number, headY: number, bounds: { left: number; top: number; width: number; height: number } | null, pose: CuePose | null) {
     this.bubble.place(x, headY - 12);
-    this.card.hidden = !bounds || !pose;
-    if (!bounds || !pose) return;
+    this.card.hidden = !bounds || !pose || pose.progress < CUE_SHOW_TEXT;
+    if (!bounds || !pose || this.card.hidden) return;
     this.card.style.transform = `translate(${bounds.left}px, ${bounds.top}px)`;
     this.card.style.width = `${bounds.width}px`;
     this.card.style.height = `${bounds.height}px`;
     this.card.style.fontSize = `${Math.max(11, Math.min(20, pose.raised ? bounds.height / 9 : bounds.width / 9.5))}px`;
     const scale = Math.cos(cuePageAngle(pose.flip));
     this.text.style.transform = `translateY(${-bounds.height * 0.46 * (1 - scale)}px) scaleY(${scale})`;
-    this.text.style.opacity = String(Math.min(1, pose.progress * 1.4));
+    this.text.style.opacity = String(cueEase(pose.progress, CUE_SHOW_TEXT, 1));
   }
 
   private sync(snapshot: CueSnapshot) {

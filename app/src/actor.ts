@@ -693,7 +693,7 @@ export class Actor {
     };
     const body = this.body;
     body.pose(m);
-    this.cueBoard.update(m.cue, body.height);
+    this.cueBoard.update(m.cue, body.height, m.cue ? body.cueWrist?.() : undefined);
     this.lift = this.lift + body.rise + hop;
 
     const feet = this.stage.toWorld(this.x, this.groundY);

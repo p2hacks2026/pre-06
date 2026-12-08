@@ -162,6 +162,8 @@ export interface CharacterBody {
   reset?(): void;
   /** ポチの波紋を出す場所（人型なら右手の指先。3D の位置）。なければ null */
   fingertip(): THREE.Vector3 | null;
+  /** カンペを持つ右手首の位置（アプリ側の体の入れ物から見た座標） */
+  cueWrist?(): THREE.Vector3 | null;
   /** 体を替えるときに呼ぶ。GPU のメモリを返す */
   dispose(): void;
 }

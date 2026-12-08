@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { CharacterBody, Low, LowReach, Motion } from "../character";
-import { cueBoardLayout } from "../cue-board";
+import { CUE_PICKUP, cueBoardLayout, cueEase, cueGripOffset, type CuePose } from "../cue-board";
 import { clamp, PX_PER_METER } from "../stage";
 import {
   addRotation,
@@ -350,15 +350,7 @@ export class HumanoidBody implements CharacterBody {
     }
     applyPose(this.rig, pose);
     this.reachLow(m);
-    if (m.cue) {
-      const board = cueBoardLayout(this.height, m.cue);
-      const up = m.lift + this.rise + m.hop - this.drop;
-      for (const [arm, side] of [["left", 1], ["right", -1]] as const) {
-        const x = board.x + side * board.width * 0.50;
-        const y = board.y + board.height * (m.cue.raised ? 0.20 * side : -0.20);
-        this.reachArm(arm, new THREE.Vector3(x, y + up, board.z + 0.05), new THREE.Vector3(side * 0.7, -1, -0.2), m.cue.progress, up, "wrist");
-      }
-    }
+    if (m.cue) this.poseCue(m.cue, m.lift + this.rise + m.hop - this.drop);
 
     const hand = this.reachK > 0 ? this.shoulder + this.armLength * this.reachK : 0;
     this.top = Math.max(this.height, hand, this.leapHand);
@@ -386,6 +378,86 @@ export class HumanoidBody implements CharacterBody {
     const shoulder = upper.getWorldPosition(new THREE.Vector3());
     const along = arm.localToWorld(new THREE.Vector3(side === "left" ? 1 : -1, 0, 0)).sub(elbow).normalize();
     return elbow.addScaledVector(along, Math.max(0, this.armLength - elbow.distanceTo(shoulder)));
+  }
+
+  cueWrist(): THREE.Vector3 | null {
+    const wrist = this.rig.bones.rightHand?.getWorldPosition(new THREE.Vector3()) ?? this.fingertip();
+    return wrist ? (this.object.parent ?? this.object).worldToLocal(wrist) : null;
+  }
+
+  private poseCue(cue: CuePose, up: number) {
+    const board = cueBoardLayout(this.height, cue);
+    const grip = new THREE.Vector3(board.x, board.y, board.z).add(cueGripOffset(board, -1, cue.raised));
+    // 腰の横へ手を逃がしてから背中へ回す。持ち上げ始めたら手首を板の縁に合わせ続ける。
+    const reach = cueEase(cue.progress, 0, CUE_PICKUP);
+    const outside = Math.sin(Math.PI * reach) * this.height * 0.11;
+    grip.x -= outside;
+    const elbowDepth = 0.25 - 0.45 * cueEase(cue.progress, 0.55, 0.8);
+    this.reachCueWrist("right", grip, new THREE.Vector3(-0.9, -1, elbowDepth), reach, up, board.yaw, cue.raised);
+
+    const support = cueEase(cue.progress, 0.77, 0.96);
+    if (support > 0) {
+      const right = this.cueWrist();
+      if (right) {
+        const left = right.addScaledVector(cueGripOffset(board, -1, cue.raised), -1).add(cueGripOffset(board, 1, cue.raised));
+        this.reachCueWrist("left", left, new THREE.Vector3(0.7, -1, -0.2), support, up, board.yaw, cue.raised);
+      }
+    }
+  }
+
+  private reachCueWrist(arm: "left" | "right", target: THREE.Vector3, pole: THREE.Vector3, weight: number, up: number, boardYaw: number, raised: boolean) {
+    if (weight <= 0) return;
+    const { bones } = this.rig;
+    const upper = bones[`${arm}UpperArm`];
+    const lower = bones[`${arm}LowerArm`];
+    const hand = bones[`${arm}Hand`];
+    if (!upper || !lower || !hand) {
+      this.reachArm(arm, target.clone().add(new THREE.Vector3(0, up, 0)), pole, weight, up);
+      return;
+    }
+
+    const root = this.object.parent ?? this.object;
+    const shoulder = upper.getWorldPosition(new THREE.Vector3());
+    const elbow = lower.getWorldPosition(new THREE.Vector3());
+    const wrist = hand.getWorldPosition(new THREE.Vector3());
+    const targetWorld = root.localToWorld(target.clone());
+    const upperLength = shoulder.distanceTo(elbow);
+    const lowerLength = elbow.distanceTo(wrist);
+    if (upperLength < 1e-4 || lowerLength < 1e-4) return;
+
+    const direction = targetWorld.clone().sub(shoulder);
+    const distance = clamp(direction.length(), Math.abs(upperLength - lowerLength) + 1e-4, upperLength + lowerLength - 1e-4);
+    direction.normalize();
+    pole.applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()));
+    pole.addScaledVector(direction, -pole.dot(direction)).normalize();
+    const along = (upperLength ** 2 - lowerLength ** 2 + distance ** 2) / (2 * distance);
+    const out = Math.sqrt(Math.max(0, upperLength ** 2 - along ** 2));
+    const elbowTarget = shoulder.clone().addScaledVector(direction, along).addScaledVector(pole, out);
+    const wristTarget = shoulder.clone().addScaledVector(direction, distance);
+
+    this.rotateCueJoint(upper, elbow.sub(shoulder), elbowTarget.sub(shoulder), weight);
+    lower.getWorldPosition(elbow);
+    hand.getWorldPosition(wrist);
+    this.rotateCueJoint(lower, wrist.sub(elbow), wristTarget.sub(elbow), weight);
+
+    // 指を板の内側へ向け、縁に手をかける。
+    const side = arm === "left" ? 1 : -1;
+    const handWorld = hand.getWorldQuaternion(new THREE.Quaternion());
+    const fingers = new THREE.Vector3(side, 0, 0).applyQuaternion(handWorld);
+    const edge = raised ? 1 : side;
+    const inward = raised && arm === "left"
+      ? new THREE.Vector3(-0.2, 1, 0)
+      : new THREE.Vector3(-edge * Math.cos(boardYaw), -0.32, edge * Math.sin(boardYaw));
+    inward.applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()));
+    this.rotateCueJoint(hand, fingers, inward, weight);
+  }
+
+  private rotateCueJoint(joint: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3, weight: number) {
+    if (!joint.parent || from.lengthSq() < 1e-8 || to.lengthSq() < 1e-8) return;
+    const swing = new THREE.Quaternion().setFromUnitVectors(from.normalize(), to.normalize());
+    const world = swing.multiply(joint.getWorldQuaternion(new THREE.Quaternion()));
+    const parent = joint.parent.getWorldQuaternion(new THREE.Quaternion());
+    joint.quaternion.slerp(parent.invert().multiply(world), weight);
   }
 
   dispose() {
@@ -892,7 +964,7 @@ export class HumanoidBody implements CharacterBody {
    * ひじは pole の向きへ張る。届かない場所なら、そちらへ腕を伸ばしきる。up は、足もとから見た体の入れ物の高さ。
    * 肩とひじの 2 つの関節で届かせる：肩から target までの長さで、ひじの曲げが決まる
    */
-  private reachArm(arm: "left" | "right", target: THREE.Vector3, pole: THREE.Vector3, k: number, up: number, endpoint: "fingertip" | "wrist" = "fingertip") {
+  private reachArm(arm: "left" | "right", target: THREE.Vector3, pole: THREE.Vector3, k: number, up: number) {
     const upper = this.rig.bones[`${arm}UpperArm`];
     const lower = this.rig.bones[`${arm}LowerArm`];
     if (!upper || !lower || !upper.parent || k <= 0) return;
@@ -904,10 +976,8 @@ export class HumanoidBody implements CharacterBody {
       return p;
     };
     const shoulder = local(upper);
-    const elbow = local(lower);
-    const wrist = endpoint === "wrist" ? this.rig.bones[`${arm}Hand`] : undefined;
-    const l1 = shoulder.distanceTo(elbow);
-    const l2 = Math.max(0.01, wrist ? elbow.distanceTo(local(wrist)) : this.armLength - l1);
+    const l1 = shoulder.distanceTo(local(lower));
+    const l2 = Math.max(0.01, this.armLength - l1);
     const to = target.clone().sub(shoulder);
     const d = clamp(to.length(), Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-4);
     const dir = to.normalize();

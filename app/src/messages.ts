@@ -41,6 +41,8 @@ export type BodyCommand =
    * "become"：カーソルのところへ浮かび、指先をカーソルにつけていっしょに動く（そのあいだクリックは下に通す）。"off"：やめる
    */
   | { type: "followCursor"; mode: "chase" | "become" | "off" }
+  /** 体の前に透明なパネルを出して、指でちょんちょん押しつづける（on が false でしまう）。裏操作モードで AI に任せているあいだ（#187） */
+  | { type: "panel"; on: boolean }
   /** seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**
@@ -65,6 +67,13 @@ export type BodyCommand =
   | { type: "release"; id: number }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
   | { type: "say"; id?: number; text: string; emotion?: Emotion }
+  /**
+   * いま何をしているか（#163）を、体の動きと頭の上の印で見せる。text はカーソルを重ねたときに出すひとこと（省くと state ごとの決まり文句）。
+   * done と trouble は、しばらくたつと自分で idle に戻る。ほかの動き（歩く・押すなど）のあいだは、状態の動きを止めてその動きを優先する
+   */
+  | { type: "status"; state: AgentState; text?: string }
+  /** 頭の上に「！」を出す・消す（ルーティン #162 で、NEMU. が話したいことがあるとき）。出しているあいだは、クリックされるまで消えない */
+  | { type: "notice"; on: boolean }
   /** 表示中のキャラのサンプルからセリフを一つ選んで出す */
   | { type: "saySample" }
   /** キャラを替える。character は app/src/characters/index.ts の一覧の id（"nemu"・"dummy"・"slime"） */
@@ -86,6 +95,9 @@ export type BodyCommand =
  * どちらも、いちばん高いところで touched を返し、着地して向き直ったら done を返す（release は待たない）
  */
 export type PressStyle = "stretch" | "leap";
+
+/** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
+export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";
 
 /**
  * 低いところを押す見本（pressLowSample）。"squat" は、しゃがんで指先で押す。"prone" は、腹ばいになって手を下へ伸ばして押す。

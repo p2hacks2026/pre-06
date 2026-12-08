@@ -1,10 +1,10 @@
 import type { CharacterDef, IdleAct } from "./character";
-import type { BodyCommand } from "./messages";
+import type { AgentState, BodyCommand } from "./messages";
 import type { Stage } from "./stage";
 
 /**
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
- * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、U：背伸びしてジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：とびおりて押す、S：スクロール、T：タイピング、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する）で、バックエンドと同じ指示を体に送る。
+ * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、U：背伸びしてジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：とびおりて押す、S：スクロール、T：タイピング、O：透明なパネルを押す、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する、K：状態を順に出す）で、バックエンドと同じ指示を体に送る。
  * 影は H のキーかボタンでつける・消す。
  * 待機の動きは、I のキーかボタンで待ち時間を次の段階まで飛ばす。動きごとのボタンで、その動きを今すぐ見せる。
  * キャラは、数字のキー（1：NEMU.、2：仮の体、3：スライム。並びは characters/index.ts の一覧）かボタンで替える。
@@ -19,6 +19,7 @@ export function setupMotionDemo(
   characters: CharacterDef[],
 ) {
   let scrollDown = false;
+  let panelOn = false;
   /** 「移動する」で回る場所（画面の幅・高さに対する割合。1 より下は床） */
   const spots = [
     [0.3, 0.45],
@@ -31,6 +32,8 @@ export function setupMotionDemo(
   let follow: "chase" | "become" | "off" = "off";
   const words = ["明日の天気", "NEMU.", "おいしいプリン 近く"];
   let word = 0;
+  const states: AgentState[] = ["thinking", "working", "waiting", "done", "trouble", "idle"];
+  let state = 0;
   const motions: { key: string; label: string; command: () => BodyCommand }[] = [
     {
       key: "w",
@@ -53,6 +56,8 @@ export function setupMotionDemo(
     { key: "j", label: "ジャンプ", command: () => ({ type: "jump" }) },
     { key: "c", label: "しゃがむ", command: () => ({ type: "crouch" }) },
     { key: "p", label: "ポチ", command: () => ({ type: "tap" }) },
+    // 裏操作モードのパネル（#187）。もう一度押すとしまう
+    { key: "o", label: "パネル", command: () => ({ type: "panel", on: (panelOn = !panelOn) }) },
     // 画面のまん中の、いま立っているところから手が届かない高さを、跳んで押す（トレイのメニューと同じ見本）
     { key: "u", label: "背伸びジャンプ", command: () => ({ type: "pressSample", style: "stretch" }) },
     { key: "l", label: "大ジャンプ", command: () => ({ type: "pressSample", style: "leap" }) },
@@ -79,6 +84,12 @@ export function setupMotionDemo(
     { key: "t", label: "タイピング", command: () => ({ type: "typeText", text: words[word++ % words.length] }) },
     { key: "i", label: "待機を進める", command: () => ({ type: "idle" }) },
     { key: "h", label: "影", command: () => ({ type: "setShadow", on: !shadowOn() }) },
+    // 状態（#163）：押すたびに 考え中 → 作業中 → 確認待ち → できた → 困った → なし の順に
+    {
+      key: "k",
+      label: "状態",
+      command: () => ({ type: "status", state: states[state++ % states.length] }),
+    },
     ...characters.map((c, i) => ({
       key: String(i + 1),
       label: c.name,

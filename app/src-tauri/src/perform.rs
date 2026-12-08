@@ -2,6 +2,7 @@
 //! 定型のデモ（`demo.rs`）と、AI が使うNEMU.の手のパーツ（`hand.rs`）が使う。演じるのは、いちどに1つだけ。
 //! 押す前に使う人の承認は取らない（こうのすけ 12/7「いちいち聞かなくていい」）。止めたいときは NEMU. をクリックする（`ai.rs`）。
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Mutex;
@@ -30,9 +31,16 @@ pub struct Point {
 pub struct Performer {
     app: AppHandle,
     rx: Receiver<BodyEvent>,
+    /// 透明なパネルを出しているか（裏操作モード、#187）
+    panel: Cell<bool>,
 }
 
 impl Performer {
+    /// アプリ（確認のカードを出す・状態を見せるため）
+    pub fn app(&self) -> &AppHandle {
+        &self.app
+    }
+
     /// 演じはじめる。ほかの役が演じている途中なら None
     pub fn begin(app: &AppHandle) -> Option<Self> {
         let (tx, rx) = channel();
@@ -44,11 +52,20 @@ impl Performer {
         Some(Self {
             app: app.clone(),
             rx,
+            panel: Cell::new(false),
         })
     }
 
     pub fn say(&self, text: &str, emotion: Emotion) {
         say(&self.app, text, emotion);
+    }
+
+    /// 体の前に透明なパネルを出して、指でちょんちょん押しつづける（裏操作モード、#187）。`on` が false でしまう。
+    /// 体の返事は待たない（NEMU. を隠しているあいだは、体が動かないこともあるため）
+    pub fn panel(&self, on: bool) {
+        if self.panel.replace(on) != on {
+            send_to_body(&self.app, BodyCommand::Panel { on });
+        }
     }
 
     /// `at` の真下まで歩き、手を伸ばして押す。手が届いたら `click` で本当に押し、着地するまで待つ
@@ -177,6 +194,7 @@ impl Performer {
 
 impl Drop for Performer {
     fn drop(&mut self) {
+        self.panel(false);
         *INBOX.lock().unwrap() = None;
     }
 }
@@ -187,6 +205,11 @@ pub fn deliver(event: &BodyEvent) -> bool {
         Some(tx) => tx.send(event.clone()).is_ok(),
         None => false,
     }
+}
+
+/// その場で体の前をポチと押す動きをする（キーを押すときなど。終わるのは待たない）
+pub fn tap(app: &AppHandle) {
+    send_to_body(app, BodyCommand::Tap { id: None, x: None, y: None });
 }
 
 pub fn say(app: &AppHandle, text: &str, emotion: Emotion) {

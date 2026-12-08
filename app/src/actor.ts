@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { CharacterBody, IdleAct, IdleMotion, Leap, Low, LowReach, Motion } from "./character";
 import { IdleClock } from "./idle";
-import type { Emotion, LowSample, PressStyle } from "./messages";
+import type { AgentState, Emotion, LowSample, PressStyle } from "./messages";
 import { clamp, PX_PER_METER, Stage } from "./stage";
 
 // アプリ側の共通の口。指示（歩く・押す・しゃべる・表情など）を受け取り、いつ・どこへ・何をしているかを決める。
@@ -98,6 +98,8 @@ const CROUCH_HOLD = 1.5;
 const TAP_OUT = 0.14;
 const TAP_HOLD = 0.08;
 const TAP_BACK = 0.22;
+/** パネルを出してから、はじめに押すまで（秒） */
+const PANEL_READY = 0.5;
 /** スクロール：シャッターを1回動かす時間（秒）と、長さを指定しなかったときの長さ（秒） */
 const SCROLL_STROKE = 0.9;
 /** 後ろを向くのにかかる時間（秒）。このあいだは、シャッターを動かし始めない */
@@ -171,6 +173,10 @@ export class Actor {
   /** よける動き。notice はカーソルに気づいて見ている、walk は歩いてよけている、rest はよけ終わって一息 */
   private dodge: { phase: "notice" | "walk" | "rest"; t: number; to: number } | null = null;
   private hopT = -1; // -1 ははねていない
+  /** いま何をしているか（#163）と、その状態になってからの時間、状態のゆれの強さ（0〜1） */
+  private state: AgentState = "idle";
+  private stateT = 0;
+  private stateAmount = 0;
   /** ジャンプ。t はジャンプを始めてからの時間（秒） */
   private jumping: {
     t: number;
@@ -223,6 +229,11 @@ export class Actor {
     onKey?: (typed: string) => void;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
+  /** 体の前の透明なパネルを出しているか（裏操作モード、#187）。shown は見えている度合い、next は次に押すまでの秒 */
+  private panelOn = false;
+  private panelShown = 0;
+  private panelNext = 0;
+  private onPanelPoke?: () => void;
   /** マウスカーソルとのかかわり方。chase は追いかける、become はカーソルになる（指先がカーソルにつく） */
   private follow: "chase" | "become" | null = null;
   /** 後ろを向いて跳んで押すとき、近づくところから見続ける押す場所（CSS ピクセル） */
@@ -503,6 +514,21 @@ export class Actor {
     }
   }
 
+  /**
+   * 体の前に透明なパネルを出して、指でちょんちょん押しつづける（on が false でしまう）。裏操作モードで AI に任せているあいだ（#187）。
+   * 指がパネルに届くたびに onPoke を呼ぶ
+   */
+  panel(on: boolean, onPoke?: () => void) {
+    this.panelOn = on;
+    this.onPanelPoke = onPoke;
+    this.panelNext = on ? PANEL_READY : 0;
+  }
+
+  /** パネルが見えている度合い（0〜1） */
+  get panelAmount(): number {
+    return this.panelShown;
+  }
+
   /** その場で小さくはねる */
   hop() {
     this.hopT = 0;
@@ -650,6 +676,51 @@ export class Actor {
     return this.idle;
   }
 
+  /** いま何をしているか（#163）。体ぜんたいのゆれで見せる（キャラによらない）。頭の上の印は main.ts の StateMark */
+  setState(state: AgentState) {
+    if (state === this.state) return;
+    this.state = state;
+    this.stateT = 0;
+    if (state === "done") this.hop();
+  }
+
+  /**
+   * 状態ごとの、体ぜんたいのゆれ（足もとを軸に傾ける・小さくはねる）。
+   * ほかの動きをしているあいだは、押す場所がずれないように、ゆれを止める
+   */
+  private updateState(dt: number, busy: boolean) {
+    this.stateT += dt;
+    const target = busy || this.state === "idle" ? 0 : 1;
+    this.stateAmount += (target - this.stateAmount) * Math.min(1, dt * 4);
+    const a = this.stateAmount;
+    const t = this.stateT;
+    let lean = 0; // 前（画面のこちら）へ傾ける。マイナスでうしろへ
+    let tilt = 0; // 横へ傾ける
+    let bob = 0; // はねる高さ（メートル）
+    switch (this.state) {
+      case "thinking": // 首をかしげるように、ゆっくり左右へ
+        tilt = Math.sin(t * 1.4) * 0.07;
+        break;
+      case "working": // せかせかと小さくはねる
+        bob = Math.abs(Math.sin(t * 7)) * 0.025;
+        tilt = Math.sin(t * 3.5) * 0.015;
+        break;
+      case "waiting": // こちらをのぞきこむように前へ。ときどき左右に
+        lean = 0.1 + Math.sin(t * 2) * 0.02;
+        tilt = Math.sin(t * 0.9) * 0.03;
+        break;
+      case "trouble": // しょんぼりうしろへ、小さくふるえる
+        lean = -0.06;
+        tilt = Math.sin(t * 22) * 0.01;
+        break;
+      case "done":
+      case "idle":
+        break;
+    }
+    this.root.rotation.set(lean * a, 0, tilt * a);
+    return bob * a;
+  }
+
   update(dt: number) {
     this.time += dt;
     const before = this.x;
@@ -682,6 +753,7 @@ export class Actor {
     const low = this.press?.low ? this.updateLow(dt) : null;
     const press = this.press?.style || this.press?.low ? null : this.updatePress(dt);
     const scroll = this.updateScroll(dt);
+    this.updatePanel(dt);
     const tap = this.updateTap(dt);
     const typing = this.updateTyping(dt);
     let hop = 0;
@@ -737,9 +809,15 @@ export class Actor {
       rest: this.rest,
       spin: this.spin,
     };
+    const busy =
+      !!(this.walk || jump || press || leap || tap || typing || scroll) ||
+      this.held > 0.01 ||
+      this.floating > 0.01 ||
+      this.crouchAmount > 0.01;
+    const stateBob = this.updateState(dt, busy);
     const body = this.body;
     body.pose(m);
-    this.lift = this.lift + body.rise + hop;
+    this.lift = this.lift + body.rise + hop + stateBob;
 
     const feet = this.stage.toWorld(this.x, this.groundY);
     const { x: lastX, y: lastY } = this.root.position;
@@ -1433,6 +1511,20 @@ export class Actor {
       k,
       target: { dx: (p.x - this.x) / PX_PER_METER, above: (this.groundY - p.y) / PX_PER_METER },
     };
+  }
+
+  /**
+   * パネルを出す・しまう。出しているあいだは、ほかのことをしていなければ、ときどき指で押す（2回続けて押すこともある）。
+   * 押すのは体の前を押すポチ（tap）と同じ動き
+   */
+  private updatePanel(dt: number) {
+    const want = this.panelOn && !this.walk && !this.press && !this.drag && !this.scrolling ? 1 : 0;
+    this.panelShown += (want - this.panelShown) * Math.min(1, dt * 6);
+    if (!this.panelOn || want === 0 || this.tapping || this.typing) return;
+    this.panelNext -= dt;
+    if (this.panelNext > 0) return;
+    this.panelNext = Math.random() < 0.35 ? 0.04 : 0.35 + Math.random() * 0.8;
+    this.tap(undefined, undefined, () => this.onPanelPoke?.());
   }
 
   /** タイピングを進める。1文字打つたびに onKey を呼ぶ */

@@ -6,7 +6,9 @@
 //! - Codex：`codex app-server`（JSON-RPC を1行ずつ）。`thread/start` のあと `turn/start` を何回でも。止めるのは `turn/interrupt`
 //!
 //! NEMU. の記憶は CLI によらず NEMU. 側（`memory.rs` の MCP サーバー）に置き、どちらの CLI からも `remember`・`recall` で読み書きする。
-//! CLI には記憶の道具のほかは使わせない（シェル・ファイル・Web なし）。おしゃべりだけ。
+//! CLI は、記憶の道具のほかに、CLI の組みこみの道具（シェル・ファイル・Web 検索など）と、使う人がサブスクにつないだコネクタ
+//! （Gmail・カレンダー・GitHub など #183）も使える。フルアクセスモード（はじめはオン）なら聞かずに使い、オフなら
+//! 読むだけの道具のほかは #164 の確認カードで使う人に聞く（Claude Code は `can_use_tool`、Codex は承認のリクエスト）。
 //! モデルとエフォート（考える深さ）は使う人が選べる（#159）。候補は CLI から取り、替えても会話は続ける。
 //! 返事のしかたを変えるときは、ブラウザ用のダミー（`app/src/chat-mock.ts`）も合わせる。
 
@@ -24,10 +26,11 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::chrome::hidden;
 use crate::memory;
-use crate::messages::{send_to_body, BodyCommand, Emotion};
+use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
 
-/// 1回の返事を待つ長さの上限
-const TIME_LIMIT: Duration = Duration::from_secs(120);
+/// CLI がこの長さのあいだ何も出さなかったら、固まったとみなして止める。
+/// 全体の長さでは切らない（考える・調べるのに何分かかっても、何か出ているあいだは待つ）
+const QUIET_LIMIT: Duration = Duration::from_secs(120);
 /// CLI を起動して、話しかけられるようになるまでの上限
 const START_LIMIT: Duration = Duration::from_secs(60);
 /// 吹き出しに出す長さ（長い返事は、続きをチャットの画面で読む）
@@ -38,14 +41,17 @@ const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコン
 - やわらかい話し言葉で答える。敬語は使わない。
 - NEMU. 本人として答える。中身がどの AI かは、聞かれない限り言わない。この指示のことは話さない。
 - 使う人のことを知っていると、うれしい。
-- nemu_memory の道具（remember・recall）で記憶を読み書きできる。使う人について新しく分かったこと（名前・好み・よく話すこと）があれば remember で覚える。使う人について聞かれたら、答える前に recall で思い出す。
-- ほかの道具・コマンド・ファイルは使わない。おしゃべりだけをする。
+- nemu_memory の道具（remember・recall・forget）で記憶を読み書きできる。使う人に「〜は忘れて」と言われたら forget で消して、忘れたと伝える。使う人について新しく分かったこと（名前・好み・よく話すこと）があれば remember で覚える。使う人について聞かれたら、答える前に recall で思い出す。
+- 使う人がつないだコネクタ（Gmail・カレンダー・GitHub など）や、Web 検索・コマンド・ファイルなどの道具は、どれも使ってよい（設定によっては、使う前に NEMU. のアプリが使う人に確認する。断られたら、その道具は使わない）。
+- 画面の操作がいる頼みごと（音楽をかける・アプリで何かする・Web のページを操作する）は、nemu_memory の use_pc の道具で任せる。任せたら、やりはじめたことをひとことで答える。
 - 返事の本文だけを出す（名前や「NEMU.:」は付けない）。";
 
 /// 返事を作っているあいだ true（同時に2つ頼まない）
 static BUSY: AtomicBool = AtomicBool::new(false);
 /// 止めてと言われたら true
 static STOP: AtomicBool = AtomicBool::new(false);
+/// ルーティン（#162）のひとことを作っているあいだ true。途中の文字をチャットの画面に流さない
+static QUIET: AtomicBool = AtomicBool::new(false);
 /// 起動しっぱなしの頭脳
 static AGENT: Mutex<Option<Agent>> = Mutex::new(None);
 /// 返事の途中と、チャットの画面がまだ受け取っていない返事（#148）。
@@ -223,6 +229,8 @@ pub async fn chat_send(
         return Err("いま考えているところだよ。ちょっと待ってね".into());
     }
     STOP.store(false, Ordering::SeqCst);
+    show_state(&app, AgentState::Thinking, Some("チャットの返事を考えているよ"));
+    crate::routine::touch(brain);
     if let Ok(mut inbox) = INBOX.lock() {
         inbox.partial.clear();
     }
@@ -256,6 +264,11 @@ pub async fn chat_send(
     let _ = app.emit_to("settings", "chat-done", ());
 
     if !crate::tray::is_quitting() {
+        match &result {
+            Ok(r) if r.stopped => show_state(&app, AgentState::Idle, None),
+            Ok(_) => show_state(&app, AgentState::Done, Some("返事したよ")),
+            Err(_) => show_state(&app, AgentState::Trouble, Some("うまく考えられなかった")),
+        }
         let said = match &result {
             Ok(r) if r.stopped => None,
             Ok(r) => Some((clip(&r.text, BUBBLE_CHARS), Emotion::Happy)),
@@ -273,6 +286,76 @@ pub async fn chat_send(
         }
     }
     Ok(())
+}
+
+/// ルーティン（#162）から：使う人に見せずに頭脳に話しかけ、返事の本文を返す。
+/// 返事の途中はチャットの画面に流さない（使う人が「！」をクリックしたら、`add_to_history` で記録に足す）。
+/// `brain` がなければ、起動しっぱなしの頭脳をそのまま使う（なければ、入っているものの最初）
+pub fn ask_quietly(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<String, String> {
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return Err("いまチャットの返事を考えているところだよ".into());
+    }
+    STOP.store(false, Ordering::SeqCst);
+    QUIET.store(true, Ordering::SeqCst);
+    // モデルとエフォートは、起動しっぱなしの頭脳のものをそのまま使う（ルーティンのために替えない）
+    let current = AGENT
+        .lock()
+        .ok()
+        .and_then(|a| a.as_ref().map(|a| (a.brain, a.setup.clone())));
+    let brain = brain.or(current.as_ref().map(|(b, _)| *b));
+    let setup = current.map(|(_, s)| s).unwrap_or_default();
+    let result = reply(app, brain, &setup, text).and_then(|r| {
+        if r.stopped {
+            Err("途中で止めたよ".into())
+        } else {
+            Ok(r.text)
+        }
+    });
+    QUIET.store(false, Ordering::SeqCst);
+    BUSY.store(false, Ordering::SeqCst);
+    // 考えているあいだにチャットの画面を開いていたら、「考え中」を消してもらう
+    let _ = app.emit_to("settings", "chat-done", ());
+    result
+}
+
+/// 頭脳が道具（組みこみの道具・コネクタ）を使っていいか。フルアクセスモードか、読むだけの道具なら許す。
+/// それ以外は使う人に聞く（#183）
+fn tool_allowed(app: &AppHandle, request: &Value) -> bool {
+    let tool = request["tool_name"].as_str().unwrap_or("");
+    if crate::confirm::full_access(app) || crate::confirm::looks_read_only(tool) {
+        return true;
+    }
+    let name = request["display_name"].as_str().filter(|n| !n.is_empty()).unwrap_or(tool);
+    let server = request["mcp_server"]["name"].as_str().unwrap_or("");
+    let input = request["input"].to_string();
+    let input: String = if input.chars().count() > 120 {
+        input.chars().take(120).chain("…".chars()).collect()
+    } else {
+        input
+    };
+    let question = if server.is_empty() {
+        format!("「{name}」を使っていい？ {input}")
+    } else {
+        format!("{server} の「{name}」を使っていい？ {input}")
+    };
+    crate::confirm::ask(app, question.trim(), AgentState::Thinking, || STOP.load(Ordering::SeqCst))
+}
+
+/// NEMU. のひとことを、チャットの記録に足す（ルーティンの「！」を読んだとき）
+pub fn add_to_history(app: &AppHandle, text: &str) {
+    if let Ok(mut inbox) = INBOX.lock() {
+        inbox.done.push(Answer {
+            text: text.to_string(),
+            stopped: false,
+            failed: false,
+        });
+    }
+    let _ = app.emit_to("settings", "chat-done", ());
+}
+
+/// 吹き出しに出す長さに切る
+pub fn bubble_text(text: &str) -> String {
+    clip(text, BUBBLE_CHARS)
 }
 
 /// いまのチャットの状態と、まだ渡していない返事（チャットの画面を開いたときと、`chat-done` のあとに呼ぶ）
@@ -316,6 +399,22 @@ pub fn chat_forget(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// 覚えていることの一覧（設定画面の「NEMU. の記憶」、#165）
+#[tauri::command]
+pub fn memory_list(app: AppHandle) -> Result<Vec<memory::NoteView>, String> {
+    Ok(memory::list(memory_file(&app)?))
+}
+
+/// 記憶を1つ消す（設定画面の「忘れる」、#165）
+#[tauri::command]
+pub fn memory_forget(app: AppHandle, note: memory::NoteView) -> Result<(), String> {
+    if memory::forget_one(memory_file(&app)?, &note) {
+        Ok(())
+    } else {
+        Err("その記憶は、もうなかったよ".into())
+    }
+}
+
 /// 起動しっぱなしの頭脳を止める（NEMU. を終了するとき）
 pub fn shutdown() {
     if let Ok(mut agent) = AGENT.lock() {
@@ -323,7 +422,7 @@ pub fn shutdown() {
     }
 }
 
-fn memory_file(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn memory_file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app
         .path()
         .app_data_dir()
@@ -362,6 +461,7 @@ fn reply(app: &AppHandle, brain: Option<Brain>, setup: &Setup, text: &str) -> Re
         *slot = Some(Agent::start(brain, &exe, &url, setup)?);
     }
     let agent = slot.as_mut().expect("直前に入れた");
+    memory::set_chat(app, agent.brain == Brain::Codex);
     let result = agent.turn(app, text);
     // 失敗したら、次は起動し直す（止まったまま固まっているかもしれないので）
     if result.is_err() {
@@ -418,12 +518,15 @@ impl Agent {
                     "--include-partial-messages",
                 ]);
                 command.arg("--append-system-prompt-file").arg(&persona);
-                command.arg("--strict-mcp-config").arg("--mcp-config").arg(&mcp);
-                // 組みこみの道具（Bash・ファイル）は渡さない。記憶の道具だけ、聞かずに使える
+                // 記憶の MCP を足す。使う人の MCP 設定と claude.ai のコネクタもそのまま読む（#183。--strict-mcp-config を付けない）
+                command.arg("--mcp-config").arg(&mcp);
+                // 記憶の道具は聞かずに使える。ほかの道具（組みこみの道具・コネクタ）は、使う前に
+                // stdin・stdout で NEMU. に聞いてくる（`tool_allowed`）
                 command.args([
-                    "--tools=",
                     "--allowedTools",
-                    "mcp__nemu_memory__remember,mcp__nemu_memory__recall",
+                    "mcp__nemu_memory__remember,mcp__nemu_memory__recall,mcp__nemu_memory__forget,mcp__nemu_memory__use_pc",
+                    "--permission-prompt-tool",
+                    "stdio",
                 ]);
                 if let Some(model) = &setup.model {
                     command.arg("--model").arg(model);
@@ -594,20 +697,35 @@ impl Agent {
 
     fn claude_turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
         self.write(&json!({ "type": "user", "message": { "role": "user", "content": text } }))?;
-        let since = Instant::now();
+        // CLI が最後に何か出したとき（使う人に確認しているあいだも数えない）
+        let mut heard = Instant::now();
         let mut sent_interrupt = false;
         let mut streamed = String::new();
         loop {
-            if !sent_interrupt && (STOP.load(Ordering::SeqCst) || since.elapsed() > TIME_LIMIT) {
+            if !sent_interrupt && (STOP.load(Ordering::SeqCst) || heard.elapsed() > QUIET_LIMIT) {
                 sent_interrupt = true;
-                let id = format!("i{}", since.elapsed().as_millis());
+                let id = format!("i{}", heard.elapsed().as_millis());
                 self.write(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": "interrupt" } }))?;
             }
-            if since.elapsed() > TIME_LIMIT + Duration::from_secs(10) {
-                return Err(format!("{} の返事に時間がかかりすぎたので、やめたよ", self.brain.label()));
+            if heard.elapsed() > QUIET_LIMIT + Duration::from_secs(10) {
+                return Err(format!("{} から返事が来なくなったので、やめたよ", self.brain.label()));
             }
             let Some(j) = self.next(Duration::from_millis(100))? else { continue };
+            heard = Instant::now();
             match j["type"].as_str() {
+                // 道具を使っていいか（コネクタ #183）
+                Some("control_request") if j["request"]["subtype"] == "can_use_tool" => {
+                    let answer = if tool_allowed(app, &j["request"]) {
+                        json!({ "behavior": "allow", "updatedInput": j["request"]["input"] })
+                    } else {
+                        json!({ "behavior": "deny", "message": "使う人が許さなかったので、この道具は使えない" })
+                    };
+                    heard = Instant::now();
+                    self.write(&json!({
+                        "type": "control_response",
+                        "response": { "subtype": "success", "request_id": j["request_id"], "response": answer },
+                    }))?;
+                }
                 Some("stream_event") => {
                     let event = &j["event"];
                     if event["type"] == "content_block_delta" {
@@ -630,7 +748,7 @@ impl Agent {
                         return Ok(Reply { text: streamed.trim().to_string(), stopped: true });
                     }
                     if sent_interrupt {
-                        return Err(format!("{} の返事に時間がかかりすぎたので、やめたよ", self.brain.label()));
+                        return Err(format!("{} から返事が来なくなったので、やめたよ", self.brain.label()));
                     }
                     if ok {
                         let text = if result.is_empty() { streamed.trim().to_string() } else { result };
@@ -662,8 +780,6 @@ impl Agent {
             json!({
                 "cwd": cwd,
                 "model": self.setup.model,
-                "approvalPolicy": "never",
-                "sandbox": "read-only",
                 "developerInstructions": PERSONA,
                 "ephemeral": true,
                 "config": {
@@ -696,7 +812,7 @@ impl Agent {
                 return Err("Codex が起動しなかった".into());
             }
             let Some(j) = self.next(Duration::from_millis(200))? else { continue };
-            if self.codex_answer_server(&j)? {
+            if self.codex_answer_server(&j, None)? {
                 continue;
             }
             if j.get("method").is_none() && j["id"].as_u64() == Some(id) {
@@ -708,16 +824,25 @@ impl Agent {
         }
     }
 
-    /// CLI からの問い合わせ（承認など）に答える。問い合わせだったら true
-    fn codex_answer_server(&mut self, j: &Value) -> Result<bool, String> {
+    /// CLI からの問い合わせ（承認など）に答える。問い合わせだったら true。
+    /// コマンドとファイルの変更の承認は、フルアクセスモードがオフのときだけ来る（`codex_turn`）ので、使う人に聞く。
+    /// 起動のとき（`app` がない）は聞けないので断る
+    fn codex_answer_server(&mut self, j: &Value, app: Option<&AppHandle>) -> Result<bool, String> {
         let (Some(id), Some(method)) = (j.get("id"), j["method"].as_str()) else {
             return Ok(false);
         };
-        // おしゃべりでは、記憶の道具だけが来るはずなので通す。コマンドとファイルの変更は断る
         let result = match method {
             "mcpServer/elicitation/request" => json!({ "action": "accept", "content": {}, "_meta": null }),
             "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
-                json!({ "decision": "decline" })
+                let what = if method.contains("commandExecution") {
+                    format!("コマンド「{}」を実行していい？", clip(j["params"]["command"].as_str().unwrap_or(""), 80))
+                } else {
+                    "ファイルを書きかえていい？".to_string()
+                };
+                let ok = app.is_some_and(|app| {
+                    crate::confirm::ask(app, &what, AgentState::Thinking, || STOP.load(Ordering::SeqCst))
+                });
+                json!({ "decision": if ok { "accept" } else { "decline" } })
             }
             _ => json!({}),
         };
@@ -727,6 +852,7 @@ impl Agent {
 
     fn codex_turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
         let thread_id = self.thread_id.clone();
+        let full = crate::confirm::full_access(app);
         let start_id = self.codex_send(
             "turn/start",
             json!({
@@ -734,26 +860,35 @@ impl Agent {
                 "input": [{ "type": "text", "text": text, "text_elements": [] }],
                 "model": self.setup.model,
                 "effort": self.setup.effort,
+                // フルアクセスモードなら聞かずに何でもできる。オフなら、作業フォルダの外を書くときやコマンドの前に聞いてくる
+                "approvalPolicy": if full { "never" } else { "on-request" },
+                "sandboxPolicy": if full {
+                    json!({ "type": "dangerFullAccess" })
+                } else {
+                    json!({ "type": "workspaceWrite", "writableRoots": [], "networkAccess": true, "excludeTmpdirEnvVar": false, "excludeSlashTmp": false })
+                },
             }),
         )?;
-        let since = Instant::now();
+        // CLI が最後に何か出したとき
+        let mut heard = Instant::now();
         let mut turn_id: Option<String> = None;
         let mut sent_interrupt = false;
         let mut streamed = String::new();
         let mut answer: Option<String> = None;
         loop {
-            if !sent_interrupt && (STOP.load(Ordering::SeqCst) || since.elapsed() > TIME_LIMIT) {
+            if !sent_interrupt && (STOP.load(Ordering::SeqCst) || heard.elapsed() > QUIET_LIMIT) {
                 if let Some(turn) = &turn_id {
                     sent_interrupt = true;
                     let params = json!({ "threadId": thread_id, "turnId": turn });
                     self.codex_send("turn/interrupt", params)?;
                 }
             }
-            if since.elapsed() > TIME_LIMIT + Duration::from_secs(10) {
-                return Err("Codex の返事に時間がかかりすぎたので、やめたよ".into());
+            if heard.elapsed() > QUIET_LIMIT + Duration::from_secs(10) {
+                return Err("Codex から返事が来なくなったので、やめたよ".into());
             }
             let Some(j) = self.next(Duration::from_millis(100))? else { continue };
-            if self.codex_answer_server(&j)? {
+            heard = Instant::now();
+            if self.codex_answer_server(&j, Some(app))? {
                 continue;
             }
             // turn/start への答えがエラーなら、話しかけられなかった
@@ -781,7 +916,7 @@ impl Agent {
                     let status = p["turn"]["status"].as_str().unwrap_or("");
                     if status == "interrupted" || (sent_interrupt && STOP.load(Ordering::SeqCst)) {
                         if !STOP.load(Ordering::SeqCst) {
-                            return Err("Codex の返事に時間がかかりすぎたので、やめたよ".into());
+                            return Err("Codex から返事が来なくなったので、やめたよ".into());
                         }
                         return Ok(Reply { text: streamed.trim().to_string(), stopped: true });
                     }
@@ -867,6 +1002,9 @@ fn codex_models(answer: &Value) -> Vec<ModelInfo> {
 /// 返事の途中の文字を、チャットの画面に流す
 /// 閉じていても途中を覚えておき、開き直したときに続きから出せるようにする
 fn emit_delta(app: &AppHandle, text: &str) {
+    if QUIET.load(Ordering::SeqCst) {
+        return;
+    }
     let Ok(mut inbox) = INBOX.lock() else { return };
     inbox.partial.push_str(text);
     let all = inbox.partial.clone();

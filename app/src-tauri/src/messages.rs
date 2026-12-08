@@ -74,6 +74,8 @@ pub enum BodyCommand {
     },
     /// マウスカーソルとのかかわり方を変える（追いかける・カーソルになる・やめる）
     FollowCursor { mode: FollowMode },
+    /// 体の前に透明なパネルを出して、指でちょんちょん押しつづける（`on` が false でしまう）。裏操作モードで AI に任せているあいだ（#187）
+    Panel { on: bool },
     /// `seconds` 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする
     Scroll {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -115,6 +117,16 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         emotion: Option<Emotion>,
     },
+    /// いま何をしているか（#163）を、体の動きと頭の上の印で見せる。`text` はカーソルを重ねたときのひとこと。
+    /// `Done`・`Trouble` は、しばらくたつと体が自分で `Idle` に戻す
+    Status {
+        state: AgentState,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+    /// 頭の上に「！」を出す・消す（ルーティン #162 で、NEMU. が話したいことがあるとき）。
+    /// 出しているあいだは、クリックされるまで消えない
+    Notice { on: bool },
     /// 表示中のキャラのサンプルからセリフを一つ選んで出す
     SaySample,
     /// キャラを替える。`character` は `app/src/characters/index.ts` の一覧の id
@@ -129,6 +141,35 @@ pub enum BodyCommand {
     },
     /// 終了のセリフを出してから姿を消す
     Quit,
+}
+
+/// NEMU. の状態（#163）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentState {
+    /// 何もしていない
+    Idle,
+    /// 考え中（チャットの返事を作っている）
+    Thinking,
+    /// 作業中（AI に任せて操作している）
+    Working,
+    /// 使う人の確認を待っている
+    Waiting,
+    /// できた
+    Done,
+    /// 困った（エラー・時間切れ）
+    Trouble,
+}
+
+/// 状態（#163）を体に見せる
+pub fn show_state(app: &AppHandle, state: AgentState, text: Option<&str>) {
+    send_to_body(
+        app,
+        BodyCommand::Status {
+            state,
+            text: text.map(str::to_string),
+        },
+    );
 }
 
 /// スクロールの向き

@@ -1,12 +1,13 @@
 //! 頭：体で起きたことを受け取り、NEMU. が次に何をするかを決める。
 //! いまは、クリックされたら「！」と言うだけ。ルーティン（`routine.rs`）が「！」を出していたら、話したかったことを話す。操作を演じているあいだ（`perform.rs`）は、体で起きたことをそちらに渡す。
 //! AI に操作を任せているあいだ（`ai/`）にクリックされたら、任せるのをやめる。
+//! チャットのウィンドウが開いていたら、クリックで閉じる（「！」は言わない）。
 //! 返事のしかたを変えるときは、ブラウザ用のダミー `app/src/backend-mock.ts` も合わせる。
 
 use tauri::AppHandle;
 
 use crate::messages::{send_to_body, BodyCommand, BodyEvent, Emotion};
-use crate::{ai, perform, routine, tray};
+use crate::{ai, perform, routine, settings, tray};
 
 /// 体で起きたことを受け取る（フロントエンドから呼ぶコマンド）
 #[tauri::command]
@@ -38,6 +39,10 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
     }
     // 「！」を出していたら、話したかったことを話す（ルーティン #162）
     if matches!(event, BodyEvent::Clicked) && routine::deliver(&app) {
+        return;
+    }
+    // チャットのウィンドウが開いていたら、クリックで閉じる
+    if matches!(event, BodyEvent::Clicked) && settings::close_settings(&app) {
         return;
     }
     match event {

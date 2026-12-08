@@ -3,7 +3,7 @@
 //! 操作のあとの画面の一覧を返す（AI が読み直すための往復を減らすため。実機で、往復が遅さの大きな部分だった）。
 //! NEMU. に話させたいことは、操作の `say` に入れる（話すだけの往復をなくすため）。
 //! サーバーは `127.0.0.1` だけで待ち、URL に毎回ちがう文字を入れて、ほかのアプリから呼ばれにくくする（`mcp.rs`）。
-//! 道具の呼び出しは、AI に任せているあいだだけ受け付け、`ai.rs` のNEMU.の手のパーツのスレッドに渡す（UI Automation の要素はスレッドをまたげないため）。
+//! 道具の呼び出しは、AI に任せているあいだだけ受け付け、`ai/` のNEMU.の手のパーツのスレッドに渡す（UI Automation の要素はスレッドをまたげないため）。
 
 use std::sync::mpsc::Sender;
 use std::sync::{Mutex, OnceLock};
@@ -325,7 +325,7 @@ async fn ask(job: Job) -> Result<String, ErrorData> {
         .map_err(|e| fail(&e))
 }
 
-/// 画像つきの返事の頭の印（`ai.rs` が `see` の返事に、JPEG を base64 にしてつける）
+/// 画像つきの返事の頭の印（`ai/` が `see` の返事に、JPEG を base64 にしてつける）
 const IMAGE_MARK: &str = "\u{1}image:";
 
 /// `see` の返事を作る：JPEG の画像と、AI に読ませる文

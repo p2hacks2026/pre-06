@@ -284,6 +284,12 @@ fn call(name: &str, args: &Value) -> String {
                 return "消すものの言葉が空っぽ（全部は消さない）".into();
             }
             let gone = memory.forget_matching(query);
+            // 会話の流れとチャットの記録からも消す（返事が終わってから。`chat::forgot`）
+            if let Some(app) = APP.get() {
+                let mut words = gone.clone();
+                words.push(query.to_string());
+                crate::chat::forgot(app, words);
+            }
             if gone.is_empty() {
                 format!("「{query}」をふくむ記憶はなかった")
             } else {
@@ -359,6 +365,12 @@ pub struct NoteView {
     text: String,
     /// 覚えた時刻（UNIX 秒）
     at: u64,
+}
+
+impl NoteView {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
 }
 
 fn shared(file: PathBuf) -> &'static Mutex<Memory> {

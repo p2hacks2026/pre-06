@@ -455,6 +455,22 @@ input.addEventListener("keydown", (event) => {
   }
 });
 
+/**
+ * NEMU. が忘れたこと（chat.rs の forgot）を、チャットの記録からも消す（外部監査⑬）。
+ * そのことばをふくむやりとりを消し、忘れたことと、会話の流れを新しくしたことを 1 行残す
+ */
+function forgetTurns(words: string[]) {
+  const before = history.length;
+  history = history.filter((turn) => !words.some((word) => turn.text.includes(word)));
+  const gone = before - history.length;
+  history.push({
+    from: "nemu",
+    text: `（忘れたよ。${gone > 0 ? `チャットの記録から ${gone} 件消して、` : ""}話の流れも新しくしたよ）`,
+  });
+  save();
+  render();
+}
+
 /** チャットの記録と NEMU. の記憶を消す（設定画面のボタン）。消せなかったらエラーを投げる */
 export async function clearChat() {
   if (desktop) await invoke("chat_forget");
@@ -468,6 +484,7 @@ export async function setupChat() {
     await listen<{ all: string }>("chat-delta", (event) => onDelta(event.payload.all));
     await listen("chat-done", () => void collect());
     await listen("ai-confirm", () => void showConfirm());
+    await listen<string[]>("chat-forgot", (event) => forgetTurns(event.payload));
     await showConfirm();
     // 閉じているあいだに届いた返事と、考えている途中なら、その続き
     await collect();

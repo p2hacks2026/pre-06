@@ -261,6 +261,17 @@ fn is_nothing(line: &str) -> bool {
 }
 
 /// 「◯分ごとに見る」ルーティンが前に知らせたこと
+/// 忘れたこと（`chat::forgot`）を、ルーティンが前に知らせたことからも消す
+pub fn forget_told(words: &[String]) {
+    if let Ok(mut state) = STATE.lock() {
+        if let Some(state) = state.as_mut() {
+            for told in state.told.values_mut() {
+                told.retain(|line| !words.iter().any(|w| line.contains(w.as_str())));
+            }
+        }
+    }
+}
+
 fn told(id: &str) -> Vec<String> {
     STATE
         .lock()

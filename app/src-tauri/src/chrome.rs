@@ -171,12 +171,13 @@ fn remove_old_profiles() {
 fn find_chrome() -> Option<PathBuf> {
     ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
         .iter()
-        .filter_map(|var| std::env::var_os(var))
+        .filter_map(std::env::var_os)
         .map(|dir| PathBuf::from(dir).join(r"Google\Chrome\Application\chrome.exe"))
         .find(|path| path.exists())
 }
 
 /// 黒いコンソールの窓を出さずに動かす
+#[cfg_attr(not(windows), allow(unused_mut))]
 pub fn hidden(mut command: Command) -> Command {
     #[cfg(windows)]
     {

@@ -75,7 +75,8 @@ export function createPlaceholderBody(): HumanoidBody {
     ["right", -1],
     ["left", 1],
   ] as const) {
-    const upper = joint(spine, sign * SHOULDER_X, SHOULDER_UP, `${side}UpperArm`);
+    const shoulder = joint(spine, sign * SHOULDER_X * 0.65, SHOULDER_UP, `${side}Shoulder`);
+    const upper = joint(shoulder, sign * SHOULDER_X * 0.35, 0, `${side}UpperArm`);
     limb(upper, UPPER_ARM, 0.06, sign > 0 ? "+x" : "-x");
     const lower = joint(upper, sign * UPPER_ARM, 0, `${side}LowerArm`);
     const dir = sign > 0 ? "+x" : "-x";

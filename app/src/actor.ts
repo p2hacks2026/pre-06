@@ -98,16 +98,15 @@ const JUMP_HEIGHT = 0.45;
 const CROUCH_DOWN = 0.28;
 const CROUCH_UP = 0.32;
 const CROUCH_HOLD = 1.5;
-/** ポチ（クリック）：手を出す時間、止める時間、戻す時間（秒） */
+/** 手もとのボタンを押す動きにかける時間（秒） */
 const TAP_OUT = 0.14;
 const TAP_HOLD = 0.08;
 const TAP_BACK = 0.22;
-const POINT_TURN = 0.34;
-const POINT_REACH = 0.27;
-const POINT_FINGER = 0.12;
-const POINT_CONTACT = POINT_TURN + POINT_REACH + POINT_FINGER;
-const POINT_WITHDRAW = 0.24;
-const POINT_FACE = 0.32;
+const POINT_TURN = 0.48;
+const POINT_REACH = 0.36;
+const POINT_CONTACT = 0.78;
+const POINT_WITHDRAW = 0.38;
+const POINT_RETURN_TURN = 0.15;
 /** パネルを出してから、はじめに押すまで（秒） */
 const PANEL_READY = 0.5;
 /** スクロール：シャッターを1回動かす時間（秒）と、長さを指定しなかったときの長さ（秒） */
@@ -1653,20 +1652,23 @@ export class Actor {
       // 必ず指さしが完成したフレームを描いてから通知し、実クリックは release まで待つ。
       if (!p.touched || (p.action && !p.action.released)) p.t = Math.min(p.t, POINT_CONTACT);
       const withdraw = p.t - POINT_CONTACT - TAP_HOLD;
-      if (withdraw >= POINT_WITHDRAW + POINT_FACE) {
+      if (withdraw >= POINT_RETURN_TURN + POINT_TURN) {
         this.tapping = null;
         p.onDone?.(false);
         return null;
       }
-      const arm = 1 - smooth(withdraw / POINT_WITHDRAW);
+      const returning = 1 - easeClick(withdraw / POINT_WITHDRAW);
+      const progress = (p.t - POINT_REACH) / (POINT_CONTACT - POINT_REACH);
+      const turn = easeClick(p.t / POINT_TURN) * (1 - easeClick((withdraw - POINT_RETURN_TURN) / POINT_TURN));
       return {
-        k: smooth((p.t - POINT_TURN) / POINT_REACH) * arm,
+        k: easeClick(progress) * returning,
         point: {
           dx: (p.target.x - this.x) / PX_PER_METER,
           above: (this.groundY - p.target.y) / PX_PER_METER,
           side: p.target.side,
-          turn: smooth(p.t / POINT_TURN) * (1 - smooth((withdraw - POINT_WITHDRAW) / POINT_FACE)),
-          finger: smooth((p.t - POINT_TURN - POINT_REACH) / POINT_FINGER) * arm,
+          turn,
+          weight: easeClick((p.t - POINT_REACH * 0.62) / (POINT_CONTACT - POINT_REACH * 0.62)) * returning,
+          finger: easeClick((progress - 0.56) / 0.44) * returning,
         },
       };
     }
@@ -1822,6 +1824,12 @@ function fallCurve(height: number): { air: number; lift: (t: number) => number }
 function smooth(t: number): number {
   const u = clamp(t, 0, 1);
   return u * u * (3 - 2 * u);
+}
+
+/** クリックに向かって最初は二次曲線で加速し、後半は対称に減速する。 */
+function easeClick(t: number): number {
+  const u = clamp(t, 0, 1);
+  return u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) ** 2;
 }
 
 /** 体のメッシュがみな影を落とすようにする（影をつけていないあいだは、何もしない） */

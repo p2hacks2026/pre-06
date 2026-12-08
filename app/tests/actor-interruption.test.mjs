@@ -48,14 +48,19 @@ for (const side of [-1, 1]) {
     const y = actor.groundY - 1.0 * PX_PER_METER;
     const notifications = [];
     const arm = side === 1 ? "right" : "left";
-    const { head, [`${arm}IndexProximal`]: index, [`${arm}MiddleProximal`]: middle } = body.rig.bones;
+    const { head, hips, spine, [`${arm}Shoulder`]: shoulder, [`${arm}IndexProximal`]: index,
+      [`${arm}MiddleProximal`]: middle } = body.rig.bones;
     actor.pressForAction(x, y, () => {
       const tip = actor.fingertip;
       assert.ok(tip && Math.hypot(tip.x - x, tip.y - y) < 3, `expected the fingertip at ${x}, ${y}; got ${JSON.stringify(tip)}`);
-      assert.ok(Math.cos(body.object.rotation.y) < -0.95);
-      assert.equal(Math.sign(body.object.rotation.y), side);
+      assert.ok(Math.abs(body.yaw - side * Math.PI / 2) < 0.01);
+      assert.ok(body.object.position.x * side > 0.045);
+      assert.ok(spine.rotation.x > 0.08);
+      assert.ok(Math.abs(hips.rotation.y) < 0.02);
+      assert.ok(shoulder.rotation.z * side < -0.12);
       assert.equal(body.tappingHand, arm);
       assert.ok(Math.abs(head.rotation.x) > 0.1);
+      assert.ok(head.rotation.y * side > 0.2);
       assert.ok(Math.abs(index.rotation.z) < 0.05);
       assert.ok(Math.abs(middle.rotation.z) > 0.6);
       notifications.push("touch");
@@ -64,7 +69,7 @@ for (const side of [-1, 1]) {
     actor.release(238);
     advance(actor, 90);
     assert.deepEqual(notifications, ["touch"]);
-    assert.ok(Math.cos(body.object.rotation.y) < -0.95);
+    assert.ok(Math.abs(body.yaw - side * Math.PI / 2) < 0.01);
     actor.release(239);
     advanceUntil(actor, () => notifications.length === 2, "the actor should finish after release");
     assert.equal(notifications[1], false);
@@ -74,7 +79,7 @@ for (const side of [-1, 1]) {
   });
 }
 
-test("interrupting the turn for a tap does not send a contact", () => {
+test("interrupting a tap while reaching does not send a contact", () => {
   const actor = makeActor(createPlaceholderBody());
   const notifications = [];
   actor.tap(actor.x - 75, actor.groundY - PX_PER_METER, () => notifications.push("touch"),
@@ -84,6 +89,49 @@ test("interrupting the turn for a tap does not send a contact", () => {
   advance(actor, 90);
   assert.deepEqual(notifications, [true]);
 });
+
+test("the arm accelerates and slows down, starting before the second step of the turn ends", () => {
+  const body = createPlaceholderBody();
+  const actor = makeActor(body);
+  const frames = [];
+  const pose = body.pose.bind(body);
+  body.pose = (motion) => {
+    if (motion.tap?.point) frames.push([motion.tap.k, motion.tap.point.turn, motion.tap.point.weight]);
+    pose(motion);
+  };
+  actor.tap(actor.x + 85, actor.groundY - PX_PER_METER);
+  advance(actor, 46);
+  const delta = (frame) => frames[frame][0] - frames[frame - 1][0];
+  assert.ok(delta(33) > 3 * delta(22));
+  assert.ok(delta(33) > 3 * delta(44));
+  assert.deepEqual(frames[16].slice(0, 1), [0]);
+  assert.ok(frames.some(([arm, turn, weight]) => arm > 0 && turn > 0.5 && turn < 1 && weight > 0));
+});
+
+for (const side of [-1, 1]) {
+  test(`quarter turn takes one step at a time on screen side ${side}`, () => {
+    const body = createPlaceholderBody();
+    const actor = makeActor(body);
+    const leading = side === 1 ? "left" : "right";
+    const following = side === 1 ? "right" : "left";
+    const feet = [leading, following].map((name) => body.rig.bones[`${name}Foot`]);
+    const restY = feet.map((foot) => foot.getWorldPosition(new Vector3()).y);
+    const stance = [null, null];
+    const lifts = [0, 0];
+    actor.tap(actor.x + side * 90, actor.groundY - PX_PER_METER);
+    for (let frame = 0; frame < 28; frame++) {
+      advance(actor, 1);
+      const progress = Math.abs(body.yaw) / (Math.PI / 2);
+      const moving = progress < 0.5 ? 0 : 1;
+      const planted = 1 - moving;
+      const points = feet.map((foot) => foot.getWorldPosition(new Vector3()));
+      stance[planted] ??= points[planted];
+      assert.ok(points[planted].distanceTo(stance[planted]) < 0.012);
+      lifts[moving] = Math.max(lifts[moving], points[moving].y - restY[moving]);
+    }
+    assert.ok(lifts.every((height) => height > 0.03));
+  });
+}
 
 function lowPress(how, onTouch, onDone, id) {
   const body = createPlaceholderBody();

@@ -278,7 +278,7 @@ class SlimeBody implements CharacterBody {
     const still = 1 - w;
     const turn = p ? 0 : this.walkDir * WALK_TURN * w + (FRONT_TURN * this.front + Math.PI * this.facingScreen) * still;
     this.yaw = t?.point
-      ? Math.PI * t.point.side * t.point.turn
+      ? t.point.side * Math.PI / 2 * t.point.turn
       : this.yaw + (turn - this.yaw) * Math.min(1, dt * 10);
     this.object.rotation.set(0, this.yaw, 0);
 

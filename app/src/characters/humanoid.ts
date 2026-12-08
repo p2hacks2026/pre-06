@@ -424,19 +424,19 @@ export class HumanoidBody implements CharacterBody {
             (CROUCH_TURN * m.crouch + HANDS_TURN * this.handsFront + SCROLL_TURN * this.facingScreen + idle.yaw) * still;
     const yawBefore = this.yaw;
     this.yaw = tap
-      ? tap.side * (Math.PI - 0.16) * tap.turn
+      ? tap.side * Math.PI / 2 * tap.turn
       : m.leap ? SCROLL_TURN * back : this.yaw + (turn - this.yaw) * Math.min(1, dt * 10);
     // 足踏みは、後ろを向く・向き直るときだけ。しゃがむ・手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ
-    const about = tap || this.facingScreen > 0.005 ? 1 : 0;
-    if (m.leap) {
-      this.turnWeight = this.turnPhase = 0; // ジャンプの足踏みは段階の進みに合わせる
+    const about = !tap && this.facingScreen > 0.005 ? 1 : 0;
+    if (m.leap || tap) {
+      this.turnWeight = this.turnPhase = 0; // 足の位置はアニメーションの進みに合わせて解く
     } else {
       this.stepTurn(dt, this.yaw - yawBefore, about * (1 - this.walkWeight) * (1 - m.floating) * (1 - m.held));
     }
     if (tap) {
-      const want = Math.atan2(tap.dx, -GAZE_DEPTH) - this.yaw - m.spin;
+      const want = Math.atan2(tap.dx, -0.16) - this.yaw - m.spin;
       const yaw = Math.atan2(Math.sin(want), Math.cos(want));
-      const look = clamp((tap.turn - 0.5) * 2, 0, 1);
+      const look = Math.max(Math.min(1, tap.turn * 1.25), tap.weight);
       addRotation(pose, "head", -clamp(Math.atan2(tap.above - this.height + 0.12, GAZE_DEPTH), -0.55, 0.55) * look,
         clamp(yaw, -0.65, 0.65) * look, 0);
     } else {
@@ -459,8 +459,10 @@ export class HumanoidBody implements CharacterBody {
         (1 - idleWeight(m));
     }
     applyPose(this.rig, pose);
-    if (m.leap && this.object.parent) {
-      this.drop += this.leapFeet.apply(this.object.parent, m.leap, m.lift + this.rise - this.drop, this.leapFootPitch);
+    if (this.object.parent) {
+      const up = m.lift + this.rise - this.drop;
+      if (m.leap) this.drop += this.leapFeet.apply(this.object.parent, m.leap, up, this.leapFootPitch);
+      if (tap) this.drop += this.leapFeet.applyClick(this.object.parent, tap.side, tap.turn, up);
     }
     this.reachLow(m);
     this.reachTap(m);
@@ -483,8 +485,8 @@ export class HumanoidBody implements CharacterBody {
     // 腕が背中に隠れないよう横に立つ。対象が高い・低いときは、腕が届く範囲まで寄る。
     const lateralSq = (this.armLength * 0.94) ** 2 - (above - this.shoulder) ** 2 - POINT_DEPTH ** 2;
     if (lateralSq <= 0) return null;
-    const offset = Math.min(this.height * 0.32, this.shoulderX + Math.sqrt(lateralSq));
-    return offset >= this.height * 0.21 ? offset : null;
+    const offset = Math.min(this.height * 0.29, Math.sqrt(lateralSq) + this.height * 0.035);
+    return offset >= this.height * 0.2 ? offset : null;
   }
 
   /**
@@ -1148,9 +1150,17 @@ export class HumanoidBody implements CharacterBody {
     // 体を少し前に倒して、押す勢いを見せる
     addRotation(this.pose_, "spine", 0.08 * k, 0, 0);
     if (p.point) {
-      const { side, finger: pointWeight } = p.point;
+      const { side, turn, weight, finger: pointWeight } = p.point;
       const arm = side === 1 ? "right" : "left";
       const sign = arm === "left" ? 1 : -1;
+      // 腰が先に回り、肩は足を置くころに追いつく。腕を出すにつれて胸が対象へ近づく。
+      const twist = side * 0.14 * Math.sin(Math.PI * turn);
+      this.shift -= side * this.height * 0.017 * Math.sin(2 * Math.PI * turn);
+      this.slide += this.height * 0.035 * weight;
+      addRotation(this.pose_, "hips", 0, twist, 0);
+      addRotation(this.pose_, "spine", 0.11 * weight, -twist * 0.75, 0);
+      addRotation(this.pose_, "chest", 0.035 * weight, side * 0.09 * weight - twist * 0.5, 0);
+      addRotation(this.pose_, `${arm}Shoulder`, -0.07 * weight, -sign * 0.13 * weight, sign * 0.23 * weight);
       FINGER_CHAINS.forEach((chain, finger) => {
         const index = finger === 1;
         const curl = k * (index ? 0.24 * (1 - pointWeight) : 0.24 + 0.76 * pointWeight);

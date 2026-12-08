@@ -131,7 +131,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(app, "motion-jump", "ジャンプする", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-move", "画面の中を移動する", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-crouch", "しゃがむ", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-tap", "ポチ（クリック）", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-tap", "ani_クリック", true, None::<&str>)?,
             &MenuItem::with_id(
                 app,
                 "motion-stretch",

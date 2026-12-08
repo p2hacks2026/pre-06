@@ -53,8 +53,15 @@ export class ActorBase {
     rise: number;
     total: number;
     toY: number;
+    /** 上る枠の左右の端（CSS ピクセル）。上りきったら standOn にする */
+    span: { left: number; right: number } | null;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
+  /**
+   * よじ上って立っている枠の左右の端（CSS ピクセル）。この中なら、いまの高さのまま歩ける。
+   * 枠の外へ行くときは、先に床へ下りる（宙を歩かない）。ほかの動きで高さが変わったら null
+   */
+  standOn: { left: number; right: number } | null = null;
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。null なら床（タスクバーの上） */
   protected ground: number | null = null;
   /** つかまれている（ドラッグされている）とき：つかんだ場所と足もとの差（CSS ピクセル）と、動かした量 */

@@ -158,7 +158,7 @@ function handle(command: BodyCommand) {
     case "climb":
       void backend.findFrames().then((frames) => {
         const target = pickClimbTarget(nemu, frames, stage.width);
-        if (target) nemu.climbTo(target.x, target.top, done);
+        if (target) nemu.climbTo(target.x, target.top, done, target.span);
         else done(true);
       }, () => done(true));
       break;

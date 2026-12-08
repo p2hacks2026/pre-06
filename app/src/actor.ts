@@ -387,6 +387,7 @@ export class Actor extends FollowActor {
    */
   moveTo(x: number, y: number, onDone?: (interrupted: boolean) => void) {
     const leap = () => {
+      this.standOn = null;
       const from = this.groundY;
       // 頭が画面の上に出ない高さまで
       const to = clamp(y, this.body.height * PX_PER_METER + 10, this.stage.floorY);
@@ -406,7 +407,14 @@ export class Actor extends FollowActor {
    * 上りきって正面へ向き直ったら onDone(false)。よじ上れない体・低すぎる段は ani_ジャンプ で跳び乗る（moveTo）。
    * 高すぎる（CLIMB_MAX より上）・いまより低いところへは上らず、onDone(true)
    */
-  climbTo(x: number, top: number, onDone?: (interrupted: boolean) => void) {
+  climbTo(x: number, top: number, onDone?: (interrupted: boolean) => void, span?: { left: number; right: number }) {
+    if (!this.onSameSurface(x)) {
+      // いまよじ上っている枠の外へ行くときは、宙を歩かないよう、先にその場で床へ下りる
+      this.moveTo(this.x, this.stage.floorY, (interrupted) =>
+        interrupted ? onDone?.(true) : this.climbTo(x, top, onDone, span),
+      );
+      return;
+    }
     const style = this.climbStyle(top);
     if (style === "too-high") {
       onDone?.(true);
@@ -424,13 +432,27 @@ export class Actor extends FollowActor {
       }
       // 歩いているあいだに上る高さが変わることはないが、床が動いた（タスクバーの大きさが変わった）ときのために測り直す
       const rise = (this.groundY - top) / PX_PER_METER;
-      this.climbing = { t: -CLIMB_TURN, style, rise, total, toY: top, onDone };
+      this.climbing = { t: -CLIMB_TURN, style, rise, total, toY: top, span: span ?? null, onDone };
     });
   }
 
-  /** いまの高さから top（CSS ピクセル）へ上るときの形。上らない（低すぎる）なら null、高すぎるなら "too-high" */
-  climbStyle(top: number): ClimbStyle | null | "too-high" {
-    const r = (this.groundY - top) / PX_PER_METER / this.body.height;
+  /** 床（タスクバーの上の端）の高さ（ウィンドウの上からの CSS ピクセル） */
+  get floorY(): number {
+    return this.stage.floorY;
+  }
+
+  /** x へ、いまの高さのまま歩いて行けるか（床にいる、またはよじ上った枠の上で、x がその枠の中） */
+  onSameSurface(x: number): boolean {
+    if (this.groundY >= this.stage.floorY - 1) return true;
+    const s = this.standOn;
+    return s !== null && x >= s.left && x <= s.right;
+  }
+
+  /**
+   * from（足もと。省くといまの高さ）から top（CSS ピクセル）へ上るときの形。上らない（低すぎる）なら null、高すぎるなら "too-high"
+   */
+  climbStyle(top: number, from = this.groundY): ClimbStyle | null | "too-high" {
+    const r = (from - top) / PX_PER_METER / this.body.height;
     if (r > CLIMB_MAX) return "too-high";
     if (r < CLIMB_MIN) return null;
     return r < CLIMB_STEP ? "step" : r < CLIMB_LEDGE ? "ledge" : "hang";
@@ -477,6 +499,8 @@ export class Actor extends FollowActor {
       return false;
     }
     if (this.stage.floorY - this.groundY < 12) this.ground = null;
+    // はなした場所は、よじ上った枠の上とはかぎらない
+    this.standOn = null;
     this.beginTransition();
     // 着地して、ひざで受けとめる
     this.jumping = { t: JUMP_CROUCH + JUMP_AIR, air: JUMP_AIR };
@@ -857,6 +881,7 @@ export class Actor extends FollowActor {
     if (c.t >= c.total && this.ground !== c.toY) {
       // 上りきった。体が足した高さ（rise）を、足もとの高さに移す
       this.ground = c.toY >= this.stage.floorY - 1 ? null : c.toY;
+      this.standOn = c.span;
     }
     if (c.t >= c.total + CLIMB_TURN) {
       this.climbing = null;

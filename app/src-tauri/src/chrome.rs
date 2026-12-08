@@ -132,7 +132,7 @@ impl Chrome {
         Ok(Self { pid: child.id(), profile })
     }
 
-    /// Chrome のプロセスの番号（`screen.rs` がウィンドウを探すのに使う）
+    /// Chrome のプロセスの番号（`screen/` がウィンドウを探すのに使う）
     pub fn pid(&self) -> u32 {
         self.pid
     }

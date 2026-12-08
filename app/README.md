@@ -104,7 +104,7 @@ Codex（app-server）がコネクタを使えるかは、まだ確かめてい�
 
 | | 操作のしかた | NEMU. の動き |
 | --- | --- | --- |
-| 裏操作モード オン | 本物のマウス・キーボードを使わない。専用の Chrome は Chrome DevTools Protocol（`cdp.rs`）、ほかのアプリは UI Automation のパターン（`screen.rs`）。任せているあいだも PC を使える | その場で、体の前に浮かぶ透明なパネルを指でちょんちょん押す（`src/panel.ts`）。画面の右下に作業中の画面が出る |
+| 裏操作モード オン | 本物のマウス・キーボードを使わない。専用の Chrome は Chrome DevTools Protocol（`cdp.rs`）、ほかのアプリは UI Automation のパターン（`screen/`）。任せているあいだも PC を使える | その場で、体の前に浮かぶ透明なパネルを指でちょんちょん押す（`src/panel.ts`）。画面の右下に作業中の画面が出る |
 | 裏操作モード オフ | 本物のマウスで押し、本物のホイールでスクロールする（押せなければ裏で）。文字入力は Unicode のキーイベントを送る | 位置に応じて歩く・降りる・腹ばいになる・ジャンプする。押す場所に指先が届いたらクリックする。[動きの選び方](../docs/decisions/015-foreground-action-motions.md) |
 | NEMU. を隠している（タスクトレイの「NEMU. を隠す」）・全画面のアプリが前にある | いつも裏操作モード オンと同じ | 見えない |
 
@@ -247,7 +247,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/blocked.rs` | 触らせないアプリ（#187）を、アプリ・ファイルを開く前にも見る（ショートカットの先と、ファイルの既定のアプリ） |
 | `src-tauri/src/confirm.rs` | 取り消せない操作の前の確認（#164）と、フルアクセスモード。コネクタの道具が読むだけかの見分け（#183） |
 | `src-tauri/src/hand.rs` | NEMU.の手のパーツの MCP サーバー（AI が呼ぶ道具：ウィンドウを選ぶ・画面を読む・押す・文字を入れる・スクロール・キー・画像で見て座標で押す。操作のあとの画面と、NEMU. が言うセリフもいっしょに） |
-| `src-tauri/src/screen.rs` | NEMU.の手のパーツの Windows 部分。ウィンドウの画面を UI Automation で読み、CDP・UI Automation のパターンで操作する（できないときだけマウスとキーボード） |
+| `src-tauri/src/screen/` | NEMU.の手のパーツの Windows 部分。ウィンドウの画面を UI Automation で読み、CDP・UI Automation のパターンで操作する（できないときだけマウスとキーボード）。`mod.rs` に共通の型、`keys.rs` にキーの名前、`files.rs` にアプリ・ファイル探し、`windows_impl/` に Windows の中身（`open.rs` 開く・選ぶ、`read.rs` 読む・撮る、`act.rs` 押す・打つ、`input.rs` 裏で送る知らせ、`capture.rs` 撮る、`cursor.rs` カーソルを隠す、`system.rs` Win32 の小さな道具） |
 | `src-tauri/src/vdesk.rs` | 裏で操作するとき、操作するウィンドウを仮想デスクトップ「NEMU.」に移す・戻す（外部監査 差2） |
 | `src-tauri/src/cdp.rs` | 専用の Chrome を Chrome DevTools Protocol で操作する（押す・入れる・スクロール・画面を撮る。#187） |
 | `src-tauri/src/preview.rs`・`preview.html`・`src/preview.ts` | 作業中の画面の小さなウィンドウと「代わりにやる」（#187） |

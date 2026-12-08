@@ -1,0 +1,115 @@
+use super::{Done, Item, Point, Wheel, Window};
+use crate::cdp::Cdp;
+
+const ONLY_WINDOWS: &str = "画面を読む・操作するのは Windows だけ";
+
+pub fn fullscreen_app_running() -> bool {
+    false
+}
+
+pub struct Screen;
+
+impl Screen {
+    pub fn new() -> Result<Self, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn set_chrome(&mut self, _pid: u32) {}
+    pub fn go_away(&mut self, _on: bool) {}
+    pub fn hand_over(&mut self) {}
+    pub fn has_chrome(&self) -> bool {
+        false
+    }
+    pub fn use_chrome(&mut self) -> Result<(), String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn start_button(&self, _blocked: &[String]) -> Result<Point, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn click_start(&mut self, _at: Point, _blocked: &[String]) -> Result<(), String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn launcher_active(&self) -> bool {
+        false
+    }
+    pub fn refresh_start_search(&mut self, _blocked: &[String]) -> Result<bool, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn open_app(&mut self, _name: &str, _blocked: &[String]) -> Result<String, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn open_files(
+        &mut self,
+        _files: &[std::path::PathBuf],
+        _app: Option<&str>,
+        _blocked: &[String],
+    ) -> Result<String, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn sound(&self) -> Option<bool> {
+        None
+    }
+    pub fn see(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn shot_point(&self, _x: f64, _y: f64) -> Result<Point, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn click_quietly(&mut self, _at: Point, _kind: super::ClickKind) -> Result<Done, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn click_with_mouse_as(&self, _at: Point, _kind: super::ClickKind) -> Result<(), String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn type_here(&mut self, _text: &str, _submit: bool, _real: bool) -> Result<Done, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn press_key(&mut self, _spec: &super::KeySpec, _real: bool) -> Result<Done, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn use_cdp(&mut self, _cdp: Cdp) {}
+    pub fn on_nemu_chrome(&self) -> bool {
+        false
+    }
+    pub fn title(&self) -> String {
+        String::new()
+    }
+    pub fn app_name(&self) -> String {
+        String::new()
+    }
+    pub fn windows(&mut self, _blocked: &[String]) -> Result<Vec<Window>, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn switch(&mut self, _id: usize, _blocked: &[String]) -> Result<(), String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn read(&mut self) -> Result<Vec<Item>, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn locate(&self, _id: usize) -> Result<Item, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn press(&mut self, _id: usize) -> Result<Done, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn click_with_mouse(&self, _at: Point) -> Result<(), String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn type_into(&mut self, _id: usize, _text: &str) -> Result<Done, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn type_with_keyboard(&self, _id: usize, _text: &str) -> Result<bool, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn submit(&mut self, _id: usize, _text: &str) -> Result<Done, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn press_enter_with_keyboard(&self) -> Result<(), String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn scroll(&mut self, _wheel: Wheel) -> Result<Done, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn scroll_with_mouse(&self, _wheel: Wheel) -> Result<(), String> {
+        Err(ONLY_WINDOWS.into())
+    }
+}

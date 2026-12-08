@@ -7,7 +7,7 @@
 //! つなぐ先は、いま前に出ているタブ（UI Automation で読んだウィンドウのタイトルと同じタイトルのページ）。
 //! 1つの Chrome に、いくつつないでもよい（作業中の画面を流す `preview` は、別につなぐ）。
 
-// Windows のほかでは `screen.rs` が使わないので、使われない警告を出さない
+// Windows のほかでは `screen/` が使わないので、使われない警告を出さない
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::io::{Read, Write};

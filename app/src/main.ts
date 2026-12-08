@@ -172,18 +172,15 @@ function handle(command: BodyCommand) {
     case "scroll":
       nemu.scroll(command.direction !== "up", command.seconds, done);
       break;
-    case "pressAt":
-      nemu.pressAt(
-        command.x,
-        command.y,
-        () => {
-          ripple(command.x, command.y);
-          if (command.id != null) void backend.send({ type: "touched", id: command.id });
-        },
-        done,
-        command.style,
-      );
+    case "pressAt": {
+      const touched = () => {
+        ripple(command.x, command.y);
+        if (command.id != null) void backend.send({ type: "touched", id: command.id });
+      };
+      if (command.adaptive) nemu.pressForAction(command.x, command.y, touched, done);
+      else nemu.pressAt(command.x, command.y, touched, done, command.style);
       break;
+    }
     case "pressSample": {
       const at = nemu.samplePress(command.style);
       nemu.pressAt(at.x, at.y, () => ripple(at.x, at.y), done, command.style);

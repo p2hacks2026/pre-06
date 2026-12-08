@@ -464,6 +464,21 @@ export class Actor {
     }
   }
 
+  /** 実操作では、足場の高さと指先の届く範囲に合わせて押し方を選ぶ。 */
+  pressForAction(x: number, y: number, onTouch: () => void, onDone: (interrupted: boolean) => void) {
+    const press = () => {
+      const rise = this.leapNeed(y);
+      const style = rise < LEAP_MIN ? undefined : rise <= this.body.height / 2 ? "stretch" : "leap";
+      this.pressAt(x, y, onTouch, onDone, style);
+    };
+    if (y > this.groundY && y < this.stage.floorY && this.stage.floorY - this.groundY >= 4) {
+      const landing = Math.min(this.stage.floorY, y + this.body.height * PX_PER_METER * 0.45);
+      this.moveTo(x, landing, (interrupted) => interrupted ? onDone(true) : press());
+    } else {
+      press();
+    }
+  }
+
   /** pressAt で押したまま待っている手を戻し、着地する */
   release() {
     if (this.press) this.press.released = true;

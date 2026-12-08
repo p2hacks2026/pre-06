@@ -12,6 +12,7 @@ import type { Motion } from "../character";
 import { clamp } from "../stage";
 import { Coat } from "./coat";
 import { HumanoidBody, type HumanoidModel } from "./humanoid";
+import { idleFace } from "./idle-pose";
 import { BONES, type BoneName, type Rig } from "./motion";
 import { PLACEHOLDER_HEIGHT } from "./placeholder";
 
@@ -31,6 +32,8 @@ const BLINK_TIME = 0.16;
 const HALF_CLOSED = "sleepy";
 
 const EMOTIONS = ["happy", "angry", "sad", "relaxed", "surprised"] as const;
+/** 待機の動きで使う、NEMU. のモデルに足してある表情（ほかの VRM になければ、何もしない） */
+const IDLE_EXPRESSIONS = ["yawn", "drowsy", "squeeze", "pout", "laugh"] as const;
 
 /** VRM を読んで、人型の体にする。url か、ドラッグ＆ドロップされたファイル */
 export async function loadVrmBody(source: string | File): Promise<HumanoidBody> {
@@ -43,6 +46,35 @@ export async function loadVrmBody(source: string | File): Promise<HumanoidBody> 
   const vrm = (gltf.userData as { vrm?: VRM }).vrm;
   if (!vrm) throw new Error("VRM ではないファイルです");
   return new HumanoidBody(vrmModel(vrm));
+}
+
+/**
+ * 靴の形を測る（T ポーズ）。右の足・つま先の骨についている頂点の、前の端・後ろの端・下の端を、足首（ankle）から測る。
+ * モデルごとに靴の大きさが違うので、足を床に置く計算（motion.ts の liftToe・tiptoe など）は、これを使う
+ */
+function measureSole(loaded: VRM, ankle: THREE.Vector3): Rig["sole"] {
+  const foot = loaded.humanoid.getRawBoneNode("rightFoot");
+  const toes = loaded.humanoid.getRawBoneNode("rightToes");
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  loaded.scene.traverse((node) => {
+    const mesh = node as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh) return;
+    const mine = mesh.skeleton.bones.map((bone) => bone === foot || bone === toes);
+    if (!mine.includes(true)) return;
+    mesh.skeleton.update();
+    const index = mesh.geometry.getAttribute("skinIndex");
+    const weight = mesh.geometry.getAttribute("skinWeight");
+    for (let i = 0; i < index.count; i++) {
+      // いちばん強くついている骨が、足かつま先の頂点だけを見る
+      let best = 0;
+      for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
+      if (!mine[index.getComponent(i, best)]) continue;
+      box.expandByPoint(mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld));
+    }
+  });
+  if (box.isEmpty()) return undefined;
+  return { toe: box.max.z - ankle.z, heel: ankle.z - box.min.z, ankle: ankle.y - box.min.y };
 }
 
 function vrmModel(loaded: VRM): HumanoidModel {
@@ -77,6 +109,9 @@ function vrmModel(loaded: VRM): HumanoidModel {
     bones,
     thigh: legs ? hip.distanceTo(knee) : height * 0.25,
     shin: legs ? knee.distanceTo(ankle) : height * 0.25,
+    thighFront: legs ? Math.atan2(knee.z - hip.z, hip.y - knee.y) : 0,
+    shinBack: legs ? Math.atan2(knee.z - ankle.z, knee.y - ankle.y) : 0,
+    sole: ankle ? measureSole(loaded, ankle) : undefined,
   };
 
   /** コートの形を腕に合わせる。コートの形が入っていない VRM なら null */
@@ -116,20 +151,26 @@ function vrmModel(loaded: VRM): HumanoidModel {
   const updateFace = (m: Motion) => {
     const em = loaded.expressionManager;
     if (!em) return;
-    for (const name of EMOTIONS) em.setValue(name, name === m.emotion ? 1 : 0);
+    // 待機の動き（あくび・居眠りなど）の顔。モデルにその表情がなければ、目を閉じる度合いだけ使う
+    const idle = idleFace(m);
+    const expression = idle.expression && em.getExpression(idle.expression) ? idle.expression : null;
+    for (const name of EMOTIONS) em.setValue(name, name === m.emotion || name === expression ? 1 : 0);
+    for (const name of IDLE_EXPRESSIONS) em.setValue(name, name === expression ? 1 : 0);
 
     const t = m.time - nextBlink; // まばたきを始めてからの時間
-    const closed = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
+    const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
     if (t > BLINK_TIME) nextBlink = m.time + 2 + Math.random() * 3;
+    const closed = Math.max(blink, expression ? 0 : idle.closed);
     if (!flatFace) {
       em.setValue("blink", closed);
+      em.setValue(HALF_CLOSED, expression === HALF_CLOSED ? 1 : 0);
       return;
     }
     // 2D の顔は、開き → 半目 → 閉じ → 半目 → 開きの絵を1枚ずつ出す。
     // 2枚の絵を同時に選ぶと別の絵が出るので、表情で目の絵を替えているあいだは、まばたきしない
-    const k = m.emotion === "neutral" ? closed : 0;
+    const k = m.emotion === "neutral" && (!expression || expression === HALF_CLOSED) ? closed : 0;
     em.setValue("blink", k > 0.6 ? 1 : 0);
-    em.setValue(HALF_CLOSED, k > 0.1 && k <= 0.6 ? 1 : 0);
+    em.setValue(HALF_CLOSED, expression === HALF_CLOSED || (k > 0.1 && k <= 0.6) ? 1 : 0);
   };
 
   return {

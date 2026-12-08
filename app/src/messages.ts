@@ -2,6 +2,8 @@
 // 形を変えるときは、src-tauri/src/messages.rs と backend-mock.ts も一緒に変える。
 // 決めた理由は docs/decisions/005-body-messages.md。
 
+import type { IdleAct } from "./character";
+
 /** 気持ち。VRM の表情の名前と同じ */
 export type Emotion = "neutral" | "happy" | "angry" | "sad" | "relaxed" | "surprised";
 
@@ -78,6 +80,11 @@ export type BodyCommand =
   | { type: "setCharacter"; character: string }
   /** 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ */
   | { type: "setShadow"; on: boolean }
+  /**
+   * 確かめるため：待機の動き（何も指示がないあいだの動き）を今すぐ見せる。
+   * act を省くと、待ち時間を次の段階まで飛ばす（小さなゆれ → あくび・のび → スマホ → 居眠り）
+   */
+  | { type: "idle"; act?: IdleAct }
   /** 終了のセリフを出してから姿を消す */
   | { type: "quit" };
 

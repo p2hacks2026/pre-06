@@ -38,7 +38,8 @@ function advance(actor, frames) {
 
 for (const raised of [false, true]) {
   test(`${raised ? "portrait" : "landscape"} cue is picked up edge-on behind the actor and shown in front`, () => {
-    const actor = makeActor(createPlaceholderBody());
+    const body = createPlaceholderBody();
+    const actor = makeActor(body);
     actor.update(1 / 60, { progress: CUE_PICKUP - 0.01, raised, flip: 0 });
     assert.equal(actor.cueBounds, null);
 
@@ -47,9 +48,15 @@ for (const raised of [false, true]) {
     assert.ok(board.getWorldPosition(new Vector3()).z < 0, "pickup should be farther from the viewer than the actor");
     assert.ok(actor.cueBounds.width < 2, "only the edge should be visible at pickup");
 
+    actor.update(1 / 60, { progress: 0.69, raised, flip: 0 });
+    assert.ok(Math.abs(Math.cos(board.parent.rotation.y)) < 0.01, "the actor should be in profile on the way back");
+    assert.ok(actor.cueBounds.width < 2, "the board should turn with the actor in profile");
+
     actor.update(1 / 60, { progress: 1, raised, flip: 0 });
     assert.ok(board.getWorldPosition(new Vector3()).z > 0, "the board should finish between the viewer and the actor");
     assert.ok(actor.cueBounds.width > 2, "the front of the board should be visible");
+    const wrist = board.worldToLocal(board.parent.localToWorld(body.cueWrist()));
+    assert.ok(Math.abs(wrist.x) > 0.5 && wrist.z < -0.05, "the wrist belongs outside the edge and behind the face");
   });
 }
 

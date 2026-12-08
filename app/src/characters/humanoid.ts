@@ -549,8 +549,9 @@ export class HumanoidBody implements CharacterBody {
     const fingers = new THREE.Vector3(side, 0, 0).applyQuaternion(handWorld);
     const edge = raised ? 1 : side;
     const inward = raised && arm === "left"
-      ? new THREE.Vector3(-0.2, 1, 0)
-      : new THREE.Vector3(-edge * Math.cos(boardYaw), -0.32, edge * Math.sin(boardYaw));
+      ? new THREE.Vector3(-0.2, 1, 0.5)
+      : new THREE.Vector3(-edge, -0.32, 0.5);
+    inward.applyAxisAngle(THREE.Object3D.DEFAULT_UP, boardYaw);
     inward.applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()));
     this.rotateCueJoint(hand, fingers, inward, weight);
   }

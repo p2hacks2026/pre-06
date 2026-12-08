@@ -30,9 +30,10 @@ export function cueBoardLayout(height: number, cue: CuePose) {
   // 背を向けている間の +Z は画面の奥。板の細い縁を画面に向けてつかみ、右脇から運び出す。
   const edgeOn = cue.raised ? Math.PI / 2 : -Math.PI / 2;
   const pickup = [-0.13, 0.39, cue.raised ? 0.35 : 0.41, edgeOn] as const;
-  const side = [-0.26, 0.40, 0.29, edgeOn] as const;
-  const forward = [-0.27, 0.45, 0.27, edgeOn * 0.68] as const;
-  const front = [cue.raised ? -0.33 : -0.03, cue.raised ? 0.80 : 0.51, cue.raised ? 0.23 : 0.24, 0] as const;
+  // 引き出した板は体と同じ方向のまま運び、横向きのときは板も縁だけが見える。
+  const side = [-0.26, 0.40, 0.29, 0] as const;
+  const forward = [-0.27, 0.45, 0.27, 0] as const;
+  const front = [cue.raised ? -0.33 : -0.03, cue.raised ? 0.80 : 0.51, cue.raised ? 0.27 : 0.28, 0] as const;
   const progress = cue.progress;
   const [from, to, start, end] = progress < CUE_AT_SIDE
     ? [pickup, side, CUE_SWING_START, CUE_AT_SIDE] as const
@@ -54,9 +55,10 @@ export function cueBoardLayout(height: number, cue: CuePose) {
 /** 板の中心から、手首を置く縁までの差。板の向きが変わっても同じ場所をつかむ。 */
 export function cueGripOffset(board: ReturnType<typeof cueBoardLayout>, side: -1 | 1, raised: boolean) {
   // 横長は上寄りの両端を、縦長は体に近い側と下端を支える。
-  const edge = board.width * (raised ? (side < 0 ? 0.46 : 0.16) : side * 0.48);
-  const gripHeight = board.height * (raised ? (side < 0 ? 0.14 : -0.46) : 0.34);
-  const face = -0.02;
+  const edge = board.width * (raised ? (side < 0 ? 0.53 : 0.16) : side * 0.53);
+  const gripHeight = board.height * (raised ? (side < 0 ? 0.14 : -0.52) : 0.34);
+  // 手首と袖口は板の裏に置き、指先が縁にかかる余裕を残す。
+  const face = -0.065;
   const cos = Math.cos(board.yaw);
   const sin = Math.sin(board.yaw);
   return new THREE.Vector3(edge * cos + face * sin, gripHeight, face * cos - edge * sin);

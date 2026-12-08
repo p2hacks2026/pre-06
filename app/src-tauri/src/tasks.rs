@@ -223,6 +223,33 @@ pub fn take_notice(app: &AppHandle) -> Option<Notice> {
     notice
 }
 
+/// 忘れたことば（`chat/` の `forgot`）が入っている作業の記録と「！」の知らせを消す（外部監査⑬）。
+/// いま AI が操作している作業は、終わるまで残す（続きの記録に使うので）
+pub fn forget(app: &AppHandle, words: &[String]) {
+    let (removed, left) = with(|book| forget_in(book, words));
+    if !removed {
+        return;
+    }
+    if left == 0 {
+        send_to_body(app, BodyCommand::Notice { on: false });
+    }
+    changed(app);
+}
+
+/// 消したものがあったかと、残った知らせの数
+fn forget_in(book: &mut Book, words: &[String]) -> (bool, usize) {
+    let has = |text: &str| words.iter().any(|w| !w.is_empty() && text.contains(w.as_str()));
+    let current = book.current;
+    let before = (book.tasks.len(), book.notices.len());
+    book.tasks
+        .retain(|t| Some(t.id) == current || !(has(&t.ask) || has(&t.last_step) || has(&t.result)));
+    let kept: Vec<u64> = book.tasks.iter().map(|t| t.id).collect();
+    book.notices
+        .retain(|n| !has(&n.text) && n.resume.is_none_or(|id| kept.contains(&id)));
+    let removed = before != (book.tasks.len(), book.notices.len());
+    (removed, book.notices.len())
+}
+
 /// 作業 1 件
 pub fn get(id: u64) -> Option<Task> {
     with(|book| book.tasks.iter().find(|t| t.id == id).cloned())
@@ -330,6 +357,31 @@ mod tests {
             result: String::new(),
             closed: false,
         }
+    }
+
+    /// 忘れたことばが入った作業と知らせを消し、その作業を続けるかの知らせも消す。いま操作している作業は残す
+    #[test]
+    fn forgets_tasks_and_notices_with_the_words() {
+        let mut secret = task(1, TaskState::Interrupted);
+        secret.ask = "ひみつの店を予約して".into();
+        let mut working = task(3, TaskState::Working);
+        working.last_step = "ひみつの店のページを開いた".into();
+        let mut book = Book {
+            next_id: 3,
+            tasks: vec![secret, task(2, TaskState::Done), working],
+            notices: vec![
+                Notice { text: "続ける？".into(), resume: Some(1) },
+                Notice { text: "ひみつの話".into(), resume: None },
+                Notice { text: "できたよ".into(), resume: None },
+            ],
+            current: Some(3),
+        };
+        let (removed, left) = forget_in(&mut book, &["ひみつ".to_string()]);
+        assert!(removed);
+        assert_eq!(book.tasks.iter().map(|t| t.id).collect::<Vec<_>>(), vec![2, 3]);
+        assert_eq!(left, 1);
+        assert_eq!(book.notices[0].text, "できたよ");
+        assert_eq!(forget_in(&mut book, &["ない言葉".to_string()]), (false, 1));
     }
 
     /// 作業中のまま終わった作業だけを「途中で終わった」にして、続けるかを聞く

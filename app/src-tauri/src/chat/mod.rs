@@ -448,6 +448,7 @@ fn settle_forgotten(app: &AppHandle) {
         inbox.forgot.extend(words.iter().cloned());
     }
     crate::routine::forget_told(&words);
+    crate::tasks::forget(app, &words);
     let _ = app.emit_to("settings", "chat-done", ());
 }
 

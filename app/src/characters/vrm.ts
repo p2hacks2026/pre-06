@@ -35,6 +35,8 @@ const BLINK_TIME = 0.16;
 const EYE_FOLLOW = 18;
 /** 瞳を横へ動かす上限（lookLeft・lookRight の表情をかける度合い）。1 だと瞳が目の端まで寄って、白目が広く見える */
 const EYE_X_MAX = 0.6;
+/** 瞳を下へ動かす上限（lookDown の表情をかける度合い）。1 だと、瞳の半分くらいが下まぶたに隠れる */
+const EYE_DOWN_MAX = 0.7;
 /** 2D の顔で、半目の絵に切り替える表情の名前（VRM の決まった表情にはないので、NEMU. のモデルに足してある） */
 const HALF_CLOSED = "sleepy";
 
@@ -130,6 +132,7 @@ function vrmModel(loaded: VRM): HumanoidModel {
     sole: ankle ? measureSole(loaded, ankle) : undefined,
   };
 
+  clipIris(loaded.scene);
   /** コートの形を腕に合わせる。コートの形が入っていない VRM なら null */
   const coat = Coat.from(loaded);
   /** 顔が 2D の絵の切り替えでできている VRM か */
@@ -196,7 +199,7 @@ function vrmModel(loaded: VRM): HumanoidModel {
     em.setValue("lookLeft", Math.max(0, eyeNow.x) * EYE_X_MAX);
     em.setValue("lookRight", Math.max(0, -eyeNow.x) * EYE_X_MAX);
     em.setValue("lookUp", Math.max(0, eyeNow.y));
-    em.setValue("lookDown", Math.max(0, -eyeNow.y));
+    em.setValue("lookDown", Math.max(0, -eyeNow.y) * EYE_DOWN_MAX);
     // 待機の動き（あくび・居眠りなど）の顔。モデルにその表情がなければ、目を閉じる度合いだけ使う
     const idle = idleFace(m);
     // 撫でられているあいだは、その顔を先にする（しゃべっている表情よりも）
@@ -310,4 +313,43 @@ function scaleVrm(vrm: VRM, scale: number) {
     if ("radius" in shape && typeof shape.radius === "number") shape.radius *= scale;
   }
   springs.setInitState();
+}
+
+/**
+ * 瞳を、まぶたの絵の範囲で切り抜く。2D の顔は、白目・瞳・まぶた（目のまわりの肌とまつげ。目の所だけ穴があいている）の絵を
+ * 重ねてあり、目を動かすと瞳の絵がずれる。大きく動かすと、瞳がまぶたの絵の外（ほおの上など）にはみ出すので、
+ * まぶたの絵の四角の中にだけ瞳を描く（ステンシル）。四角の中では、いままでどおり、まぶたの絵が瞳を隠す。
+ * まぶた（名前が M_EyeCover で始まる材質）と瞳（M_Iris）のない VRM では、何もしない
+ */
+function clipIris(root: THREE.Object3D) {
+  const covers: THREE.Mesh[] = [];
+  const irises: THREE.Material[] = [];
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const material of [mesh.material].flat()) {
+      if (material.name.startsWith("M_EyeCover")) covers.push(mesh);
+      else if (material.name === "M_Iris" && !irises.includes(material)) irises.push(material);
+    }
+  });
+  if (!covers.length || !irises.length) return;
+  for (const cover of covers) {
+    // まぶたの絵と同じ四角を、色を出さずにステンシルにだけ描く。ほかのものより先に描く
+    const mask = cover.clone();
+    mask.material = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: false,
+      stencilWrite: true,
+      stencilRef: 1,
+      stencilFunc: THREE.AlwaysStencilFunc,
+      stencilZPass: THREE.ReplaceStencilOp,
+    });
+    mask.renderOrder = -1;
+    cover.parent?.add(mask);
+  }
+  for (const iris of irises) {
+    iris.stencilWrite = true;
+    iris.stencilRef = 1;
+    iris.stencilFunc = THREE.EqualStencilFunc;
+  }
 }

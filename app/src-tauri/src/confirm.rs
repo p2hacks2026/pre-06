@@ -8,6 +8,7 @@
 //!
 //! チャットの頭脳がコネクタ（Gmail・カレンダー・GitHub など #183）の道具を使うときも、ここで聞く。
 //! 名前が「読むだけ」の動詞（get・list・search など）で始まる道具は聞かずに使わせ、それ以外は聞く。
+//! 何を聞くかは、チャット・ルーティン・AI に任せる作業で共通の `policy.rs` が決める（このファイルは聞き方と設定）。
 //!
 //! 「全部任せる（フルアクセスモード）」がオンなら、聞かずに進む（はじめはオン。こうのすけ 12/7「いちいちユーザーに聞かなくていい」）。
 //! 「裏操作モード」（#187）がオンなら、本物のマウス・キーボードを使わずに裏で操作し、NEMU. はその場で透明なパネルを指で押す。
@@ -15,7 +16,7 @@
 //! オンオフはアプリのデータのフォルダの `ai-settings.json` に残す。
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -46,8 +47,11 @@ const READ_VERBS: [&str; 14] = [
     "retrieve", "browse",
 ];
 
-/// 待っている確認（質問と、答えを送る先）
-static PENDING: Mutex<Option<(String, Sender<bool>)>> = Mutex::new(None);
+/// 待っている確認（番号・質問・答えを送る先）。チャットと AI に任せる作業が同時に聞くこともあるので、並べて待つ。
+/// 答えは番号で返すので、カードに出していた確認と別の確認に OK が届くことはない
+static PENDING: Mutex<Vec<(u64, String, Sender<bool>)>> = Mutex::new(Vec::new());
+/// 次の確認の番号
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 /// フルアクセスモード（はじめはオン）
 static FULL_ACCESS: AtomicBool = AtomicBool::new(true);
 /// 裏操作モード（#187）
@@ -111,18 +115,13 @@ pub fn full_access(app: &AppHandle) -> bool {
     FULL_ACCESS.load(Ordering::Relaxed)
 }
 
-/// 確認が要るか（フルアクセスモードなら要らない）
-pub fn needed(app: &AppHandle, name: &str, declared: bool) -> bool {
-    load(app);
-    !FULL_ACCESS.load(Ordering::Relaxed) && (declared || looks_irreversible(name))
-}
-
 /// 使う人に聞いて、答えを待つ。OK なら true。`stopped` が true を返したら（AI を止めたら）false。
 /// 答えが出たら、NEMU. の状態を `after` にもどす
 pub fn ask(app: &AppHandle, question: &str, after: AgentState, stopped: impl Fn() -> bool) -> bool {
     let (tx, rx) = channel();
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     if let Ok(mut pending) = PENDING.lock() {
-        *pending = Some((question.to_string(), tx));
+        pending.push((id, question.to_string(), tx));
     }
     show_state(app, AgentState::Waiting, Some(question));
     crate::perform::say(app, &format!("{question} チャットで教えてね"), Emotion::Surprised);
@@ -146,8 +145,9 @@ pub fn ask(app: &AppHandle, question: &str, after: AgentState, stopped: impl Fn(
             Err(RecvTimeoutError::Disconnected) => break false,
         }
     };
+    // 自分の確認だけを片づける（ほかの確認のカードは残す）
     if let Ok(mut pending) = PENDING.lock() {
-        *pending = None;
+        pending.retain(|(other, _, _)| *other != id);
     }
     let _ = app.emit_to("settings", "ai-confirm", ());
     show_state(app, after, None);
@@ -213,17 +213,28 @@ fn current() -> AiSettings {
 
 // ---- チャットの画面・設定画面から呼ぶコマンド ----
 
-/// いま待っている確認の質問（なければ None）
-#[tauri::command]
-pub fn ai_confirm_status() -> Option<String> {
-    PENDING.lock().ok().and_then(|p| p.as_ref().map(|(q, _)| q.clone()))
+/// カードに出す確認
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Question {
+    id: u64,
+    question: String,
 }
 
-/// 確認に答える（OK なら true）
+/// いま待っている確認のうち、いちばん先に来たもの（なければ None）
 #[tauri::command]
-pub fn ai_confirm(ok: bool) {
+pub fn ai_confirm_status() -> Option<Question> {
+    PENDING
+        .lock()
+        .ok()
+        .and_then(|p| p.first().map(|(id, question, _)| Question { id: *id, question: question.clone() }))
+}
+
+/// 確認 `id` に答える（OK なら true）。もう待っていない確認（時間切れ・止めた）への答えは捨てる
+#[tauri::command]
+pub fn ai_confirm(id: u64, ok: bool) {
     if let Ok(mut pending) = PENDING.lock() {
-        if let Some((_, tx)) = pending.take() {
+        if let Some(at) = pending.iter().position(|(other, _, _)| *other == id) {
+            let (_, _, tx) = pending.remove(at);
             let _ = tx.send(ok);
         }
     }
@@ -263,7 +274,31 @@ pub fn set_blocked_apps(app: AppHandle, apps: Vec<String>) -> Result<(), String>
 
 #[cfg(test)]
 mod tests {
-    use super::{looks_irreversible, looks_read_only};
+    use super::{ai_confirm, ai_confirm_status, looks_irreversible, looks_read_only, PENDING};
+    use std::sync::mpsc::channel;
+
+    /// チャットと AI に任せる作業が同時に聞いても、答えは番号の合う確認にだけ届く
+    #[test]
+    fn answers_only_the_question_shown() {
+        let (first_tx, first_rx) = channel();
+        let (second_tx, second_rx) = channel();
+        {
+            let mut pending = PENDING.lock().unwrap();
+            pending.push((901, "メールを送っていい？".into(), first_tx));
+            pending.push((902, "注文していい？".into(), second_tx));
+        }
+        let shown = ai_confirm_status().unwrap();
+        assert_eq!(shown.id, 901);
+        ai_confirm(902, true);
+        assert_eq!(second_rx.try_recv(), Ok(true));
+        assert!(first_rx.try_recv().is_err(), "別の確認に OK が届いた");
+        // もう待っていない確認への答えは捨てる
+        ai_confirm(902, false);
+        assert!(second_rx.try_recv().is_err());
+        ai_confirm(901, false);
+        assert_eq!(first_rx.try_recv(), Ok(false));
+        assert!(ai_confirm_status().is_none());
+    }
 
     #[test]
     fn finds_irreversible_names() {

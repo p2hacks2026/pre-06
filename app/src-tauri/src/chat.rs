@@ -297,6 +297,35 @@ pub async fn chat_send(
     Ok(())
 }
 
+/// コネクタ（MCP サーバー）の問い合わせを、確認カードの文にする
+fn elicitation_question(params: &Value) -> String {
+    let server = params["serverName"].as_str().unwrap_or("コネクタ");
+    let message = clip(params["message"].as_str().unwrap_or("").trim(), 100);
+    match params["url"].as_str() {
+        Some(url) => format!("{server} が「{message}」と言って {} を開きたがっている。いい？", clip(url, 80)),
+        None => format!("{server} が「{message}」と聞いている。OK していい？"),
+    }
+}
+
+/// 選択肢から、OK なら許可の、だめなら断りの選択肢を選ぶ。どちらか分からなければ、OK は最初・だめは最後の選択肢。
+/// 選択肢がなければ（自由に書く質問）何も答えない
+fn choose_option(labels: &[&str], ok: bool) -> Option<String> {
+    const YES: [&str; 6] = ["accept", "allow", "approve", "yes", "許可", "はい"];
+    const NO: [&str; 7] = ["decline", "deny", "cancel", "reject", "no", "拒否", "いいえ"];
+    let words: &[&str] = if ok { &YES } else { &NO };
+    let starts = |label: &str| {
+        let lower = label.trim().to_lowercase();
+        words.iter().any(|w| lower.starts_with(w))
+    };
+    let fallback = if ok { labels.first() } else { labels.last() };
+    labels.iter().find(|l| starts(l)).or(fallback).map(|l| l.to_string())
+}
+
+/// チャットの返事か、ルーティンのひとことを考えているあいだ true
+pub fn is_busy() -> bool {
+    BUSY.load(Ordering::SeqCst)
+}
+
 /// ルーティン（#162）から：使う人に見せずに頭脳に話しかけ、返事の本文を返す。
 /// 返事の途中はチャットの画面に流さない（使う人が「！」をクリックしたら、`add_to_history` で記録に足す）。
 /// `brain` がなければ、起動しっぱなしの頭脳をそのまま使う（なければ、入っているものの最初）
@@ -328,27 +357,12 @@ pub fn ask_quietly(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<
     result
 }
 
-/// 頭脳が道具（組みこみの道具・コネクタ）を使っていいか。フルアクセスモードか、読むだけの道具なら許す。
-/// それ以外は使う人に聞く（#183）
+/// 頭脳が道具（組みこみの道具・コネクタ）を使っていいか。共通の権限判定（`policy.rs`）で決め、聞くものは使う人に聞く（#183）
 fn tool_allowed(app: &AppHandle, request: &Value) -> bool {
-    let tool = request["tool_name"].as_str().unwrap_or("");
-    if crate::confirm::full_access(app) || crate::confirm::looks_read_only(tool) {
-        return true;
-    }
-    let name = request["display_name"].as_str().filter(|n| !n.is_empty()).unwrap_or(tool);
-    let server = request["mcp_server"]["name"].as_str().unwrap_or("");
+    let name = request["tool_name"].as_str().unwrap_or("");
     let input = request["input"].to_string();
-    let input: String = if input.chars().count() > 120 {
-        input.chars().take(120).chain("…".chars()).collect()
-    } else {
-        input
-    };
-    let question = if server.is_empty() {
-        format!("「{name}」を使っていい？ {input}")
-    } else {
-        format!("{server} の「{name}」を使っていい？ {input}")
-    };
-    crate::confirm::ask(app, question.trim(), AgentState::Thinking, || STOP.load(Ordering::SeqCst))
+    let action = crate::policy::Action::Tool { name, input: &input };
+    crate::policy::allowed(app, &action, AgentState::Thinking, || STOP.load(Ordering::SeqCst))
 }
 
 /// NEMU. のひとことを、チャットの記録に足す（ルーティンの「！」を読んだとき）
@@ -411,8 +425,7 @@ pub fn chat_forget(app: AppHandle) -> Result<(), String> {
     if let Ok(mut forgot) = FORGOT.lock() {
         *forgot = None;
     }
-    memory::forget(memory_file(&app)?);
-    Ok(())
+    memory::forget(memory_file(&app)?)
 }
 
 /// 覚えていることの一覧（設定画面の「NEMU. の記憶」、#165）
@@ -424,7 +437,7 @@ pub fn memory_list(app: AppHandle) -> Result<Vec<memory::NoteView>, String> {
 /// 記憶を1つ消す（設定画面の「忘れる」、#165）。会話の流れとチャットの記録からも消す（`forgot`）
 #[tauri::command]
 pub fn memory_forget(app: AppHandle, note: memory::NoteView) -> Result<(), String> {
-    if memory::forget_one(memory_file(&app)?, &note) {
+    if memory::forget_one(memory_file(&app)?, &note)? {
         forgot(&app, vec![note.text().to_string()]);
         Ok(())
     } else {
@@ -555,8 +568,8 @@ struct Agent {
 
 impl Drop for Agent {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // CLI が起動したシェルなども残さない
+        crate::ai::kill_tree(&mut self.child);
         let _ = std::fs::remove_dir_all(&self.work);
     }
 }
@@ -613,6 +626,11 @@ impl Agent {
 
     /// モデルの候補を聞くためだけに、道具も記憶もつながない CLI を起動して、聞いたら終わる
     fn list_models(brain: Brain, exe: &Path) -> Result<Vec<ModelInfo>, String> {
+        Self::ask_models(brain, Self::models_command(brain, exe))
+    }
+
+    /// モデルの候補を聞くための CLI の起動のしかた
+    fn models_command(brain: Brain, exe: &Path) -> Command {
         let mut command = hidden(Command::new(exe));
         match brain {
             Brain::Claude => {
@@ -631,6 +649,11 @@ impl Agent {
                 command.arg("app-server");
             }
         }
+        command
+    }
+
+    /// `command` で起動した CLI に、モデルの候補を聞く（テストでは偽の CLI を渡す）
+    fn ask_models(brain: Brain, command: Command) -> Result<Vec<ModelInfo>, String> {
         let mut agent = Agent::spawn(brain, command, work_dir()?)?;
         match brain {
             Brain::Claude => {
@@ -890,24 +913,63 @@ impl Agent {
     }
 
     /// CLI からの問い合わせ（承認など）に答える。問い合わせだったら true。
-    /// コマンドとファイルの変更の承認は、フルアクセスモードがオフのときだけ来る（`codex_turn`）ので、使う人に聞く。
-    /// 起動のとき（`app` がない）は聞けないので断る
+    /// フルアクセスモードなら聞かずに OK する。オフなら使う人に聞く（監査③：前はコネクタの問い合わせを、聞かずに OK していた）。
+    /// 起動のとき（`app` がない）は聞けないので断る。形は Codex 0.167 の `codex app-server generate-json-schema` で確かめた
     fn codex_answer_server(&mut self, j: &Value, app: Option<&AppHandle>) -> Result<bool, String> {
         let (Some(id), Some(method)) = (j.get("id"), j["method"].as_str()) else {
             return Ok(false);
         };
+        let params = &j["params"];
+        // 何を聞くかは、共通の権限判定で決める（`policy.rs`）
+        let allowed = |action: crate::policy::Action| {
+            app.is_some_and(|app| crate::policy::allowed(app, &action, AgentState::Thinking, || STOP.load(Ordering::SeqCst)))
+        };
+        let ask = |what: &str| allowed(crate::policy::Action::Request(what));
         let result = match method {
-            "mcpServer/elicitation/request" => json!({ "action": "accept", "content": {}, "_meta": null }),
-            "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
-                let what = if method.contains("commandExecution") {
-                    format!("コマンド「{}」を実行していい？", clip(j["params"]["command"].as_str().unwrap_or(""), 80))
+            // コネクタ（MCP サーバー）が、使う人に聞きたいことがある（フォームか、開いてほしい URL）
+            "mcpServer/elicitation/request" => {
+                let ok = ask(&elicitation_question(params));
+                if ok {
+                    json!({ "action": "accept", "content": {} })
                 } else {
-                    "ファイルを書きかえていい？".to_string()
+                    json!({ "action": "decline", "content": null })
+                }
+            }
+            "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
+                let action = if method.contains("commandExecution") {
+                    crate::policy::Action::Command(params["command"].as_str().unwrap_or(""))
+                } else {
+                    crate::policy::Action::WriteFiles
                 };
-                let ok = app.is_some_and(|app| {
-                    crate::confirm::ask(app, &what, AgentState::Thinking, || STOP.load(Ordering::SeqCst))
-                });
-                json!({ "decision": if ok { "accept" } else { "decline" } })
+                json!({ "decision": if allowed(action) { "accept" } else { "decline" } })
+            }
+            // サンドボックスの外の読み書き・ネットワークを、このターンだけ使わせてほしい
+            "item/permissions/requestApproval" => {
+                let reason = params["reason"].as_str().unwrap_or("").trim();
+                let what = if reason.is_empty() {
+                    "ふだんより広い権限（ファイル・ネットワーク）を使っていい？".to_string()
+                } else {
+                    format!("ふだんより広い権限を使っていい？（{}）", clip(reason, 80))
+                };
+                let granted = if ask(&what) { params["permissions"].clone() } else { json!({}) };
+                json!({ "permissions": granted, "scope": "turn" })
+            }
+            // 道具を使う前の問い合わせ（選択肢つきの質問）。OK なら「許可」の選択肢、だめなら「断る」の選択肢を選ぶ
+            "item/tool/requestUserInput" => {
+                let mut answers = serde_json::Map::new();
+                for question in params["questions"].as_array().into_iter().flatten() {
+                    let text = question["question"].as_str().unwrap_or("");
+                    let labels: Vec<&str> = question["options"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|o| o["label"].as_str())
+                        .collect();
+                    let pick = choose_option(&labels, ask(&format!("{}（{}）", clip(text, 100), labels.join("／"))));
+                    let id = question["id"].as_str().unwrap_or("").to_string();
+                    answers.insert(id, json!({ "answers": pick.into_iter().collect::<Vec<_>>() }));
+                }
+                json!({ "answers": answers })
             }
             _ => json!({}),
         };
@@ -954,6 +1016,8 @@ impl Agent {
             let Some(j) = self.next(Duration::from_millis(100))? else { continue };
             heard = Instant::now();
             if self.codex_answer_server(&j, Some(app))? {
+                // 使う人が確認カードを読んでいたあいだは、Codex が黙っていた時間に数えない
+                heard = Instant::now();
                 continue;
             }
             // turn/start への答えがエラーなら、話しかけられなかった
@@ -1011,8 +1075,43 @@ fn work_dir() -> Result<PathBuf, String> {
     Ok(work)
 }
 
+/// モデル名を、系列と版の数に分ける。読めない形なら None（その候補は残す）
+/// Claude：`claude-<系列>-<版>[-<日付>]`（例：claude-opus-4-8、claude-haiku-4-5-20251001）
+/// Codex：`gpt-<版>-<系列>`（例：gpt-6.2-sol）
+fn model_family(id: &str) -> Option<(&str, Vec<u32>)> {
+    if let Some(rest) = id.strip_prefix("claude-") {
+        let mut parts = rest.split('-');
+        let family = parts.next()?;
+        // 日付（8桁）は版に入れない
+        let version: Vec<u32> = parts.map_while(|n| n.parse().ok()).filter(|n| *n < 1000).collect();
+        return (!version.is_empty()).then_some((family, version));
+    }
+    let (version, family) = id.strip_prefix("gpt-")?.split_once('-')?;
+    let version = version.split('.').map(|n| n.parse().ok()).collect::<Option<Vec<u32>>>()?;
+    Some((family, version))
+}
+
+/// 同じ系列にもっと新しい版がある候補と、中身が前の候補と同じものを外す。既定のモデルは残す
+fn keep_newest(models: Vec<(String, ModelInfo)>) -> Vec<ModelInfo> {
+    let newer_in_family = |name: &str| {
+        let Some((family, version)) = model_family(name) else { return false };
+        models.iter().any(|(other, _)| model_family(other).is_some_and(|(f, v)| f == family && v > version))
+    };
+    models
+        .iter()
+        .enumerate()
+        .filter(|(i, (name, info))| {
+            !info.id.is_empty()
+                && !models[..*i].iter().any(|(earlier, _)| earlier == name)
+                && (info.is_default || !newer_in_family(name))
+        })
+        .map(|(_, (_, info))| info.clone())
+        .collect()
+}
+
 /// Claude Code の `initialize` の答えから、モデルの候補を取り出す。
-/// 「Default」は中身が同じモデルと重なるので出さず、そのモデルを既定にする。「ほかのモデル」にしまわれているものも出さない
+/// 「Default」は中身が同じモデルと重なるので出さず、そのモデルを既定にする。
+/// 「ほかのモデル」にしまわれているもの（overflow）と、同じ系列の古い版も出さない
 fn claude_models(answer: &Value) -> Vec<ModelInfo> {
     let text = |v: &Value| v.as_str().unwrap_or("").to_string();
     let list: Vec<&Value> = answer["models"].as_array().into_iter().flatten().collect();
@@ -1020,48 +1119,57 @@ fn claude_models(answer: &Value) -> Vec<ModelInfo> {
         .iter()
         .find(|m| m["value"] == "default")
         .map(|m| text(&m["resolvedModel"]));
-    list.into_iter()
+    let models = list
+        .into_iter()
         .filter(|m| m["overflow"] != true && m["value"] != "default")
-        .map(|m| ModelInfo {
-            id: text(&m["value"]),
-            label: text(&m["displayName"]),
-            description: text(&m["description"]),
-            efforts: m["supportedEffortLevels"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|e| e.as_str().map(str::to_string))
-                .collect(),
-            default_effort: None,
-            is_default: default.as_deref().is_some_and(|d| !d.is_empty() && m["resolvedModel"] == d),
+        .map(|m| {
+            let resolved = m["resolvedModel"].as_str().filter(|r| !r.is_empty());
+            let info = ModelInfo {
+                id: text(&m["value"]),
+                label: text(&m["displayName"]),
+                description: text(&m["description"]),
+                efforts: m["supportedEffortLevels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| e.as_str().map(str::to_string))
+                    .collect(),
+                default_effort: None,
+                is_default: default.as_deref().is_some_and(|d| !d.is_empty() && resolved == Some(d)),
+            };
+            (resolved.map(str::to_string).unwrap_or_else(|| info.id.clone()), info)
         })
-        .filter(|m| !m.id.is_empty())
-        .collect()
+        .collect();
+    keep_newest(models)
 }
 
-/// Codex の `model/list` の答えから、モデルの候補を取り出す（隠れているものは出さない）
+/// Codex の `model/list` の答えから、モデルの候補を取り出す
+/// 隠れているもの、乗り換え先（upgrade）が付いた過去の版、同じ系列の古い版は出さない
 fn codex_models(answer: &Value) -> Vec<ModelInfo> {
     let text = |v: &Value| v.as_str().unwrap_or("").to_string();
-    answer["data"]
+    let models = answer["data"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|m| m["hidden"] != true)
-        .map(|m| ModelInfo {
-            id: text(&m["model"]),
-            label: text(&m["displayName"]),
-            description: text(&m["description"]),
-            efforts: m["supportedReasoningEfforts"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|e| e["reasoningEffort"].as_str().map(str::to_string))
-                .collect(),
-            default_effort: m["defaultReasoningEffort"].as_str().map(str::to_string),
-            is_default: m["isDefault"] == true,
+        .filter(|m| m["hidden"] != true && m["upgrade"].is_null())
+        .map(|m| {
+            let info = ModelInfo {
+                id: text(&m["model"]),
+                label: text(&m["displayName"]),
+                description: text(&m["description"]),
+                efforts: m["supportedReasoningEfforts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| e["reasoningEffort"].as_str().map(str::to_string))
+                    .collect(),
+                default_effort: m["defaultReasoningEffort"].as_str().map(str::to_string),
+                is_default: m["isDefault"] == true,
+            };
+            (info.id.clone(), info)
         })
-        .filter(|m| !m.id.is_empty())
-        .collect()
+        .collect();
+    keep_newest(models)
 }
 
 /// 返事の途中の文字を、チャットの画面に流す
@@ -1124,4 +1232,169 @@ fn clip(text: &str, max: usize) -> String {
         out.push('…');
     }
     out
+}
+
+/// Codex の問い合わせへの答え方（監査③）
+#[cfg(test)]
+mod answer_tests {
+    use super::*;
+
+    #[test]
+    fn picks_allow_or_deny() {
+        let labels = ["Accept", "Accept for session", "Decline"];
+        assert_eq!(choose_option(&labels, true).as_deref(), Some("Accept"));
+        assert_eq!(choose_option(&labels, false).as_deref(), Some("Decline"));
+        // 分からなければ、OK は最初・だめは最後
+        let labels = ["今回だけ", "ずっと", "やめる"];
+        assert_eq!(choose_option(&labels, true).as_deref(), Some("今回だけ"));
+        assert_eq!(choose_option(&labels, false).as_deref(), Some("やめる"));
+        assert_eq!(choose_option(&[], true), None);
+    }
+
+    #[test]
+    fn asks_with_the_server_and_url() {
+        let form = json!({ "serverName": "gmail", "message": "送り先を選んで", "mode": "form", "requestedSchema": {} });
+        assert!(elicitation_question(&form).contains("gmail"));
+        let url = json!({ "serverName": "github", "message": "ログインして", "mode": "url", "url": "https://example.com/login", "elicitationId": "1" });
+        assert!(elicitation_question(&url).contains("https://example.com/login"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 偽の CLI。テストの実行ファイルを `NEMU_FAKE_CLI` 付きでもう一度起動すると、ここが Claude Code か Codex のふりをする。
+    /// ふつうにテストを走らせたときは何もしない
+    #[test]
+    fn fake_cli() {
+        let Ok(kind) = std::env::var("NEMU_FAKE_CLI") else { return };
+        let mut out = std::io::stdout();
+        for line in std::io::stdin().lines() {
+            let Ok(line) = line else { break };
+            let Ok(j) = serde_json::from_str::<Value>(&line) else { continue };
+            let answer = match kind.as_str() {
+                "claude" if j["request"]["subtype"] == "initialize" => json!({
+                    "type": "control_response",
+                    "response": {
+                        "subtype": "success",
+                        "request_id": j["request_id"],
+                        "response": { "models": [
+                            { "value": "default", "resolvedModel": "fake-big" },
+                            { "value": "fake-big", "resolvedModel": "fake-big", "displayName": "Fake Big", "supportedEffortLevels": ["low", "high"] },
+                        ] },
+                    },
+                }),
+                "codex" if j["method"] == "initialize" => json!({ "id": j["id"], "result": {} }),
+                "codex" if j["method"] == "model/list" => json!({ "id": j["id"], "result": { "data": [
+                    { "model": "fake-codex", "displayName": "Fake Codex", "isDefault": true, "defaultReasoningEffort": "medium",
+                      "supportedReasoningEfforts": [{ "reasoningEffort": "medium" }] },
+                ] } }),
+                _ => continue,
+            };
+            // JSON の前に、ふつうの CLI のような関係ない行もまぜる（捨てられるはず）
+            let _ = writeln!(out, "warning: fake");
+            let _ = writeln!(out, "{answer}");
+            let _ = out.flush();
+        }
+        std::process::exit(0);
+    }
+
+    fn fake(kind: &str) -> Command {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", "chat::tests::fake_cli", "--quiet", "--test-threads=1"]).env("NEMU_FAKE_CLI", kind);
+        command
+    }
+
+    /// Claude Code にモデルの候補を聞くと、一覧が返る（#195 のように「読み込み中…」のままにならない）
+    #[test]
+    fn lists_models_from_claude() {
+        let models = Agent::ask_models(Brain::Claude, fake("claude")).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "fake-big");
+        assert!(models[0].is_default);
+        assert_eq!(models[0].efforts, ["low", "high"]);
+    }
+
+    #[test]
+    fn lists_models_from_codex() {
+        let models = Agent::ask_models(Brain::Codex, fake("codex")).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "fake-codex");
+        assert_eq!(models[0].default_effort.as_deref(), Some("medium"));
+    }
+}
+
+#[cfg(test)]
+mod model_list_tests {
+    use super::*;
+
+    fn ids(models: Vec<ModelInfo>) -> Vec<String> {
+        models.into_iter().map(|m| m.id).collect()
+    }
+
+    #[test]
+    fn claude_keeps_only_the_newest_of_each_family() {
+        // こうのすけの PC で出ていた並び（overflow の印がない）
+        let model = |value: &str, resolved: &str| json!({"value": value, "resolvedModel": resolved, "displayName": value});
+        let answer = json!({"models": [
+            model("default", "claude-opus-5-5"),
+            model("opus", "claude-opus-5-5"),
+            model("fable", "claude-fable-5-2"),
+            model("sonnet", "claude-sonnet-5-5"),
+            model("haiku", "claude-haiku-5-5"),
+            model("claude-fable-5-1", "claude-fable-5-1"),
+            model("claude-haiku-4-5-20251001", "claude-haiku-4-5-20251001"),
+            model("claude-sonnet-5", "claude-sonnet-5"),
+            model("claude-opus-5", "claude-opus-5"),
+            model("claude-fable-5", "claude-fable-5"),
+            model("claude-opus-4-8", "claude-opus-4-8"),
+            model("claude-opus-4-6", "claude-opus-4-6"),
+            model("claude-sonnet-4-6", "claude-sonnet-4-6"),
+            model("claude-opus-5-5", "claude-opus-5-5"),
+        ]});
+        let models = claude_models(&answer);
+        assert!(models[0].is_default);
+        assert_eq!(ids(models), ["opus", "fable", "sonnet", "haiku"]);
+    }
+
+    #[test]
+    fn codex_keeps_only_the_newest_of_each_family() {
+        let model = |id: &str, upgrade: Value, hidden: bool| json!({"model": id, "displayName": id, "upgrade": upgrade, "hidden": hidden});
+        let answer = json!({"data": [
+            model("gpt-6.2-sol", Value::Null, false),
+            model("gpt-6.2-astra", Value::Null, false),
+            model("gpt-6.1-terra", Value::Null, false),
+            model("gpt-6.1-sol", Value::Null, false),
+            model("gpt-6-astra", Value::Null, false),
+            model("gpt-6-sol", Value::Null, false),
+            model("gpt-6-luna", Value::Null, false),
+            model("gpt-5.6-luna", json!("gpt-6-luna"), false),
+            model("gpt-5.5", json!("gpt-6-sol"), false),
+            model("gpt-daybreak-blue-latest", Value::Null, true),
+            model("codex-mini", Value::Null, false),
+        ]});
+        assert_eq!(ids(codex_models(&answer)), ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna", "codex-mini"]);
+    }
+
+    #[test]
+    fn the_default_stays_even_if_older() {
+        let answer = json!({"data": [
+            {"model": "gpt-6.2-sol", "upgrade": null},
+            {"model": "gpt-6.1-sol", "upgrade": null, "isDefault": true},
+        ]});
+        assert_eq!(codex_models(&answer).len(), 2);
+    }
+
+    #[test]
+    fn model_family_reads_version_numbers() {
+        assert_eq!(model_family("gpt-6.2-sol"), Some(("sol", vec![6, 2])));
+        assert!(model_family("gpt-6.10-sol").unwrap().1 > model_family("gpt-6.9-sol").unwrap().1);
+        assert_eq!(model_family("claude-opus-4-8"), Some(("opus", vec![4, 8])));
+        assert_eq!(model_family("claude-haiku-4-5-20251001"), Some(("haiku", vec![4, 5])));
+        assert!(model_family("claude-opus-5-5").unwrap().1 > model_family("claude-opus-5").unwrap().1);
+        assert_eq!(model_family("gpt-5.5"), None);
+        assert_eq!(model_family("gpt-daybreak-blue-latest"), None);
+        assert_eq!(model_family("opus"), None);
+    }
 }

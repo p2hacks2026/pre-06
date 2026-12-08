@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { HumanoidBody } from "./humanoid";
+import { idleFace } from "./idle-pose";
 import type { BoneName } from "./motion";
 
 /** 仮の体の大きさ（メートル） */
@@ -12,6 +13,8 @@ const LOWER_ARM = 0.26;
 const SHOULDER_X = 0.27; // 体の真ん中から肩まで
 const HEAD_UP = 0.74; // 腰から頭の真ん中まで
 const HEAD_R = 0.24;
+/** まばたき 1 回の長さ（秒） */
+const BLINK_TIME = 0.16;
 /** 背の高さ。VRM もこの高さにそろえて出す */
 export const PLACEHOLDER_HEIGHT = HIP + HEAD_UP + HEAD_R;
 
@@ -58,12 +61,14 @@ export function createPlaceholderBody(): HumanoidBody {
   face.position.y = 0.2;
   head.add(face);
   // 目。向いている方向が分かるように
-  for (const x of [-0.08, 0.08]) {
+  const eyes = [-0.08, 0.08].map((x) => {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), dark);
     eye.position.set(x, 0.22, HEAD_R - 0.02);
     eye.scale.z = 0.5;
     head.add(eye);
-  }
+    return eye;
+  });
+  let nextBlink = 2;
 
   // 腕：右腕は -x、左腕は +x へのばす（T ポーズ）
   for (const [side, sign] of [
@@ -81,18 +86,26 @@ export function createPlaceholderBody(): HumanoidBody {
     limb(shin, SHIN, 0.08, "-y");
     const foot = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 8), dark);
     foot.scale.set(1, 0.6, 1.5);
-    foot.position.set(0, -SHIN + 0.03, 0.04);
-    shin.add(foot);
+    foot.position.set(0, 0.03, 0.04);
+    joint(shin, 0, -SHIN, `${side}Foot`).add(foot);
   }
 
   return new HumanoidBody({
     object: group,
-    rig: { bones, thigh: THIGH, shin: SHIN },
+    rig: { bones, thigh: THIGH, shin: SHIN, sole: { toe: 0.16, heel: 0.08, ankle: 0.018 } },
     height: PLACEHOLDER_HEIGHT,
     shoulder: HIP + SHOULDER_UP,
     armLength: UPPER_ARM + LOWER_ARM + 0.04,
     shoulderX: SHOULDER_X,
     idleSway: true,
+    // まばたき（目を縦につぶす）。待機の動きで目を閉じるときも
+    settle(m) {
+      const t = m.time - nextBlink;
+      const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0;
+      if (t > BLINK_TIME) nextBlink = m.time + 2 + Math.random() * 3;
+      const closed = Math.max(blink, idleFace(m).closed);
+      for (const eye of eyes) eye.scale.y = Math.max(0.12, 1 - closed);
+    },
     dispose() {
       group.traverse((o) => {
         if (o instanceof THREE.Mesh) o.geometry.dispose();

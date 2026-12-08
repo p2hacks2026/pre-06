@@ -7,9 +7,9 @@ export type CuePose = { progress: number; raised: boolean; topic: string; flip: 
 export function cueBoardLayout(height: number, cue: CuePose) {
   const k = cue.progress;
   return {
-    width: height * 0.48,
-    height: height * 0.30,
-    x: height * (0.15 * (1 - k) - (cue.raised ? 0.32 : 0) * k),
+    width: height * (cue.raised ? 0.34 : 0.48),
+    height: height * (cue.raised ? 0.48 : 0.30),
+    x: height * (0.15 * (1 - k) - (cue.raised ? 0.29 : 0) * k),
     y: height * (0.40 * (1 - k) + (cue.raised ? 0.81 : 0.49) * k),
     z: height * (0.11 + 0.05 * k),
   };
@@ -23,10 +23,11 @@ export class CueBoard {
   private readonly corner = new THREE.Vector3();
   private readonly texture = new THREE.CanvasTexture(this.canvas);
   private topic = "";
+  private vertical = false;
 
   constructor() {
     this.canvas.width = 768;
-    this.canvas.height = 460;
+    this.canvas.height = 768;
     this.texture.colorSpace = THREE.SRGBColorSpace;
     const frame = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 0.025), new THREE.MeshBasicMaterial({ color: 0x645547 }));
     const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.92), new THREE.MeshBasicMaterial({ map: this.texture, side: THREE.DoubleSide }));
@@ -46,7 +47,7 @@ export class CueBoard {
     this.object.scale.set(layout.width, layout.height, 1);
     this.object.rotation.y = -1.15 * (1 - cue.progress);
     this.page.rotation.x = -1.45 * Math.sin(Math.PI * cue.flip);
-    if (cue.topic !== this.topic) this.draw(cue.topic);
+    if (cue.topic !== this.topic || cue.raised !== this.vertical) this.draw(cue.topic, cue.raised);
   }
 
   bounds(screenHeight: number) {
@@ -66,14 +67,24 @@ export class CueBoard {
     return { left, top, width: right - left, height: bottom - top };
   }
 
-  private draw(topic: string) {
+  private draw(topic: string, vertical: boolean) {
     const ctx = this.canvas.getContext("2d")!;
-    const { width, height } = this.canvas;
+    const width = vertical ? 540 : 768;
+    const height = vertical ? 768 : 460;
+    ctx.setTransform(this.canvas.width / width, 0, 0, this.canvas.height / height, 0, 0);
     ctx.fillStyle = "#fffdf7";
     ctx.fillRect(0, 0, width, height);
     ctx.fillStyle = "#2e2520";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    if (vertical) this.drawVertical(ctx, topic, width, height);
+    else this.drawHorizontal(ctx, topic, width, height);
+    this.topic = topic;
+    this.vertical = vertical;
+    this.texture.needsUpdate = true;
+  }
+
+  private drawHorizontal(ctx: CanvasRenderingContext2D, topic: string, width: number, height: number) {
     let lines: string[] = [];
     let fontSize = 76;
     for (; fontSize >= 32; fontSize -= 4) {
@@ -88,7 +99,32 @@ export class CueBoard {
     }
     const spacing = Math.max(32, fontSize) * 1.22;
     lines.forEach((line, i) => ctx.fillText(line, width / 2, height / 2 + (i - (lines.length - 1) / 2) * spacing));
-    this.topic = topic;
-    this.texture.needsUpdate = true;
+  }
+
+  private drawVertical(ctx: CanvasRenderingContext2D, topic: string, width: number, height: number) {
+    const chars = Array.from(topic.replace(/\s+/g, "　"));
+    const upright: Record<string, string> = { "「": "﹁", "」": "﹂", "『": "﹃", "』": "﹄", "（": "︵", "）": "︶" };
+    const rotate = /[\u0020-\u007eー]/;
+    let fontSize = 74;
+    let step = fontSize * 1.08;
+    let rows = Math.floor((height - 96) / step);
+    while (Math.ceil(chars.length / rows) * step * 1.16 > width - 82) {
+      fontSize -= 2;
+      step = fontSize * 1.08;
+      rows = Math.floor((height - 96) / step);
+    }
+    ctx.font = `700 ${fontSize}px "Yu Gothic UI", Meiryo, sans-serif`;
+    const columns = Math.ceil(chars.length / rows);
+    const lineHeight = Math.min(rows, chars.length) * step;
+    const x = width / 2 + (columns - 1) * step * 0.58;
+    const y = (height - lineHeight + step) / 2;
+    chars.forEach((char, i) => {
+      ctx.save();
+      ctx.translate(x - Math.floor(i / rows) * step * 1.16, y + (i % rows) * step);
+      if (rotate.test(char) && !"?!".includes(char)) ctx.rotate(Math.PI / 2);
+      if (char === "、" || char === "。") ctx.translate(step * 0.18, -step * 0.18);
+      ctx.fillText(upright[char] ?? char, 0, 0);
+      ctx.restore();
+    });
   }
 }

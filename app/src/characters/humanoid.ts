@@ -354,9 +354,9 @@ export class HumanoidBody implements CharacterBody {
       const board = cueBoardLayout(this.height, m.cue);
       const up = m.lift + this.rise + m.hop - this.drop;
       for (const [arm, side] of [["left", 1], ["right", -1]] as const) {
-        const x = board.x + side * board.width * (m.cue.raised ? 0.41 : 0.61);
-        const y = board.y + board.height * (m.cue.raised ? 0.20 * side : -0.35);
-        this.reachArm(arm, new THREE.Vector3(x, y + up, board.z + 0.09), new THREE.Vector3(side * 0.7, -1, -0.2), m.cue.progress, up);
+        const x = board.x + side * board.width * 0.50;
+        const y = board.y + board.height * (m.cue.raised ? 0.20 * side : -0.20);
+        this.reachArm(arm, new THREE.Vector3(x, y + up, board.z + 0.05), new THREE.Vector3(side * 0.7, -1, -0.2), m.cue.progress, up, "wrist");
       }
     }
 
@@ -892,7 +892,7 @@ export class HumanoidBody implements CharacterBody {
    * ひじは pole の向きへ張る。届かない場所なら、そちらへ腕を伸ばしきる。up は、足もとから見た体の入れ物の高さ。
    * 肩とひじの 2 つの関節で届かせる：肩から target までの長さで、ひじの曲げが決まる
    */
-  private reachArm(arm: "left" | "right", target: THREE.Vector3, pole: THREE.Vector3, k: number, up: number) {
+  private reachArm(arm: "left" | "right", target: THREE.Vector3, pole: THREE.Vector3, k: number, up: number, endpoint: "fingertip" | "wrist" = "fingertip") {
     const upper = this.rig.bones[`${arm}UpperArm`];
     const lower = this.rig.bones[`${arm}LowerArm`];
     if (!upper || !lower || !upper.parent || k <= 0) return;
@@ -904,8 +904,10 @@ export class HumanoidBody implements CharacterBody {
       return p;
     };
     const shoulder = local(upper);
-    const l1 = shoulder.distanceTo(local(lower));
-    const l2 = Math.max(0.01, this.armLength - l1);
+    const elbow = local(lower);
+    const wrist = endpoint === "wrist" ? this.rig.bones[`${arm}Hand`] : undefined;
+    const l1 = shoulder.distanceTo(elbow);
+    const l2 = Math.max(0.01, wrist ? elbow.distanceTo(local(wrist)) : this.armLength - l1);
     const to = target.clone().sub(shoulder);
     const d = clamp(to.length(), Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-4);
     const dir = to.normalize();

@@ -2,8 +2,11 @@
 
 使い方: python3 -m unittest discover -s tools/glossary-check -p "test_*.py"
 """
+import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -357,6 +360,65 @@ class RealFilesTest(unittest.TestCase):
         self.assertTrue(any("tray.rs" in e for e in errors))
         errors = code_map.check(glossary, motions.replace("「動きを見る」→「クリック」", "「動きを見る」→「歩く」"), app)
         self.assertTrue(any("動きの名前「クリック」が入っていない" in e for e in errors))
+
+
+class RegistryTest(unittest.TestCase):
+    """動きの一覧（app/src/motions.json）と、UI から動かせるか・足もとの札に名前が出るかのチェック。本物のファイルの写しを変えて確かめる。"""
+
+    FILES = ("src/motions.json", "src/messages.ts", "src/character.ts", "src/actor.ts", "src/actor/base.ts", "src/actor/press.ts",
+             "src/actor/follow.ts", "src/idle.ts", "src/main.ts", "src-tauri/src/tray.rs")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.app = Path(self.tmp.name)
+        for f in self.FILES:
+            (self.app / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(Path(ROOT, "app", f), self.app / f)
+        self.glossary = Path(ROOT, "docs", "glossary.md").read_text(encoding="utf-8")
+        self.motions = Path(ROOT, "docs", "motions.md").read_text(encoding="utf-8")
+
+    def errors(self):
+        return code_map.check(self.glossary, self.motions, str(self.app))
+
+    def edit(self, name, change):
+        path = self.app / name
+        path.write_text(change(path.read_text(encoding="utf-8")), encoding="utf-8")
+
+    def entries(self, change):
+        self.edit("src/motions.json", lambda text: json.dumps(change(json.loads(text)), ensure_ascii=False))
+
+    def test_copy_passes(self):
+        self.assertEqual(self.errors(), [])
+
+    def test_defined_motion_missing_from_the_list(self):
+        self.entries(lambda es: [e for e in es if e.get("ani") != "ani_はねる"])
+        self.assertTrue(any("ani_はねる" in e and "動きの一覧" in e and "動かせる" in e for e in self.errors()))
+
+    def test_listed_item_that_does_nothing(self):
+        self.entries(lambda es: es + [{"id": "motion-new", "group": "motion", "label": "あたらしい", "symbol": "?"}])
+        self.assertTrue(any("motion-new" in e and "play_motion" in e for e in self.errors()))
+        self.entries(lambda es: es[:-1] + [{"id": "idle-unknown", "group": "idle", "label": "あたらしい", "symbol": "?"}])
+        self.assertTrue(any("idle-unknown" in e and "play_motion" in e for e in self.errors()))
+
+    def test_label_must_hold_the_motion_name(self):
+        self.entries(lambda es: [dict(e, label="ぴょん") if e["id"] == "motion-hop" else e for e in es])
+        self.assertTrue(any("動きの名前「はねる」が入っていない" in e for e in self.errors()))
+
+    def test_unknown_name_group_and_same_id(self):
+        self.entries(lambda es: es + [dict(es[0], ani="ani_でたらめ", group="other")])
+        errors = self.errors()
+        self.assertTrue(any("ani_でたらめ" in e and "定義済み" in e for e in errors))
+        self.assertTrue(any("group「other」" in e for e in errors))
+        self.assertTrue(any("同じ id" in e for e in errors))
+
+    def test_motion_without_a_name_on_the_label(self):
+        self.edit("src/actor.ts", lambda text: text.replace('"ani_はねる"', '"hop"'))
+        self.assertTrue(any("ani_はねる" in e and "足もとの札" in e for e in self.errors()))
+
+    def test_broken_list(self):
+        self.edit("src/motions.json", lambda text: text[:-3])
+        self.assertTrue(any("読めない" in e for e in self.errors()))
 
 
 if __name__ == "__main__":

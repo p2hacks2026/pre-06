@@ -42,6 +42,25 @@ fn character_list() -> Vec<CharacterEntry> {
     })
 }
 
+/// 「動きを見る」に出す動きの一覧。設定の画面（`app/src/settings.ts`）と同じファイルを読む。
+/// 一覧の id を選んだときにすることは `play_motion`。足し方は `docs/motions.md` の「動きを足すとき」
+const MOTION_LIST: &str = include_str!("../../src/motions.json");
+
+#[derive(serde::Deserialize)]
+struct MotionEntry {
+    id: String,
+    /// メニューのどこに出すか：`motion`（動き）・`state`（状態ごとの動き）・`idle`（待機の動き）・`pointer`（マウスとあそぶ）
+    group: String,
+    label: String,
+}
+
+fn motion_list() -> Vec<MotionEntry> {
+    serde_json::from_str(MOTION_LIST).unwrap_or_else(|e| {
+        eprintln!("動きの一覧（app/src/motions.json）が読めない: {e}");
+        Vec::new()
+    })
+}
+
 /// メニューの「影をつける」。体が影をつけた・消したと知らせてきたら、チェックを合わせる
 struct ShadowItem(CheckMenuItem<Wry>);
 /// メニューの「裏操作モード」。設定画面で変えたら、チェックを合わせる
@@ -124,98 +143,27 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(app, "ai-chrome-extension", "ふだんの Chrome とつなぐ（拡張を入れる）", true, None::<&str>)?,
         ],
     )?;
+    // 「動きを見る」は、動きの一覧（`app/src/motions.json`）から作る。設定の画面と同じ一覧
+    let list = motion_list();
+    let item = |m: &MotionEntry, label: String| MenuItem::with_id(app, m.id.as_str(), label, true, None::<&str>);
+    let motions = Submenu::with_id(app, "motions", "動きを見る", true)?;
+    for m in list.iter().filter(|m| m.group == "motion") {
+        motions.append(&item(m, m.label.clone())?)?;
+    }
+    for m in list.iter().filter(|m| m.group == "state") {
+        motions.append(&item(m, format!("状態：{}", m.label))?)?;
+    }
+    motions.append(&PredefinedMenuItem::separator(app)?)?;
     // 待機の動き（何も指示がないあいだの動き）。待ち時間を飛ばすか、動きを1つずつ見る
     let idle = Submenu::with_id(app, "idle", "待機を見る", true)?;
-    for (id, name) in IDLE_ACTS {
-        idle.append(&MenuItem::with_id(
-            app,
-            format!("idle-{id}"),
-            name,
-            true,
-            None::<&str>,
-        )?)?;
+    for m in list.iter().filter(|m| m.group == "idle") {
+        idle.append(&item(m, m.label.clone())?)?;
     }
-    let motions = Submenu::with_items(
-        app,
-        "動きを見る",
-        true,
-        &[
-            &MenuItem::with_id(app, "motion-walk", "歩く", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-jump", "ジャンプ", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-move", "画面の中を移動する", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-crouch", "しゃがむ", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-hop", "はねる", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-tap", "クリック", true, None::<&str>)?,
-            &MenuItem::with_id(
-                app,
-                "motion-stretch",
-                "背伸びジャンプで押す",
-                true,
-                None::<&str>,
-            )?,
-            &MenuItem::with_id(app, "motion-leap", "大ジャンプで押す", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-press", "立って押す", true, None::<&str>)?,
-            &MenuItem::with_id(
-                app,
-                "motion-squat-press",
-                "しゃがんで押す",
-                true,
-                None::<&str>,
-            )?,
-            &MenuItem::with_id(
-                app,
-                "motion-prone-press",
-                "腹ばいで押す",
-                true,
-                None::<&str>,
-            )?,
-            &MenuItem::with_id(
-                app,
-                "motion-drop-press",
-                "飛び降りて押す",
-                true,
-                None::<&str>,
-            )?,
-            &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-type", "タイピング", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-panel", "透明なパネルを押す（もう一度でしまう）", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-grab", "つかまれる", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-spin", "回される", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-enter", "登場", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-exit", "退場（また出てくる）", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-say", "セリフを試す", true, None::<&str>)?,
-            &MenuItem::with_id(app, "state-thinking", "状態：考え中", true, None::<&str>)?,
-            &MenuItem::with_id(app, "state-working", "状態：作業中", true, None::<&str>)?,
-            &MenuItem::with_id(app, "state-waiting", "状態：確認待ち", true, None::<&str>)?,
-            &MenuItem::with_id(app, "state-done", "状態：できた", true, None::<&str>)?,
-            &MenuItem::with_id(app, "state-trouble", "状態：困った", true, None::<&str>)?,
-            &MenuItem::with_id(app, "state-idle", "状態：なし", true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &idle,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(
-                app,
-                "follow-chase",
-                "マウスを追いかける",
-                true,
-                None::<&str>,
-            )?,
-            &MenuItem::with_id(
-                app,
-                "follow-become",
-                "カーソルになる",
-                true,
-                None::<&str>,
-            )?,
-            &MenuItem::with_id(
-                app,
-                "follow-off",
-                "マウスとあそぶのをやめる",
-                true,
-                None::<&str>,
-            )?,
-        ],
-    )?;
+    motions.append(&idle)?;
+    motions.append(&PredefinedMenuItem::separator(app)?)?;
+    for m in list.iter().filter(|m| m.group == "pointer") {
+        motions.append(&item(m, m.label.clone())?)?;
+    }
     let characters = Submenu::with_id(app, "characters", "キャラを替える", true)?;
     for CharacterEntry { id, name } in character_list() {
         characters.append(&MenuItem::with_id(
@@ -316,21 +264,6 @@ pub fn show_shadow(app: &AppHandle, on: bool) {
         }
     }
 }
-
-/// 「待機を見る」のメニュー。id は体の `IdleAct`（`app/src/character.ts`）。`skip` は待ち時間を次の段階まで飛ばす
-const IDLE_ACTS: [(&str, &str); 11] = [
-    ("skip", "待ち時間を飛ばす（次の段階へ）"),
-    ("look", "きょろきょろ"),
-    ("shift", "体重移動"),
-    ("yawn", "あくび"),
-    ("stretch", "のび"),
-    ("neck", "首回し"),
-    ("toeTap", "つま先トントン"),
-    ("scratch", "頭かき"),
-    ("phone", "スマホ"),
-    ("doze", "居眠り"),
-    ("startle", "はっと気づく"),
-];
 
 /// メニューの「裏操作モード」のチェックを合わせる
 pub fn show_background(app: &AppHandle, on: bool) {
@@ -506,5 +439,16 @@ mod tests {
         let list = character_list();
         assert!(list.iter().any(|c| c.id == "nemu"));
         assert!(list.iter().all(|c| !c.id.is_empty() && !c.name.is_empty()));
+    }
+
+    /// 動きの一覧（app/src/motions.json）が読めて、どの項目もメニューのどこかに出る
+    #[test]
+    fn motion_list_is_readable() {
+        let list = motion_list();
+        assert!(!list.is_empty());
+        for m in &list {
+            assert!(["motion", "state", "idle", "pointer"].contains(&m.group.as_str()), "{} の group", m.id);
+            assert!(!m.label.is_empty(), "{} の label", m.id);
+        }
     }
 }

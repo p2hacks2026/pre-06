@@ -42,6 +42,17 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが ■ のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory.rs`）。どれを使うかは、右上の設定マーク（⚙）→「NEMU. の頭脳」で選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
 `npm run dev`（ブラウザ）で http://localhost:1420/settings.html を開くと、ダミーの返事（`src/chat-mock.ts`）で画面を試せる。「エラー」を含めて送ると、失敗したときの見え方になる。
 
+## NEMU. 専用フォルダ（ドキュメント\NEMU）
+
+AI が作業する場所・ダウンロード・記録・記憶を、使う人が開ける1か所にまとめる（`src-tauri/src/folder.rs`）。設定画面の「AI に任せる」→「NEMU. のフォルダを開く」で開ける。
+
+- `work`：チャットの頭脳と AI に任せるの CLI の作業フォルダ（cwd）。AI が作ったファイルはここに残る
+- `downloads`：専用の Chrome のダウンロード先
+- `logs`：AI に任せたときの記録 `nemu-ai-<時刻>.log`（画面の一覧も入る）と、CLI に渡す設定ファイル
+- `memory.json`：NEMU. の記憶。前の場所（アプリのデータのフォルダ）にあれば、最初の起動で引っ越す。手で直して JSON が壊れたときは、上書きせずに `memory-broken-<時刻>.json` に残して、空から始める
+
+ドキュメントが OneDrive で同期されている PC では、このフォルダもクラウドに上がる。ルーティンの一覧と AI の設定は、これまでどおりアプリのデータのフォルダ（`%APPDATA%\dev.oyasumidopatec.nemu`）。
+
 ## NEMU. の記憶を見る・忘れさせる（#165）
 
 設定画面（⚙）の「NEMU. の記憶」に、NEMU. がチャットで覚えたこと（使う人のこと・最近の出来事）が出る。「忘れる」で1つずつ消せる。チャットで「〜は忘れて」と言うと、頭脳が記憶の道具 `forget` で消す。
@@ -135,7 +146,7 @@ $env:NEMU_WINDOW = "small"; npm run app
 4. AI は押したあとに画面を読み直して、次を決める。終わったら、AI の答えを NEMU. が言う
 
 止めたいときは、NEMU. をクリックするか、メニューの「AI を止める」。長い頼みごとでも続けるが、AI が 5 分のあいだ何もしなくなったら（固まったとみなして）自分でやめる。
-道具の呼び出しとかかった時間、AI に返した画面の一覧は `%TEMP%\nemu-ai-<時刻>.log` に残る（AI の CLI のエラーも、終わったあとにここに足す）。NEMU.の手のパーツのつくりは [`docs/decisions/011-ai-hand-mcp.md`](../docs/decisions/011-ai-hand-mcp.md)。
+道具の呼び出しとかかった時間、AI に返した画面の一覧は NEMU. 専用フォルダの `logs\nemu-ai-<時刻>.log` に残る（AI の CLI のエラーも、終わったあとにここに足す）。NEMU.の手のパーツのつくりは [`docs/decisions/011-ai-hand-mcp.md`](../docs/decisions/011-ai-hand-mcp.md)。
 
 ## 操作のデモ（#96）
 
@@ -211,6 +222,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/messages.rs` | メッセージの形（`src/messages.ts` と同じ） |
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
 | `src-tauri/src/ai.rs` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す |
+| `src-tauri/src/folder.rs` | NEMU. 専用フォルダ（ドキュメント\NEMU）の場所と、設定画面から開くコマンド |
 | `src-tauri/src/confirm.rs` | 取り消せない操作の前の確認（#164）と、フルアクセスモード。コネクタの道具が読むだけかの見分け（#183） |
 | `src-tauri/src/hand.rs` | NEMU.の手のパーツの MCP サーバー（AI が呼ぶ道具：ウィンドウを選ぶ・画面を読む・押す・文字を入れる・スクロール・キー・画像で見て座標で押す。操作のあとの画面と、NEMU. が言うセリフもいっしょに） |
 | `src-tauri/src/screen.rs` | NEMU.の手のパーツの Windows 部分。ウィンドウの画面を UI Automation で読み、CDP・UI Automation のパターンで操作する（できないときだけマウスとキーボード） |

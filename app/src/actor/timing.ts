@@ -87,8 +87,10 @@ export const JUMP_AIR = 0.5;
 export const JUMP_LAND = 0.24;
 export const JUMP_HEIGHT = 0.45;
 /** しゃがむ：下がる時間と立ち上がる時間（秒）、しゃがんでいる長さを指定しなかったときの長さ（秒） */
-export const CROUCH_DOWN = 0.28;
-export const CROUCH_UP = 0.32;
+export const CROUCH_DOWN = 1.35;
+export const CROUCH_UP = 1.5;
+/** しゃがむ：しゃがむ前に足踏みして向きを変える時間と、立ってから向き直る時間（秒） */
+export const CROUCH_TURN_TIME = 0.5;
 export const CROUCH_HOLD = 1.5;
 /** ani_クリック：手を出す時間、止める時間、戻す時間（秒） */
 export const TAP_OUT = 0.14;

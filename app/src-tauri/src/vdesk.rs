@@ -167,10 +167,7 @@ const NAME: &str = "NEMU.";
 #[cfg(windows)]
 mod win {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow, SwitchToThisWindow,
-    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SwitchToThisWindow};
 
     /// winvd が使う版の HWND
     pub fn vd(hwnd: isize) -> windows058::Win32::Foundation::HWND {
@@ -206,7 +203,7 @@ mod win {
     /// 移したあと、前のウィンドウが使う人のウィンドウ `user` でなくなっていたら、`user` を前に戻す。
     /// `user` がない（0・閉じられた・移したウィンドウ自身）なら何もしない（前に出すと、使う人の画面が「NEMU.」に切りかわるので）。
     /// 前にないアプリからの SetForegroundWindow は Windows に断られる（実機で、戻らなかった）ので、
-    /// いま前にあるウィンドウのスレッドに入力をつないでから頼み、本当に戻ったかを見て、数回やり直す。
+    /// いま前にあるウィンドウのスレッドに入力をつないでから頼み（`front::win::force_front`）、本当に戻ったかを見て、数回やり直す。
     /// 戻ったか（`user` がないときも true）と、様子を返す
     pub fn give_back_front(moved: isize, user: isize) -> (bool, String) {
         std::thread::sleep(std::time::Duration::from_millis(150));
@@ -219,17 +216,7 @@ mod win {
             if front == target {
                 return (true, format!("{user:#x} が前（{attempt} 回目で確かめた）"));
             }
-            let set = unsafe {
-                let me = GetCurrentThreadId();
-                let theirs = GetWindowThreadProcessId(front, None);
-                let attached = theirs != 0 && theirs != me && AttachThreadInput(me, theirs, true).as_bool();
-                let _ = BringWindowToTop(target);
-                let set = SetForegroundWindow(target).as_bool();
-                if attached {
-                    let _ = AttachThreadInput(me, theirs, false);
-                }
-                set
-            };
+            let set = crate::front::win::force_front(user);
             std::thread::sleep(std::time::Duration::from_millis(80));
             if front_is(user) {
                 return (true, format!("{user:#x} に戻した（{attempt} 回目、SetForegroundWindow={set}）"));

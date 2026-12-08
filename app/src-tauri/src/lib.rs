@@ -29,6 +29,7 @@ mod shortcut_icon;
 mod stage;
 mod tab;
 mod tasks;
+mod topmost;
 mod tray;
 mod ui;
 mod vdesk;
@@ -87,6 +88,8 @@ pub fn run() {
             window.set_ignore_cursor_events(true)?;
             stage::place(&window)?;
             window.show()?;
+            // タスクバーが NEMU. の上へ回ってきたら、前に戻す（タスクバーに腰かけた脚が隠れないように）
+            topmost::keep(&window);
             // 使う人が曲を聞いていたら、テンポと拍を送る（#204）
             music::watch(window.clone());
             cursor::watch(window);

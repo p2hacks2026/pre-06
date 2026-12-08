@@ -51,10 +51,12 @@ const SCRATCH_ARM: ArmShape = [-0.17, -1.76, 0.3, 0.8, 0.24, 0.02, 0.14, -0.74];
 /** スマホ：両手を胸の前でそろえて、スマホの下半分を左右から持つ */
 export const PHONE_ARM: ArmShape = [0.6, -0.69, 1.51, 0.51, 0.84, 0.04, 0.72, -0.07];
 /**
- * スマホ：人さし指から小指までの、つけ根・まん中・先の関節を曲げる角度（ラジアン）。
- * 少しだけ曲げて、指の腹でスマホの裏を下から支える（指がスマホに入らない。置く場所は humanoid.ts の PHONE_UP・PHONE_FRONT）
+ * スマホ：人さし指から小指までの、つけ根・まん中・先の関節を曲げる角度（ラジアン）と、親指を画面の側へ起こす角度（ラジアン）。
+ * 4 本の指はスマホの裏（見ている人の側）に添え、親指は画面の上に乗せる。指がスマホに入らない
+ * （置く場所と向きは humanoid.ts の PHONE_UP・PHONE_FRONT・PHONE_TILT）
  */
 const PHONE_FINGERS = [0.25, 0.3, 0.2] as const;
+const PHONE_THUMB = -0.25;
 /** 居眠り：しゃがんで、両手をひざの上に置く */
 const KNEE_ARM: ArmShape = [-1.14, 0.62, 0.22, 0.59, 0.08, 0, 0, 0];
 /**
@@ -459,6 +461,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
         armTo(side, PHONE_ARM, g);
         around(side, g);
         const sign = side === "left" ? 1 : -1;
+        addRotation(pose, `${side}ThumbMetacarpal`, 0, sign * PHONE_THUMB * g, 0);
         for (const chain of FINGER_CHAINS.slice(1)) {
           chain.forEach((name, j) => addRotation(pose, `${side}${name}`, 0, 0, -sign * PHONE_FINGERS[j] * g));
         }

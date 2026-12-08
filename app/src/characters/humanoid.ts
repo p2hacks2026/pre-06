@@ -121,15 +121,15 @@ const POINT_ANGLE = (Math.PI * 3) / 4;
 /** 腕を下ろした形（z の角度。右腕はプラス、左腕はマイナス） */
 const ARM_DOWN = 1.2;
 /**
- * スマホ：出し始める度合い（0〜1。両手が体の前でそろうころ）、傾ける角度（ラジアン）、
- * 両方の手首の真ん中から上・前へずらす長さ（メートル。idle-pose.ts の PHONE_ARM と PHONE_FINGERS の持ち方で、
- * そろえた指の上にスマホの裏が乗る長さ。指がスマホに入らない）。
+ * スマホ：出し始める度合い（0〜1。両手が体の前でそろうころ）、画面を顔のほうへ傾ける角度（ラジアン）、
+ * 両方の手首の真ん中から上・前へずらす長さ（メートル。idle-pose.ts の PHONE_ARM・PHONE_FINGERS・PHONE_THUMB の持ち方で、
+ * 4 本の指が裏に、親指が画面に添う長さ。指がスマホに入らない）。
  * 手首の骨がない体は、指先の真ん中から PHONE_UP_TIP だけ上に置く
  */
 const PHONE_SHOW = 0.75;
 const PHONE_TILT = 0.7;
-const PHONE_UP = 0.077;
-const PHONE_FRONT = 0.051;
+const PHONE_UP = 0.0783;
+const PHONE_FRONT = 0.0495;
 const PHONE_UP_TIP = 0.05;
 /** スマホ：親指を 1 回すべらせたとき（idle-pose.ts の swipe の 0.06）に、タイムラインが進む量（画面の高さを 1 とする） */
 const PHONE_SCROLL = 0.35 / 0.06;
@@ -333,7 +333,8 @@ export class HumanoidBody implements CharacterBody {
     this.object.updateWorldMatrix(true, false);
     const at = this.object.worldToLocal(right.add(left).multiplyScalar(0.5));
     phone.position.set(at.x, at.y + (wrists ? PHONE_UP : PHONE_UP_TIP), at.z + (wrists ? PHONE_FRONT : 0));
-    phone.rotation.set(-PHONE_TILT, 0, 0);
+    // 画面を NEMU. の顔のほうへ向ける（裏を見ている人に向け、上の端を前へ傾ける）
+    phone.rotation.set(PHONE_TILT, Math.PI, 0);
     phone.scale.setScalar(size);
   }
 

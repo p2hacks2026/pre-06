@@ -12,8 +12,8 @@ const CORNER = 0.01;
 const BEZEL = 0.003;
 /** 輪郭線の太さ（メートル。NEMU. の輪郭線と同じくらいに見える太さ） */
 const OUTLINE = 0.0016;
-/** ケースの色（NEMU. の服の紫）、ふちの色、輪郭線の色 */
-const CASE_COLOR = 0x4a3474;
+/** ケースの色（NEMU. の服のしまの薄い紫。濃い紫のコートの前でも見分けられる色）、ふちの色、輪郭線の色 */
+const CASE_COLOR = 0xc9b6f2;
 const GLASS_COLOR = 0x15121f;
 const OUTLINE_COLOR = 0x2a1830;
 /** 画面に貼る絵の大きさ（ピクセル）と、そのうち一度に見えている割合（縦）。残りはスクロールで出てくる */

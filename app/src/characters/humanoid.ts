@@ -28,6 +28,14 @@ import {
 const STEP = 0.5;
 /** 歩くとき、進む向きへ体を回す角度（ラジアン。π/2 で真横） */
 const WALK_TURN = 1.1;
+/**
+ * 歩き終えてから正面へ向き直るまで：止まってすぐくるっと正面へ戻ると機械のように見えるので、
+ * 歩いてきた向きを FACE_HOLD 秒そのまま残し、そのあと FACE_RETURN（1 秒あたりの戻る割合）でゆっくり戻す
+ */
+const FACE_HOLD = 0.9;
+const FACE_RETURN = 1.6;
+/** 押すあいだも、歩いてきた向きをこれだけ残す（ラジアン。腕は画面に沿って伸ばすので、大きくすると指先がずれる） */
+const PRESS_TURN = 0.35;
 /** しゃがむとき、横を向く角度（ラジアン） */
 const CROUCH_TURN = 0.6;
 /** 体の前で手を動かすとき（場所のない ani_クリック、タイピング）、手が見えるよう横を向く角度（ラジアン） */
@@ -216,6 +224,9 @@ export class HumanoidBody implements CharacterBody {
   private walkWeight = 0;
   private stepPhase = 0;
   private walkDir = 0;
+  /** 歩き終えたあとも残している、歩いてきた向き（ラジアン）と、止まってからの時間 */
+  private restYaw = 0;
+  private restT = 0;
   /** その場で向きを変えるときの足踏みの度合い（0〜1）と、足の運びの進み（ラジアン。π で 1 歩） */
   private turnWeight = 0;
   private turnPhase = 0;
@@ -480,24 +491,37 @@ export class HumanoidBody implements CharacterBody {
     // 後ろを向くのは、くるりと回るので、手を出すより少しゆっくり
     this.facingScreen = m.leap ? back : this.facingScreen + (screen - this.facingScreen) * Math.min(1, dt * 6);
 
-    // 体の向き：歩くときは進む向きへ、押すときは正面へ。
+    // 体の向き：歩くときは進む向きへ、押すときはほぼ正面へ（歩いてきた向きを少し残す）。
     // しゃがむときは曲げたひざが、体の前で手を動かすときは手が見えるよう、少し横を向く。
     // スクロールのときは、画面を見るために後ろを向く（使う人に背中を見せる）
+    // 歩いてきた向きを残す：歩いているあいだは覚え、止まったら少し待ってからゆっくり 0 へ
+    if (this.walkWeight > 0.5) {
+      this.restYaw = this.walkDir * WALK_TURN;
+      this.restT = 0;
+    } else {
+      this.restT += dt;
+      if (this.restT > FACE_HOLD) this.restYaw *= Math.exp(-FACE_RETURN * dt);
+    }
+    const rest = this.restYaw * (1 - this.walkWeight);
     const turn =
       low !== null
         ? low
         : this.reachK > 0
-          ? 0
+          ? clamp(rest, -PRESS_TURN, PRESS_TURN)
           : this.walkDir * WALK_TURN * this.walkWeight +
-            (CROUCH_TURN * m.crouchTurn + HANDS_TURN * this.handsFront + SCROLL_TURN * this.facingScreen + idle.yaw) * still;
+            (rest + CROUCH_TURN * m.crouchTurn + HANDS_TURN * this.handsFront + SCROLL_TURN * this.facingScreen + idle.yaw) * still;
     const yawBefore = this.yaw;
+    // 歩きだすときは進む向きへすばやく、それ以外はゆっくり向きを変える
+    const rate = this.walkWeight > 0.05 ? 10 : 5;
     this.yaw = tap
       ? tap.side * Math.PI / 2 * tap.turn
-      : m.leap ? SCROLL_TURN * back : this.yaw + (turn - this.yaw) * Math.min(1, dt * 10);
+      : m.leap ? SCROLL_TURN * back : this.yaw + (turn - this.yaw) * Math.min(1, dt * rate);
     // 足踏みは、後ろを向く・向き直るときと、しゃがむ前に向きを変える・立ってから向き直るとき。
     // 手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ。しゃがんでいるあいだは足を上げない
-    // ani_クリックで横を向くときの足の位置は、アニメーションの進みに合わせて解く
-    const about = tap ? 0 : this.facingScreen > 0.005 ? 1 : m.crouchTurn > 0.005 ? 1 - m.crouch : 0;
+    // ani_クリックで横を向くときの足の位置は、アニメーションの進みに合わせて解く。
+    // 歩いてきた向きから正面へゆっくり戻るときも、足踏みして回る（その場で滑って回らないように）
+    const returning = this.restT > FACE_HOLD && Math.abs(rest) > 0.03 ? 1 : 0;
+    const about = tap ? 0 : this.facingScreen > 0.005 ? 1 : m.crouchTurn > 0.005 ? 1 - m.crouch : returning;
     if (m.leap || tap) {
       this.turnWeight = this.turnPhase = 0; // ジャンプと ani_クリックの足踏みは段階の進みに合わせる
     } else {

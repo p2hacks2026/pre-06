@@ -162,6 +162,15 @@ export function poseArmTo(pose: Pose, side: "right" | "left", shape: ArmShape, w
   ]);
 }
 
+/**
+ * 手を上げ下げする途中（w が 0 と 1 のあいだ）は、ひじを外へ amount ラジアン張る。手は腰のポーチのすぐ外に下がっているので、
+ * まっすぐ前へ出すとポーチを通り抜ける。外を回して、よける。動き始めてすぐに外へ出て、終わりぎわまで外にいる（0.6 乗して、山を前に寄せる）
+ */
+export function swingOut(pose: Pose, side: "right" | "left", w: number, amount = ARM_AROUND) {
+  const u = Math.min(1, Math.max(0, w));
+  addRotation(pose, `${side}UpperArm`, 0, 0, (side === "right" ? -1 : 1) * amount * Math.sin(Math.PI * u ** 0.6));
+}
+
 export interface IdleResult {
   /** 腰が下がった量・体が浮いた量（メートル） */
   drop: number;
@@ -234,15 +243,11 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
   };
   /**
    * 手を上げ下げするときに呼ぶ。w は腕を動かしている度合い（0 で下ろしたまま、1 で動かし終わった形）。
-   * - 途中（w が 0 と 1 のあいだ）は、ひじを外へ amount ラジアン張る。手は腰のポーチのすぐ外に下がっているので、
-   *   まっすぐ前へ出すとポーチを通り抜ける。外を回して、よける
-   * - 腕を使っているあいだは、体重の乗せかえで腕を振らない
+   * 途中はひじを外へ張って回す（swingOut）。腕を使っているあいだは、体重の乗せかえで腕を振らない
    */
   const around = (side: "right" | "left", w: number, amount = ARM_AROUND) => {
-    const u = Math.min(1, Math.max(0, w));
-    // 動き始めてすぐに外へ出て、終わりぎわまで外にいる（0.6 乗して、山を前に寄せる）
-    addRotation(pose, `${side}UpperArm`, 0, 0, (side === "right" ? -1 : 1) * amount * Math.sin(Math.PI * u ** 0.6));
-    hang[side] = Math.min(hang[side], 1 - u);
+    swingOut(pose, side, w, amount);
+    hang[side] = Math.min(hang[side], 1 - Math.min(1, Math.max(0, w)));
   };
 
   switch (i.act) {
@@ -520,7 +525,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
 }
 
 /**
- * 待機の動きのときの顔。expression は NEMU. のモデルに足してある表情の名前（yawn・sleepy・drowsy・squeeze・pout・laugh）か
+ * 待機の動きのときの顔。expression は NEMU. のモデルに足してある表情の名前（yawn・sleepy・drowsy・squeeze・laugh）か
  * VRM の決まった表情（surprised）。closed は目を閉じている度合い（0〜1）。しゃべって表情を変えているあいだは何もしない
  */
 export function idleFace(m: Motion): { expression: string | null; closed: number } {
@@ -539,8 +544,6 @@ export function idleFace(m: Motion): { expression: string | null; closed: number
       return k > 0.32 && k < 0.74 ? { expression: "squeeze", closed: 1 } : none;
     case "neck":
       return k > 0.1 && k < 0.9 ? { expression: "sleepy", closed: 0.5 } : none;
-    case "toeTap":
-      return k > 0.1 && k < 0.9 ? { expression: "pout", closed: 0 } : none;
     case "phone":
       // SNS を見て、ふっと笑う
       return k > 0.55 && k < 0.63 ? { expression: "laugh", closed: 0 } : none;

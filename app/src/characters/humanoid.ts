@@ -5,6 +5,7 @@ import { LeapFeet } from "./leap-feet";
 import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
 import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, swingBody } from "./sit-pose";
+import { poseThink } from "./think-pose";
 import { clamp, PX_PER_METER } from "../stage";
 import {
   TYPING_FINGERS,
@@ -496,6 +497,8 @@ export class HumanoidBody implements CharacterBody {
     const pat = posePat(pose, this.rig, m);
     this.drop += pat.drop;
     this.rise += pat.rise;
+    // 考え中（ほかの動きをしていないときだけ来る。上半身だけ）
+    const think = poseThink(pose, m);
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
     // 後ろを向くのは、くるりと回るので、手を出すより少しゆっくり
     this.facingScreen = m.leap ? back : this.facingScreen + (screen - this.facingScreen) * Math.min(1, dt * 6);
@@ -541,6 +544,10 @@ export class HumanoidBody implements CharacterBody {
     } else {
       this.lookAtCursor(m);
     }
+    // 考え中は、目を上のほう・横へ泳がせる
+    const e = think.eyes;
+    this.eyeX += (e.x - this.eyeX) * e.w;
+    this.eyeY += (e.y - this.eyeY) * e.w;
     // 待機：体の向きを変えても、足は床の元の場所に残す。腰は横へずらす（足を残してあるので、画面の横へそのまま動かす）
     const planted = this.yaw * idle.plant;
     if (idle.plant > 0) {
@@ -564,7 +571,8 @@ export class HumanoidBody implements CharacterBody {
         (1 - this.walkWeight) *
         (1 - this.reachK) *
         (1 - this.facingScreen) *
-        (1 - idleWeight(m));
+        (1 - idleWeight(m)) *
+        (1 - (m.think?.k ?? 0));
     }
     applyPose(this.rig, pose);
     if (this.object.parent) {

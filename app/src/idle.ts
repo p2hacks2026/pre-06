@@ -24,6 +24,8 @@ const TIMES: Record<IdleAct, number> = {
 const STAGES = [20, 90, 180];
 /** ほかの動きが来たとき、待機の動きを消すまでの時間（秒） */
 const FADE_OUT = 0.25;
+/** 考え中・作業中のあいだ、待ち時間をこれより進めない（秒）。終わってから、あくびなどが出るまで 10 秒ほどあく */
+const QUIET_MAX = 10;
 /** 動きと動きのあいだに、ただ立っている時間（秒。この範囲でばらつかせる） */
 const GAP_MIN = 1.5;
 const GAP_MAX = 4.5;
@@ -96,13 +98,23 @@ export class IdleClock {
     this.gap = 0;
   }
 
-  /** 1 コマ進める。busy はほかの動きをしているか。acts はいまの体が見せられる動き */
-  update(dt: number, busy: boolean, acts: readonly IdleAct[]): IdleMotion | null {
+  /**
+   * 1 コマ進める。busy はほかの動きをしているか。acts はいまの体が見せられる動き。
+   * quiet は、考え中・作業中で待機の動きをしないとき（いまの動きは消し、新しく始めない。待ち時間はそのまま数える）
+   */
+  update(dt: number, busy: boolean, acts: readonly IdleAct[], quiet = false): IdleMotion | null {
     if (busy) {
       this.idleFor = 0;
       if (this.current) this.fading = true;
     } else {
       this.idleFor += dt;
+    }
+    if (quiet) {
+      if (this.current && this.current.act !== "startle") this.fading = true;
+      // 考え中・作業中が長く続いても、終わってすぐ居眠りしないよう、待ち時間はここで止める（立って待つ体重の乗せかえは続く）。
+      // 終わってすぐ次の動きを始めないよう、あいだもあける
+      this.idleFor = Math.min(this.idleFor, QUIET_MAX);
+      this.gap = Math.max(this.gap, GAP_MIN);
     }
     const c = this.current;
     if (c && this.fading) {
@@ -117,7 +129,7 @@ export class IdleClock {
       return this.current;
     }
     this.gap -= dt;
-    if (this.gap > 0) return null;
+    if (this.gap > 0 || quiet) return null;
     const act = this.pick(acts);
     if (act) this.current = this.start(act);
     else this.gap = GAP_MIN;

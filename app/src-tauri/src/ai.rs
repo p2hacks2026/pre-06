@@ -113,6 +113,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
+    remove_old_logs();
     let log_path = std::env::temp_dir().join(format!("nemu-ai-{stamp}.log"));
     let mut log = Log::create(&log_path)?;
     log.write("task", &format!("{} {task}", brain.label()));
@@ -134,11 +135,18 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     performer.say("考えるね…", Emotion::Relaxed);
 
     let since = Instant::now();
-    // AI が最後に道具を呼んだとき（道具を使い終わったときから数える。使う人への確認を待つあいだは数えない）
+    // AI が最後に何かしたとき（道具を使い終わったとき、または出力が増えたとき。使う人への確認を待つあいだは数えない）。
+    // シェルやコネクタだけで作業していても、出力が増えていれば止めない
     let mut heard = Instant::now();
+    let mut output_size = 0;
     loop {
+        let size = output_len(&work);
+        if size != output_size {
+            output_size = size;
+            heard = Instant::now();
+        }
         if STOP.load(Ordering::Relaxed) {
-            let _ = child.kill();
+            kill_tree(&mut child);
             log.write("stopped", "");
             log.append_file("ai_stderr", &work.join("stderr.txt"));
             if preview::taken_over() {
@@ -147,7 +155,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
             return Ok("止めたよ".into());
         }
         if heard.elapsed() > QUIET_LIMIT {
-            let _ = child.kill();
+            kill_tree(&mut child);
             log.write("timeout", "");
             log.append_file("ai_stderr", &work.join("stderr.txt"));
             return Err("AI がしばらく何もしなくなったので、やめた".into());
@@ -162,13 +170,14 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
                         "{} ms {}",
                         started.elapsed().as_millis(),
                         match &result {
-                            Ok(text) => first_line(text),
+                            Ok(text) => first_line(&hand::without_image(text)),
                             Err(e) => format!("error: {e}"),
                         }
                     ),
                 );
                 if let Ok(text) = &result {
-                    log.detail(text);
+                    // 画像（see の JPEG）はログに残さない。AI に返した文だけ残す
+                    log.detail(&hand::without_image(text));
                 }
                 let _ = reply.send(result);
                 heard = Instant::now();
@@ -200,12 +209,12 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
         ),
         Job::OpenApp { name, say } => (
             "open_app",
-            {
+            not_stopped().and_then(|_| {
                 speak(performer, say);
                 screen
                     .open_app(&name, &confirm::blocked_apps(performer.app()))
                     .and_then(|opened| Ok(format!("開いた：{opened}\n{}", look_settled(screen, "")?)))
-            },
+            }),
         ),
         Job::FindFiles { query, folder } => ("find_files", find_files(performer, &query, folder.as_deref())),
         Job::OpenFiles { paths, app, say } => (
@@ -214,6 +223,8 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 let paths: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
                 if let Some(missing) = paths.iter().find(|p| !p.exists()) {
                     Err(format!("「{}」が見つからない。find_files で探して", missing.display()))
+                } else if let Err(e) = not_stopped() {
+                    Err(e)
                 } else {
                     speak(performer, say);
                     let files = crate::screen::media_files(&paths);
@@ -230,6 +241,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
         Job::Key { key, say } => (
             "press_key",
             crate::screen::parse_key(&key).and_then(|spec| {
+                not_stopped()?;
                 speak(performer, say);
                 let before = screen.title();
                 // 全身で動くときは、本物のキーボードで押す。その場でポチと押す動きをする
@@ -263,6 +275,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 {
                     return Ok(format!("使う人の OK が出なかったので、({x}, {y}) は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}", look(screen)?));
                 }
+                not_stopped()?;
                 speak(performer, say);
                 let before = screen.title();
                 if behind {
@@ -270,9 +283,17 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                         return Ok(format!("({x}, {y}) は{NO_MOUSE}\n{}", look(screen)?));
                     }
                 } else {
-                    performer.press(at, || match screen.click_with_mouse_as(at, kind) {
-                        Ok(()) => Ok(()),
-                        Err(_) => screen.click_quietly(at, kind).map(|_| ()),
+                    performer.press(at, || {
+                        // 歩いているあいだに止められたら、押さない
+                        not_stopped()?;
+                        match screen.click_with_mouse_as(at, kind) {
+                            Ok(()) => Ok(()),
+                            // 本物のマウスで押せなければ、裏で押す。裏でも届かなければ、押せなかったと返す
+                            Err(_) => match screen.click_quietly(at, kind)? {
+                                Done::NeedsMouse => Err(format!("({x}, {y}) を押せなかった（ほかのウィンドウが重なっている）")),
+                                _ => Ok(()),
+                            },
+                        }
                     })?;
                 }
                 settle(500);
@@ -293,7 +314,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 if !behind {
                     perform::tap(performer.app());
                 }
-                screen.type_here(&text, submit && !declined, !behind).and_then(|done| {
+                not_stopped().and_then(|_| screen.type_here(&text, submit && !declined, !behind)).and_then(|done| {
                     if done == Done::NeedsMouse {
                         return Ok(format!("文字を入れるのは{NO_MOUSE}\n{}", look(screen)?));
                     }
@@ -321,6 +342,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                         look(screen)?
                     ));
                 }
+                not_stopped()?;
                 speak(performer, say);
                 let before = screen.title();
                 if behind {
@@ -331,6 +353,8 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                     // 全身で動くときは、手が届いたところで本物のマウスで押す。
                     // 押せなければ（ほかのウィンドウが重なっているなど）、本物のマウスを使わずに押す
                     performer.press(item.at, || {
+                        // 歩いているあいだに止められたら、押さない
+                        not_stopped()?;
                         if screen.click_with_mouse(item.at).is_ok() {
                             return Ok(());
                         }
@@ -661,7 +685,8 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: bool) -> Resul
             std::fs::write(&config, json.to_string()).map_err(|e| e.to_string())?;
             let mut command = hidden(Command::new(exe));
             // nemu の道具を足す。使う人の MCP 設定と claude.ai のコネクタもそのまま読む（--strict-mcp-config を付けない）
-            command.args(["-p", "--mcp-config"]);
+            // 出力は1行ずつの JSON にする。作業が進むたびに out.txt が増えるので、シェルだけで作業していても止まっていないと分かる
+            command.args(["-p", "--output-format", "stream-json", "--verbose", "--mcp-config"]);
             command.arg(&config);
             if full {
                 command.args(["--permission-mode", "bypassPermissions"]);
@@ -712,6 +737,10 @@ fn answer(brain: Brain, task: &str, work: &Path, success: bool) -> Result<String
         Brain::Codex => work.join("answer.txt"),
     };
     let text = std::fs::read_to_string(file).unwrap_or_default();
+    let text = match brain {
+        Brain::Claude => claude_result(&text),
+        Brain::Codex => text,
+    };
     let text = text.trim();
     if success && !text.is_empty() {
         return Ok(text.to_string());
@@ -720,6 +749,16 @@ fn answer(brain: Brain, task: &str, work: &Path, success: bool) -> Result<String
         return Err(format!("{}にログインし直してね", brain.label()));
     }
     Err(format!("{}が途中で止まっちゃった。ログは %TEMP% の nemu-ai-…log", brain.label()))
+}
+
+/// Claude Code の stream-json の出力から、最後の答え（`result`）を取り出す
+fn claude_result(out: &str) -> String {
+    out.lines()
+        .rev()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .find(|j| j["type"] == "result")
+        .and_then(|j| j["result"].as_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 /// ログインが切れて止まったか。AI の出力とエラー出力の最後のほうに、ログインのエラーが出ているかで見る。
@@ -775,6 +814,59 @@ fn codex_app() -> Vec<PathBuf> {
     vec![PathBuf::from(dir).join(r"app\resources\codex.exe")]
 }
 
+/// 止めてと言われていたら Err。押す・打つ・開くの直前に見て、止めたあとに1手進まないようにする
+fn not_stopped() -> Result<(), String> {
+    if STOP.load(Ordering::Relaxed) {
+        Err("止められたので、しなかった".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// AI の CLI を、CLI が起動したもの（シェル・MCP サーバーなど）ごと止める
+pub fn kill_tree(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        let _ = hidden(Command::new("taskkill"))
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// AI の CLI の出力（out.txt と stderr.txt）の大きさの合計。増えていれば、AI はまだ作業している
+fn output_len(work: &Path) -> u64 {
+    ["out.txt", "stderr.txt"]
+        .iter()
+        .filter_map(|name| std::fs::metadata(work.join(name)).ok())
+        .map(|m| m.len())
+        .sum()
+}
+
+/// 前に任せたときのログと作業フォルダ（%TEMP% の nemu-ai-…）のうち、7 日より古いものを消す
+fn remove_old_logs() {
+    const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with("nemu-ai-") {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > KEEP);
+        if old {
+            let path = entry.path();
+            let _ = if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+        }
+    }
+}
+
 fn first_line(text: &str) -> String {
     clip(text.lines().next().unwrap_or(""), 100)
 }
@@ -824,5 +916,41 @@ impl Log {
         if let Ok(text) = std::fs::read_to_string(path) {
             self.detail(&text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_result_takes_the_last_result_line() {
+        let out = concat!(
+            "{\"type\":\"system\",\"subtype\":\"init\"}\n",
+            "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"途中\"}]}}\n",
+            "{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"曲をかけたよ\"}\n"
+        );
+        assert_eq!(claude_result(out), "曲をかけたよ");
+        assert_eq!(claude_result("壊れた出力"), "");
+    }
+
+    #[test]
+    fn log_keeps_text_without_image() {
+        let packed = hand::pack_image(&[0xff, 0xd8, 0xff], "いまのウィンドウの画像");
+        let text = hand::without_image(&packed);
+        assert!(text.contains("いまのウィンドウの画像"));
+        assert!(!text.contains("/9j/"), "base64 の画像がログに残っている: {text}");
+        assert_eq!(hand::without_image("ふつうの返事"), "ふつうの返事");
+    }
+
+    #[test]
+    fn output_len_grows_with_cli_output() {
+        let work = std::env::temp_dir().join(format!("nemu-test-output-len-{}", std::process::id()));
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(work.join("out.txt"), "a").unwrap();
+        let before = output_len(&work);
+        std::fs::write(work.join("stderr.txt"), "bb").unwrap();
+        assert!(output_len(&work) > before);
+        let _ = std::fs::remove_dir_all(&work);
     }
 }

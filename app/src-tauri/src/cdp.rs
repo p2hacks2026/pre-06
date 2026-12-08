@@ -221,7 +221,7 @@ impl Cdp {
             .into_iter()
             .filter(|t| t["type"] == "page")
             .collect();
-        let front = pick(&pages, window_title).ok_or("Chrome のタブが見つからない")?;
+        let front = pick(&pages, window_title).ok_or("どの Chrome のタブを操作するか決められなかった。read_screen で読み直して")?;
         let id = front["id"].as_str().unwrap_or("").to_string();
         if self.page.as_ref().is_some_and(|(now, _)| *now == id) {
             return Ok(());
@@ -271,14 +271,18 @@ impl Cdp {
     }
 }
 
-/// タブの一覧から、ウィンドウのタイトル（「ページのタイトル - Google Chrome」）に合うものを選ぶ。なければ最初のもの
+/// タブの一覧から、ウィンドウのタイトル（「ページのタイトル - Google Chrome」）に合うものを選ぶ。
+/// 合うものがなければ、タブが1つだけのときはそれ。いくつもあってどれか決められないときは None（別のタブを操作しないように）
 fn pick<'a>(pages: &'a [Value], window_title: &str) -> Option<&'a Value> {
     pages
         .iter()
         .filter(|p| p["title"].as_str().is_some_and(|t| !t.is_empty() && window_title.starts_with(t)))
         // 「Google」と「Google 検索」のように、前が同じタイトルがあれば、長いほう
         .max_by_key(|p| p["title"].as_str().map_or(0, str::len))
-        .or_else(|| pages.first())
+        .or(match pages {
+            [only] => Some(only),
+            _ => None,
+        })
 }
 
 /// アドレスバーに入れた文字を、開く URL にする。URL らしくなければ Google で検索する
@@ -355,7 +359,10 @@ mod tests {
             json!({ "id": "b", "title": "Google 検索 - 天気" }),
         ];
         assert_eq!(pick(&pages, "Google 検索 - 天気 - Google Chrome").unwrap()["id"], "b");
-        assert_eq!(pick(&pages, "知らないページ - Google Chrome").unwrap()["id"], "a");
+        // どのタブか決められなければ、別のタブを操作しない
+        assert!(pick(&pages, "知らないページ - Google Chrome").is_none());
+        // タブが1つだけなら、それ
+        assert_eq!(pick(&pages[..1], "知らないページ - Google Chrome").unwrap()["id"], "a");
     }
 
     /// 入っている Chromium を開いて、本当に押す・打つ・Enter・スクロール・撮るができるか（`cargo test -- --ignored`）

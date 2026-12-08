@@ -200,7 +200,9 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src/character.ts` | キャラの決まり（キャラの体の形 `CharacterBody`、毎フレーム渡す `Motion`） |
 | `src/characters/index.ts` | キャラの一覧 |
 | `src/characters/humanoid.ts` | 人型のキャラの体。`Motion` を骨の角度にする |
-| `src/characters/motion.ts` | 人型の動きの部品（骨の名前と決まり、ひざを曲げる、歩く）。作り方は [`docs/decisions/008-motion-by-code.md`](../docs/decisions/008-motion-by-code.md) |
+| `src/characters/motion.ts` | 人型の動きの部品（骨の名前と決まり、ひざを曲げる、足を床に置く、歩く）。作り方は [`docs/decisions/008-motion-by-code.md`](../docs/decisions/008-motion-by-code.md) |
+| `src/idle.ts` | 待機の動きの時間割。何も指示がないあいだ、どの動きをいつするかを決める |
+| `src/characters/idle-pose.ts` | 人型の待機の動き（体重の乗せかえ、きょろきょろ、あくび、のび、スマホ、居眠りなど）の骨の角度と顔 |
 | `src/characters/vrm.ts` | VRM のキャラ。読み込み、背の高さをそろえる、表情・まばたき、髪や服のゆれ |
 | `src/characters/coat.ts` | NEMU. のコートの形を、腕の上げ方に合わせて変える |
 | `src/characters/placeholder.ts` | 仮の体（VRM と同じ骨を持つ）。VRM を読めないときも、これが出る |
@@ -246,3 +248,8 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 - フロントエンドから呼ぶ Rust のコマンドを足すときは、`src-tauri/src/lib.rs`・`src-tauri/build.rs`・`src-tauri/capabilities/default.json`（設定画面から呼ぶものは `settings.json`）の3か所に足す。足さないと、呼んだときに「許可されていない」のエラーになる。
 - 3D が描かれるのは、NEMU. のまわりのキャンバス（`src/stage.ts` の `VIEW_WIDTH`×`VIEW_HEIGHT`）の中だけ。体から大きくはみ出すもの（遠くまで伸ばす手、離れた場所に出す効果）を足すときは、この大きさを広げる。吹き出しのような HTML の部品は、ウィンドウのどこにでも出せる。
 - 拡大率や解像度を変えたら、NEMU. を起動し直す（動いたまま追いかける処理は入れていない）。
+- 人型の動き（`src/characters/`）を足す・変えるときは、3D モデルの手・袖・靴が体や床にめり込まないかを、正面だけでなく、Ctrl を押しながらドラッグして体を回し、横と後ろからも見る。NEMU. のモデルでは、次の4つが起きやすい。
+  - 下ろした手のすぐ内側に、腰のポーチがある。腰を横へ動かす・上半身を横へ傾けると、手がポーチに入るので、腕を少し外へ開く（`idle-pose.ts` の `SWAY_ARM`・`DOZE_OPEN_ARM`）。手を上げ下げするときは、ひじを外へ張って回す（`around`）。
+  - 腕が短い（肩から手首まで 31 cm ほど）ので、手が届く場所が少ない。手を顔・頭・胸の前・腰のうしろへ持っていく腕の形は、このモデルに合わせて決め、`idle-pose.ts` の先頭にまとめてある（`YAWN_ARM`・`TAP_PATH` など）。モデルを差し替えたら、手が届いているか・めり込んでいないかを見直して、合わせ直す。
+  - 袖は前腕のまわりに大きく広がっていて、腕を下ろしていても体やコートと重なる（モデルの作り）。腕を上げると、肩の前に下がった髪の房が袖を通り抜ける（髪は腕をよけない）。これらは動きでは直せないので、手と、袖が頭・顔に入るかどうかを見る。
+  - 足の向きを変える（ひざを曲げる、つま先立ち、つま先を上げる）と、靴の底が床に沈んだり浮いたりする。`motion.ts` の `bendLegs`（`flat`）・`tiptoe`・`liftToe`・`moveFoot` を使う。靴の形と、もも・すねのもとの傾きは、モデルから測っている（`vrm.ts` の `measureSole`、`Rig` の `sole`・`thighFront`・`shinBack`）。

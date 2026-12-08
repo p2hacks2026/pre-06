@@ -133,6 +133,12 @@ pub enum BodyCommand {
     SetCharacter { character: String },
     /// 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ
     SetShadow { on: bool },
+    /// 確かめるため：待機の動き（何も指示がないあいだの動き）を今すぐ見せる。
+    /// `act` は `app/src/character.ts` の `IdleAct`（`yawn` など）。省くと、待ち時間を次の段階まで飛ばす
+    Idle {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        act: Option<String>,
+    },
     /// 終了のセリフを出してから姿を消す
     Quit,
 }

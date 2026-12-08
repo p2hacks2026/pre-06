@@ -52,11 +52,49 @@ export interface Motion {
    */
   look: { x: number; y: number; feetX: number; groundY: number; screen?: boolean } | null;
   emotion: Emotion;
+  /** 待機の動き（何も指示がないあいだ）。ほかの動きをしているあいだは null（重ねない。#146） */
+  idle: IdleMotion | null;
+  /**
+   * 何もしないで立っている度合い（0〜1）。止まって少しすると 1 になり、ほかの動きが始まるとすぐ 0 に戻る。
+   * 立って待っているあいだ、左右の足に交互に体重を乗せかえるのに使う
+   */
+  rest: number;
   /**
    * 使う人が Ctrl＋ドラッグで回した向き（ラジアン。プラスで体の正面が画面の右へ回る）。
    * アプリが体の入れ物ごと回すので、体はこの分を自分で回さなくてよい。カーソルを見る向きを計算するときに差し引く
    */
   spin: number;
+}
+
+/**
+ * 待機の動きの種類。look（きょろきょろ）、shift（体重を乗せかえる）、yawn（あくび）、stretch（のび）、
+ * neck（首を回す）、toeTap（つま先でトントン）、scratch（頭をかく）、phone（スマホをいじる）、
+ * doze（こっくりこっくり → しゃがんで寝る。起こされるまで続く）、startle（はっと気づく）
+ */
+export type IdleAct =
+  | "look"
+  | "shift"
+  | "yawn"
+  | "stretch"
+  | "neck"
+  | "toeTap"
+  | "scratch"
+  | "phone"
+  | "doze"
+  | "startle";
+
+/** 待機の動きの、いまの様子 */
+export interface IdleMotion {
+  act: IdleAct;
+  /** 始めてからの時間と、この動きの長さ（秒。doze は終わらないので Infinity） */
+  t: number;
+  time: number;
+  /** 重みづけ（0〜1）。ほかの動きが来たら、すばやく 0 へ下げてから消す */
+  w: number;
+  /** 左右どちら向きにするか（1 か -1）。同じ動きでも毎回少し変える */
+  side: number;
+  /** はっと気づく（startle）とき：その前にしていた動き。そこからなめらかに戻す */
+  prev?: IdleMotion;
 }
 
 /**
@@ -151,6 +189,8 @@ export interface CharacterBody {
   readonly drop: number;
   readonly rise: number;
   readonly top: number;
+  /** この体が見せられる待機の動き。入っていない動きは、アプリが選ばない */
+  readonly idleActs: readonly IdleAct[];
   /** いまの動きに合わせて形（ポーズ）を決める */
   pose(m: Motion): void;
   /** 足もとの位置に置いたあとに呼ぶ。表情、服やゆれもの。dx・dy はこのフレームで体が動いた量（メートル） */

@@ -48,9 +48,11 @@ export async function setupCueSettings(desktop: boolean) {
     toggle.textContent = next.config ? "カンペを終了する" : "カンペを有効にする";
     edit.hidden = !next.config;
     start.textContent = next.config ? "変更を反映" : "カンペを始める";
-    info.textContent = next.unavailable
-      ? "音量を取得できません。NEMU. をクリックすればお題を出せます。"
-      : next.config ? "カンペは有効です。NEMU. をクリックしてもお題を呼び出せます。" : "";
+    const controls = "「！」をクリックするとカンペが出るよ。カンペをクリックすると次のお題に変わるよ。";
+    const trigger = next.unavailable
+      ? "音量を取得できません。NEMU. をクリックすると「！」が出ます。"
+      : "NEMU. をクリックしても「！」を出せます。";
+    info.textContent = next.config ? `${controls} ${trigger}` : "";
   }
 
   function openForm() {

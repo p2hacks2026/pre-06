@@ -7,6 +7,10 @@ pub fn fullscreen_app_running() -> bool {
     false
 }
 
+pub fn click_anywhere(_at: Point) -> Result<(), String> {
+    Err(ONLY_WINDOWS.into())
+}
+
 pub struct Screen;
 
 impl Screen {

@@ -166,6 +166,9 @@ function handle(command: BodyCommand) {
         },
       );
       break;
+    case "pickPoint":
+      setPicking(command.on);
+      break;
     case "panel":
       nemu.panel(command.on, () => {
         const tip = nemu.fingertip;
@@ -353,7 +356,8 @@ nemu.onPat = (event) => {
 /** カーソルが頭の上にあるあいだ、カーソルを手の形にする（撫でられると分かるように） */
 let handCursor = false;
 function showHandCursor() {
-  const hand = !quitting && (nemu.pattable || nemu.patted);
+  // 押す場所を選んでもらっているあいだ（クリックを試す）は、十字のカーソルのままにする
+  const hand = !quitting && !clickThrough.picking && (nemu.pattable || nemu.patted);
   if (hand === handCursor) return;
   handCursor = hand;
   canvas.classList.toggle("pat", hand);
@@ -407,12 +411,50 @@ function watchOutsideDrag(x: number, y: number, button: boolean) {
   if (Math.hypot(x - pressFrom.x, y - pressFrom.y) >= OUTSIDE_DRAG_START) nemu.setOutsideDrag(true);
 }
 
+// ---- クリックを試す（デバッグ用）：押す場所を選んでもらっているあいだは、画面のどこでもクリックを受け取る ----
+const pickHint = document.querySelector<HTMLDivElement>("#pick-hint")!;
+/** 右クリックで選ぶのをやめた直後。続いて来る contextmenu で設定を開かない */
+let pickCancelled = false;
+function setPicking(on: boolean) {
+  clickThrough.picking = on;
+  document.body.classList.toggle("picking", on);
+  pickHint.hidden = !on;
+}
+// 吹き出しなどの上を押しても選べるように、ウィンドウ全体で先に受け取る
+window.addEventListener("pointerdown", (e) => {
+  if (!clickThrough.picking) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.button === 0) {
+    void backend.send({ type: "picked", x: e.clientX, y: e.clientY });
+    ripple(e.clientX, e.clientY);
+  } else if (e.button === 2) {
+    pickCancelled = true;
+    void backend.send({ type: "pickCancelled" });
+  } else {
+    return;
+  }
+  // 1回選んだら、すぐクリックを下に通すのに戻す（NEMU. が本当に押すときに、NEMU. のウィンドウが受け取らないように）
+  setPicking(false);
+}, { capture: true });
+window.addEventListener(
+  "contextmenu",
+  (e) => {
+    if (!pickCancelled) return;
+    pickCancelled = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  },
+  { capture: true },
+);
+
+// 右クリックでチャットのウィンドウを開く。開いていれば閉じる（クリックで閉じるのは brain.rs）
 if (backend.name === "tauri") {
   canvas.addEventListener("contextmenu", (e) => {
     if (import.meta.env.DEV && e.shiftKey) return;
     if (quitting || !clickThrough.hit || !nemu.isNear(e.clientX, e.clientY)) return;
     e.preventDefault();
-    void invoke("open_settings").catch(console.error);
+    void invoke("toggle_settings").catch(console.error);
   });
 }
 if (!import.meta.env.DEV) {

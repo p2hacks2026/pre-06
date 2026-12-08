@@ -248,6 +248,22 @@ void showAppIcons();
 void setupChat();
 void setupRoutines(status, chosenBrainId, debugStatus);
 void setupMemoryView(status);
+// クリックを試す（デバッグ用）：始めると、デスクトップで押した場所を NEMU. が押しに行く（src-tauri/src/ai/mod.rs の start_manual）
+for (const [selector, command, done] of [
+  ["#manual-start", "ai_manual_start", "始めました。デスクトップの押してほしい場所をクリックしてください（右クリックで終わる）"],
+  ["#manual-stop", "ai_manual_stop", "終えました"],
+] as const) {
+  const button = document.querySelector<HTMLButtonElement>(selector)!;
+  button.disabled = !desktop;
+  button.addEventListener("click", async () => {
+    try {
+      await invoke(command);
+      debugStatus.textContent = done;
+    } catch (error) {
+      debugStatus.textContent = String(error);
+    }
+  });
+}
 for (const [selector, group] of MOTION_PANELS) {
   showActions(document.querySelector<HTMLElement>(selector)!, MOTIONS.filter((m) => m.group === group));
 }

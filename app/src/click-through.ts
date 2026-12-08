@@ -13,6 +13,8 @@ import type { Stage } from "./stage";
 export class ClickThrough {
   /** いまマウスが NEMU. の上にあるか */
   hit = false;
+  /** デバッグ用の「クリックを試す」で、押す場所を選んでもらっているあいだ true。画面のどこでもクリックを受け取る */
+  picking = false;
   /** 切り替えた回数（確かめるときの表示用） */
   toggles = 0;
 
@@ -40,7 +42,8 @@ export class ClickThrough {
     // つかまれているあいだは、マウスが NEMU. から外れても受け取り続ける（ドラッグを続けるため）
     const hit =
       active &&
-      (this.nemu.holding ||
+      (this.picking ||
+        this.nemu.holding ||
         this.nemu.spinning ||
         // 撫でられているあいだは、頭がゆれて手が NEMU. から外れても受け取り続ける（カーソルが手の形のまま）
         this.nemu.patted ||

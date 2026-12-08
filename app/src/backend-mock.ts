@@ -8,6 +8,8 @@ import type { BodyCommand } from "./messages";
  */
 export function connect(): Backend {
   let toBody: (command: BodyCommand) => void = () => {};
+  /** クリックを試す（pickPoint）で押しに行っている指示の id。押し終わったら、また押す場所を選んでもらう（src-tauri/src/ai/mod.rs の start_manual と同じ） */
+  let picking: number | null = null;
   return {
     name: "browser",
     stageInfo: async () => ({ floorY: null }),
@@ -22,6 +24,14 @@ export function connect(): Backend {
       // 押す動き：ブラウザでは本当にはクリックしないので、手が届いたらすぐ戻す
       if (event.type === "touched") {
         toBody({ type: "release", id: event.id });
+      }
+      if (event.type === "picked") {
+        picking = 9000;
+        toBody({ type: "pressAt", id: picking, x: event.x, y: event.y, adaptive: true });
+      }
+      if (event.type === "done" && event.id === picking) {
+        picking = null;
+        toBody({ type: "pickPoint", on: true });
       }
     },
     async onCursor(handler) {

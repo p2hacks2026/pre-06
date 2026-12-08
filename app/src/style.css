@@ -422,3 +422,19 @@ body.in-browser #motion-demo {
   white-space: nowrap;
   pointer-events: none;
 }
+
+/* ---- クリックを試す（デバッグ用）：押す場所を選んでもらっているあいだ ---- */
+body.picking, body.picking canvas { cursor: crosshair; }
+#pick-hint {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: #181923e0;
+  color: #f4f1fb;
+  font: 14px "Segoe UI", "Yu Gothic UI", system-ui, sans-serif;
+  box-shadow: 0 4px 16px #0006;
+  pointer-events: none;
+}

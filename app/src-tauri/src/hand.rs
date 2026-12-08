@@ -308,37 +308,6 @@ impl Hand {
     }
 }
 
-/// デバッグ用（AI の代わりに人が道具を呼ぶ。`ai::start_manual`）：道具 `name` を、AI が MCP で呼んだときと同じ引数（JSON）で呼ぶ。
-/// 返すのは、AI に返す文と、`see` なら画像（JPEG の base64）
-pub async fn call(name: &str, args: serde_json::Value) -> Result<(String, Option<String>), String> {
-    fn parse<T: serde::de::DeserializeOwned>(args: serde_json::Value) -> Result<Parameters<T>, ErrorData> {
-        // 引数のない道具は、空の欄でも呼べるように
-        let args = if args.is_null() { serde_json::json!({}) } else { args };
-        serde_json::from_value(args).map(Parameters).map_err(|e| fail(&format!("引数が合わない：{e}")))
-    }
-    let hand = Hand;
-    let answer = match name {
-        "list_windows" => hand.list_windows().await,
-        "read_screen" => async { hand.read_screen(parse(args)?).await }.await,
-        "click" => async { hand.click(parse(args)?).await }.await,
-        "type_text" => async { hand.type_text(parse(args)?).await }.await,
-        "click_start" => hand.click_start().await,
-        "open_app" => async { hand.open_app(parse(args)?).await }.await,
-        "press_key" => async { hand.press_key(parse(args)?).await }.await,
-        // see の MCP の返事は画像と文に分かれているので、分ける前の返事を受け取る
-        "see" => ask(Job::See).await,
-        "click_at" => async { hand.click_at(parse(args)?).await }.await,
-        "type_here" => async { hand.type_here(parse(args)?).await }.await,
-        "find_files" => async { hand.find_files(parse(args)?).await }.await,
-        "open_files" => async { hand.open_files(parse(args)?).await }.await,
-        "scroll" => async { hand.scroll(parse(args)?).await }.await,
-        _ => Err(fail(&format!("「{name}」という道具はない"))),
-    }
-    .map_err(|e| e.message.to_string())?;
-    let (image, text) = unpack_image(&answer);
-    Ok((text, image))
-}
-
 /// NEMU.の手のパーツのスレッドに頼んで、返事を待つ
 async fn ask(job: Job) -> Result<String, ErrorData> {
     let (reply, answer) = oneshot::channel();

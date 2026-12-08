@@ -16,7 +16,7 @@
     {"id": "idle-actions", "kind": "debug", "label": "待機の動き"},
     {"id": "pointer", "kind": "debug", "label": "マウスとあそぶ"},
     {"id": "routine-try", "kind": "debug", "label": "ルーティンを試す"},
-    {"id": "manual-ai", "kind": "debug", "label": "AI の代わりに操作する"},
+    {"id": "manual-ai", "kind": "debug", "label": "クリックを試す"},
     {"id": "motion-label", "kind": "debug", "label": "動きの名前を出す"}
   ],
   "tray": [

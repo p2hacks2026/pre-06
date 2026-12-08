@@ -13,7 +13,7 @@ npm run app
 ```
 
 最初の起動は Rust のビルドで数分かかる。2回目からは速い。
-終わるときは、タスクトレイ（画面の右下）の NEMU. のアイコン（水色の丸。「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。
+終わるときは、タスクトレイ（画面の右下）の NEMU. のアイコン（「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。
 
 NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリに入っている（[`docs/decisions/009-model-in-lfs.md`](../docs/decisions/009-model-in-lfs.md)）。青い仮の体が出たら、LFS から取れていない。`git lfs install` と `git lfs pull` を実行する。
 
@@ -71,7 +71,7 @@ AI に任せた作業は `tasks.json` に残る（`src-tauri/src/tasks.rs`）。
 ## NEMU. の記憶を見る・忘れさせる（#165）
 
 設定画面（⚙）の「NEMU. の記憶」に、NEMU. がチャットで覚えたこと（使う人のこと・最近の出来事）が出る。「忘れる」で1つずつ消せる。チャットで「〜は忘れて」と言うと、頭脳が記憶の道具 `forget` で消す。
-どちらで忘れても、記憶のファイルだけでなく、頭脳の CLI の会話の流れ（CLI を止めて、次に話しかけたら新しい会話で始める）、チャットの記録（そのことばをふくむやりとり）、ルーティンが前に知らせたことからも消す（`chat.rs` の `forgot`。外部監査⑬）。考えている途中なら、返事が終わってから消す。チャットの画面を閉じていても、次に開いたときに記録から消える（`chat_status` の `forgot`）。チャットで忘れさせて当てはまる記憶がなかったときは、会話の流れを新しくするだけで、記録は消さない。
+どちらで忘れても、記憶のファイルだけでなく、頭脳の CLI の会話の流れ（CLI を止めて、次に話しかけたら新しい会話で始める）、チャットの記録（そのことばをふくむやりとり）、ルーティンが前に知らせたこと、任せた作業の記録とまだ読んでいない「！」（`tasks.json`。記憶に当てはまるものがなくても、そのことばをふくむ作業を消す。いま操作している作業は、終わったところで記録ごと消し、答えも残さない）からも消す（`chat/` の `forgot`。外部監査⑬）。考えている途中なら、返事が終わってから消す。チャットの画面を閉じていても、次に開いたときに記録から消える（`chat_status` の `forgot`）。チャットで忘れさせて当てはまる記憶がなかったときは、会話の流れを新しくするだけで、記録は消さない。
 ブラウザ（`npm run dev`）では、ダミーの記憶で画面を試せる。
 
 ## いま何をしているかを見せる（#163）
@@ -100,24 +100,42 @@ Codex（app-server）がコネクタを使えるかは、まだ確かめてい�
 
 ## 任せているあいだも PC を使う・全部のアプリを触る（#187）
 
-「裏操作モード」（設定画面の「AI に任せる」か、トレイの「AI に任せる」のメニュー。はじめはオン）で、操作のしかたと NEMU. の動きが変わる。
+「裏操作モード」（設定画面の「AI に任せる」か、タスクトレイの「AI に任せる」のメニュー。はじめはオン）で、操作のしかたと NEMU. の動きが変わる。
 
 | | 操作のしかた | NEMU. の動き |
 | --- | --- | --- |
-| 裏操作モード オン | 本物のマウス・キーボードを使わない。専用の Chrome は Chrome DevTools Protocol（`cdp.rs`）、ほかのアプリは UI Automation のパターン（`screen.rs`）。任せているあいだも PC を使える | その場で、体の前に浮かぶ透明なパネルを指でちょんちょん押す（`src/panel.ts`）。画面の右下に作業中の画面が出る |
+| 裏操作モード オン | 本物のマウス・キーボードを使わない。専用の Chrome は Chrome DevTools Protocol（`cdp.rs`）、ほかのアプリは UI Automation のパターン（`screen/`）。任せているあいだも PC を使える | その場で、体の前に浮かぶ透明なパネルを指でちょんちょん押す（`src/panel.ts`）。画面の右下に作業中の画面が出る |
 | 裏操作モード オフ | 本物のマウスで押し、本物のホイールでスクロールする（押せなければ裏で）。文字入力は Unicode のキーイベントを送る | 位置に応じて歩く・降りる・腹ばいになる・ジャンプする。押す場所に指先が届いたらクリックする。[動きの選び方](../docs/decisions/015-foreground-action-motions.md) |
-| NEMU. を隠している（トレイの「NEMU. を隠す」）・全画面のアプリが前にある | いつも裏操作モード オンと同じ | 見えない |
+| NEMU. を隠している（タスクトレイの「NEMU. を隠す」）・全画面のアプリが前にある | いつも裏操作モード オンと同じ | 見えない |
 
 裏で操作するあいだは、AI が選んだウィンドウ・開いたアプリ・専用の Chrome を、Windows の仮想デスクトップ「NEMU.」に移して操作する（`vdesk.rs`、外部監査 差2、[決定 017](../docs/decisions/017-operate-on-virtual-desktop.md)）。使う人の画面からは消え、前のウィンドウは使う人のもののまま。作業中の画面は右下に出る。終わったら（止めた・「代わりにやる」もふくむ）元の仮想デスクトップに戻し、「NEMU.」は消える。仮想デスクトップを動かせない Windows では、使う人の画面のまま裏で操作する。
 
 AI ははじめにどのウィンドウも選んでいない。`list_windows` で開いているウィンドウを見て、頼みごとに合うアプリを `read_screen` の `window` で選ぶ（なければ `open_app` でスタートメニューから開く）。0 番の NEMU. 専用の Chrome は、Web を使うときに選ぶと開く。画面の一覧にほとんど何も出ないアプリ（MusicBee など）は、`press_key` のキー（再生・次の曲・音量のメディアキー、ショートカット）で操作する。一覧にボタンが出てこないアプリ（画面を自分で描くもの）は、`see` でウィンドウの画像を見て、`click_at` で画像の座標を押し、`type_here` で文字を入れる。画像は後ろにあっても撮れ、拡大率（125% など）に左右されない。`click_at` は（裏操作中は、その点にボタンなどの部品があれば UI Automation で押し、なければそのウィンドウにクリックを直接送る。届いたかは分からないので、AI が `see` で確かめる）。音を出すアプリは、一覧の最後に音が出ているかが出る。メディアキーは、選んだアプリに Windows の再生コントロール（SMTC）で頼み、対応していなければ本物のメディアキーと同じ知らせを送る。最小化したウィンドウも一覧に出て、選ぶと前に出さずに元の大きさに戻す。メモ帳の本文のような長い文・複数行の文が入っているところには、文を消さずにカーソルの位置に足す（置きかえるのは、空か短い1行のときだけ）。設定画面の「触らせないアプリ」に実行ファイルの名前（`chrome.exe` など）を1行ずつ書くと、そのアプリは一覧に出さず、読ませも操作させもしない。
 作業中の画面（フォーカスは取らない）は、専用の Chrome なら 1 秒ほどごとの画面と最後に押した場所、ほかのアプリなら名前とタイトルを出す。「代わりにやる」を押すと AI が止まり、その Chrome が前に出る。
-ブラウザ（`npm run dev`）では、O のキーか「パネル」のボタンでパネルの動きを、http://localhost:1420/preview.html で作業中の画面の見た目を試せる。トレイの「動きを見る」→「透明なパネルを押す」でも出せる。
+ブラウザ（`npm run dev`）では、O のキーか「パネル」のボタンでパネルの動きを、http://localhost:1420/preview.html で作業中の画面の見た目を試せる。タスクトレイの「動きを見る」→「透明なパネルを押す」でも出せる。
 `app/src-tauri/` で `cargo test probe_click -- --ignored --nocapture` を Windows で動かすと、どのアプリでも「画像で見る → 座標で押す → もう一度見る」を試せる（`NEMU_PROBE_APP` にアプリの名前の一部、`NEMU_PROBE_CLICK` に画像の座標「x,y」。画像は `%TEMP%\nemu-probe-before.jpg`・`nemu-probe-after.jpg`）。
+
+### ふだんの Chrome（ログインしたまま）を操作させる
+
+NEMU. の Chrome 拡張（`app/chrome-extension/`）を、いつも使っている Chrome に入れておくと、AI がそのタブを読んで操作できる。Gmail・カレンダー・ショッピングのような、ログインが要るサイトも、ログインしたまま使える。決めた理由は [`docs/decisions/015-logged-in-chrome-extension.md`](../docs/decisions/015-logged-in-chrome-extension.md)。
+
+入れ方（1 回だけ）：
+
+1. タスクトレイの NEMU. のアイコン →「AI に任せる」→「ふだんの Chrome とつなぐ（拡張を入れる）」。拡張のフォルダ（`ドキュメント\NEMU\chrome-extension`）がエクスプローラーで開き、Chrome で拡張機能の画面（`chrome://extensions`）が開く
+2. 拡張機能の画面の右上の「デベロッパー モード」をオンにする
+3. 「パッケージ化されていない拡張機能を読み込む」を押して、開いたフォルダを選ぶ
+
+つながると、Chrome のツールバーの NEMU. の拡張のアイコンに「ON」が出る（NEMU. が起動していないあいだは消える。起動すると 30 秒以内につながる）。
+
+- つながっているあいだ、`list_windows` には Chrome のウィンドウの代わりに、ふだんの Chrome のタブ（タイトルと URL）と「新しいタブを開く」が出る。新しいタブは、NEMU. 用のウィンドウ（フォーカスを取らない）に「NEMU.」のタブグループで開く。
+- 拡張の `chrome.debugger`（DevTools Protocol）で操作するので、タブが後ろにあっても、ほかのウィンドウに隠れていても、読んで押せる。操作しているあいだ、Chrome の上に「NEMU. がこのブラウザのデバッグを開始しました」の帯が出る（AI の作業が終わると消える）。
+- 画面はページのスクリプト（`src-tauri/scripts/read-page.js`）で読む。1 番はいつも「アドレスバー」で、`type_text` で URL か言葉を入れて `submit` にすると開く・検索する。
+- 拡張は `127.0.0.1:47615` に WebSocket でつなぐ。NEMU. は Origin が NEMU. の拡張のものだけ受け付ける（拡張の ID は `manifest.json` の `key` で決まる。変えたら `extension.rs` の `EXTENSION_ID` も変える。`cargo test extension` で合っているか確かめられる）。
+- Linux で `cargo test tab::tests -- --ignored` を動かすと、入っている Chromium に拡張を入れて、読む・押す・打つ・送る・撮るを確かめる。
 
 ## 動きを1つずつ見る（#26）
 
-チャットの画面の右上の設定マーク（⚙）を押すと設定画面になる。「NEMU. の動き」「マウスとあそぶ」のボタンからデスクトップ上の NEMU. を動かせる。左上の「‹」でチャットに戻る。
+チャットの画面の右上の設定マーク（⚙）を押すと設定画面になる。「NEMU. の動き」「マウスとあそぶ」「状態ごとの動き」「待機の動き」のボタンからデスクトップ上の NEMU. を動かせる。ボタンとタスクトレイの「動きを見る」は、同じ動きの一覧（`src/motions.json`）から作る。動きを足すときの手順は [`docs/motions.md`](../docs/motions.md) の「動きを足すとき」。「見た目」の「動きの名前を出す」をオンにすると、いま動いている動きの名前が NEMU. の足もとに出る。左上の「‹」でチャットに戻る。
 ウィンドウの右下のつまみをドラッグすると大きさを変えられる。幅が狭くなるとボタンの列数が減る。
 
 タスクトレイの NEMU. のアイコン →「動きを見る」→「歩く」「ジャンプ」「画面の中を移動する」「しゃがむ」「クリック」「スクロール」「タイピング」を選ぶ。メニューの名前は、用語辞書の動きの名前（ani_ を取ったもの）と同じ。動きの名前とコード・見かたの対応は [`docs/motions.md`](../docs/motions.md)。「歩く」は、選ぶたびに画面の左と右へ交互に歩く。「画面の中を移動する」は、選ぶたびに画面の中の3か所と床を順に跳び移る。
@@ -201,9 +219,9 @@ nemu.send({ type: "followCursor", mode: "chase" }); // "become"・"off"
 nemu.send({ type: "typeText", text: "明日の天気", x: 500 }); // x の真下まで歩いてから打つ。手もとに打った文字が出る
 nemu.send({ type: "pressAt", id: 1, x: 300, y: 40 }); // (300, 40) まで歩いて、ジャンプして押す（本当にはクリックしない）
 nemu.send({ type: "pressAt", x: 300, y: 40, style: "stretch" }); // 後ろを向いて背伸びし、届かないのでジャンプして押す（"leap" なら最初から大ジャンプ）。跳ばなくても届く高さなら、ふつうに押す
-nemu.send({ type: "pressSample", style: "stretch" }); // 見本：いま立っているところから手が届かない高さを、style の動きで押す（トレイの「動きを見る」と同じ）
+nemu.send({ type: "pressSample", style: "stretch" }); // 見本：いま立っているところから手が届かない高さを、style の動きで押す（タスクトレイの「動きを見る」と同じ）
 nemu.send({ type: "pressAt", x: 600, y: 900 }); // 下ろした手より低いところは、しゃがんで押す。足もとより下は、腹ばいで手を伸ばす。届かなければ、とびおりて落ちながら押す
-nemu.send({ type: "pressLowSample", how: "squat" }); // 見本：いま立っているところの横の低いところを押す（"prone" は腹ばい、"drop" はとびおりる。トレイの「動きを見る」と同じ）
+nemu.send({ type: "pressLowSample", how: "squat" }); // 見本：いま立っているところの横の低いところを押す（"prone" は腹ばい、"drop" はとびおりる。タスクトレイの「動きを見る」と同じ）
 nemu.send({ type: "setCharacter", character: "slime" }); // キャラを替える（"nemu"・"dummy"・"slime"）
 nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける）
 ```
@@ -215,6 +233,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src/main.ts` | 入口。部品をつなぎ、バックエンドからの指示を体に渡す。キャラの切り替え |
 | `src/stage.ts` | 舞台。NEMU. についていく透明なキャンバス、カメラ、画面の位置と 3D の位置の対応 |
 | `src/actor.ts` | アプリ側の共通の口。指示を受け取り、立つ場所・動きの進み方を決めて、キャラの体に渡す |
+| `src/actor/` | `actor.ts` の中身を分けたもの。`base.ts` いまの状態と動きを始める・割りこむ手順、`press.ts` 押す動き（跳んで押す・低いところを押す）、`follow.ts` カーソルとのかかわりと回す向き、`timing.ts` 動きの時間・高さ・速さ、`curves.ts` 動きの曲線などの小さな道具 |
 | `src/character.ts` | キャラの決まり（キャラの体の形 `CharacterBody`、毎フレーム渡す `Motion`） |
 | `src/characters/index.ts` | キャラの一覧 |
 | `src/characters/humanoid.ts` | 人型のキャラの体。`Motion` を骨の角度にする |
@@ -226,7 +245,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src/characters/placeholder.ts` | 仮の体（VRM と同じ骨を持つ）。VRM を読めないときも、これが出る |
 | `src/characters/slime.ts` | スライム。骨も手足もないキャラの例 |
 | `src/motion-demo.ts` | 動きを1つずつ出すデモのボタンとキー（ブラウザのとき） |
-| `src/shadow.ts` | 影。キャラの形の影を、うしろのデスクトップに落とす（オンオフはトレイと設定画面） |
+| `src/shadow.ts` | 影。キャラの形の影を、うしろのデスクトップに落とす（オンオフはタスクトレイと設定画面） |
 | `src/agent-state.ts` | 頭の上の、いま何をしているかの印（#163） |
 | `src/bubble.ts` | 吹き出しと、頭の上の「！」 |
 | `settings.html`・`src/settings.ts` | 右クリックで開くウィンドウ。チャットの画面と設定の画面 |
@@ -241,13 +260,13 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/cursor.rs` | マウスの位置をフロントエンドに送る |
 | `src-tauri/src/messages.rs` | メッセージの形（`src/messages.ts` と同じ） |
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
-| `src-tauri/src/ai.rs` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す |
+| `src-tauri/src/ai/` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す。`mod.rs` に始める・止める・ログ、`launch.rs` に CLI の起動と頼み方、`act.rs` に道具を1つずつ行うところ、`look.rs` に操作のあとに画面を読み直すところ |
 | `src-tauri/src/tasks.rs` | AI に任せた作業と「！」の知らせを `tasks.json` に残す。途中で終わった作業を続ける（画面は `src/tasks.ts`） |
 | `src-tauri/src/folder.rs` | NEMU. 専用フォルダ（ドキュメント\NEMU）の場所と、設定画面から開くコマンド |
 | `src-tauri/src/blocked.rs` | 触らせないアプリ（#187）を、アプリ・ファイルを開く前にも見る（ショートカットの先と、ファイルの既定のアプリ） |
 | `src-tauri/src/confirm.rs` | 取り消せない操作の前の確認（#164）と、フルアクセスモード。コネクタの道具が読むだけかの見分け（#183） |
 | `src-tauri/src/hand.rs` | NEMU.の手のパーツの MCP サーバー（AI が呼ぶ道具：ウィンドウを選ぶ・画面を読む・押す・文字を入れる・スクロール・キー・画像で見て座標で押す。操作のあとの画面と、NEMU. が言うセリフもいっしょに） |
-| `src-tauri/src/screen.rs` | NEMU.の手のパーツの Windows 部分。ウィンドウの画面を UI Automation で読み、CDP・UI Automation のパターンで操作する（できないときだけマウスとキーボード） |
+| `src-tauri/src/screen/` | NEMU.の手のパーツの Windows 部分。ウィンドウの画面を UI Automation で読み、CDP・UI Automation のパターンで操作する（できないときだけマウスとキーボード）。`mod.rs` に共通の型、`keys.rs` にキーの名前、`files.rs` にアプリ・ファイル探し、`windows_impl/` に Windows の中身（`open.rs` 開く・選ぶ、`read.rs` 読む・撮る、`act.rs` 押す・打つ、`input.rs` 裏で送る知らせ、`capture.rs` 撮る、`cursor.rs` カーソルを隠す、`system.rs` Win32 の小さな道具） |
 | `src-tauri/src/vdesk.rs` | 裏で操作するとき、操作するウィンドウを仮想デスクトップ「NEMU.」に移す・戻す（外部監査 差2） |
 | `src-tauri/src/cdp.rs` | 専用の Chrome を Chrome DevTools Protocol で操作する（押す・入れる・スクロール・画面を撮る。#187） |
 | `src-tauri/src/preview.rs`・`preview.html`・`src/preview.ts` | 作業中の画面の小さなウィンドウと「代わりにやる」（#187） |
@@ -255,7 +274,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/perform.rs` | 操作を体で演じる（真下まで歩く → 手を伸ばして押す、打つ、スクロール）。AI とデモが使う |
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |
-| `src-tauri/src/chat.rs` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる |
+| `src-tauri/src/chat/` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる。`mod.rs` に画面から呼ぶコマンドと記録、`agent.rs` に CLI の起動とやりとり、`claude.rs`・`codex.rs` にそれぞれとの 1 回の返事、`models.rs` にモデルの候補（偽の CLI のテストもここ） |
 | `src-tauri/src/cli.rs` | AI の CLI（Claude Code・Codex）の名前と探し方。チャットと「AI に任せる」で同じものを使う |
 | `src-tauri/src/mcp.rs` | `hand.rs` と `memory.rs` の MCP サーバーを立てる共通の部分（rmcp＋axum、`127.0.0.1` と毎回ちがう URL） |
 | `src-tauri/src/memory.rs` | NEMU. の記憶。CLI によらない記憶を、MCP サーバー（`remember`・`recall`・`forget`・`use_pc`）として出す |

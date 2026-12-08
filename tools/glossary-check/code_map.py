@@ -6,11 +6,15 @@
 3. コードにある体への指示（BodyCommand の type）、待機の動き（IdleAct）、押し方（PressStyle、Low の kind、LowSample）、
    マウスとのかかわり方（followCursor の mode）、状態（AgentState）が、すべて docs/motions.md のどこかに ` で囲んで書いてあるか。
 4. 「」で書いたメニューの項目が、タスクトレイのメニュー（app/src-tauri/src/tray.rs）に本当にあるか。
-5. 「動きを見る」の中の項目の名前に、動きの名前から ani_ を取ったものが入っているか。
-   設定画面（app/src/settings.ts）に同じ項目（同じ id）があれば、その名前も見る。
+   「動きを見る」の項目は、動きの一覧（app/src/motions.json）から作られるので、一覧の名前も見る。
+5. 動きの一覧の項目の名前に、動きの名前から ani_ を取ったものが入っているか（設定画面とタスクトレイは、同じ一覧から作る）。
+6. 「定義済み」の ani_ が、すべて動きの一覧にあるか（設定画面とタスクトレイから動かせるか）。
+7. 動きの一覧の項目を選んだときにすることが、tray.rs の play_motion にあるか。
+8. 「定義済み」の ani_ が、足もとの札に出る名前（actor.ts・main.ts）にあるか。
 
 使い方: python3 code_map.py <docs/glossary.md> <docs/motions.md> <app のフォルダ>
 """
+import json
 import os
 import re
 import sys
@@ -20,8 +24,11 @@ from glossary import Glossary, is_ani, parse
 
 NAMED = "名前のある動き"
 OTHER_TABLES = ("今ある名前で書くもの", "名前のない動き", "動きではない指示")
-CODE_FILES = ("messages.ts", "character.ts", "actor.ts", "idle.ts", "main.ts")
+CODE_FILES = ("messages.ts", "character.ts", "actor.ts", "actor/base.ts", "actor/press.ts", "actor/follow.ts", "idle.ts", "main.ts")
 MENU = "動きを見る"
+REGISTRY = "motions.json"
+GROUPS = ("motion", "state", "idle", "pointer")
+LABEL_FILES = ("actor.ts", "main.ts")
 FILE = re.compile(r"^[\w\-/.]+\.(?:ts|tsx|rs|css|html)$")
 TOKEN = re.compile(r'"[^"]+"|[A-Za-z_]\w*')
 SPAN = re.compile(r"`([^`]+)`")
@@ -62,6 +69,30 @@ def code_names(text_messages, text_character):
         "低いところを押す見本（LowSample）": union(text_messages, r"export type LowSample =(.*?);"),
         "状態（AgentState）": union(text_messages, r"export type AgentState =(.*?);"),
     }
+
+
+def registry(path, errors):
+    """動きの一覧（motions.json）を読む。読めなければ None。"""
+    text = read(path)
+    try:
+        entries = json.loads(text) if text is not None else None
+    except ValueError:
+        entries = None
+    if not isinstance(entries, list) or not all(isinstance(e, dict) and {"id", "group", "label"} <= set(e) for e in entries):
+        errors.append(f"動きの一覧（{path}）が読めない。id・group・label のある項目の並びにする")
+        return None
+    ids = [e["id"] for e in entries]
+    for item in sorted({i for i in ids if ids.count(i) > 1}):
+        errors.append(f"動きの一覧（{path}）に、同じ id「{item}」が 2 つある")
+    for e in entries:
+        if e["group"] not in GROUPS:
+            errors.append(f"動きの一覧（{path}）の「{e['id']}」の group「{e['group']}」は、{'・'.join(GROUPS)} のどれでもない（メニューに出ない）")
+    return entries
+
+
+def menu_label(entry):
+    """タスクトレイのメニューに出る名前（tray.rs が、状態ごとの動きには「状態：」を付ける）。"""
+    return f"状態：{entry['label']}" if entry["group"] == "state" else entry["label"]
 
 
 def check(glossary_text, motions_text, app_dir):
@@ -132,22 +163,24 @@ def check(glossary_text, motions_text, app_dir):
                         "動きでなければ「動きではない指示」、まだ名前がなければ「名前のない動き」に足す"
                     )
 
-    # 4・5. メニューの表示
+    # 4・5. メニューの表示。「動きを見る」の項目は、動きの一覧（app/src/motions.json）から作られる
     tray = read(os.path.join(app_dir, "src-tauri", "src", "tray.rs"))
     if tray is None:
         errors.append(f"{app_dir}/src-tauri/src/tray.rs が読めない")
         return errors
+    entries = registry(os.path.join(src, REGISTRY), errors)
+    if entries is None:
+        return errors
     literals = set(re.findall(r'"((?:[^"\\]|\\.)*)"', tray))
-    tray_ids = {}
-    for item_id, label in re.findall(r'with_id\(\s*app,\s*"([^"]+)",\s*"([^"]+)"', tray):
-        tray_ids.setdefault(label, []).append(item_id)
-    settings = dict(re.findall(r'id:\s*"([^"]+)",\s*label:\s*"([^"]+)"', read(os.path.join(src, "settings.ts")) or ""))
+    literals |= {menu_label(e) for e in entries}
     rows = [(t, cells[3]) for t, cells in named.items() if len(cells) >= 4]
     rows += [(t, t) for t in sections.get("今ある名前で書くもの", {})]
     for t, cell in rows:
         for label in LABEL.findall(cell):
             if label not in literals:
-                errors.append(f"docs/motions.md の「{t}」に書いたメニューの項目「{label}」が、タスクトレイのメニュー（tray.rs）にない")
+                errors.append(
+                    f"docs/motions.md の「{t}」に書いたメニューの項目「{label}」が、タスクトレイのメニュー（tray.rs と app/src/{REGISTRY}）にない"
+                )
     for t, cells in named.items():
         if len(cells) < 4:
             continue
@@ -158,11 +191,47 @@ def check(glossary_text, motions_text, app_dir):
                 errors.append(
                     f"「{MENU}」の項目「{label}」に、動きの名前「{bare}」が入っていない。メニューの表示は、動きの名前から ani_ を取ったものと同じにする（{t}）"
                 )
-            for item_id in tray_ids.get(label, []):
-                if item_id in settings and bare not in settings[item_id]:
-                    errors.append(
-                        f"設定画面（settings.ts）の「{settings[item_id]}」に、動きの名前「{bare}」が入っていない。タスクトレイの「{label}」と同じ動きなので、名前をそろえる（{t}）"
-                    )
+    for e in entries:
+        ani = e.get("ani")
+        if ani and ani[len("ani_"):] not in e["label"]:
+            errors.append(
+                f"動きの一覧（app/src/{REGISTRY}）の「{e['label']}」に、動きの名前「{ani[len('ani_'):]}」が入っていない。"
+                f"メニューの表示は、動きの名前から ani_ を取ったものと同じにする（{ani}）"
+            )
+
+    # 6. 「定義済み」の ani_ が、すべて設定の画面とタスクトレイから動かせるか（動きの一覧にあるか）
+    listed = {e["ani"] for e in entries if e.get("ani")}
+    for t in sorted(defined - listed):
+        errors.append(
+            f"用語辞書の「定義済み」の「{t}」が、動きの一覧（app/src/{REGISTRY}）にない。"
+            "設定の画面とタスクトレイから動かせるように、\"ani\" にこの名前を書いた項目を足す（足し方は docs/motions.md の「動きを足すとき」）"
+        )
+    for t in sorted(listed - defined):
+        errors.append(f"動きの一覧（app/src/{REGISTRY}）の「{t}」が、用語辞書の「定義済み」にない")
+
+    # 7. 一覧の項目を選んだときにすることが、tray.rs の play_motion にあるか
+    play = re.search(r"pub fn play_motion\(.*?\n\}\n", tray, re.S)
+    handled = set(re.findall(r'^\s*"([\w-]+)"\s*=>', play.group(0), re.M)) if play else set()
+    idle_acts = set((code_names(messages or "", character or "").get("待機の動き（IdleAct）") or [])) | {"skip"}
+    if not handled:
+        errors.append("tray.rs の play_motion から、選べる項目を読み取れなかった。コードの形が変わったなら tools/glossary-check/code_map.py を直す")
+    for e in entries:
+        item = e["id"]
+        ok = item[len("idle-"):] in idle_acts if item.startswith("idle-") else item in handled
+        if handled and not ok:
+            errors.append(
+                f"動きの一覧（app/src/{REGISTRY}）の「{item}」を選んでも、何も起きない。"
+                "tray.rs の play_motion に、この id のときにすることを足す"
+            )
+
+    # 8. 「定義済み」の ani_ が、足もとの札（いま動いているアニメーションの名前）に出るか
+    label_code = "".join(text_of(f) or "" for f in LABEL_FILES)
+    for t in sorted(defined):
+        if f'"{t}"' not in label_code:
+            errors.append(
+                f"用語辞書の「定義済み」の「{t}」が、足もとの札に出る名前（{'・'.join(LABEL_FILES)}）にない。"
+                "その動きをしているあいだ、この名前が出るようにする（actor.ts の motionNames）"
+            )
     return errors
 
 

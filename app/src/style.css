@@ -408,3 +408,17 @@ body.in-browser #motion-demo {
     translate: 26px -34px;
   }
 }
+
+/* いま動いているアニメーションの名前の札（#241）。left・top は NEMU. の足もとに合わせて main.ts が動かす */
+#motion-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(20 24 36 / 72%);
+  color: #fff;
+  font: 12px/1.6 "Segoe UI", system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}

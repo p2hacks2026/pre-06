@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
+import { SPIN_PER_PX } from "./actor/timing";
 import { connectBackend } from "./backend";
 import { StateMark } from "./agent-state";
 import { Bubble, Notice, Typed } from "./bubble";
@@ -8,7 +9,7 @@ import { CHARACTERS, DEFAULT_CHARACTER, findCharacter, GENERIC_FAREWELL_LINES, G
 import { createPlaceholderBody } from "./characters/placeholder";
 import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
-import type { BodyCommand } from "./messages";
+import type { BodyCommand, SampleMotion } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
 import { Panel } from "./panel";
 import { Shadow } from "./shadow";
@@ -116,8 +117,10 @@ function useShadow(on: boolean) {
 // ---- バックエンドからの指示 ----
 function handle(command: BodyCommand) {
   if (quitting) return;
+  // 見本で人の手の代わりに動かしていたら、そこで終える（影を変えるのは動きの指示ではないので除く）
+  if (command.type !== "setShadow" && command.type !== "motionLabel") stopScript();
   // 指示が来たら、待機の動きはすぐやめる（影を変える・待機を見るは、動きの指示ではないので除く）
-  if (command.type !== "setShadow" && command.type !== "idle") nemu.wake();
+  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle") nemu.wake();
   const id = "id" in command ? command.id : undefined;
   const done = (interrupted: boolean) => {
     if (id != null) void backend.send({ type: "done", id, interrupted });
@@ -205,6 +208,9 @@ function handle(command: BodyCommand) {
       else press();
       break;
     }
+    case "sample":
+      playSample(command.motion);
+      break;
     case "release":
       nemu.release(command.id);
       break;
@@ -243,6 +249,9 @@ function handle(command: BodyCommand) {
       break;
     case "setShadow":
       useShadow(command.on);
+      break;
+    case "motionLabel":
+      useMotionLabel(command.on ?? !motionLabelOn);
       break;
     case "idle":
       nemu.playIdle(command.act);
@@ -284,6 +293,7 @@ setupMotionDemo(
 // Ctrl を押しながらドラッグすると、3D のソフトでモデルを回すように左右に回す（#170）。Ctrl＋クリックで正面に戻す
 canvas.addEventListener("pointerdown", (e) => {
   if (quitting || e.button !== 0 || !clickThrough.hit) return;
+  stopScript();
   canvas.setPointerCapture(e.pointerId);
   if (e.ctrlKey) nemu.startSpin(e.clientX);
   else nemu.grab(e.clientX, e.clientY);
@@ -372,6 +382,35 @@ function renderStatus(now: number) {
   statusEl.style.top = `${left < 8 ? 8 : stage.floorY - 70}px`;
 }
 
+// ---- いま動いているアニメーションの名前の札（#241）。足もとの下に出す。下に場所がなければ足もとの横 ----
+// オン・オフは localStorage に残す。設定の画面は同じ localStorage を書きかえるので、storage のイベントで合わせる
+const MOTION_LABEL_KEY = "nemu.motionLabel";
+const motionLabel = document.querySelector<HTMLDivElement>("#motion-label")!;
+let motionLabelOn = localStorage.getItem(MOTION_LABEL_KEY) === "on";
+function useMotionLabel(on: boolean) {
+  motionLabelOn = on;
+  localStorage.setItem(MOTION_LABEL_KEY, on ? "on" : "off");
+}
+window.addEventListener("storage", (event) => {
+  if (event.key === MOTION_LABEL_KEY) motionLabelOn = event.newValue === "on";
+});
+/** 登場・退場は体の外（キャンバスの動き）で見せるので、ここで足す */
+let exiting = false;
+function placeMotionLabel() {
+  const names = motionLabelOn ? nemu.motionNames : [];
+  if (opening?.playState === "running") names.unshift("ani_登場");
+  if (exiting || quitting) names.unshift("ani_退場");
+  const show = motionLabelOn && names.length > 0;
+  if (motionLabel.hidden === show) motionLabel.hidden = !show;
+  if (!show) return;
+  const text = names.join(" ＋ ");
+  if (motionLabel.textContent !== text) motionLabel.textContent = text;
+  const below = nemu.groundY + 28 <= stage.height;
+  motionLabel.style.left = `${below ? nemu.x : nemu.x + PX_PER_METER * 0.3}px`;
+  motionLabel.style.top = `${below ? nemu.groundY + 4 : nemu.groundY - 26}px`;
+  motionLabel.style.transform = below ? "translateX(-50%)" : "none";
+}
+
 // ---- 居眠りの「Zzz」。頭の右上に出す ----
 const zzz = document.querySelector<HTMLDivElement>("#zzz")!;
 function placeZzz() {
@@ -383,11 +422,142 @@ function placeZzz() {
   zzz.style.top = `${nemu.headY - 10}px`;
 }
 
+// ---- 登場：起動したとき、床の下から出てくる。見本（sample の enter・exit）でもう一度出すときも ----
+function playOpening() {
+  opening?.cancel();
+  const rise = Math.max(0, stage.floorY - nemu.topY) + 8;
+  viewport.classList.add("opening");
+  const animation = canvas.animate(
+    [
+      { translate: `0 ${rise}px`, easing: "ease-out" },
+      { translate: "0 -18px", offset: 0.72, easing: "ease-in" },
+      { translate: "0 0" },
+    ],
+    { duration: reducedMotion.matches ? 0 : 620 },
+  );
+  animation.onfinish = () => viewport.classList.remove("opening");
+  opening = animation;
+}
+
+// ---- 見本（sample）：ふだんは決まった場面でしか出ない動きを、今すぐ見せる（設定の画面とタスクトレイの「動きを見る」から） ----
+/**
+ * つかまれる・回されるの見本で、人のマウスの代わりに動かしているもの。k は進み（0〜1）。
+ * 人が NEMU. を押したり、ほかの指示が来たりしたら、すぐ end を呼んで終える
+ */
+let script: { t: number; time: number; step: (k: number) => void; end: () => void } | null = null;
+
+function runScript(time: number, step: (k: number) => void, end: () => void) {
+  stopScript();
+  script = { t: 0, time, step, end };
+}
+
+function stopScript() {
+  const s = script;
+  script = null;
+  s?.end();
+}
+
+function stepScript(dt: number) {
+  const s = script;
+  if (!s) return;
+  s.t += dt;
+  const k = Math.min(1, s.t / s.time);
+  s.step(k);
+  if (k >= 1 && script === s) stopScript();
+}
+
+const ease = (k: number) => 0.5 - 0.5 * Math.cos(Math.PI * clamp01(k));
+const clamp01 = (k: number) => Math.min(1, Math.max(0, k));
+/** 見本の退場で、消えてからまた出てくるまで（ミリ秒） */
+const EXIT_AWAY = 700;
+
+function playSample(motion: SampleMotion) {
+  switch (motion) {
+    case "hop":
+      nemu.hop();
+      break;
+    case "press": {
+      // 押すふりだけなので、手が届いたら、すぐ戻す
+      const at = nemu.sampleStand();
+      nemu.pressAt(at.x, at.y, () => {
+        ripple(at.x, at.y);
+        nemu.release();
+      });
+      break;
+    }
+    case "grab": {
+      // 胸のあたりをつかんで持ち上げ、左右に2回ゆらして、もとの高さに下ろしてはなす
+      const x0 = nemu.x;
+      const y0 = nemu.groundY - (nemu.groundY - nemu.headY) * 0.6;
+      const side = x0 < stage.width / 2 ? 1 : -1;
+      nemu.grab(x0, y0);
+      runScript(
+        2.4,
+        (k) => {
+          const up = k < 0.25 ? ease(k / 0.25) : k > 0.8 ? ease((1 - k) / 0.2) : 1;
+          const swing = k > 0.25 && k < 0.8 ? Math.sin((Math.PI * 4 * (k - 0.25)) / 0.55) : 0;
+          nemu.dragTo(x0 + side * 90 * swing, y0 - 150 * up);
+        },
+        () => {
+          if (nemu.holding) nemu.letGo();
+        },
+      );
+      break;
+    }
+    case "spin": {
+      // Ctrl＋ドラッグの代わり：後ろが見えるまで半周回して少し止め、そのまま同じ向きに回って正面へ戻る
+      const turn = (Math.PI * 2) / SPIN_PER_PX;
+      nemu.startSpin(0);
+      runScript(
+        2.6,
+        (k) => nemu.spinTo(turn * 0.5 * (ease(k / 0.35) + ease((k - 0.6) / 0.4))),
+        () => {
+          if (nemu.spinning) nemu.endSpin();
+          nemu.resetSpin();
+        },
+      );
+      break;
+    }
+    case "enter":
+      playOpening();
+      break;
+    case "exit": {
+      // 終了のときと同じセリフと消え方。アプリは終わらず、少しして登場でまた出てくる
+      const line = chooseLine(activeCharacter?.farewellLines ?? GENERIC_FAREWELL_LINES, localStorage.getItem(FAREWELL_KEY));
+      nemu.setEmotion("relaxed");
+      exiting = true;
+      bubble.show(line, (interrupted) => {
+        nemu.setEmotion("neutral");
+        if (interrupted || quitting) {
+          exiting = false;
+          return;
+        }
+        const fade = canvas.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: reducedMotion.matches ? 0 : 300,
+          easing: "ease-in",
+          fill: "forwards",
+        });
+        void fade.finished.then(() =>
+          window.setTimeout(() => {
+            fade.cancel();
+            exiting = false;
+            if (!quitting) playOpening();
+          }, EXIT_AWAY),
+        );
+      });
+      break;
+    }
+    default:
+      motion satisfies never;
+  }
+}
+
 // ---- 毎フレーム ----
 let last = performance.now();
 function frame(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
+  stepScript(dt);
   nemu.update(dt);
   if (nemu.typedThisFrame) {
     for (const side of ["left", "right"] as const) {
@@ -404,6 +574,7 @@ function frame(now: number) {
   stateMark.place(nemu.x + (notice.shown ? 52 : 0), nemu.headY - 12, bubble.shown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
   placeZzz();
+  placeMotionLabel();
   panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
@@ -419,16 +590,6 @@ await backend.onCursor((x, y, inside, button) => {
   nemu.setCursor(inside ? { x, y } : null);
   watchOutsideDrag(x, y, button);
 });
-const rise = Math.max(0, stage.floorY - nemu.topY) + 8;
-viewport.classList.add("opening");
-opening = canvas.animate(
-  [
-    { translate: `0 ${rise}px`, easing: "ease-out" },
-    { translate: "0 -18px", offset: 0.72, easing: "ease-in" },
-    { translate: "0 0" },
-  ],
-  { duration: reducedMotion.matches ? 0 : 620 },
-);
-opening.onfinish = () => viewport.classList.remove("opening");
+playOpening();
 requestAnimationFrame(frame);
 await backend.send({ type: "ready" });

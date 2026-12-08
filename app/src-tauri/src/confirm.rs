@@ -4,7 +4,7 @@
 //! 取り消せないかどうかは2つで見る：AI が道具（`hand.rs` の click・type_text）の `irreversible` で申告したもの、
 //! と、押す先の名前に「送信」「購入」などのことばが入っているもの（AI が申告し忘れても止める）。
 //! 聞くときは、NEMU. が「？」の状態になってひとこと言い、チャットのウィンドウを開いて OK／やめる のカードを出す。
-//! 待っているあいだに NEMU. をクリックしたり、トレイの「AI を止める」を選んだりしたら、やめる。
+//! 待っているあいだに NEMU. をクリックしたり、タスクトレイの「AI を止める」を選んだりしたら、やめる。
 //!
 //! チャットの頭脳がコネクタ（Gmail・カレンダー・GitHub など #183）の道具を使うときも、ここで聞く。
 //! 名前が「読むだけ」の動詞（get・list・search など）で始まる道具は聞かずに使わせ、それ以外は聞く。
@@ -172,13 +172,13 @@ fn load(app: &AppHandle) {
     });
 }
 
-/// 裏操作モードか（設定のオンオフ。NEMU. が見えないときも裏で操作するのは `ai.rs`）
+/// 裏操作モードか（設定のオンオフ。NEMU. が見えないときも裏で操作するのは `ai/`）
 pub fn background(app: &AppHandle) -> bool {
     load(app);
     BACKGROUND.load(Ordering::Relaxed)
 }
 
-/// 裏操作モードのオンオフ（設定画面とトレイから）
+/// 裏操作モードのオンオフ（設定画面とタスクトレイから）
 pub fn set_background_mode(app: &AppHandle, on: bool) -> Result<(), String> {
     load(app);
     BACKGROUND.store(on, Ordering::Relaxed);

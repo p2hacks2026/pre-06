@@ -2,7 +2,7 @@
 
 変更前と比べて見ること（「定義済み」と「使わない」。「未定義」は足しても消してもよい）：
 - 足したり変えたりした行に、出どころ（リンク）があるか。
-- 「定義済み」の意味を変えた行の出どころに、「変更：」（日付、誰が、前の定義）があるか。
+- 「定義済み」の意味を変えた行の出どころに、「変更：」（日付、誰が、前の定義）を足したか（前に変えたときの「変更：」とは別に、もう1つ）。
 - 行を消していないか。消してよいのは次のときだけ。
   - 「定義済み」の用語を「使わない」に移した（名前を変えた・使うのをやめた）。「使わない」の行にも出どころが要る。
     「使う表記」が「定義済み」の新しい用語で、意味も変わっているなら、新しい行に「変更：」が要る。
@@ -54,8 +54,13 @@ def check(before, after):
             source = cells[-1] if len(cells) >= 3 else ""
             if not has_source(source, refs):
                 errors.append(f"「{sec}」の「{term}」に出どころ（誰が・いつ・リンク）がない: {line}")
-            if sec == DEFINED and term in o and meaning(o[term][1]) != meaning(cells) and "変更：" not in source:
-                errors.append(f"「定義済み」の「{term}」の意味が変わったのに、出どころに「変更：日付、誰が、前の定義」がない")
+            if sec == DEFINED and term in o and meaning(o[term][1]) != meaning(cells):
+                # 前にも意味を変えた行は、もう「変更：」がある。今回のぶんが足されているかを、数で見る
+                source_before = o[term][1][-1] if len(o[term][1]) >= 3 else ""
+                if source.count("変更：") <= source_before.count("変更："):
+                    errors.append(
+                        f"「定義済み」の「{term}」の意味が変わったのに、出どころに「変更：日付、誰が、前の定義」が足されていない"
+                    )
     od, nd, nb = old.get(DEFINED, {}), new.get(DEFINED, {}), new.get(BANNED, {})
     added = {t: cells for t, (_, cells) in nd.items() if t not in od}
     for term in od:

@@ -4,6 +4,7 @@ import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
 import { setupMemoryView } from "./memory-view";
 import { setupGlass } from "./glass";
+import MOTION_LIST from "./motions.json";
 import { setupRoutines } from "./routine";
 
 // ---- チャットの画面と設定の画面の切り替え。右上の設定マークで設定へ、左上の「‹」でチャットに戻る ----
@@ -25,28 +26,17 @@ document.querySelector("#clear-chat")!.addEventListener("click", async () => {
   }
 });
 
-type Motion = { id: string; label: string; symbol: string };
-
-const motions: Motion[] = [
-  { id: "motion-walk", label: "歩く", symbol: "→" },
-  { id: "motion-jump", label: "ジャンプ", symbol: "↑" },
-  { id: "motion-move", label: "画面内を移動", symbol: "↗" },
-  { id: "motion-crouch", label: "しゃがむ", symbol: "↓" },
-  { id: "motion-tap", label: "クリック", symbol: "◎" },
-  { id: "motion-stretch", label: "背伸びジャンプで押す", symbol: "⤒" },
-  { id: "motion-leap", label: "大ジャンプで押す", symbol: "⇑" },
-  { id: "motion-squat-press", label: "しゃがんで押す", symbol: "⤓" },
-  { id: "motion-prone-press", label: "腹ばいで押す", symbol: "⇲" },
-  { id: "motion-drop-press", label: "飛び降りて押す", symbol: "⇓" },
-  { id: "motion-scroll", label: "スクロール", symbol: "↕" },
-  { id: "motion-type", label: "タイピング", symbol: "⌨" },
-];
-
-const pointerActions: Motion[] = [
-  { id: "follow-chase", label: "追いかける", symbol: "⇢" },
-  { id: "follow-become", label: "カーソルになる", symbol: "↖" },
-  { id: "follow-off", label: "やめる", symbol: "■" },
-];
+// 動きのボタンの一覧は motions.json に 1 か所だけ書く。タスクトレイの「動きを見る」（src-tauri/src/tray.rs）も同じファイルを読む。
+// 足し方は docs/motions.md の「動きを足すとき」
+type Motion = { id: string; group: string; label: string; symbol: string; ani?: string };
+const MOTIONS: Motion[] = MOTION_LIST;
+/** 設定の画面の欄（settings.html の id）と、そこに並べる動きの group */
+const MOTION_PANELS = [
+  ["#motions", "motion"],
+  ["#pointer-actions", "pointer"],
+  ["#state-actions", "state"],
+  ["#idle-actions", "idle"],
+] as const;
 
 const status = document.querySelector<HTMLElement>("#motion-status")!;
 const desktop = isTauri();
@@ -103,6 +93,21 @@ shadowSwitch.addEventListener("change", async () => {
   }
 });
 
+// ---- 動きの名前の札（#241）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる ----
+const MOTION_LABEL_KEY = "nemu.motionLabel";
+const motionLabelSwitch = document.querySelector<HTMLInputElement>("#motion-label")!;
+const showMotionLabel = () => (motionLabelSwitch.checked = localStorage.getItem(MOTION_LABEL_KEY) === "on");
+showMotionLabel();
+window.addEventListener("storage", (event) => {
+  if (event.key === MOTION_LABEL_KEY) showMotionLabel();
+});
+window.addEventListener("focus", showMotionLabel);
+motionLabelSwitch.addEventListener("change", () => {
+  const on = motionLabelSwitch.checked;
+  localStorage.setItem(MOTION_LABEL_KEY, on ? "on" : "off");
+  status.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
+});
+
 // ---- AI に任せる（#164）：フルアクセスモード。オンなら、取り消せない操作の前にも聞かない ----
 const fullAccess = document.querySelector<HTMLInputElement>("#full-access")!;
 fullAccess.disabled = !desktop;
@@ -122,7 +127,7 @@ fullAccess.addEventListener("change", async () => {
   }
 });
 
-// ---- 裏操作モード（#187）。トレイのメニューで変えたときも合わせる ----
+// ---- 裏操作モード（#187）。タスクトレイのメニューで変えたときも合わせる ----
 const backgroundMode = document.querySelector<HTMLInputElement>("#background-mode")!;
 backgroundMode.disabled = !desktop;
 const loadBackground = () =>
@@ -222,8 +227,9 @@ void showAppIcons();
 void setupChat();
 void setupRoutines(status, chosenBrainId);
 void setupMemoryView(status);
-showActions(document.querySelector<HTMLElement>("#motions")!, motions);
-showActions(document.querySelector<HTMLElement>("#pointer-actions")!, pointerActions);
+for (const [selector, group] of MOTION_PANELS) {
+  showActions(document.querySelector<HTMLElement>(selector)!, MOTIONS.filter((m) => m.group === group));
+}
 if (desktop) {
   const grip = document.querySelector<HTMLElement>("#resize-grip")!;
   const settingsWindow = getCurrentWindow();

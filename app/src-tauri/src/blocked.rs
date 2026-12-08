@@ -3,7 +3,7 @@
 //! ショートカットはその先の実行ファイルを、ファイルは Windows が開くのに使うアプリ（既定の関連付け）を調べて、
 //! 触らせないアプリなら開かない。
 
-// Windows のほかでは `screen.rs` が使わないので、使われない警告を出さない
+// Windows のほかでは `screen/` が使わないので、使われない警告を出さない
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
@@ -41,7 +41,7 @@ fn shortcut_target(shortcut: &Path) -> Option<PathBuf> {
 
     let path: Vec<u16> = shortcut.as_os_str().encode_wide().chain(Some(0)).collect();
     unsafe {
-        // すでに COM を使っているスレッド（`screen.rs`）でも呼べるように、初期化できたときだけ片づける
+        // すでに COM を使っているスレッド（`screen/`）でも呼べるように、初期化できたときだけ片づける
         let owned = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let target = (|| {
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;

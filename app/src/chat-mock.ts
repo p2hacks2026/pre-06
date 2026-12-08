@@ -1,5 +1,5 @@
 // ブラウザだけで開いたとき（npm run dev）の、チャットのダミーの返事。
-// 画面の見た目と流れを、AI の CLI なしで確かめるためのもの。本物は src-tauri/src/chat.rs。
+// 画面の見た目と流れを、AI の CLI なしで確かめるためのもの。本物は src-tauri/src/chat/。
 import type { BrainInfo, ModelInfo } from "./chat";
 
 const replies = [

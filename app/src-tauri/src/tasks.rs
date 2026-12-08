@@ -78,6 +78,9 @@ struct Book {
     next_id: u64,
     tasks: Vec<Task>,
     notices: Vec<Notice>,
+    /// 操作している途中に忘れたことば。その作業が終わったら、作業の記録ごと消す（落ちても次の起動で消す）
+    #[serde(default)]
+    forget_later: Vec<String>,
     /// いま AI が操作している作業
     #[serde(skip)]
     current: Option<u64>,
@@ -126,7 +129,11 @@ fn save(book: &Book) -> Result<(), String> {
 
 /// 起動したときに呼ぶ：作業中のまま終わった作業を「途中で終わった」にし、知らせが残っていれば「！」を出す
 pub fn start(app: &AppHandle) {
-    let notices = with(mark_interrupted);
+    let notices = with(|book| {
+        let left = mark_interrupted(book);
+        let words = std::mem::take(&mut book.forget_later);
+        if words.is_empty() { left } else { forget_in(book, &words).1 }
+    });
     if notices > 0 {
         send_to_body(app, BodyCommand::Notice { on: true });
     }
@@ -183,9 +190,10 @@ pub fn step(text: &str) {
     });
 }
 
-/// 作業が終わった
-pub fn finish(app: &AppHandle, id: u64, state: TaskState, result: &str) {
-    with(|book| {
+/// 作業が終わった。操作している途中に忘れてと言われていたら、その作業の記録を消して true を返す
+/// （呼んだ側は、答えを「！」やチャットの記録に残さない）
+pub fn finish(app: &AppHandle, id: u64, state: TaskState, result: &str) -> bool {
+    let forgotten = with(|book| {
         if book.current == Some(id) {
             book.current = None;
         }
@@ -194,8 +202,17 @@ pub fn finish(app: &AppHandle, id: u64, state: TaskState, result: &str) {
             task.result = clip(result, 400);
             task.updated = now();
         }
+        let words = std::mem::take(&mut book.forget_later);
+        let had = book.tasks.iter().any(|t| t.id == id);
+        let (removed, left) = if words.is_empty() { (false, book.notices.len()) } else { forget_in(book, &words) };
+        (had && !book.tasks.iter().any(|t| t.id == id), removed && left == 0)
     });
+    let (forgotten, no_notice) = forgotten;
+    if no_notice {
+        send_to_body(app, BodyCommand::Notice { on: false });
+    }
     changed(app);
+    forgotten
 }
 
 /// 「！」の知らせを足す
@@ -221,6 +238,38 @@ pub fn take_notice(app: &AppHandle) -> Option<Notice> {
         send_to_body(app, BodyCommand::Notice { on: false });
     }
     notice
+}
+
+/// 忘れたことばが入っている作業の記録と「！」の知らせを消す（外部監査⑬。`memory.rs` の `forget_matching` と
+/// `chat/` の `forgot` から呼ぶ）。いま AI が操作している作業は、続きの記録に使うので、終わってから消す（`finish`）
+pub fn forget(app: &AppHandle, words: &[String]) {
+    let (removed, left) = with(|book| forget_in(book, words));
+    if !removed {
+        return;
+    }
+    if left == 0 {
+        send_to_body(app, BodyCommand::Notice { on: false });
+    }
+    changed(app);
+}
+
+/// 消したものがあったかと、残った知らせの数
+fn forget_in(book: &mut Book, words: &[String]) -> (bool, usize) {
+    let has = |text: &str| words.iter().any(|w| !w.is_empty() && text.contains(w.as_str()));
+    let current = book.current;
+    if let Some(task) = book.tasks.iter().find(|t| Some(t.id) == current) {
+        if has(&task.ask) || has(&task.last_step) || has(&task.result) {
+            book.forget_later.extend(words.iter().cloned());
+        }
+    }
+    let before = (book.tasks.len(), book.notices.len());
+    book.tasks
+        .retain(|t| Some(t.id) == current || !(has(&t.ask) || has(&t.last_step) || has(&t.result)));
+    let kept: Vec<u64> = book.tasks.iter().map(|t| t.id).collect();
+    book.notices
+        .retain(|n| !has(&n.text) && n.resume.is_none_or(|id| kept.contains(&id)));
+    let removed = before != (book.tasks.len(), book.notices.len());
+    (removed, book.notices.len())
 }
 
 /// 作業 1 件
@@ -332,6 +381,39 @@ mod tests {
         }
     }
 
+    /// 忘れたことばが入った作業と知らせを消し、その作業を続けるかの知らせも消す。いま操作している作業は残す
+    #[test]
+    fn forgets_tasks_and_notices_with_the_words() {
+        let mut secret = task(1, TaskState::Interrupted);
+        secret.ask = "ひみつの店を予約して".into();
+        let mut working = task(3, TaskState::Working);
+        working.last_step = "ひみつの店のページを開いた".into();
+        let mut book = Book {
+            next_id: 3,
+            tasks: vec![secret, task(2, TaskState::Done), working],
+            notices: vec![
+                Notice { text: "続ける？".into(), resume: Some(1) },
+                Notice { text: "ひみつの話".into(), resume: None },
+                Notice { text: "できたよ".into(), resume: None },
+            ],
+            forget_later: Vec::new(),
+            current: Some(3),
+        };
+        let (removed, left) = forget_in(&mut book, &["ひみつ".to_string()]);
+        assert_eq!(book.forget_later, vec!["ひみつ".to_string()]);
+        assert!(removed);
+        assert_eq!(book.tasks.iter().map(|t| t.id).collect::<Vec<_>>(), vec![2, 3]);
+        assert_eq!(left, 1);
+        assert_eq!(book.notices[0].text, "できたよ");
+        assert_eq!(forget_in(&mut book, &["ない言葉".to_string()]), (false, 1));
+        // 操作していた作業は、終わったところで消す（`finish` と同じ手順）
+        book.current = None;
+        let words = std::mem::take(&mut book.forget_later);
+        forget_in(&mut book, &words);
+        assert_eq!(book.tasks.iter().map(|t| t.id).collect::<Vec<_>>(), vec![2]);
+        assert!(book.forget_later.is_empty());
+    }
+
     /// 作業中のまま終わった作業だけを「途中で終わった」にして、続けるかを聞く
     #[test]
     fn marks_only_working_tasks_as_interrupted() {
@@ -357,6 +439,7 @@ mod tests {
             next_id: 2,
             tasks: vec![task(2, TaskState::Working)],
             notices: vec![Notice { text: "できたよ".into(), resume: None }],
+            forget_later: Vec::new(),
             current: Some(2),
         };
         let text = serde_json::to_string(&book).unwrap();

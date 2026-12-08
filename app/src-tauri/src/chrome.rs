@@ -45,7 +45,7 @@ const SCRIPT: &str = include_str!("../scripts/chrome.ps1");
 const READY_LIMIT: Duration = Duration::from_secs(20);
 
 impl Chrome {
-    /// 使う人の Chrome とは別のプロフィールで、新しい Chrome を開き、UI Automation で「新しいタブ」ボタンが読めるまで待つ（`demo.rs` のトレイのデモ）。
+    /// 使う人の Chrome とは別のプロフィールで、新しい Chrome を開き、UI Automation で「新しいタブ」ボタンが読めるまで待つ（`demo.rs` のタスクトレイのデモ）。
     /// 使う人のログインや履歴には触らない
     pub fn open() -> Result<Self, String> {
         let chrome = Self::launch()?;
@@ -132,7 +132,7 @@ impl Chrome {
         Ok(Self { pid: child.id(), profile })
     }
 
-    /// Chrome のプロセスの番号（`screen.rs` がウィンドウを探すのに使う）
+    /// Chrome のプロセスの番号（`screen/` がウィンドウを探すのに使う）
     pub fn pid(&self) -> u32 {
         self.pid
     }
@@ -197,7 +197,7 @@ fn remove_old_profiles() {
 }
 
 /// よくある Chrome の置き場所から探す
-fn find_chrome() -> Option<PathBuf> {
+pub fn find_chrome() -> Option<PathBuf> {
     ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
         .iter()
         .filter_map(std::env::var_os)

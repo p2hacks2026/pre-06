@@ -2,7 +2,7 @@
 # - app/ が変わる PR と、main への push で動く（フロントエンドの型チェック、Rust のビルド・テスト・clippy も、この中で通る）
 # - できたインストーラーは、Releases のプレリリースに置く（PR は pr-<番号>、main は main-latest）。
 #   ログインなしで、zip にせずダウンロードできる。URL は push しても変わらない。PR が閉じたら消す
-# - PR のときは、NEMU（Discord）の PR のスレッドにダウンロードのリンクを書く（スレッドが無ければ書かない）
+# - PR のときは、NEMU.ボットで、Discord の PR のスレッドにダウンロードのリンクを書く（スレッドが無ければ書かない）
 # - フォークから出した PR は Releases に置けない（GITHUB_TOKEN が読み取りだけ）。実行のページの Artifacts から落とす
 # - 試し方は docs/setup.md の「PR のビルドを試す」
 # インストーラーの形（NSIS だけ）は app/src-tauri/tauri.conf.json の bundle。決めた理由は docs/decisions/006。
@@ -81,7 +81,7 @@ jobs:
             exit 1
           fi
       # Rust のテストと clippy。インストーラーを作ったあとに回す（dist ができていないと tauri::generate_context! が通らない）
-      # テストの偽の CLI は chat.rs の tests::fake_cli（Claude Code・Codex を入れなくても、話し方を確かめられる）
+      # テストの偽の CLI は chat/models.rs の tests::fake_cli（Claude Code・Codex を入れなくても、話し方を確かめられる）
       - name: Rust のテスト
         working-directory: app/src-tauri
         run: cargo test --locked
@@ -167,7 +167,7 @@ jobs:
 
           くわしい手順と消し方は、[docs/setup.md]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/setup.md) の「PR のビルドを試す」。
           EOF
-      # NEMU で、PR の領域（「領域:◯◯」ラベル、無ければ Closes の Issue のラベル）のスレッドに書く
+      # NEMU.ボットで、PR の領域（「領域:◯◯」ラベル、無ければ Closes の Issue のラベル）のスレッドに書く
       - name: Discord にリンクを書く
         if: github.event_name == 'pull_request'
         shell: bash
@@ -187,8 +187,8 @@ jobs:
           res=$(jq -n --arg t "$PR_URL" --arg m "$msg" \
             '{jsonrpc: "2.0", id: 1, method: "tools/call", params: {name: "post_to_thread", arguments: {thread: $t, message: $m}}}' |
             curl -fsS --retry 2 -X POST "$NEMU_URL" -H 'Content-Type: application/json' \
-              -H 'Accept: application/json, text/event-stream' --data-binary @-) || { echo "NEMU を呼べなかった"; exit 0; }
-          # PR の領域のスレッドに書く。NEMU を呼べなくても、ビルドは成功のままにする
+              -H 'Accept: application/json, text/event-stream' --data-binary @-) || { echo "NEMU.ボットを呼べなかった"; exit 0; }
+          # PR の領域のスレッドに書く。NEMU.ボットを呼べなくても、ビルドは成功のままにする
           echo "$res" | jq -r '.result.content[0].text // .error.message'
 
   # PR が閉じたら（マージも含む）、その PR のプレリリースとタグを消す

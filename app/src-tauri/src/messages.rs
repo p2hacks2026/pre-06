@@ -108,6 +108,8 @@ pub enum BodyCommand {
     /// 見本：低いところを押す動きを見せる（押すふりだけ）。押す場所は、体がいま立っているところの横の、足もとから測った高さ。
     /// とびおりる見本は、落ちる高さが要るので、床の近くにいるときは、先に高いところへ移る
     PressLowSample { how: LowSample },
+    /// 見本：ふだんは決まった場面でしか出ない動きを、今すぐ見せる（設定の画面とタスクトレイの「動きを見る」から）
+    Sample { motion: SampleMotion },
     /// `PressAt` で押したまま待っている体を、着地させる（クリックを送り終えたとき）
     Release { id: u32 },
     /// 吹き出しにセリフを出し、そのあいだ表情を変える
@@ -132,6 +134,11 @@ pub enum BodyCommand {
     SaySample,
     /// キャラを替える。`character` は `app/src/characters/index.ts` の一覧の id
     SetCharacter { character: String },
+    /// いま動いているアニメーションの名前を、足もとの札に出す・消す（#241）。`on` を省くと切り替える
+    MotionLabel {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        on: Option<bool>,
+    },
     /// 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ
     SetShadow { on: bool },
     /// 確かめるため：待機の動き（何も指示がないあいだの動き）を今すぐ見せる。
@@ -181,6 +188,24 @@ fn settle(state: AgentState, text: Option<String>, working: bool, thinking: bool
     } else {
         (state, text)
     }
+}
+
+/// 見本（`Sample`）で見せる動き。くわしくは `app/src/messages.ts` の `sample`
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SampleMotion {
+    /// その場で小さくはねる（NEMU. をクリックしたとき）
+    Hop,
+    /// 立ったまま、横の跳ばずに届く高さを押す（押すふりだけ）
+    Press,
+    /// マウスでつかまれて持ち上げられ、ゆらされて、はなされる
+    Grab,
+    /// Ctrl＋ドラッグのように後ろまで回されて、正面へ戻る
+    Spin,
+    /// 起動したときの、下から出てくる動き
+    Enter,
+    /// 終了のセリフを出して消え、また出てくる（アプリは終わらない）
+    Exit,
 }
 
 /// スクロールの向き

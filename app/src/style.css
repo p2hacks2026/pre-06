@@ -49,7 +49,7 @@ body.in-browser {
   border-radius: 17px;
   background: var(--bubble-bg);
   color: #30273b;
-  font: 600 21px/1.5 "Yu Gothic UI", Meiryo, sans-serif;
+  font: 600 21px/1.5 var(--font-ui);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   box-shadow: 0 3px 10px rgb(45 25 62 / 24%);
@@ -99,7 +99,7 @@ body.in-browser {
   border-radius: 50%;
   background: #6d4fb8;
   color: #fffafc;
-  font: 800 22px/1 "Segoe UI Emoji", "Yu Gothic UI", Meiryo, sans-serif;
+  font: 800 22px/1 "Segoe UI Emoji", var(--font-ui);
   box-shadow: 0 3px 10px rgb(45 25 62 / 30%);
 }
 
@@ -109,7 +109,7 @@ body.in-browser {
   border-radius: 10px;
   background: rgb(30 24 44 / 85%);
   color: #fffafc;
-  font: 600 14px/1.4 "Yu Gothic UI", Meiryo, sans-serif;
+  font: 600 14px/1.4 var(--font-ui);
   white-space: nowrap;
 }
 
@@ -150,7 +150,7 @@ body.in-browser {
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #ffd36b, #ff9f2e);
   color: #3a2410;
-  font: 800 30px/1 "Yu Gothic UI", Meiryo, sans-serif;
+  font: 800 30px/1 var(--font-ui);
   box-shadow: 0 3px 10px rgb(45 25 62 / 30%);
   pointer-events: none;
 }
@@ -181,7 +181,7 @@ body.in-browser {
   border-radius: 6px;
   background: rgb(0 0 0 / 55%);
   color: #fff;
-  font: 12px/1.6 sans-serif;
+  font: 12px/1.6 var(--font-ui);
   white-space: pre;
   pointer-events: none;
 }
@@ -203,7 +203,7 @@ body.in-browser {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='6.5' cy='6.5' r='4.5' fill='none' stroke='%23667' stroke-width='2'/%3E%3Cpath d='M10 10l4 4' stroke='%23667' stroke-width='2'/%3E%3C/svg%3E")
     no-repeat 9px center / 14px;
   color: #222;
-  font: 16px/1.5 sans-serif;
+  font: 16px/1.5 var(--font-ui);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -348,7 +348,7 @@ body.in-browser #motion-demo {
   border: 0;
   border-radius: 6px;
   background: #fff;
-  font: 14px/1.6 sans-serif;
+  font: 14px/1.6 var(--font-ui);
   white-space: nowrap;
   cursor: pointer;
   box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
@@ -360,7 +360,7 @@ body.in-browser #motion-demo {
   left: 0;
   top: 0;
   pointer-events: none;
-  font: 700 22px/1 "Segoe UI", system-ui, sans-serif;
+  font: 700 22px/1 var(--font-ui);
   color: #8a7bd8;
   text-shadow: 0 0 3px #fff, 0 0 6px #fff;
   transform: translateY(-100%);
@@ -418,7 +418,7 @@ body.in-browser #motion-demo {
   border-radius: 999px;
   background: rgb(20 24 36 / 72%);
   color: #fff;
-  font: 12px/1.6 "Segoe UI", system-ui, sans-serif;
+  font: 12px/1.6 var(--font-ui);
   white-space: nowrap;
   pointer-events: none;
 }
@@ -489,7 +489,7 @@ body.picking, body.picking canvas { cursor: crosshair; }
   border-radius: 999px;
   background: #181923e0;
   color: #f4f1fb;
-  font: 14px "Segoe UI", "Yu Gothic UI", system-ui, sans-serif;
+  font: 14px var(--font-ui);
   box-shadow: 0 4px 16px #0006;
   pointer-events: none;
 }

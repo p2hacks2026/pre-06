@@ -13,8 +13,8 @@ const SQUASH: [number, number] = [0.32, 0.46];
 const SHRINK: [number, number] = [0.46, 0.62];
 const FLY: [number, number] = [0.62, 0.94];
 /** はねる（秒）と高さ（メートル） */
-const HOP: [number, number] = [0.94, 1.24];
-const HOP_HEIGHT = 0.035;
+const HOP: [number, number] = [0.94, 1.34];
+const HOP_HEIGHT = 0.06;
 /** ポーチをたたく（秒） */
 const PAT: [number, number] = [1.2, 1.5];
 

@@ -15,6 +15,7 @@ import { Coat } from "./coat";
 import { HumanoidBody, type HumanoidModel } from "./humanoid";
 import { idleFace } from "./idle-pose";
 import { patFace } from "./pat-pose";
+import { thinkFace } from "./think-pose";
 import { BONES, type BoneName, type Rig } from "./motion";
 import { PLACEHOLDER_HEIGHT } from "./placeholder";
 
@@ -41,7 +42,7 @@ const HALF_CLOSED = "sleepy";
 
 const EMOTIONS = ["happy", "angry", "sad", "relaxed", "surprised"] as const;
 /** 待機の動きと撫でられたときに使う、NEMU. のモデルに足してある表情（ほかの VRM になければ、何もしない） */
-const EXTRA_EXPRESSIONS = ["yawn", "drowsy", "squeeze", "pout", "laugh", "teary", "cat"] as const;
+const EXTRA_EXPRESSIONS = ["yawn", "drowsy", "squeeze", "laugh", "teary", "cat"] as const;
 /** ほおを赤くする表情の名前（NEMU. のモデルに足してある。ほかの表情に重ねられる） */
 const BLUSH = "blush";
 /** 目を閉じる表情。NEMU. のモデルでは、上へ広くぼかしたほおの赤み（別の板）を自分で出すので、BLUSH を重ねない（重ねると赤みが濃くなる） */
@@ -203,7 +204,10 @@ function vrmModel(loaded: VRM): HumanoidModel {
     const idle = idleFace(m);
     // 撫でられているあいだは、その顔を先にする（しゃべっている表情よりも）
     const pat = patFace(m);
-    const wanted = pat ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback) : idle.expression;
+    // 考え中の顔（抜けたあとに、ぱっと思いつく）。待機の動きは考え中には来ない
+    const think = thinkFace(m);
+    const thinking = think && (em.getExpression(think.expression) ? think.expression : think.fallback);
+    const wanted = pat ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback) : thinking ?? idle.expression;
     const expression = wanted && em.getExpression(wanted) ? wanted : null;
     const emotion = pat ? "neutral" : m.emotion;
     for (const name of EMOTIONS) em.setValue(name, name === emotion || name === expression ? 1 : 0);

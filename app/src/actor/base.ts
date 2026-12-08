@@ -6,6 +6,7 @@ import { clamp, PX_PER_METER, Stage } from "../stage";
 import { EDGE, GRAVITY, TRANSITION_TIME, WALK_SPEED } from "./timing";
 import { type LowPress, castShadow } from "./curves";
 import { PatClock } from "./pat";
+import { ThinkClock } from "./think";
 
 // Actor の土台：いまの状態（どこにいて何をしているか）と、動きを始める・割りこむときの共通の手順。
 export class ActorBase {
@@ -171,6 +172,8 @@ export class ActorBase {
   protected rest = 0;
   /** 頭を撫でられる（`pat`）の時間割 */
   protected readonly patClock = new PatClock();
+  /** 考え中（ani_考え中）の時間割 */
+  protected readonly thinkClock = new ThinkClock();
   /** カーソルが頭の上にあって、撫でられる */
   protected overHead = false;
   /** 吹き出しでしゃべっているあいだ。待機の動きをしない */
@@ -212,10 +215,11 @@ export class ActorBase {
   /** 状態を先に片づけ、次の動きを設定してから中断を通知する。 */
   protected interruptMotion(forceTransition = false): () => void {
     if (forceTransition || this.busy || this.dodge || this.chase.phase !== "idle" ||
-      this.floating > 0 || this.held > 0 || this.idle || this.rest > 0 || this.patClock.motion) {
+      this.floating > 0 || this.held > 0 || this.idle || this.rest > 0 || this.patClock.motion || this.thinkClock.motion) {
       this.beginTransition();
     }
     this.patClock.stop();
+    this.thinkClock.stop();
     const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.crouching?.onDone ??
       this.scrolling?.onDone ?? this.tapping?.onDone ?? this.typing?.onDone;
     this.walk = null;

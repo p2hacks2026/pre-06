@@ -33,6 +33,7 @@ export interface Motion {
   jump: { phase: "crouch" | "air" | "land"; k: number } | null;
   /**
    * 押す（pressAt）：手を伸ばしている度合い、押す場所が足もとの真ん中からどれだけ右（dx）・上（above）か。
+   * 先に画面のほうを向く体は、振り向いているあいだ k が 0。
    * 届かない高さなら、アプリが reach との差だけ跳ばせる（lift に入っている）
    */
   press: { k: number; dx: number; above: number } | null;
@@ -171,6 +172,8 @@ export interface CharacterBody {
   readonly height: number;
   /** 跳ばずに押せる高さ（足もとから）。これより高い場所を押すときは、アプリが足りない分だけ跳ばせる */
   readonly reach: number;
+  /** 通常の押す動きで、腕を伸ばす前に画面のほうを向く */
+  readonly turnBeforePress?: boolean;
   /** 押す部分（人型なら押す腕の肩）が、体の真ん中から右にずれている長さ。押す場所の真下へ歩くとき、この分ずらす */
   readonly pressOffset: number;
   /**

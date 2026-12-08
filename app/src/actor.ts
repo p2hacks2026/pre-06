@@ -15,6 +15,8 @@ const EDGE = 60;
 /** はねる時間（秒）と高さ（メートル） */
 const HOP_TIME = 0.45;
 const HOP_HEIGHT = 0.18;
+/** 通常の押す動きで、腕を伸ばす前に振り向く時間（秒） */
+const PRESS_TURN = 0.45;
 /** 押すときの、手を伸ばす（ジャンプする）時間と着地する時間（秒）。#85 のモックと同じ */
 const PRESS_RISE = 0.58;
 const PRESS_LAND = 0.49;
@@ -255,14 +257,14 @@ export class Actor {
   /** しゃがんでいる度合い（0〜1）。しゃがむときにだんだん変わる */
   private crouchAmount = 0;
   /**
-   * 押す動き。phase は rise（手を伸ばす・跳ぶ）→ hold（押したまま）→ land（戻る）。
+   * 押す動き。phase は turn（画面のほうを向く）→ rise（手を伸ばす・跳ぶ）→ hold（押したまま）→ land（戻る）。
    * style があれば、後ろを向いてジャンプで押す（phase は使わず、t の時間割で進む。updateLeap）
    */
   private press: {
     x: number;
     y: number;
     style?: PressStyle;
-    phase: "rise" | "hold" | "land";
+    phase: "turn" | "rise" | "hold" | "land";
     t: number;
     released: boolean;
     /** style の動き・低いところを押す動きで、もう onTouch を呼んだか */
@@ -446,10 +448,11 @@ export class Actor {
       return;
     }
     const start = () => {
-      this.press = { x, y, style, phase: "rise", t: 0, released: false, onTouch, onDone };
+      const phase = !style && this.body.turnBeforePress ? "turn" : "rise";
+      this.press = { x, y, style, phase, t: 0, released: false, onTouch, onDone };
     };
     this.gaze = style ? { x, y } : null;
-    // 押す部分（人型なら左腕。画面の右の肩）が押す場所の真下に来るところまで歩く。
+    // 押す部分（人型なら画面のほうを向いたときの右肩）が押す場所の真下に来るところまで歩く。
     // 後ろを向いて跳んで押すときは、斜めに伸ばした指先が押す場所に来るところまで
     const offset = style ? (this.body.leapOffset ?? this.body.pressOffset) : this.body.pressOffset;
     const to = x - offset * PX_PER_METER;
@@ -794,6 +797,9 @@ export class Actor {
     const idle = this.idle;
     // きょろきょろの途中で、ときどきカーソルをちらっと見る
     const glance = c && idle?.act === "look" && idle.side > 0 && idle.t > idle.time * 0.4 && idle.t < idle.time * 0.62;
+    const gaze = press && this.body.turnBeforePress
+      ? { x: this.x + press.dx * PX_PER_METER, y: this.groundY - press.above * PX_PER_METER }
+      : this.gaze;
     const m: Motion = {
       dt,
       time: this.time,
@@ -816,8 +822,8 @@ export class Actor {
       look:
         c && (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest") || glance)
           ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
-          : this.gaze
-            ? { ...this.gaze, feetX: this.x, groundY: this.groundY, screen: true }
+          : gaze
+            ? { ...gaze, feetX: this.x, groundY: this.groundY, screen: true }
             : null,
       emotion: this.emotion,
       idle,
@@ -1086,7 +1092,13 @@ export class Actor {
       return null;
     }
     p.t += dt;
-    if (p.phase === "rise") {
+    if (p.phase === "turn") {
+      this.reach = 0;
+      if (p.t >= PRESS_TURN) {
+        p.phase = "rise";
+        p.t = 0;
+      }
+    } else if (p.phase === "rise") {
       const k = Math.min(p.t / PRESS_RISE, 1);
       this.reach = 1 - (1 - k) ** 2;
       if (k >= 1) {

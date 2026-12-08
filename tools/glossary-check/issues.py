@@ -112,7 +112,8 @@ def main():
     api = Api(args[args.index("--repo") + 1])
     dry_run = "--dry-run" in args
     if "--all" in args:
-        issues = api.pages("issues?state=open")
+        # 一覧の API は PR も返すので、Issue だけにする
+        issues = [i for i in api.pages("issues?state=open") if "pull_request" not in i]
     else:
         issues = [api.call("GET", f"issues/{args[args.index('--number') + 1]}")]
     done = [handle(api, issue, glossary_text, dry_run) for issue in issues]

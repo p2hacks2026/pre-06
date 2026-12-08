@@ -101,7 +101,7 @@ const SQUAT = { thigh: 2.1, shin: 0.6, spine: 0.5, chest: 0.4, head: -0.5 };
  */
 const CROUCH = { thigh: 2.15, shin: 0.62, spine: 0.35, chest: 0.3, head: -0.5 };
 /** しゃがむとき、手を下ろす場所：ひざより前へ（front）、下へ（down）ずらす長さ（メートル） */
-const CROUCH_HANDS = { front: 0.1, down: 0.1 };
+const CROUCH_HANDS = { front: 0.2, down: -0.05 };
 /** しゃがんで押すとき、押す場所のほうを向く角度（ラジアン。π/2 で真横）。顔とひざが見えるよう、真横の手前で止める */
 const SQUAT_YAW = 1.0;
 /** 押す場所が高めのときは、浅くしゃがむ：この高さ（メートル）より上で浅くしはじめ、手を下ろした高さでいちばん浅い（SQUAT_SHALLOW 倍） */
@@ -970,7 +970,7 @@ export class HumanoidBody implements CharacterBody {
       const hand = knee.addScaledVector(front, CROUCH_HANDS.front);
       hand.y -= CROUCH_HANDS.down;
       const out = new THREE.Vector3(front.z, 0, -front.x).multiplyScalar(side === "left" ? 1 : -1); // 体の、その腕の側
-      this.reachArm(side, hand, out.addScaledVector(front, -0.3), m.crouch, up);
+      this.reachArm(side, hand, out.add(new THREE.Vector3(0, 0.6, 0)).addScaledVector(front, -0.3), m.crouch, up);
     }
   }
 

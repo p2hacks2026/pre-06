@@ -1019,6 +1019,7 @@ export class Actor extends FollowActor {
       think,
       rest: this.rest,
       spin: this.spin,
+      talking: this.talking,
     };
     const busy =
       !!(this.walk || jump || fly || press || leap || low || tap || typing || scroll || hop || pat || (this.press?.settle ?? 0) > 0) ||

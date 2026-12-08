@@ -17,6 +17,8 @@ export const KEY_BOUNCE = 0.1;
 export interface Motion {
   /** 前のフレームからの時間と、動き始めてからの時間 */
   dt: number;
+  /** 話している（吹き出しを出している）あいだ。使う人のほうを向く */
+  talking?: boolean;
   time: number;
   /** このフレームで横に動いた量（CSS ピクセル。プラスで右）。歩く足の運びに使う。浮いているとき・つかまれているときは 0 */
   stride: number;

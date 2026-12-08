@@ -1,5 +1,6 @@
 //! NEMU. の記憶（#142）：頭脳の CLI（Claude Code・Codex）によらない記憶を、NEMU. の中の MCP サーバーとして出す。
 //! どちらの CLI も `127.0.0.1` のこの URL につないで、`remember`・`recall` の道具で同じ記憶を読み書きする。
+//! 同じサーバーに、PC の操作を任せる道具 `use_pc`（#187）も置く。チャットの頭脳が、操作のいる頼みごとだと判断したら呼ぶ。
 //! 中身はアプリのデータのフォルダの `memory.json` に残る（アプリを閉じても消えない）。
 //! iuti さんの試作 `prototypes/agent-chat/memory.mjs`（`feature/138-agent-chat`）を Rust にしたもの。
 //!
@@ -10,10 +11,12 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tauri::AppHandle;
 
 /// 最近の出来事を残す数
 const RECENT_MAX: usize = 20;
@@ -94,6 +97,16 @@ impl Memory {
 
 static MEMORY: OnceLock<Mutex<Memory>> = OnceLock::new();
 static URL: OnceLock<String> = OnceLock::new();
+/// `use_pc` で操作を任せるためのアプリ
+static APP: OnceLock<AppHandle> = OnceLock::new();
+/// いまのチャットの頭脳が Codex か（`use_pc` で同じ頭脳に操作を任せる）
+static CODEX: AtomicBool = AtomicBool::new(false);
+
+/// `use_pc` で使うアプリと、いまのチャットの頭脳を知らせる（返事を作る前に呼ぶ）
+pub fn set_chat(app: &AppHandle, codex: bool) {
+    let _ = APP.set(app.clone());
+    CODEX.store(codex, Ordering::Relaxed);
+}
 
 /// 記憶の MCP サーバーを立てて（2回目からは立てたもの）、つなぐ URL を返す。
 /// URL にはでたらめな文字列を入れ、ほかのアプリから当てずっぽうでつながれないようにする
@@ -214,6 +227,9 @@ fn answer(msg: &Value) -> Option<Value> {
 }
 
 fn call(name: &str, args: &Value) -> String {
+    if name == "use_pc" {
+        return use_pc(args.get("task").and_then(Value::as_str).unwrap_or("").trim());
+    }
     let Some(memory) = MEMORY.get() else {
         return "記憶を読めない".into();
     };
@@ -235,8 +251,33 @@ fn call(name: &str, args: &Value) -> String {
     }
 }
 
+/// PC の操作を任せる（#187）。終わるのを待たずに返す。結果は終わったら NEMU. が「！」で知らせる
+fn use_pc(task: &str) -> String {
+    if task.is_empty() {
+        return "task が空っぽ".into();
+    }
+    let Some(app) = APP.get() else {
+        return "PC を操作できない".into();
+    };
+    let brain = if CODEX.load(Ordering::Relaxed) { crate::ai::Brain::Codex } else { crate::ai::Brain::Claude };
+    if crate::ai::start(app, brain, task, true) {
+        "任せた。いま NEMU. が操作している。終わったら NEMU. が「！」で使う人に知らせるので、ここでは待たずに、やりはじめたことだけをひとことで答える。".into()
+    } else {
+        "いまほかの操作をしているところなので、任せられなかった。終わってからもう一度頼んでと答える。".into()
+    }
+}
+
 fn tools() -> Value {
     json!([
+        {
+            "name": "use_pc",
+            "description": "使う人のパソコンのアプリやブラウザを、実際に操作する。音楽をかける・アプリで何かする・Web のページを開いて操作する、のように画面の操作がいる頼みごとに使う（調べて答えるだけなら使わない）。task には、使う人が頼んだことを、どのアプリでするかと一緒に書く（例：「MusicBee で曲をかける」）。使う人が言っていない曲名・アーティストなどは足さない。終わるのは待たずに返る。",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "task": { "type": "string" } },
+                "required": ["task"]
+            }
+        },
         {
             "name": "remember",
             "description": "NEMU. の記憶に書く。使う人について分かったこと（好み・よく頼むこと・名前など）は layer=user、今日あったことは layer=recent。1 回に 1 つ、短い文で。",

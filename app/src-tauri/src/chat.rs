@@ -43,6 +43,7 @@ const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコン
 - 使う人のことを知っていると、うれしい。
 - nemu_memory の道具（remember・recall）で記憶を読み書きできる。使う人について新しく分かったこと（名前・好み・よく話すこと）があれば remember で覚える。使う人について聞かれたら、答える前に recall で思い出す。
 - 使う人がつないだコネクタ（Gmail・カレンダー・GitHub など）の、調べる・読むだけの道具は使ってよい。送る・作る・消すなどの道具は、いまの NEMU. では使えない（断られる）。頼まれたら、まだできないと伝える。
+- 画面の操作がいる頼みごと（音楽をかける・アプリで何かする・Web のページを操作する）は、nemu_memory の use_pc の道具で任せる。任せたら、やりはじめたことをひとことで答える。
 - コマンドやファイルは使わない。
 - 返事の本文だけを出す（名前や「NEMU.:」は付けない）。";
 
@@ -366,6 +367,7 @@ fn reply(app: &AppHandle, brain: Option<Brain>, setup: &Setup, text: &str) -> Re
         *slot = Some(Agent::start(brain, &exe, &url, setup)?);
     }
     let agent = slot.as_mut().expect("直前に入れた");
+    memory::set_chat(app, agent.brain == Brain::Codex);
     let result = agent.turn(app, text);
     // 失敗したら、次は起動し直す（止まったまま固まっているかもしれないので）
     if result.is_err() {
@@ -429,7 +431,7 @@ impl Agent {
                 command.args([
                     "--tools=",
                     "--allowedTools",
-                    "mcp__nemu_memory__remember,mcp__nemu_memory__recall",
+                    "mcp__nemu_memory__remember,mcp__nemu_memory__recall,mcp__nemu_memory__use_pc",
                     "--permission-prompt-tool",
                     "stdio",
                 ]);

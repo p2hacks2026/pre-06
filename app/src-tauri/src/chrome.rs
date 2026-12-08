@@ -36,6 +36,8 @@ pub struct Target {
 /// NEMU. が操作する、専用の Chrome
 pub struct Chrome {
     pid: u32,
+    /// プロフィールのフォルダ（DevTools のポートが書かれる。`cdp.rs`）
+    profile: PathBuf,
 }
 
 const SCRIPT: &str = include_str!("../scripts/chrome.ps1");
@@ -60,11 +62,18 @@ impl Chrome {
                 "--start-maximized",
                 // UI Automation でタブやアドレスバーを読めるようにする
                 "--force-renderer-accessibility",
+                // DevTools Protocol で押す・打つ（#187）。ポートは空いているものを Chrome が選び、プロフィールに書く
+                "--remote-debugging-port=0",
+                // ほかのウィンドウの後ろに隠れていても、ページを止めずに動かす（使う人が前で別のことをしていても操作できるように）
+                "--disable-backgrounding-occluded-windows",
+                "--disable-renderer-backgrounding",
+                "--disable-background-timer-throttling",
+                "--disable-features=CalculateNativeWinOcclusion",
                 "about:blank",
             ])
             .spawn()
             .map_err(|e| format!("Chrome を開けなかった: {e}"))?;
-        let chrome = Self { pid: child.id() };
+        let chrome = Self { pid: child.id(), profile };
 
         // ウィンドウが出て、新しいタブのボタンが読めるようになるまで待つ
         let since = Instant::now();
@@ -81,6 +90,11 @@ impl Chrome {
     /// Chrome のプロセスの番号（`screen.rs` がウィンドウを探すのに使う）
     pub fn pid(&self) -> u32 {
         self.pid
+    }
+
+    /// プロフィールのフォルダ
+    pub fn profile(&self) -> &std::path::Path {
+        &self.profile
     }
 
     /// 押す場所を探す（まだ押さない）

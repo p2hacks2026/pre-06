@@ -33,6 +33,11 @@ pub struct Performer {
 }
 
 impl Performer {
+    /// アプリ（体に指示を送る・設定を読むため）
+    pub fn app(&self) -> &AppHandle {
+        &self.app
+    }
+
     /// 演じはじめる。ほかの役が演じている途中なら None
     pub fn begin(app: &AppHandle) -> Option<Self> {
         let (tx, rx) = channel();
@@ -187,6 +192,11 @@ pub fn deliver(event: &BodyEvent) -> bool {
         Some(tx) => tx.send(event.clone()).is_ok(),
         None => false,
     }
+}
+
+/// その場で体の前をポチと押す動きをする（キーを押すときなど。終わるのは待たない）
+pub fn tap(app: &AppHandle) {
+    send_to_body(app, BodyCommand::Tap { id: None, x: None, y: None });
 }
 
 pub fn say(app: &AppHandle, text: &str, emotion: Emotion) {

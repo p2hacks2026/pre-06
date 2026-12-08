@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "試作の main の窓で使う機能だけを許可する",
+  "description": "試作の main のウィンドウで使う機能だけを許可する",
   "windows": ["main"],
   "permissions": [
     "core:default",

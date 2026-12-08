@@ -285,7 +285,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 not_stopped()?;
                 speak(performer, say);
                 let before = screen.title();
-                // 全身で動くときは、本物のキーボードで押す。その場でポチと押す動きをする
+                // 全身で動くときは、本物のキーボードで押す。その場で ani_クリック の動きをする
                 if !behind {
                     perform::tap(performer.app());
                 }

@@ -98,7 +98,7 @@ const JUMP_HEIGHT = 0.45;
 const CROUCH_DOWN = 0.28;
 const CROUCH_UP = 0.32;
 const CROUCH_HOLD = 1.5;
-/** ポチ（クリック）：手を出す時間、止める時間、戻す時間（秒） */
+/** ani_クリック：手を出す時間、止める時間、戻す時間（秒） */
 const TAP_OUT = 0.14;
 const TAP_HOLD = 0.08;
 const TAP_BACK = 0.22;
@@ -204,7 +204,7 @@ export class Actor {
   private held = 0;
   /** しゃがむ。t はしゃがみ始めてからの時間、hold はしゃがんでいる長さ（秒） */
   private crouching: { t: number; hold: number; onDone?: (interrupted: boolean) => void } | null = null;
-  /** ポチ（クリック）。x・y があればそこへ手を向け、なければ体の前を押す */
+  /** ani_クリック。x・y があればそこへ手を向け、なければ体の前を押す */
   private tapping: {
     t: number;
     x?: number;
@@ -334,7 +334,7 @@ export class Actor {
     return this.groundY - (this.body.height - this.body.drop + this.lift) * PX_PER_METER;
   }
 
-  /** ポチで押すところ（人型なら右手の指先）がいまある場所（ウィンドウの左上からの CSS ピクセル）。なければ null */
+  /** ani_クリック で押すところ（人型なら右手の指先）がいまある場所（ウィンドウの左上からの CSS ピクセル）。なければ null */
   get fingertip(): { x: number; y: number } | null {
     const tip = this.body.fingertip();
     return tip ? { x: tip.x * PX_PER_METER, y: this.stage.height - tip.y * PX_PER_METER } : null;
@@ -560,7 +560,7 @@ export class Actor {
   }
 
   /**
-   * ポチ：すばやく手を出して押し、戻す（クリックしているように見せる。本当にはクリックしない）。
+   * ani_クリック：すばやく手を出して押し、戻す（クリックしているように見せる。本当にはクリックしない）。
    * x・y（CSS ピクセル）があればその向きへ手を出し、なければ体の前を押す。歩いて近づいたり、跳んだりはしない（それは pressAt）。
    * 手がいちばん出たときに onTouch、戻ったら onDone(false) を呼ぶ。終わる前に次の tap が来たら、前は onDone(true)
    */
@@ -1599,7 +1599,7 @@ export class Actor {
     return low;
   }
 
-  /** ポチの動きを進める。手がいちばん出たときに onTouch を呼ぶ */
+  /** ani_クリック の動きを進める。手がいちばん出たときに onTouch を呼ぶ */
   private updateTap(dt: number): Motion["tap"] {
     const p = this.tapping;
     if (!p) return null;
@@ -1631,7 +1631,7 @@ export class Actor {
 
   /**
    * パネルを出す・しまう。出しているあいだは、ほかのことをしていなければ、ときどき指で押す（2回続けて押すこともある）。
-   * 押すのは体の前を押すポチ（tap）と同じ動き
+   * 押すのは、体の前を押す ani_クリック（tap）と同じ動き
    */
   private updatePanel(dt: number) {
     const want = this.panelOn && !this.walk && !this.press && !this.drag && !this.scrolling ? 1 : 0;

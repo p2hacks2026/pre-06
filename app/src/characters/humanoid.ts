@@ -25,7 +25,7 @@ const STEP = 0.5;
 const WALK_TURN = 1.1;
 /** しゃがむとき、横を向く角度（ラジアン） */
 const CROUCH_TURN = 0.6;
-/** 体の前で手を動かすとき（場所のないポチ、タイピング）、手が見えるよう横を向く角度（ラジアン） */
+/** 体の前で手を動かすとき（場所のない ani_クリック、タイピング）、手が見えるよう横を向く角度（ラジアン） */
 const HANDS_TURN = 0.55;
 /** スクロールのとき、画面を見るために後ろを向く角度（ラジアン。π で真後ろ）。両手を左右そろえて見せるため、真後ろ */
 const SCROLL_TURN = Math.PI;
@@ -1110,7 +1110,7 @@ export class HumanoidBody implements CharacterBody {
     return k;
   }
 
-  /** ポチ。体の前で手を出しているなら、その度合い（0〜1）を返す（横を向くのに使う） */
+  /** ani_クリック。体の前で手を出しているなら、その度合い（0〜1）を返す（横を向くのに使う） */
   private poseTap(m: Motion): number {
     const p = m.tap;
     // 押しているあいだ（pressAt）は、腕をそちらに使っているので重ねない

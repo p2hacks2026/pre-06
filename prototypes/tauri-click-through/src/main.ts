@@ -91,7 +91,7 @@ function setVrm(gltf: { userData: { vrm?: VRM } }) {
   VRMUtils.removeUnnecessaryVertices(loaded.scene);
   VRMUtils.combineSkeletons(loaded.scene);
   VRMUtils.rotateVRM0(loaded); // VRM 0.x は向きが逆なので合わせる
-  // 腕を下ろす（初期の T ポーズのままだと横に広がって窓からはみ出る）
+  // 腕を下ろす（初期の T ポーズのままだと横に広がってウィンドウからはみ出る）
   const h = loaded.humanoid;
   h.getNormalizedBoneNode("leftUpperArm")?.rotation.set(0, 0, -1.2);
   h.getNormalizedBoneNode("rightUpperArm")?.rotation.set(0, 0, 1.2);
@@ -109,7 +109,7 @@ async function loadDefaultModel() {
   }
 }
 
-// VRM ファイルを窓（NEMU. の上）にドラッグ＆ドロップすると差し替える
+// VRM ファイルをウィンドウ（NEMU. の上）にドラッグ＆ドロップすると差し替える
 window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", async (e) => {
   e.preventDefault();
@@ -221,7 +221,7 @@ canvas.addEventListener("pointermove", async (e) => {
   if (moved > 4 && inTauri) {
     downAt = null;
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    await getCurrentWindow().startDragging(); // NEMU. をつかんで窓ごと動かす
+    await getCurrentWindow().startDragging(); // NEMU. をつかんでウィンドウごと動かす
   }
 });
 
@@ -238,7 +238,7 @@ window.addEventListener("contextmenu", async (e) => {
   await getCurrentWindow().close();
 });
 
-// D キーで状態の表示を消す・出す（NEMU. をクリックしたあと、窓にフォーカスがあるとき）
+// D キーで状態の表示を消す・出す（NEMU. をクリックしたあと、ウィンドウにフォーカスがあるとき）
 window.addEventListener("keydown", (e) => {
   if (e.key === "d" || e.key === "D") {
     showStatus = !showStatus;

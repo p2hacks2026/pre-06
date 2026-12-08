@@ -205,7 +205,7 @@ fn find_chrome() -> Option<PathBuf> {
         .find(|path| path.exists())
 }
 
-/// 黒いコンソールの窓を出さずに動かす
+/// 黒いコンソールのウィンドウを出さずに動かす
 #[cfg_attr(not(windows), allow(unused_mut))]
 pub fn hidden(mut command: Command) -> Command {
     #[cfg(windows)]

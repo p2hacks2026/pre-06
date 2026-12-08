@@ -1,16 +1,19 @@
 mod ai;
 mod app_icon;
 mod brain;
+mod cdp;
 mod chat;
 mod chrome;
 mod cursor;
 mod demo;
+mod glass;
 mod hand;
 mod memory;
 mod messages;
 mod perform;
 mod screen;
 mod settings;
+mod shortcut_icon;
 mod stage;
 mod tray;
 
@@ -26,6 +29,7 @@ pub fn run() {
             settings::open_settings,
             settings::play_motion,
             settings::set_shadow,
+            glass::glass_backdrop,
             app_icon::app_icon,
             app_icon::set_app_icon,
             chat::chat_brains,
@@ -48,6 +52,7 @@ pub fn run() {
             window.show()?;
             cursor::watch(window);
             tray::setup(app)?;
+            app_icon::setup(app.handle());
             Ok(())
         })
         .run(tauri::generate_context!())

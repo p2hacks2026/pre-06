@@ -38,6 +38,8 @@ export interface Motion {
   press: { k: number; dx: number; above: number } | null;
   /** 後ろを向いてジャンプで押す（pressAt の style）。いまの段階と進み。体は後ろ（画面のほう）を向いて見せる */
   leap: Leap | null;
+  /** 低いところを押す（pressAt で、押す場所が手を下ろした高さより低いとき）。していなければ null */
+  low: Low | null;
   /** ポチ：手を出している度合いと、押す場所（足もとの真ん中から右・上。なければ体の前） */
   tap: { k: number; target?: { dx: number; above: number } } | null;
   /** タイピング：手を出している度合い、いま打った手（0 か 1）、最後にキーを打ってからの時間 */
@@ -50,6 +52,11 @@ export interface Motion {
    */
   look: { x: number; y: number; feetX: number; groundY: number; screen?: boolean } | null;
   emotion: Emotion;
+  /**
+   * 使う人が Ctrl＋ドラッグで回した向き（ラジアン。プラスで体の正面が画面の右へ回る）。
+   * アプリが体の入れ物ごと回すので、体はこの分を自分で回さなくてよい。カーソルを見る向きを計算するときに差し引く
+   */
+  spin: number;
 }
 
 /**
@@ -67,9 +74,55 @@ export interface Leap {
   pop: number;
   /** 跳ぶ高さ（メートル。足もとが床からいちばん高く上がる高さ）。アプリが lift に入れている */
   height: number;
-  /** 押す場所が足もとの真ん中からどれだけ上（above）・右（dx）か（メートル） */
-  above: number;
+}
+
+/**
+ * 低いところを押す動きの、いまの形。アプリが時間割を決め、度合い（0〜1）で渡す。
+ * - squat：押す場所の横にしゃがみ、指先でつんと押して、立つ
+ * - edge：押す場所が足もとより下。しゃがんで手をつき（squat）、腹ばいになって（prone）、身をのりだして手を下へ伸ばす（reach・lean）
+ * - drop：腹ばいでも届かない。とびおりて、落ちながら、押す場所を通りすぎるときに手でタッチする
+ */
+export interface Low {
+  kind: "squat" | "edge" | "drop";
+  /** 押す場所のあるほう（1 = 画面の右、-1 = 左）。しゃがむ・腹ばいになるときは、そちらを向く */
+  side: 1 | -1;
+  /** 押す場所：いまの足もとの真ん中から画面の右へ dx、上へ above（足もとより下ならマイナス）。メートル */
   dx: number;
+  above: number;
+  /** しゃがんでいる度合い（0 = 立っている、1 = しゃがみきった） */
+  squat: number;
+  /** 腹ばいになっている度合い（0 = しゃがんで手をついたところ、1 = 腹ばい） */
+  prone: number;
+  /** 押す手を出している度合い（0 = 出していない、1 = 指先が押す場所に届いている。届かない場所なら、そちらへ伸ばしきっている） */
+  reach: number;
+  /** 腹ばいで、さらに身をのりだしている度合い（0〜1） */
+  lean: number;
+  /** 届かない手の指先を、ぱたぱたさせている度合い（0〜1） */
+  flutter: number;
+  /** とびおりる：crouch（ふちでかがむ）→ air（跳んで落ちる）→ land（着地してひざで受けとめる）。fall は落ちる高さ（メートル） */
+  drop: { phase: "crouch" | "air" | "land"; k: number; fall: number } | null;
+}
+
+/**
+ * 低いところを押す動きができる体が、アプリに教える寸法（メートル）。アプリはこれを見て、どの動きにするか・どこに立つかを決める
+ */
+export interface LowReach {
+  /** 立ったまま手が届くいちばん低い高さ（足もとから）。これより低い場所は、しゃがむか腹ばいで押す */
+  hand: number;
+  /** しゃがんで指先が届くいちばん低い高さ（足もとから）。これより低い場所は、腹ばいで押す */
+  squatMin: number;
+  /** しゃがんで押すとき、押す場所（足もとから above の高さ）から横にどれだけ離れて立つか */
+  squatAt(above: number): number;
+  /** 腹ばいで押すとき、押す場所から横にどれだけ離れて立つか */
+  edgeAt: number;
+  /** 腹ばいで手が届く深さ（足もとから下へ）：のりだす前と、いっぱいにのりだしたとき */
+  edgeReach: [number, number];
+  /** とびおりて押すとき、押す場所から横にどれだけ離れたところを落ちるか */
+  dropAt: number;
+  /** 落ちながら横へ伸ばした手の高さ（足もとから） */
+  dropHand: number;
+  /** 落ちながら手が届くいちばん低い高さ（着地する床から）。これより低い場所は、着地してから押す */
+  dropMin: number;
 }
 
 /** キャラの体。アプリは object を足もとの位置に置き、毎フレーム pose → （置く）→ settle の順に呼ぶ */
@@ -88,6 +141,8 @@ export interface CharacterBody {
    */
   readonly leapOffset?: number;
   readonly leapReach?: number;
+  /** 低いところを押す動き（しゃがむ・腹ばい・とびおりる）ができる体だけが持つ。なければ、低いところも立ったまま押す */
+  readonly low?: LowReach;
   /** 「マウスカーソルになる」で、カーソルにつける点（足もとの真ん中から右・上） */
   readonly pointer: { x: number; y: number };
   /** 手もとの高さ（足もとから）。打った文字を出す場所 */

@@ -13,7 +13,9 @@ use tauri::{
     App, AppHandle, Manager, Wry,
 };
 
-use crate::messages::{send_to_body, BodyCommand, FollowMode, PressStyle, ScrollDirection};
+use crate::messages::{
+    send_to_body, BodyCommand, FollowMode, LowSample, PressStyle, ScrollDirection,
+};
 
 /// 「歩く」を選ぶたびに、左と右へ交互に歩く
 static WALK_LEFT: AtomicBool = AtomicBool::new(true);
@@ -102,6 +104,27 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                 None::<&str>,
             )?,
             &MenuItem::with_id(app, "motion-leap", "大ジャンプで押す", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                "motion-squat-press",
+                "しゃがんで押す",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "motion-prone-press",
+                "腹ばいで手をのばして押す",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "motion-drop-press",
+                "とびおりて落ちながら押す",
+                true,
+                None::<&str>,
+            )?,
             &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-type", "タイピング", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-say", "セリフを試す", true, None::<&str>)?,
@@ -155,7 +178,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         ],
     )?;
     let tray = TrayIconBuilder::with_id(crate::app_icon::TRAY_ID)
-        .icon(crate::app_icon::image(&crate::app_icon::current(app.handle()))?)
+        .icon(crate::app_icon::image(&crate::app_icon::current(
+            app.handle(),
+        ))?)
         .tooltip("NEMU.")
         .menu(&menu)
         .show_menu_on_left_click(true)
@@ -163,8 +188,12 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             "quit" => request_quit(app),
             _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
-            "ai-claude" => crate::ai::start(app, crate::ai::Brain::Claude, crate::ai::TASK),
-            "ai-codex" => crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK),
+            "ai-claude" => {
+                crate::ai::start(app, crate::ai::Brain::Claude, crate::ai::TASK, false);
+            }
+            "ai-codex" => {
+                crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK, false);
+            }
             "ai-stop" => crate::ai::stop(),
             // チェックはメニューが先に切り替えている。体に伝え、体からの知らせでチェックをもう一度合わせる
             "shadow" => {
@@ -221,8 +250,36 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 y: None,
             },
         ),
-        "motion-stretch" => press_high(app, PressStyle::Stretch),
-        "motion-leap" => press_high(app, PressStyle::Leap),
+        "motion-stretch" => send_to_body(
+            app,
+            BodyCommand::PressSample {
+                style: PressStyle::Stretch,
+            },
+        ),
+        "motion-leap" => send_to_body(
+            app,
+            BodyCommand::PressSample {
+                style: PressStyle::Leap,
+            },
+        ),
+        "motion-squat-press" => send_to_body(
+            app,
+            BodyCommand::PressLowSample {
+                how: LowSample::Squat,
+            },
+        ),
+        "motion-prone-press" => send_to_body(
+            app,
+            BodyCommand::PressLowSample {
+                how: LowSample::Prone,
+            },
+        ),
+        "motion-drop-press" => send_to_body(
+            app,
+            BodyCommand::PressLowSample {
+                how: LowSample::Drop,
+            },
+        ),
         "motion-scroll" => send_to_body(
             app,
             BodyCommand::Scroll {
@@ -265,32 +322,6 @@ fn move_around(app: &AppHandle) {
             id: None,
             x: width * fx,
             y: height * fy,
-        },
-    );
-}
-
-/// 画面のまん中の、手が届かない高さを跳んで押す（押すふりだけ。クリックは送らない）。
-/// 高さは NEMU.（背 1.6 m、手を上げて 1.57 m。1 m が 220 px）に合わせた床からの高さ：
-/// 背伸びは手より少し上（届きそうで届かない）、大ジャンプは 1 m ほど上
-fn press_high(app: &AppHandle, style: PressStyle) {
-    let Some((width, height)) = css_size(app) else {
-        return;
-    };
-    let floor = app
-        .get_webview_window("main")
-        .and_then(|w| crate::stage::floor_y(&w).ok().flatten())
-        .unwrap_or(height);
-    let above = match style {
-        PressStyle::Stretch => 400.0,
-        PressStyle::Leap => 540.0,
-    };
-    send_to_body(
-        app,
-        BodyCommand::PressAt {
-            id: None,
-            x: width * 0.5,
-            y: (floor - above).max(0.0),
-            style: Some(style),
         },
     );
 }

@@ -12,6 +12,8 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# 操作するウィンドウの画像を AI に渡すため（#187）
+base64 = "0.21"
 tauri = { version = "2", features = ["macos-private-api", "tray-icon", "image-png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -19,11 +21,21 @@ serde_json = "1"
 rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "1", features = ["net", "sync", "time"] }
+# ルーティン（#162）で、決まった時刻（使う人の PC の時計）を見る
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# 専用の Chrome を DevTools Protocol で動かす（#187。本物のマウスとキーボードを使わない）
+tungstenite = "0.30"
 
 # 手が画面を読む（UI Automation）・マウスとキーボードを動かす（#36 の試作と同じ）
 [target.'cfg(windows)'.dependencies]
 uiautomation = "0.25"
+# ショートカットとタスクバーのボタンのアイコンを、選んだアイコンにそろえる（#176。uiautomation と同じ版）
+# Media_Control・KeyboardAndMouse は、メディアキーを再生コントロール（SMTC）と拡張キーの印つきで送るため。
+# Media_Audio は、操作したアプリが音を出しているかを測るため（#187）
+windows = { version = "0.62", features = ["Foundation", "Media_Control", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 enigo = "0.6"
+# 操作するウィンドウの画像を JPEG にして AI に見せる（#187）
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 [profile.release]
 opt-level = "s"

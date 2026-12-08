@@ -122,7 +122,7 @@ fullAccess.addEventListener("change", async () => {
   }
 });
 
-// ---- 裏操作モード（#187）。トレイのメニューで変えたときも合わせる ----
+// ---- 裏操作モード（#187）。タスクトレイのメニューで変えたときも合わせる ----
 const backgroundMode = document.querySelector<HTMLInputElement>("#background-mode")!;
 backgroundMode.disabled = !desktop;
 const loadBackground = () =>

@@ -33,8 +33,8 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
    - 人型の VRM なら、`loadVrmBody("/models/<名前>.vrm")`（`src/characters/vrm.ts`）を呼ぶだけでよい。モデルは `public/models/` に置く。
    - 人型でないキャラは、`src/characters/slime.ts` をまねる。毎フレーム `pose(m)` で、`m`（`Motion`）の値に合わせて形を決める。使わない値は無視してよい（その動作は省略になる）。
    - 寸法を正しく返す：`height`（背の高さ）、`reach`（跳ばずに押せる高さ。0 なら押す場所まで跳び乗る）、`pressOffset`（押す部分が真ん中から右にずれている長さ）、`pointer`（「マウスカーソルになる」でカーソルにつける点）、`handHeight`（打った文字を出す高さ）。単位はメートル、原点は足もとの真ん中。
-2. `src/characters/index.ts` の `CHARACTERS` に `{ id, name, create }` を足す。
-3. タスクトレイに出すため、`src-tauri/src/tray.rs` の `CHARACTERS` にも同じ id と名前を足す。
+2. `src/characters/list.json` に `{ "id", "name" }` を足す（ブラウザのボタンとタスクトレイのメニューは、どちらもこのファイルを読む）。
+3. `src/characters/index.ts` の `BODIES` に、同じ id でセリフと `create` を足す（足し忘れると、起動したときにエラーで分かる）。
 
 ## NEMU. とチャットする（#138・#139）
 

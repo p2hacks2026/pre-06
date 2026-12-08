@@ -14,6 +14,24 @@ import type { Emotion } from "./messages";
 /** キーを打った手が、はねて戻るまでの時間（秒） */
 export const KEY_BOUNCE = 0.1;
 
+/**
+ * 枠のあるもの（アイコン・ラベル・ウィンドウなど）によじ上る形（climbTo）。高さで分ける：
+ * step 低い（片足をかけて上がる）、ledge 中くらい（立ったまま手をかけ、壁に足をついて上がる）、hang 高い（跳んでぶら下がってから上がる）
+ */
+export type ClimbStyle = "step" | "ledge" | "hang";
+
+/**
+ * よじ上っているところ。t は上り始めてからの時間（秒。マイナスのあいだは、壁のほうへ向きを変えている）、
+ * rise は上る高さ（メートル）、turn は壁のほう（画面の奥）を向いている度合い（0〜1）。
+ * t が体の climbTime を越えたら、上りきって上に立ち、正面へ向き直っているところ
+ */
+export interface Climb {
+  style: ClimbStyle;
+  t: number;
+  rise: number;
+  turn: number;
+}
+
 export interface Motion {
   /** 前のフレームからの時間と、動き始めてからの時間 */
   dt: number;
@@ -36,6 +54,8 @@ export interface Motion {
   crouchTurn: number;
   /** ジャンプ：crouch（かがむ）→ air（跳んでいる）→ land（着地してひざで受けとめる）と、その段階の進み */
   jump: { phase: "crouch" | "air" | "land"; k: number } | null;
+  /** よじ上る（climbTo）。していなければ null */
+  climb: Climb | null;
   /**
    * 押す（pressAt）：手を伸ばしている度合い、押す場所が足もとの真ん中からどれだけ右（dx）・上（above）か。
    * 届かない高さなら、アプリが reach との差だけ跳ばせる（lift に入っている）
@@ -240,6 +260,11 @@ export interface CharacterBody {
    */
   readonly leapOffset?: number;
   readonly leapReach?: number;
+  /**
+   * よじ上る形（style）にかかる時間（秒。向きを変える時間は除く）。その形でよじ上れない体（動きを読めていないときも）は null か、なくてよい。
+   * よじ上れないときは、アプリが ani_ジャンプ で跳び移らせる
+   */
+  climbTime?(style: ClimbStyle): number | null;
   /** 低いところを押す動き（しゃがむ・腹ばい・とびおりる）ができる体だけが持つ。なければ、低いところも立ったまま押す */
   readonly low?: LowReach;
   /** 「マウスカーソルになる」で、カーソルにつける点（足もとの真ん中から右・上） */

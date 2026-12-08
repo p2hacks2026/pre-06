@@ -20,6 +20,11 @@ export type BodyCommand =
    * y は足もとの高さ。床（タスクバーの上）より下なら床に下りる。着いて立ったら done を返す
    */
   | { type: "moveTo"; id?: number; x: number; y: number }
+  /**
+   * 画面に見えている枠のあるもの（アイコン・ボタン・ラベルなど）から近くて上れるものを選び、その上へよじ上る（climbTo）。
+   * 上りきって立ったら done を返す。上れるものがなければ、すぐ done（interrupted）を返す
+   */
+  | { type: "climb"; id?: number }
   /** その場でジャンプする。着地して立ったら done を返す */
   | { type: "jump"; id?: number }
   /** seconds 秒（省くと 1.5 秒）しゃがんで、立ち上がる。立ったら done を返す */

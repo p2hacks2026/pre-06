@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { CharacterBody, IdleAct, IdleMotion, Low, Motion } from "./character";
+import type { CharacterBody, ClimbStyle, IdleAct, IdleMotion, Low, Motion } from "./character";
 import type { AgentState, Emotion, PressStyle } from "./messages";
 import { clamp, PX_PER_METER, SIZE } from "./stage";
 import {
@@ -15,6 +15,11 @@ import {
   JUMP_CROUCH,
   JUMP_HEIGHT,
   JUMP_LAND,
+  CLIMB_LEDGE,
+  CLIMB_MAX,
+  CLIMB_MIN,
+  CLIMB_STEP,
+  CLIMB_TURN,
   KEY_INTERVAL,
   LEAP_MIN,
   LOW_MARGIN,
@@ -395,6 +400,42 @@ export class Actor extends FollowActor {
     this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : leap()));
   }
 
+  /**
+   * 枠のあるもの（アイコン・ラベル・ウィンドウなど）の上へよじ上る。いまの高さのまま x まで歩き、壁のほう（画面の奥）を向いて、
+   * 上の端 top（CSS ピクセル）まで上る。上る高さ（背の高さとの比）で、3 つの形（ClimbStyle）を使い分ける。
+   * 上りきって正面へ向き直ったら onDone(false)。よじ上れない体・低すぎる段は ani_ジャンプ で跳び乗る（moveTo）。
+   * 高すぎる（CLIMB_MAX より上）・いまより低いところへは上らず、onDone(true)
+   */
+  climbTo(x: number, top: number, onDone?: (interrupted: boolean) => void) {
+    const style = this.climbStyle(top);
+    if (style === "too-high") {
+      onDone?.(true);
+      return;
+    }
+    const total = style && this.body.climbTime?.(style);
+    if (!style || !total) {
+      this.moveTo(x, top, onDone);
+      return;
+    }
+    this.walkTo(x, (interrupted) => {
+      if (interrupted) {
+        onDone?.(true);
+        return;
+      }
+      // 歩いているあいだに上る高さが変わることはないが、床が動いた（タスクバーの大きさが変わった）ときのために測り直す
+      const rise = (this.groundY - top) / PX_PER_METER;
+      this.climbing = { t: -CLIMB_TURN, style, rise, total, toY: top, onDone };
+    });
+  }
+
+  /** いまの高さから top（CSS ピクセル）へ上るときの形。上らない（低すぎる）なら null、高すぎるなら "too-high" */
+  climbStyle(top: number): ClimbStyle | null | "too-high" {
+    const r = (this.groundY - top) / PX_PER_METER / this.body.height;
+    if (r > CLIMB_MAX) return "too-high";
+    if (r < CLIMB_MIN) return null;
+    return r < CLIMB_STEP ? "step" : r < CLIMB_LEDGE ? "ledge" : "hang";
+  }
+
   /** つかまれているか。このあいだは、NEMU. の外でもクリックを受け取る（つかんだまま動かすため） */
   get holding(): boolean {
     return this.drag !== null;
@@ -514,6 +555,7 @@ export class Actor extends FollowActor {
       names.add("ani_歩く");
     }
     if (this.jumping) names.add("ani_ジャンプ");
+    if (this.climbing) names.add("ani_よじ上る");
     if (this.crouching) names.add("ani_しゃがむ");
     if (this.hopT >= 0) names.add("ani_はねる");
     // 透明なパネルを押すのは、ani_クリック のくり返し
@@ -606,6 +648,7 @@ export class Actor extends FollowActor {
     this.lift += this.floatLift;
     this.updateCrouch(dt);
     const jump = this.updateJump(dt);
+    const climb = this.updateClimb(dt);
     const leap = this.press?.style ? this.updateLeap(dt) : null;
     const low = this.press?.low ? this.updateLow(dt) : null;
     const press = this.press?.style || this.press?.low ? null : this.updatePress(dt);
@@ -676,6 +719,7 @@ export class Actor extends FollowActor {
       crouch: this.crouchAmount,
       crouchTurn: this.crouchTurn,
       jump,
+      climb,
       press,
       leap,
       low,
@@ -699,7 +743,7 @@ export class Actor extends FollowActor {
       spin: this.spin,
     };
     const busy =
-      !!(this.walk || jump || press || leap || low || tap || typing || scroll || hop || pat) ||
+      !!(this.walk || jump || climb || press || leap || low || tap || typing || scroll || hop || pat) ||
       this.held > 0.01 ||
       this.floating > 0.01 ||
       this.crouchAmount > 0.01 ||
@@ -801,6 +845,26 @@ export class Actor extends FollowActor {
       return null;
     }
     return { phase: "land", k };
+  }
+
+  /**
+   * よじ上る：壁のほうを向く → 体が決めた形で上る（体の rise で足もとごと上がる）→ 上りきったら足もとを上の端に移し、正面へ向き直る
+   */
+  private updateClimb(dt: number): Motion["climb"] {
+    const c = this.climbing;
+    if (!c) return null;
+    c.t += dt;
+    if (c.t >= c.total && this.ground !== c.toY) {
+      // 上りきった。体が足した高さ（rise）を、足もとの高さに移す
+      this.ground = c.toY >= this.stage.floorY - 1 ? null : c.toY;
+    }
+    if (c.t >= c.total + CLIMB_TURN) {
+      this.climbing = null;
+      c.onDone?.(false);
+      return null;
+    }
+    const turn = c.t < 0 ? smooth(1 + c.t / CLIMB_TURN) : c.t > c.total ? 1 - smooth((c.t - c.total) / CLIMB_TURN) : 1;
+    return { style: c.style, t: c.t, rise: c.rise, turn };
   }
 
   /** ani_クリック の動きを進める。手がいちばん出たときに onTouch を呼ぶ */

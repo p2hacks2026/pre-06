@@ -20,6 +20,7 @@ import { ClickThrough } from "./click-through";
 import type { BodyCommand, SampleMotion } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
 import { Panel } from "./panel";
+import { pickClimbTarget } from "./climb-target";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 
@@ -153,6 +154,13 @@ function handle(command: BodyCommand) {
       break;
     case "jump":
       nemu.jump(done);
+      break;
+    case "climb":
+      void backend.findFrames().then((frames) => {
+        const target = pickClimbTarget(nemu, frames, stage.width);
+        if (target) nemu.climbTo(target.x, target.top, done);
+        else done(true);
+      }, () => done(true));
       break;
     case "crouch":
       nemu.crouch(command.seconds, done);
@@ -764,3 +772,5 @@ await backend.onCursor((x, y, inside, button) => {
 playOpening();
 requestAnimationFrame(frame);
 await backend.send({ type: "ready" });
+// npm run dev のときだけ、コマ撮りの道具（ブラウザで動きを撮って比べる）から NEMU. を動かせるようにする
+if (import.meta.env.DEV) (window as unknown as { __actor: typeof nemu }).__actor = nemu;

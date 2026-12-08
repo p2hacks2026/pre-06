@@ -39,6 +39,12 @@ pub enum BodyCommand {
         x: f64,
         y: f64,
     },
+    /// 画面に見えている枠のあるもの（アイコン・ボタン・ラベルなど）から近くて上れるものを選び、その上へよじ上る。
+    /// 枠は体が `find_frames` で探す。上りきって立ったら `Done` を返す（上れるものがなければ、途中で止めたときと同じ）
+    Climb {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+    },
     /// その場でジャンプする。着地して立ったら `Done` を返す
     Jump {
         #[serde(skip_serializing_if = "Option::is_none")]

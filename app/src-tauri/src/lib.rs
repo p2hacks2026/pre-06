@@ -11,6 +11,7 @@ mod cursor;
 mod demo;
 mod extension;
 mod folder;
+mod frames;
 mod glass;
 mod hand;
 mod mcp;
@@ -39,6 +40,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             brain::body_event,
             stage::stage_info,
+            frames::find_frames,
             settings::toggle_settings,
             settings::play_motion,
             settings::set_shadow,

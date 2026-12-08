@@ -26,6 +26,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ani_退場 | `quit`（`fadeOut`） | `messages.ts`、`main.ts` | タスクトレイのメニューの「NEMU. を終了」。「動きを見る」→「退場（また出てくる）」でも出る（アプリは終わらない） |
 | ani_歩く | `walkTo` | `actor.ts` | 「動きを見る」→「歩く」 |
 | ani_ジャンプ | `jump` | `actor.ts` | 「動きを見る」→「ジャンプ」 |
+| ani_よじ上る | `climbTo`（体に渡すのは `Motion` の `climb`。上り方は `ClimbStyle` の `"step"`・`"ledge"`・`"hang"`） | `actor.ts`、`character.ts` | 「動きを見る」→「よじ上る」（近くの上れるアイコンなどを探して上る） |
 | ani_しゃがむ | `crouch` | `actor.ts` | 「動きを見る」→「しゃがむ」 |
 | ani_クリック | `tap` | `actor.ts` | 「動きを見る」→「クリック」 |
 | ani_立って押す | `pressAt`（`style` なし。体に渡すのは `Motion` の `press`） | `actor.ts`、`character.ts` | 「動きを見る」→「立って押す」。AI が押すときは、クリックの腕がない体（スライムなど）だけ。NEMU. は ani_クリック か ani_背伸びジャンプで押す にする |

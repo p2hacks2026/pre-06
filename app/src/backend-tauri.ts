@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Backend, StageInfo } from "./backend";
+import type { Backend, FrameRect, StageInfo } from "./backend";
 import type { BodyCommand } from "./messages";
 
 /** Rust のバックエンド（src-tauri/）につなぐ */
@@ -20,5 +20,6 @@ export function connect(): Backend {
       );
     },
     setClickThrough: (through) => win.setIgnoreCursorEvents(through),
+    findFrames: () => invoke<FrameRect[]>("find_frames"),
   };
 }

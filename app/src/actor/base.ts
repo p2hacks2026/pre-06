@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { CharacterBody, IdleMotion } from "../character";
+import type { CharacterBody, ClimbStyle, IdleMotion } from "../character";
 import { IdleClock } from "../idle";
 import type { AgentState, Emotion, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, Stage } from "../stage";
@@ -41,6 +41,18 @@ export class ActorBase {
     fromY?: number;
     toY?: number;
     air: number;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /**
+   * よじ上る（climbTo）。t は上り始めてからの時間（秒。マイナスは壁のほうへ向きを変えているところ）、total は上りきるまでの時間、
+   * rise は上る高さ（メートル）、toY は上りきったあとの足もと（CSS ピクセル）
+   */
+  protected climbing: {
+    t: number;
+    style: ClimbStyle;
+    rise: number;
+    total: number;
+    toY: number;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。null なら床（タスクバーの上） */
@@ -202,11 +214,12 @@ export class ActorBase {
       this.beginTransition();
     }
     this.patClock.stop();
-    const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.crouching?.onDone ??
+    const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.climbing?.onDone ?? this.crouching?.onDone ??
       this.scrolling?.onDone ?? this.tapping?.onDone ?? this.typing?.onDone;
     this.walk = null;
     this.press = null;
     this.jumping = null;
+    this.climbing = null;
     this.crouching = null;
     this.scrolling = null;
     this.tapping = null;
@@ -256,6 +269,7 @@ export class ActorBase {
       this.scrolling !== null ||
       this.tapping !== null ||
       this.jumping !== null ||
+      this.climbing !== null ||
       this.crouching !== null ||
       this.hopT >= 0
     );

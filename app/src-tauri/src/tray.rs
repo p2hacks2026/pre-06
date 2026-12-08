@@ -18,7 +18,7 @@ use tauri::{
 
 use crate::messages::{
     send_to_body, show_state, AgentState, BodyCommand, FollowMode, LowSample, PressStyle, SampleMotion,
-    ScrollDirection,
+    PocketStyle, ScrollDirection,
 };
 use crate::ui::{ui_list, Kind};
 
@@ -426,6 +426,30 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 text: "明日の天気".into(),
                 x: None,
                 y: None,
+            },
+        ),
+        "motion-pocket" => send_to_body(
+            app,
+            BodyCommand::Pocket {
+                id: None,
+                x: None,
+                y: None,
+                width: None,
+                height: None,
+                title: Some("明日の天気".into()),
+                style: Some(PocketStyle::Pop),
+            },
+        ),
+        "motion-fold" => send_to_body(
+            app,
+            BodyCommand::Pocket {
+                id: None,
+                x: None,
+                y: None,
+                width: None,
+                height: None,
+                title: Some("明日の天気".into()),
+                style: Some(PocketStyle::Fold),
             },
         ),
         "motion-panel" => {

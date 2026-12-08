@@ -21,6 +21,7 @@ import type { BodyCommand, SampleMotion } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
 import { Panel } from "./panel";
 import { pickClimbTarget } from "./climb-target";
+import { PocketView } from "./pocket-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 
@@ -49,6 +50,7 @@ const stateMark = new StateMark(document.querySelector<HTMLDivElement>("#agent-s
 });
 const notice = new Notice(document.querySelector<HTMLDivElement>("#notice")!);
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
+const pocketView = new PocketView(document.body);
 const panel = new Panel(document.querySelector<HTMLDivElement>("#panel")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -204,6 +206,12 @@ function handle(command: BodyCommand) {
     case "scroll":
       nemu.scroll(command.direction !== "up", command.seconds, done);
       break;
+    case "pocket": {
+      const { x, y, width, height } = command;
+      const from = x != null && y != null ? { x, y, width: width ?? 0, height: height ?? 0 } : null;
+      nemu.pocket(from, command.title, done, command.style);
+      break;
+    }
     case "pressAt": {
       const touched = () => {
         ripple(command.x, command.y);
@@ -795,6 +803,7 @@ function frame(now: number) {
   // 「！」が出ているときは、状態の印をその右にずらす
   stateMark.place(nemu.x + (notice.shown ? 52 : 0), nemu.headY - 12, bubble.shown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
+  pocketView.update(nemu);
   placeZzz();
   placeMotionLabel();
   showHandCursor();

@@ -51,6 +51,7 @@
 | ani_居眠り | 指示がないまま 3 分ほどたつと出る動き。うとうとして「Zzz」が出る。眠い時間帯は早く出る。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
 | ani_はっと気づく | ani_スマホ・ani_居眠りの途中にカーソルが近づいたとき、はっと気づいて戻る動き。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
 | ani_つかまれる | 使う人がマウスで NEMU. をつかんで動かしているあいだの動き（コードでは `app/src/actor.ts` の `grab`・`dragTo`・`letGo`）。 | タコ山田（`noriakiumei`）、2026年12月8日 15:48 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508698830)。「ani_つかまれると一緒ならそれにして」 |
+| ani_スクロール | NEMU. が後ろを向き、シャッターを開け閉めするように全身でスクロールしているように見せる動き。下へは頭の上でつかんでしゃがみながら引き下ろし、上へはしゃがんでつかんで立ち上がりながら押し上げる。今のところはアニメーションだけを指す（コードでは `scroll`）。 | タコ山田（`noriakiumei`）、2026年12月8日 15:49 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508734909)。「ani_スクロールを定義で追加して。今のところアニメーション」 |
 
 ## 未定義
 

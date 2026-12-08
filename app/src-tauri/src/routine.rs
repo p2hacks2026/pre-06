@@ -106,8 +106,6 @@ struct State {
     fired: HashMap<String, NaiveDate>,
     /// 使う人と最後に話したとき（話していないときのルーティンを数える起点）
     last_talk: Instant,
-    /// 「！」を出して、クリックを待っているひとこと
-    pending: Option<String>,
     /// 「◯分ごとに見る」ルーティンを最後に見たとき（id ごと）
     checked: HashMap<String, Instant>,
     /// 「◯分ごとに見る」ルーティンが前に知らせたこと（id ごと、新しいものが後ろ）
@@ -132,7 +130,6 @@ pub fn start(app: AppHandle) {
             routines,
             fired: HashMap::new(),
             last_talk: Instant::now(),
-            pending: None,
             checked: HashMap::new(),
             told: HashMap::new(),
         });
@@ -172,8 +169,8 @@ fn due() -> Option<Routine> {
     }
     let mut guard = STATE.lock().ok()?;
     let state = guard.as_mut()?;
-    // 前の「！」をまだ読んでいなければ、重ねない
-    if state.pending.is_some() {
+    // 読んでいない「！」がたまっていたら、足さない（席を外しているあいだに積もらないように。`tasks.rs`）
+    if crate::tasks::unread() >= crate::tasks::NOTICE_LIMIT {
         return None;
     }
     let now = Local::now().naive_local();
@@ -237,21 +234,11 @@ fn run(app: &AppHandle, routine: &Routine, brain: Option<Brain>) -> Result<Optio
         if crate::tray::is_quitting() {
             return Ok(Some(line));
         }
-        set_pending(app, &line);
+        crate::tasks::notify(app, &line);
         Ok(Some(line))
     })();
     RUNNING.store(false, Ordering::SeqCst);
     result
-}
-
-/// NEMU. の頭に「！」を出し、クリックされたら `line` を話すようにする（AI に任せた結果 #164 でも使う）
-pub fn set_pending(app: &AppHandle, line: &str) {
-    if let Ok(mut state) = STATE.lock() {
-        if let Some(state) = state.as_mut() {
-            state.pending = Some(line.to_string());
-        }
-    }
-    send_to_body(app, BodyCommand::Notice { on: true });
 }
 
 /// 頭脳の答えが「知らせることはない」か
@@ -315,14 +302,26 @@ fn prompt(routine: &Routine, told: &[String]) -> String {
     text
 }
 
-/// NEMU. がクリックされたとき：「！」を出していれば、ひとことを話して true を返す
+/// NEMU. がクリックされたとき：「！」を出していれば、いちばん古い知らせを話して true を返す。
+/// 途中で終わった作業の知らせなら、続けるかを確認カードで聞き、OK なら続きから AI に任せる（`tasks.rs`）
 pub fn deliver(app: &AppHandle) -> bool {
-    let line = STATE
-        .lock()
-        .ok()
-        .and_then(|mut state| state.as_mut().and_then(|s| s.pending.take()));
-    let Some(line) = line else { return false };
-    send_to_body(app, BodyCommand::Notice { on: false });
+    let Some(notice) = crate::tasks::take_notice(app) else { return false };
+    let line = notice.text;
+    if let Some(id) = notice.resume {
+        let asker = app.clone();
+        let question = line.clone();
+        std::thread::spawn(move || {
+            if crate::confirm::ask(&asker, &question, crate::messages::AgentState::Idle, || false) {
+                if let Err(e) = crate::tasks::task_again(asker.clone(), id) {
+                    crate::perform::say(&asker, &e, Emotion::Sad);
+                }
+            } else {
+                let _ = crate::tasks::task_mine(asker, id);
+            }
+        });
+        touch(None);
+        return true;
+    }
     send_to_body(
         app,
         BodyCommand::Say {
@@ -410,12 +409,5 @@ pub fn try_first(app: &AppHandle) {
 }
 
 fn try_now(app: &AppHandle, brain: Option<Brain>, routine: &Routine) -> Result<Option<String>, String> {
-    // まだ読んでいない「！」があれば、新しいものに置きかえる
-    if let Ok(mut state) = STATE.lock() {
-        if let Some(state) = state.as_mut() {
-            state.pending = None;
-        }
-    }
-    send_to_body(app, BodyCommand::Notice { on: false });
     run(app, routine, brain)
 }

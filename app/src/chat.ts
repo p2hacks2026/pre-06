@@ -26,7 +26,7 @@ type Turn = { from: "user" | "nemu"; text: string; failed?: boolean; stopped?: b
 /** chat.rs の Answer と同じ */
 type Answer = { text: string; stopped: boolean; failed: boolean };
 /** chat.rs の ChatStatus と同じ */
-type ChatStatus = { busy: boolean; partial: string; done: Answer[] };
+type ChatStatus = { busy: boolean; partial: string; done: Answer[]; forgot: string[] };
 
 const HISTORY_KEY = "nemu.chat.history";
 const BRAIN_KEY = "nemu.chat.brain";
@@ -363,8 +363,10 @@ async function send(text: string) {
 async function collect() {
   const status = await invoke<ChatStatus>("chat_status").catch((error) => {
     console.error(error);
-    return { busy: false, partial: "", done: [] } as ChatStatus;
+    return { busy: false, partial: "", done: [], forgot: [] } as ChatStatus;
   });
+  // 忘れたこと（閉じているあいだに忘れた分も）を先に記録から消す（外部監査⑬）
+  if (status.forgot.length > 0) forgetTurns(status.forgot);
   for (const answer of status.done) {
     history.push({ from: "nemu", text: answer.text, stopped: answer.stopped, failed: answer.failed });
   }
@@ -466,6 +468,22 @@ input.addEventListener("keydown", (event) => {
     form.requestSubmit();
   }
 });
+
+/**
+ * NEMU. が忘れたこと（chat.rs の forgot。chat_status の forgot で届く）を、チャットの記録からも消す（外部監査⑬）。
+ * そのことばをふくむやりとりを消し、忘れたことと、会話の流れを新しくしたことを 1 行残す
+ */
+function forgetTurns(words: string[]) {
+  const before = history.length;
+  history = history.filter((turn) => !words.some((word) => turn.text.includes(word)));
+  const gone = before - history.length;
+  history.push({
+    from: "nemu",
+    text: `（忘れたよ。${gone > 0 ? `チャットの記録から ${gone} 件消して、` : ""}話の流れも新しくしたよ）`,
+  });
+  save();
+  render();
+}
 
 /** チャットの記録と NEMU. の記憶を消す（設定画面のボタン）。消せなかったらエラーを投げる */
 export async function clearChat() {

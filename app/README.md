@@ -215,6 +215,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src/main.ts` | 入口。部品をつなぎ、バックエンドからの指示を体に渡す。キャラの切り替え |
 | `src/stage.ts` | 舞台。NEMU. についていく透明なキャンバス、カメラ、画面の位置と 3D の位置の対応 |
 | `src/actor.ts` | アプリ側の共通の口。指示を受け取り、立つ場所・動きの進み方を決めて、キャラの体に渡す |
+| `src/actor/` | `actor.ts` の中身を分けたもの。`base.ts` いまの状態と動きを始める・割りこむ手順、`press.ts` 押す動き（跳んで押す・低いところを押す）、`follow.ts` カーソルとのかかわりと回す向き、`timing.ts` 動きの時間・高さ・速さ、`curves.ts` 動きの曲線などの小さな道具 |
 | `src/character.ts` | キャラの決まり（キャラの体の形 `CharacterBody`、毎フレーム渡す `Motion`） |
 | `src/characters/index.ts` | キャラの一覧 |
 | `src/characters/humanoid.ts` | 人型のキャラの体。`Motion` を骨の角度にする |

@@ -28,7 +28,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ani_タイピング | `typeText`（体に渡すのは `Motion` の `typing`） | `actor.ts`、`character.ts` | 「動きを見る」→「タイピング」 |
 | ani_カーソルになる | `followCursor` の `mode` が `"become"` | `messages.ts`、`actor.ts` | 「動きを見る」→「カーソルになる」 |
 | ani_つかまれる | `grab`・`dragTo`・`letGo` | `actor.ts` | NEMU. をマウスでつかんで動かす |
-| ani_回される | `startSpin`・`spinTo`・`endSpin` | `actor.ts` | Ctrl を押しながら NEMU. を左右にドラッグする |
+| ani_回される | `startSpin`・`spinTo`・`endSpin` | `actor/follow.ts` | Ctrl を押しながら NEMU. を左右にドラッグする |
 | ani_はねる | `hop` | `actor.ts` | NEMU. をクリックする |
 | ani_考え中 | `status` の `state` が `"thinking"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：考え中」 |
 | ani_作業中 | `status` の `state` が `"working"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：作業中」 |

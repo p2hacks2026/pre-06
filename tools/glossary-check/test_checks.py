@@ -174,6 +174,13 @@ class GlossaryChangeTest(unittest.TestCase):
         after = after.replace(f"歩いて移動する動き。 | {SRC} |", f"歩いて移動する動き。 | {SRC}。変更：12月8日、誰が、前の定義 |")
         self.assertEqual(check.check(GLOSSARY, after), [])
 
+    def test_second_change_of_meaning_needs_another_note(self):
+        once = GLOSSARY.replace(f"| ani_歩く | 歩く動き。 | {SRC} |", f"| ani_歩く | 歩いて移動する動き。 | {SRC}。変更：12月8日、誰が、前の定義 |")
+        twice = once.replace("歩いて移動する動き。", "歩いて、横へ移動する動き。")
+        self.assertEqual(len(check.check(once, twice)), 1)
+        twice = twice.replace("前の定義 |", "前の定義。変更：12月9日、誰が、前の定義 |")
+        self.assertEqual(check.check(once, twice), [])
+
     def test_deleted_row(self):
         after = GLOSSARY.replace(f"| ani_のび | 体をのばす動き。 | {SRC} |\n", "")
         self.assertEqual(len(check.check(GLOSSARY, after)), 1)

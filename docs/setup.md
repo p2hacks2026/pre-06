@@ -17,7 +17,7 @@
    - もう clone してある人は、`git lfs install` のあと、リポジトリの中で `git lfs pull` を1回実行する。
    - しないと、`app/public/models/nemu.vrm` が小さなテキストのままになり、NEMU. の代わりに仮の体（青い体）が出る。
 
-4. 使う AI エージェントに、レビュー依頼ボット NEMU の URL（[オンボーディング資料](https://docs.google.com/document/d/1jLe_ruW2LBqkQz65b_q1X2vk4htblE3KC_srrVf6pqE/edit)にある）を1回登録する。登録の仕方は [NEMU の README](https://github.com/noriakiumei/OyasumiDopaTec._2026P2HACKS/blob/main/tools/review-bot/README.md)
+4. 使う AI エージェントに、NEMU.ボット（レビュー依頼のボット）の URL（[オンボーディング資料](https://docs.google.com/document/d/1jLe_ruW2LBqkQz65b_q1X2vk4htblE3KC_srrVf6pqE/edit)にある）を1回登録する。登録の仕方は [NEMU.ボットの README](https://github.com/noriakiumei/OyasumiDopaTec._2026P2HACKS/blob/main/tools/review-bot/README.md)
 
 ## 技術スタック別
 
@@ -27,14 +27,14 @@
 
 `app/` が変わる PR には、GitHub Actions が Windows 用のインストーラーを作り、リポジトリの Releases にプレリリース（`pr-<番号>`）として置く。レビューするだけなら、Rust も Node.js も、GitHub のアカウントも要らない。
 
-1. Discord の、その PR の領域（「領域:◯◯」ラベル。無ければ「その他」）のスレッドに NEMU が書いたリンク（「🧪 PR #番号 のお試し版」）を押す。リンクは `https://github.com/p2hacks2026/pre-06/releases/download/pr-<番号>/NEMU-pr<番号>-setup.exe` で、push しても変わらない。スレッドに無いときは、PR の「Checks」→「アプリのビルド」の「NEMU. を試す」から同じリンクを開ける。
+1. Discord の、その PR の領域（「領域:◯◯」ラベル。無ければ「その他」）のスレッドに NEMU.ボットが書いたリンク（「🧪 PR #番号 のお試し版」）を押す。リンクは `https://github.com/p2hacks2026/pre-06/releases/download/pr-<番号>/NEMU-pr<番号>-setup.exe` で、push しても変わらない。スレッドに無いときは、PR の「Checks」→「アプリのビルド」の「NEMU. を試す」から同じリンクを開ける。
 2. 落ちてきた `NEMU-pr<番号>-setup.exe` を実行する。
 3. 「Windows によって PC が保護されました」という青い画面が出たら、「詳細情報」→「実行」を押す。インストーラーに署名（発行元の証明）を付けていないので、この警告が出る。
 4. インストーラーの画面で「次へ」→「インストール」と進め、最後に「完了」を押す。NEMU. が起動して、デスクトップの右下に立つ。
 
 - 管理者の確認は出ない。自分のユーザーにだけ入る（`%LOCALAPPDATA%\NEMU`）。2回目からは、スタートメニューの「NEMU」で起動できる。
 - 入れておけるのは1つ。別の PR のインストーラーを実行すると「既にインストールされています」と出るので、そのまま「次へ」を押す。前のものに上書きされる。
-- 終わるときは、タスクトレイの NEMU. のアイコン（水色の丸。「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。消すときは、Windows の「設定」→「アプリ」→「インストールされているアプリ」で「NEMU」をアンインストールする。
+- 終わるときは、タスクトレイの NEMU. のアイコン（「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。消すときは、Windows の「設定」→「アプリ」→「インストールされているアプリ」で「NEMU」をアンインストールする。
 - 確かめることの一覧は [`app/README.md`](../app/README.md)。
 - `main` の最新版は、いつも https://github.com/p2hacks2026/pre-06/releases/download/main-latest/NEMU-main-setup.exe にある（`main` に push するたびに作り直す）。
 - PR が閉じる（マージを含む）と、その PR のプレリリースは消える。PR にまた push すると、新しいものに置き換わる（Discord にもまた書く）。
@@ -77,7 +77,7 @@ npm run app
 ```
 
 - 最初の起動は Rust のビルドで数分かかる。2回目からは速い。
-- デスクトップの右下に NEMU. が出る。終わるときは、タスクトレイの NEMU. のアイコン（水色の丸。「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。
+- デスクトップの右下に NEMU. が出る。終わるときは、タスクトレイの NEMU. のアイコン（「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。
 - 確かめることの一覧は [`app/README.md`](../app/README.md)。
 
 ### Rust を入れずに、フロントエンドだけ動かす

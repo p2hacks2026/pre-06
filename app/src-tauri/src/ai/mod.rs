@@ -5,7 +5,7 @@
 //! AI が道具を呼ぶたびに、このスレッドでウィンドウを選ぶ・画面を読む・操作する → AI が終わったら、答えを NEMU. が言う。
 //! 押す前に使う人の承認は取らない（フルアクセスモードをオフにすると、取り消せない操作の前だけ聞く。`confirm.rs`）。
 //! AI は nemu の道具のほかに、CLI の組みこみの道具（シェルなど）と使う人のコネクタも使える。画面の操作は nemu の道具でさせ、NEMU. が演じる。
-//! 止めたいときは NEMU. をクリックするか、トレイの「AI を止める」、作業中の画面の「代わりにやる」。
+//! 止めたいときは NEMU. をクリックするか、タスクトレイの「AI を止める」、作業中の画面の「代わりにやる」。
 //! 裏操作モード（#187、はじめはオン）や NEMU. が見えないときは、本物のマウス・キーボードを使わずに裏で操作し（`screen/`）、
 //! NEMU. はその場で透明なパネルを指で押す。裏操作モードがオフなら、NEMU. が全身で動いて、本物のマウスで押す。
 //! はじめはどのウィンドウも選ばず、AI が `list_windows` で頼みごとに合うアプリを選ぶ（なければ `open_app` で開く。設定画面の
@@ -42,7 +42,7 @@ mod look;
 use act::{act, behind};
 use launch::{answer, launch, output_len, remove_old_logs};
 
-/// トレイから頼める、決まった頼みごと
+/// タスクトレイから頼める、決まった頼みごと
 pub const TASK: &str = "明日の天気を調べて、いちばん上に出た天気予報のサイトを開いて";
 
 /// AI がこの長さのあいだ道具を1つも呼ばなかったら、固まったとみなして止める。
@@ -67,7 +67,7 @@ pub fn doing() -> String {
     DOING.lock().map(|d| d.clone()).unwrap_or_default()
 }
 
-/// 任せているのをやめる（NEMU. のクリック、トレイの「AI を止める」）
+/// 任せているのをやめる（NEMU. のクリック、タスクトレイの「AI を止める」）
 pub fn stop() {
     if is_running() {
         STOP.store(true, Ordering::Relaxed);
@@ -75,7 +75,7 @@ pub fn stop() {
 }
 
 /// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。
-/// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory.rs`）、結果は「！」で知らせる。false なら（トレイから）すぐ吹き出しで言う
+/// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory.rs`）、結果は「！」で知らせる。false なら（タスクトレイから）すぐ吹き出しで言う
 pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
     start_as(app, brain, task, task, notify)
 }

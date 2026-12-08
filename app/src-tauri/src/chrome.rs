@@ -45,7 +45,7 @@ const SCRIPT: &str = include_str!("../scripts/chrome.ps1");
 const READY_LIMIT: Duration = Duration::from_secs(20);
 
 impl Chrome {
-    /// 使う人の Chrome とは別のプロフィールで、新しい Chrome を開き、UI Automation で「新しいタブ」ボタンが読めるまで待つ（`demo.rs` のトレイのデモ）。
+    /// 使う人の Chrome とは別のプロフィールで、新しい Chrome を開き、UI Automation で「新しいタブ」ボタンが読めるまで待つ（`demo.rs` のタスクトレイのデモ）。
     /// 使う人のログインや履歴には触らない
     pub fn open() -> Result<Self, String> {
         let chrome = Self::launch()?;

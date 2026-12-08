@@ -32,6 +32,8 @@ const FLOOR_ABOVE = 0.05;
 const BLINK_TIME = 0.16;
 /** 目がカーソルを追いかける速さ（大きいほど速い） */
 const EYE_FOLLOW = 18;
+/** 瞳を横へ動かす上限（lookLeft・lookRight の表情をかける度合い）。1 だと瞳が目の端まで寄って、白目が広く見える */
+const EYE_X_MAX = 0.6;
 /** 2D の顔で、半目の絵に切り替える表情の名前（VRM の決まった表情にはないので、NEMU. のモデルに足してある） */
 const HALF_CLOSED = "sleepy";
 
@@ -188,8 +190,8 @@ function vrmModel(loaded: VRM): HumanoidModel {
     const follow = Math.min(1, m.dt * EYE_FOLLOW);
     eyeNow.x += (eyeWant.x - eyeNow.x) * follow;
     eyeNow.y += (eyeWant.y - eyeNow.y) * follow;
-    em.setValue("lookLeft", Math.max(0, eyeNow.x));
-    em.setValue("lookRight", Math.max(0, -eyeNow.x));
+    em.setValue("lookLeft", Math.max(0, eyeNow.x) * EYE_X_MAX);
+    em.setValue("lookRight", Math.max(0, -eyeNow.x) * EYE_X_MAX);
     em.setValue("lookUp", Math.max(0, eyeNow.y));
     em.setValue("lookDown", Math.max(0, -eyeNow.y));
     // 待機の動き（あくび・居眠りなど）の顔。モデルにその表情がなければ、目を閉じる度合いだけ使う

@@ -498,7 +498,7 @@ export class HumanoidBody implements CharacterBody {
     grip.x -= outside;
     this.reachCueWrist("right", grip, new THREE.Vector3(-0.9, -1, -0.2), reach, up, board.yaw, cue.raised);
 
-    const support = cueEase(cue.progress, 0.82, 0.98);
+    const support = cueEase(cue.progress, 0.78, 0.97);
     if (support > 0) {
       const right = this.cueWrist();
       if (right) {
@@ -548,8 +548,8 @@ export class HumanoidBody implements CharacterBody {
     const handWorld = hand.getWorldQuaternion(new THREE.Quaternion());
     const fingers = new THREE.Vector3(side, 0, 0).applyQuaternion(handWorld);
     const edge = raised ? 1 : side;
-    const inward = raised && arm === "left"
-      ? new THREE.Vector3(-0.2, 1, 0.5)
+    const inward = !raised && arm === "left"
+      ? new THREE.Vector3(0, -1, 0.5)
       : new THREE.Vector3(-edge, -0.32, 0.5);
     inward.applyAxisAngle(THREE.Object3D.DEFAULT_UP, boardYaw);
     inward.applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()));

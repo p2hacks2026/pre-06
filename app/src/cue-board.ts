@@ -33,7 +33,7 @@ export function cueBoardLayout(height: number, cue: CuePose) {
   // 引き出した板は体と同じ方向のまま運び、横向きのときは板も縁だけが見える。
   const side = [-0.26, 0.40, 0.29, 0] as const;
   const forward = [-0.27, 0.45, 0.27, 0] as const;
-  const front = [cue.raised ? -0.33 : -0.03, cue.raised ? 0.80 : 0.51, cue.raised ? 0.27 : 0.28, 0] as const;
+  const front = [cue.raised ? -0.235 : -0.03, cue.raised ? 0.80 : 0.51, cue.raised ? 0.27 : 0.28, 0] as const;
   const progress = cue.progress;
   const [from, to, start, end] = progress < CUE_AT_SIDE
     ? [pickup, side, CUE_SWING_START, CUE_AT_SIDE] as const
@@ -54,9 +54,9 @@ export function cueBoardLayout(height: number, cue: CuePose) {
 
 /** 板の中心から、手首を置く縁までの差。板の向きが変わっても同じ場所をつかむ。 */
 export function cueGripOffset(board: ReturnType<typeof cueBoardLayout>, side: -1 | 1, raised: boolean) {
-  // 横長は上寄りの両端を、縦長は体に近い側と下端を支える。
-  const edge = board.width * (raised ? (side < 0 ? 0.53 : 0.16) : side * 0.53);
-  const gripHeight = board.height * (raised ? (side < 0 ? 0.14 : -0.52) : 0.34);
+  // 左手は横長なら上辺、縦長なら体に近い側の下寄りを取る。
+  const edge = board.width * (raised ? 0.53 : side < 0 ? -0.53 : 0.19);
+  const gripHeight = board.height * (raised ? (side < 0 ? 0.14 : -0.19) : side < 0 ? 0.34 : 0.53);
   // 手首と袖口は板の裏に置き、指先が縁にかかる余裕を残す。
   const face = -0.065;
   const cos = Math.cos(board.yaw);

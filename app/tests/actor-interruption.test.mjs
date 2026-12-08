@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Scene, Vector3 } from "three";
+import { Group, Scene, Vector3 } from "three";
 import { createServer } from "vite";
 
 const vite = await createServer({
@@ -13,7 +13,7 @@ const vite = await createServer({
 after(() => vite.close());
 
 const { Actor } = await vite.ssrLoadModule("/src/actor.ts");
-const { CUE_PICKUP } = await vite.ssrLoadModule("/src/cue-board.ts");
+const { CUE_PICKUP, cueBoardLayout, cueGripOffset } = await vite.ssrLoadModule("/src/cue-board.ts");
 const { createPlaceholderBody } = await vite.ssrLoadModule("/src/characters/placeholder.ts");
 const { createSlimeBody } = await vite.ssrLoadModule("/src/characters/slime.ts");
 const { PX_PER_METER } = await vite.ssrLoadModule("/src/stage.ts");
@@ -39,6 +39,13 @@ function advance(actor, frames) {
 for (const raised of [false, true]) {
   test(`${raised ? "portrait" : "landscape"} cue is picked up edge-on behind the actor and shown in front`, () => {
     const body = createPlaceholderBody();
+    // The placeholder ends at the forearm. Give this fixture wrists like a VRM rig.
+    for (const [side, direction] of [["left", 1], ["right", -1]]) {
+      const wrist = new Group();
+      wrist.position.x = direction * 0.26;
+      body.rig.bones[`${side}LowerArm`].add(wrist);
+      body.rig.bones[`${side}Hand`] = wrist;
+    }
     const actor = makeActor(body);
     actor.update(1 / 60, { progress: CUE_PICKUP - 0.01, raised, flip: 0 });
     assert.equal(actor.cueBounds, null);
@@ -57,6 +64,9 @@ for (const raised of [false, true]) {
     assert.ok(actor.cueBounds.width > 2, "the front of the board should be visible");
     const wrist = board.worldToLocal(board.parent.localToWorld(body.cueWrist()));
     assert.ok(Math.abs(wrist.x) > 0.5 && wrist.z < -0.05, "the wrist belongs outside the edge and behind the face");
+    const layout = cueBoardLayout(body.height, { progress: 1, raised, flip: 0 });
+    const support = board.parent.localToWorld(cueGripOffset(layout, 1, raised).add(board.position));
+    assert.ok(body.rig.bones.leftHand.getWorldPosition(new Vector3()).distanceTo(support) < 0.015);
   });
 }
 

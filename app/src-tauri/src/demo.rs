@@ -51,5 +51,5 @@ fn operate(
         x: target.x,
         y: target.y,
     };
-    performer.press(at, || chrome.press(step, &target, text))
+    performer.press(at, false, || chrome.press(step, &target, text))
 }

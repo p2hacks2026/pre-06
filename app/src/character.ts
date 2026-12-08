@@ -285,6 +285,11 @@ export interface CharacterBody {
   readonly seatHeight?: number;
   /** 腰かけたとき、ふちより下に下がる脚の長さ（メートル）。キャンバスをここまで写す。なければ、背の高さの 0.3 倍 */
   readonly seatHang?: number;
+  /**
+   * 腰かけたとき、ふちの前の面（ウィンドウ・タスクバーの手前の面）が、腰の真ん中からどれだけ手前にあるか（メートル）。
+   * お尻と太ももの中ほどまでが上の面にのり、そこから先の脚がふちの前に垂れる。なければ、背の高さの 0.1 倍
+   */
+  readonly seatDepth?: number;
   /** pose のあとの値：腰が下がった量、体の動きで浮いた量、体と伸ばした手のいちばん上（足もとから、浮いた分を除く） */
   readonly drop: number;
   readonly rise: number;

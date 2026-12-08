@@ -5,16 +5,15 @@ import { clamp, PX_PER_METER, SIZE, type Stage } from "./stage";
 // NEMU. の影。Desktop Mate のように、キャラの形の影がうしろのデスクトップに落ちる。
 // 光を左上の手前から当て、キャラのうしろ（奥）にある見えない壁に影だけを描く。
 // 影は体の形から作るので、人型でもスライムでも、ポーズや動きに合わせて形が変わる。
-// ウィンドウのふちに腰かけているあいだは、そのウィンドウがデスクトップより手前（体のすぐうしろ）にあるとして、
-// ウィンドウの面に影を落とす。体に近い面なので、影は体のすぐそばに、デスクトップより小さくずれて落ちる。
+// ウィンドウのふちに腰かけているあいだは、そのウィンドウがデスクトップより手前にあり、その前の面が
+// 太ももの中ほど（お尻と太ももの奥半分が上の面にのる）にあるとして、前の面に影を落とす。
+// 面の前に垂れたひざから下の影が、脚のすぐそばに落ちる。
 // 座る・立つのに合わせて、ウィンドウの面をデスクトップの奥から手前へ動かすので、影はなめらかに移る。
 
 /** 光が進む向き（右へ・下へ・奥へ）。影は体から、この向きにずれて落ちる */
 const LIGHT_DIR = new THREE.Vector3(0.55, -0.22, -1).normalize();
 /** 影が落ちる壁（デスクトップ）が、体の真ん中からどれだけ奥にあるか（メートル）。大きいほど影が体から離れる */
 const WALL_DEPTH = 0.3;
-/** 腰かけたウィンドウの面が、体の真ん中からどれだけ奥にあるか（メートル）。ふちに腰かけた背中のすぐうしろ */
-const SEAT_WALL_DEPTH = 0.14;
 /** 腰かけたウィンドウの面の影を、デスクトップの影よりどれだけ濃くするか（近い面ほど影ははっきりする） */
 const SEAT_WALL_DARKER = 1.25;
 /** ウィンドウの面がデスクトップの奥から手前へ動く速さ（秒。だいたいこの時間で 2/3 動く） */
@@ -40,17 +39,19 @@ export class Shadow {
   );
 
   /**
-   * 腰かけたウィンドウの面。ここに落ちた影だけを描く。奥行きを書きこむので、
+   * 腰かけたウィンドウの前の面。ここに落ちた影だけを描く。奥行きを書きこむので、
    * うしろのデスクトップの壁のうち、ウィンドウに隠れるところには影を描かない
    */
   private readonly seatWall = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
     new THREE.ShadowMaterial({ color: 0x000000, opacity: SHADOW_OPACITY, depthWrite: true }),
   );
-  /** ウィンドウの面がどれだけ手前に来たか（0 = デスクトップの奥、1 = 体のすぐうしろ） */
+  /** ウィンドウの面がどれだけ手前に来たか（0 = デスクトップの奥、1 = 前の面の場所） */
   private seatAmount = 0;
   /** 影を落としている（落としていた）ウィンドウ。立ち上がって面が奥へ戻るあいだも、この形に落とす */
   private seat: Ledge | null = null;
+  /** 腰かけたウィンドウの前の面が、体の真ん中からどれだけ手前にあるか（メートル） */
+  private seatFront = 0;
 
   constructor(private readonly stage: Stage) {
     const map = stage.renderer.shadowMap;
@@ -95,10 +96,12 @@ export class Shadow {
 
   /**
    * 毎フレーム、描く前に呼ぶ。x・groundY は足もと（CSS ピクセル）、lift は浮いている高さ（メートル）。
-   * seat は腰かけているウィンドウ（なければ null）、dt は前のコマからの秒
+   * seat は腰かけているウィンドウ（なければ null）、front はその前の面が体の真ん中からどれだけ手前にあるか（メートル）、
+   * dt は前のコマからの秒
    */
-  update(x: number, groundY: number, lift: number, seat: Ledge | null = null, dt = 0) {
+  update(x: number, groundY: number, lift: number, seat: Ledge | null = null, front = 0, dt = 0) {
     this.easeSeat(seat, dt);
+    this.seatFront = front;
     if (!this.enabled) return;
     const stage = this.stage;
     // 影を作る絵の細かさ。NEMU. を大きくしたときは細かくして、影のふちがぼやけすぎないようにする
@@ -152,7 +155,7 @@ export class Shadow {
     }
     // 奥にあるときも、デスクトップの壁のほんの少し手前に置く（同じ影に見え、壁の影とちらつかない）
     const u = this.seatAmount * this.seatAmount * (3 - 2 * this.seatAmount);
-    const depth = WALL_DEPTH - 0.002 + (SEAT_WALL_DEPTH - WALL_DEPTH + 0.002) * u;
+    const depth = WALL_DEPTH - 0.002 + (-this.seatFront - WALL_DEPTH + 0.002) * u;
     wall.scale.set((right - left) / PX_PER_METER, (bottom - top) / PX_PER_METER, 1);
     const center = stage.toWorld((left + right) / 2, (top + bottom) / 2);
     wall.position.set(center.x, center.y, -depth);

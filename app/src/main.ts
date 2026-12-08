@@ -757,7 +757,7 @@ function frame(now: number) {
   }
   stage.follow(nemu.x, nemu.topY, nemu.bottomY);
   stage.cut(nemu.footing);
-  shadow.update(nemu.x, nemu.groundY, nemu.liftHeight, nemu.seatWindow, dt);
+  shadow.update(nemu.x, nemu.groundY, nemu.liftHeight, nemu.seatWindow, nemu.seatDepth, dt);
   bubble.place(nemu.x, nemu.headY - 12);
   notice.place(nemu.x, nemu.headY - 12, bubble.shown);
   // 「！」が出ているときは、状態の印をその右にずらす

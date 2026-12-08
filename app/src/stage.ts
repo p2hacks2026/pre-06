@@ -138,16 +138,21 @@ export class Stage {
   /**
    * 見えない足場を置く。しゃがむ・腹ばいになると、長いコートのすそや体が足もとより下へ出る。床にたまって見えるよう、足場の中は描かない。
    * floor は足場の上の高さ、edge は足場のふちの横の位置（CSS ピクセル。なければ、足場はどこまでも続く）、
-   * side は足場のないほう（1 = ふちより画面の右には足場がない、-1 = 左）。null なら足場を置かない（全部描く）
+   * side は足場のないほう（1 = ふちより画面の右には足場がない、-1 = 左）。
+   * front は、足場の前の面が体の真ん中からどれだけ手前にあるか（メートル。ウィンドウのふちに腰かけたとき）。edge より先に見る。
+   * null なら足場を置かない（全部描く）
    */
-  cut(at: { floor: number; edge?: number; side?: 1 | -1 } | null) {
+  cut(at: { floor: number; edge?: number; side?: 1 | -1; front?: number } | null) {
     const [top, wall] = this.cuts as [THREE.Plane, THREE.Plane];
     if (!at) {
       top.constant = 1e9; // 何も外にならない
       return;
     }
     top.constant = -(this.height - at.floor) / PX_PER_METER;
-    if (at.edge === undefined) {
+    if (at.front !== undefined) {
+      wall.normal.set(0, 0, 1);
+      wall.constant = -at.front;
+    } else if (at.edge === undefined) {
       wall.constant = -1e9; // ぜんぶ外（上の面だけで決まる）
     } else {
       const side = at.side ?? 1;

@@ -45,6 +45,8 @@ pub struct Window {
     pub title: String,
     /// NEMU. が開いた専用の Chrome か
     pub nemu_chrome: bool,
+    /// ふだんの Chrome のタブか（NEMU. の拡張を通して操作する。`tab.rs`）。`title` が空なら「新しいタブを開く」
+    pub browser_tab: bool,
     /// 最小化されているか（選ぶと、前に出さずに元の大きさに戻す）
     pub minimized: bool,
 }
@@ -72,7 +74,7 @@ pub enum ClickKind {
 
 /// AI に見せる画像の長いほうの辺の最大（大きいと AI に渡すのが重くなる）
 #[cfg_attr(not(windows), allow(dead_code))]
-const SHOT_MAX: u32 = 1280;
+pub(crate) const SHOT_MAX: u32 = 1280;
 
 /// スクロールの向き
 #[derive(Debug, Clone, Copy)]
@@ -85,7 +87,7 @@ mod files;
 mod keys;
 
 pub use files::{find_files, media_files};
-pub use keys::{parse_key, KeySpec};
+pub use keys::{parse_key, BaseKey, KeySpec};
 
 #[cfg(windows)]
 pub use windows_impl::{fullscreen_app_running, Screen};

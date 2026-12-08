@@ -15,6 +15,9 @@ use super::{center, err, Screen};
 impl Screen {
     /// `id` のものを、本物のマウスを使わずに押す
     pub fn press(&mut self, id: usize) -> Result<Done, String> {
+        if let Some(tab) = &self.tab {
+            return tab.press(id);
+        }
         let item = self.locate(id)?;
         if item.in_page && self.on_nemu_chrome() {
             if let Some((x, y)) = self.css_point(item.at) {
@@ -31,12 +34,18 @@ impl Screen {
 
     /// `at` を本物のマウスで左クリックする。押す前に、その点がいまのウィンドウ（か NEMU.）の上かを確かめる。マウスは元の場所に戻す
     pub fn click_with_mouse(&self, at: Point) -> Result<(), String> {
+        if let Some(tab) = &self.tab {
+            return tab.click_at(at, crate::screen::ClickKind::Left).map(|_| ());
+        }
         self.click_with_mouse_as(at, crate::screen::ClickKind::Left)
     }
 
     /// 画面の `at` を、本物のマウスを使わずに押す（そのウィンドウにクリックの知らせを直接送る。ほかのウィンドウの後ろにあっても届く）。
     /// 知らせを受け取らないアプリもある
     pub fn click_quietly(&mut self, at: Point, kind: crate::screen::ClickKind) -> Result<Done, String> {
+        if let Some(tab) = &self.tab {
+            return tab.click_at(at, kind);
+        }
         let hwnd = self.hwnd()?;
         self.last.clear();
         // その点にボタンなどの部品があれば、UI Automation のパターンで押す。
@@ -82,6 +91,9 @@ impl Screen {
 
     /// 画面の `at` を本物のマウスで押す（ダブルクリック・右クリックも）。押す前に、その点がいまのウィンドウの上かを確かめる
     pub fn click_with_mouse_as(&self, at: Point, kind: crate::screen::ClickKind) -> Result<(), String> {
+        if let Some(tab) = &self.tab {
+            return tab.click_at(at, kind).map(|_| ());
+        }
         self.front()?;
         self.click_on_owner(at, kind, self.pid)
     }
@@ -113,6 +125,9 @@ impl Screen {
     /// いまのウィンドウのフォーカスのあるところに、文字を入れる（画面の一覧に出ない入れるところ用。`click_at` で押したあとに使う）。
     /// `real` が false なら文字の知らせを送り、true なら前に出して本物のキーボードで打つ。`submit` なら最後に Enter
     pub fn type_here(&mut self, text: &str, submit: bool, real: bool) -> Result<Done, String> {
+        if let Some(tab) = &self.tab {
+            return tab.type_here(text, submit);
+        }
         use crate::screen::keys::BaseKey;
         if !self.chosen {
             return Err("まだウィンドウを選んでいない。list_windows で選んでから入れる".into());
@@ -136,6 +151,9 @@ impl Screen {
     /// Chrome のページの中は DevTools Protocol で、ほかは UI Automation（ValuePattern。日本語入力の状態に左右されず、
     /// クリップボードも使わない。決定 007）で入れる
     pub fn type_into(&mut self, id: usize, text: &str) -> Result<Done, String> {
+        if let Some(tab) = &self.tab {
+            return tab.type_into(id, text);
+        }
         let item = self.locate(id)?;
         if item.in_page && self.on_nemu_chrome() {
             if let Some((x, y)) = self.css_point(item.at) {
@@ -163,6 +181,9 @@ impl Screen {
 
     /// 前面の入力欄へ Unicode のキーイベントを送り、長い文や複数行は追記する。
     pub fn type_with_keyboard(&self, id: usize, text: &str) -> Result<bool, String> {
+        if let Some(tab) = &self.tab {
+            return tab.type_into(id, text).map(|done| done == Done::Added);
+        }
         self.locate(id)?;
         self.front()?;
         let (element, _) = self.element(id)?;
@@ -185,6 +206,9 @@ impl Screen {
     /// Chrome のアドレスバーなら、その URL を開くか検索する。ページの中なら Enter を送る。
     /// ほかのアプリでは、そのもののウィンドウに Enter のキーの知らせを送る
     pub fn submit(&mut self, id: usize, text: &str) -> Result<Done, String> {
+        if let Some(tab) = &self.tab {
+            return tab.submit(id, text);
+        }
         let item = self.locate(id)?;
         if self.on_nemu_chrome() {
             let title = self.title();
@@ -203,6 +227,9 @@ impl Screen {
 
     /// 本物のキーボードで Enter を押す（いまのウィンドウを前に出して）
     pub fn press_enter_with_keyboard(&self) -> Result<(), String> {
+        if let Some(tab) = &self.tab {
+            return tab.press_key(&crate::screen::parse_key("enter")?).map(|_| ());
+        }
         self.front()?;
         let mut input = Enigo::new(&Settings::default()).map_err(err)?;
         input.key(Key::Return, Direction::Click).map_err(err)
@@ -222,6 +249,9 @@ impl Screen {
                 return Ok(Done::Quietly);
             }
             return send_media_key(vk).map(|_| Done::Quietly);
+        }
+        if let Some(tab) = &self.tab {
+            return tab.press_key(spec);
         }
         if !self.chosen {
             return Err("まだウィンドウを選んでいない。list_windows で選んでから押す".into());
@@ -254,6 +284,9 @@ impl Screen {
 
     /// 本物のマウスを使わずにスクロールする
     pub fn scroll(&mut self, wheel: Wheel) -> Result<Done, String> {
+        if let Some(tab) = &self.tab {
+            return tab.scroll(matches!(wheel, Wheel::Down));
+        }
         let down = matches!(wheel, Wheel::Down);
         if self.on_nemu_chrome() {
             let title = self.title();
@@ -281,6 +314,9 @@ impl Screen {
 
     /// 本物のマウスのホイールで、いまのウィンドウの真ん中をスクロールする。マウスは元の場所に戻す
     pub fn scroll_with_mouse(&self, wheel: Wheel) -> Result<(), String> {
+        if let Some(tab) = &self.tab {
+            return tab.scroll(matches!(wheel, Wheel::Down)).map(|_| ());
+        }
         self.front()?;
         let frame = self.window.get_bounding_rectangle().map_err(err)?;
         let at = center(&frame);

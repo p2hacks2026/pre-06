@@ -197,7 +197,7 @@ fn remove_old_profiles() {
 }
 
 /// よくある Chrome の置き場所から探す
-fn find_chrome() -> Option<PathBuf> {
+pub fn find_chrome() -> Option<PathBuf> {
     ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
         .iter()
         .filter_map(std::env::var_os)

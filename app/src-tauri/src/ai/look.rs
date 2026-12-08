@@ -11,7 +11,7 @@ use super::act::list_windows;
 pub(super) fn look(screen: &mut Screen) -> Result<String, String> {
     let items = screen.read()?;
     let title = screen.title();
-    preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
+    preview::set_target(&title, &screen.app_name(), screen.on_browser());
     Ok(describe(&title, &items) + &sound(screen))
 }
 
@@ -43,7 +43,7 @@ pub(super) fn look_settled(screen: &mut Screen, before: &str) -> Result<String, 
     loop {
         let quiet = if title == before { SETTLE_QUIET } else { SETTLE_QUIET_MOVED };
         // Chrome ではページの中のものが出るまで待つ。ほかのアプリはページがないので、変わらなくなるまでだけ待つ
-        let loaded = !screen.on_nemu_chrome() || items.iter().any(|i| i.in_page);
+        let loaded = !screen.on_browser() || items.iter().any(|i| i.in_page);
         let ready = loaded && quiet_since.elapsed() >= quiet;
         if ready || Instant::now() >= until {
             break;
@@ -51,13 +51,13 @@ pub(super) fn look_settled(screen: &mut Screen, before: &str) -> Result<String, 
         settle(250);
         let next_title = screen.title();
         let next = screen.read()?;
-        if next_title != title || page_part(&next, screen.on_nemu_chrome()) != page_part(&items, screen.on_nemu_chrome()) {
+        if next_title != title || page_part(&next, screen.on_browser()) != page_part(&items, screen.on_browser()) {
             quiet_since = Instant::now();
         }
         title = next_title;
         items = next;
     }
-    preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
+    preview::set_target(&title, &screen.app_name(), screen.on_browser());
     Ok(describe(&title, &items) + &sound(screen))
 }
 

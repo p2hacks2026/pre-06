@@ -357,6 +357,13 @@ pub(super) fn list_windows(performer: &Performer, screen: &mut Screen) -> Result
     let windows = screen.windows(&confirm::blocked_apps(performer.app()))?;
     let mut text = String::from("ウィンドウの一覧（read_screen の window に番号を入れると切りかえる）：\n");
     for w in windows {
+        if w.browser_tab && w.title.is_empty() {
+            text.push_str(&format!(
+                "{} chrome.exe （ふだんの Chrome に新しいタブを開く。使う人がログインしたまま使える）\n",
+                w.id
+            ));
+            continue;
+        }
         text.push_str(&format!(
             "{} {} \"{}\"{}\n",
             w.id,
@@ -364,6 +371,8 @@ pub(super) fn list_windows(performer: &Performer, screen: &mut Screen) -> Result
             w.title,
             if w.nemu_chrome {
                 "（NEMU. の Chrome）"
+            } else if w.browser_tab {
+                "（ふだんの Chrome のタブ。使う人がログインしたまま）"
             } else if w.minimized {
                 "（最小化。選ぶと元の大きさに戻る）"
             } else {

@@ -7,6 +7,8 @@ use crate::blocked::is_blocked;
 use crate::screen::{Point, Window};
 use super::system::{find_window, process_name, process_path, restore, shell_open, shell_open_with, start_app, top_windows_with};
 use super::{center, clip, err, Screen};
+use crate::cdp::Cdp;
+use crate::tab::Tab;
 
 impl Screen {
     pub fn start_button(&self, blocked: &[String]) -> Result<Point, String> {
@@ -224,13 +226,19 @@ impl Screen {
     pub fn windows(&mut self, blocked: &[String]) -> Result<Vec<Window>, String> {
         // ウィンドウは Win32 で数える。UI Automation で1つずつ聞くと、固まりかけのアプリ（LINE など）に待たされて、
         // 実機で一覧に数秒かかり、アプリを開いて待つあいだ（何度も一覧にする）が 20 秒を超えた
+        // ふだんの Chrome と NEMU. の拡張でつながっていれば、Chrome のウィンドウの代わりに、タブを1つずつ出す（`tab.rs`）
+        let tabs = if crate::extension::connected() && !is_blocked("chrome.exe", blocked) {
+            crate::extension::call("tabs", serde_json::json!({})).ok().and_then(|t| t.as_array().cloned())
+        } else {
+            None
+        };
         let mut listed = Vec::new();
         for top in top_windows_with(&self.moved()) {
             if top.pid == std::process::id() || (self.chrome_pid != 0 && top.pid == self.chrome_pid) {
                 continue;
             }
             let app = process_name(top.pid);
-            if is_blocked(&app, blocked) {
+            if is_blocked(&app, blocked) || (tabs.is_some() && app.eq_ignore_ascii_case("chrome.exe")) {
                 continue;
             }
             let window = Window {
@@ -238,6 +246,7 @@ impl Screen {
                 app,
                 title: clip(&top.title, 80),
                 nemu_chrome: false,
+                browser_tab: false,
                 minimized: top.minimized,
             };
             listed.push((top, window));
@@ -254,16 +263,64 @@ impl Screen {
                 "（まだ開いていない。Web のページを見る・操作するときに選ぶと開く）".into()
             },
             nemu_chrome: true,
+            browser_tab: false,
             minimized: false,
         };
         let mut windows = vec![chrome];
         windows.extend(listed.iter().map(|(_, w)| w.clone()));
+        self.tab_choices.clear();
+        if let Some(tabs) = tabs {
+            for tab in tabs.iter().filter(|t| !t["incognito"].as_bool().unwrap_or(false)).take(60) {
+                let id = windows.len();
+                let title = tab["title"].as_str().unwrap_or("");
+                let url = tab["url"].as_str().unwrap_or("");
+                windows.push(Window {
+                    id,
+                    app: "chrome.exe".into(),
+                    title: format!("{} — {}", clip(title, 60), clip(url, 60)),
+                    nemu_chrome: false,
+                    browser_tab: true,
+                    minimized: false,
+                });
+                self.tab_choices.push((id, tab["id"].as_i64()));
+            }
+            let id = windows.len();
+            windows.push(Window {
+                id,
+                app: "chrome.exe".into(),
+                title: String::new(),
+                nemu_chrome: false,
+                browser_tab: true,
+                minimized: false,
+            });
+            self.tab_choices.push((id, None));
+        }
         self.listed = listed;
         Ok(windows)
     }
 
     /// `windows` の一覧の `id` のウィンドウを、これから読む・操作する
     pub fn switch(&mut self, id: usize, blocked: &[String]) -> Result<(), String> {
+        if let Some((_, tab)) = self.tab_choices.iter().find(|(i, _)| *i == id).copied() {
+            if is_blocked("chrome.exe", blocked) {
+                return Err("そのアプリは、使う人が「触らせない」にしている".into());
+            }
+            // 前のタブを先に手放す（同じタブを選び直したときに、debugger を外したあとでつけ直す）
+            self.tab = None;
+            let tab = match tab {
+                Some(tab) => Tab::attach(tab)?,
+                None => Tab::open_new()?,
+            };
+            crate::preview::use_cdp(Cdp::extension(tab.id()));
+            self.tab = Some(tab);
+            self.pid = 0;
+            self.chosen = true;
+            self.launcher = false;
+            self.last.clear();
+            self.shot_frame = None;
+            return Ok(());
+        }
+        self.tab = None;
         let (top, window) = self
             .listed
             .iter()

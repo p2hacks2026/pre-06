@@ -67,7 +67,7 @@ impl Screen {
         Err(ONLY_WINDOWS.into())
     }
     pub fn use_cdp(&mut self, _cdp: Cdp) {}
-    pub fn on_nemu_chrome(&self) -> bool {
+    pub fn on_browser(&self) -> bool {
         false
     }
     pub fn title(&self) -> String {

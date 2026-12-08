@@ -23,8 +23,11 @@ permissions:
   contents: read
   issues: write
 
+# 同じ Issue のチェックが続けて動いたら、前のものを取り消して最後の1回だけ動かす。
+# ただし、何もしない（下の if で飛ばす）ラベルの付け外しは、別のグループにして前のチェックを取り消さない。
+# 同じグループにすると、ラベル付きで Issue を作ったとき、作った直後のチェックがラベルの合図で取り消され、だれも見ないまま終わる（#257 で起きた）。
 concurrency:
-  group: glossary-issue-${{ github.event.issue.number || 'all' }}
+  group: ${{ (github.event_name == 'issues' && (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != '用語') && format('glossary-issue-skip-{0}', github.run_id) || format('glossary-issue-{0}', github.event.issue.number || 'all') }}
   cancel-in-progress: true
 
 jobs:

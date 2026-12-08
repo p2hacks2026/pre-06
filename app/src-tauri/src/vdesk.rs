@@ -59,8 +59,11 @@ impl Away {
         if self.moved.iter().any(|m| m.hwnd == hwnd) {
             return true;
         }
+        // 使う人がいま前に出しているウィンドウを覚える。それを AI が操作する（移す）なら、前に戻す先はない
         let front = win::front_of_user();
-        if front != 0 && front != hwnd && !self.moved.iter().any(|m| m.hwnd == front) {
+        if front == hwnd {
+            self.user_front = 0;
+        } else if front != 0 && !self.moved.iter().any(|m| m.hwnd == front) {
             self.user_front = front;
         }
         let from = winvd::get_desktop_by_window(win::vd(hwnd)).ok().and_then(|d| d.get_id().ok()).map(|g| g.to_u128().to_le_bytes());
@@ -68,7 +71,8 @@ impl Away {
             return false;
         }
         self.moved.push(Moved { hwnd, from });
-        // 移したウィンドウが前のままだと、使う人が打ったキーが見えないアプリに入るので、使う人のウィンドウを前に戻す
+        // 移したウィンドウが前のままだと、使う人が打ったキーが見えないアプリに入る。移すと Windows が別のウィンドウを
+        // 前に出すこともある（実機で、Discord から Claude のアプリに替わった）ので、どちらでも使う人のウィンドウを前に戻す
         win::give_back_front(hwnd, self.user_front);
         true
     }
@@ -130,7 +134,9 @@ const NAME: &str = "NEMU.";
 #[cfg(windows)]
 mod win {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, SwitchToThisWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow, SwitchToThisWindow,
+    };
 
     /// winvd が使う版の HWND
     pub fn vd(hwnd: isize) -> windows058::Win32::Foundation::HWND {
@@ -149,11 +155,15 @@ mod win {
         }
     }
 
-    /// 前のウィンドウが `moved` なら、使う人のウィンドウ `user` を前に戻す
+    /// 移したあと、前のウィンドウが使う人のウィンドウ `user` でなくなっていたら、`user` を前に戻す。
+    /// `user` がない（0・閉じられた・移したウィンドウ自身）なら何もしない（前に出すと、使う人の画面が「NEMU.」に切りかわるので）
     pub fn give_back_front(moved: isize, user: isize) {
         std::thread::sleep(std::time::Duration::from_millis(150));
+        if user == 0 || user == moved || !unsafe { IsWindow(Some(HWND(user as _))) }.as_bool() {
+            return;
+        }
         let front = unsafe { GetForegroundWindow() };
-        if front.0 as isize != moved || user == 0 {
+        if front.0 as isize == user {
             return;
         }
         let user = HWND(user as _);
@@ -275,6 +285,8 @@ mod probe {
                 screen.set_chrome(chrome.pid());
                 let used = screen.use_chrome();
                 line(used.is_ok() && screen.away_for_probe(), "専用の Chrome を「NEMU.」に移す", format!("{used:?}"));
+                let f = front();
+                line(f == user_front, "Chrome を移したあと、使う人のウィンドウが前に戻った", format!("{f:#x}（テスト中は PC に触らない）"));
                 std::thread::sleep(Duration::from_millis(1500));
                 let items = screen.read().unwrap_or_default();
                 line(!items.is_empty(), "専用の Chrome を読む", format!("{} 個", items.len()));

@@ -526,8 +526,10 @@ export class Actor extends FollowActor {
     if (this.idle) names.add(IDLE_NAMES[this.idle.act]);
     // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
     if (this.patClock.motion) names.add("pat");
+    // 考え中は、体のゆれではなく考えるポーズ（thinkClock）で見せる
     const state = STATE_NAMES[this.state];
-    if (state && this.stateAmount > 0.05) names.add(state);
+    const shown = this.state === "thinking" ? this.thinkClock.amount : this.stateAmount;
+    if (state && shown > 0.05) names.add(state);
     // 何もしないで立っているときの小さい体重移動
     if (this.rest > 0) names.add("ani_体重移動");
     return [...names];
@@ -555,8 +557,7 @@ export class Actor extends FollowActor {
     let tilt = 0; // 横へ傾ける
     let bob = 0; // はねる高さ（メートル）
     switch (this.state) {
-      case "thinking": // 首をかしげるように、ゆっくり左右へ
-        tilt = Math.sin(t * 1.4) * 0.07;
+      case "thinking": // 体ぜんたいはゆらさない。考えるポーズ（Motion.think）を体が見せる
         break;
       case "working": // せかせかと小さくはねる
         bob = Math.abs(Math.sin(t * 7)) * 0.025;
@@ -629,6 +630,11 @@ export class Actor extends FollowActor {
       this.chase.phase === "idle" && this.floating <= 0.01 && this.held <= 0.01;
     if (!patOk) this.patClock.stop();
     const pat = this.patClock.update(dt, c, headSpot, { x: this.x, y: this.groundY }, PX_PER_METER, patOk);
+    // 考え中（状態が thinking のあいだ）。ほかの動きをしているあいだは、考えるポーズから抜けて、そちらをする
+    const thinkOk =
+      patOk && pat === null && !this.tapping && !this.typing && !this.scrolling && !this.drag && this.hopT < 0 &&
+      this.crouchAmount <= 0.01 && !this.jumping;
+    const think = this.thinkClock.update(dt, this.state === "thinking", thinkOk);
     this.overHead = patOk && c !== null && Math.hypot(c.x - headSpot.x, c.y - headSpot.y) <= headSpot.r;
     // ほかの動きをしていなければ、待機の動きをする。何か始まったら、すぐやめる（重ねない。#146）
     const idleBusy =
@@ -644,7 +650,9 @@ export class Actor extends FollowActor {
     const attending = this.watch.attending;
     if (attending) this.idleClock.drop("look");
     const idleActs = attending ? this.body.idleActs.filter((act) => act !== "look") : this.body.idleActs;
-    const idlePose = this.idleClock.update(dt, idleBusy, idleActs);
+    // 考え中・作業中は、待機の動き（あくび・スマホなど）をしない。立って待つ体重の乗せかえだけは続ける
+    const quiet = this.state === "thinking" || this.state === "working" || think !== null;
+    const idlePose = this.idleClock.update(dt, idleBusy, idleActs, quiet);
     this.idle = this.commandActive || this.drag ? null : idlePose;
     // 立って待っている度合い。止まって少ししてからゆっくり上がり、何か始まったらすぐ下がる
     if (idleBusy) this.rest = Math.max(0, this.rest - dt / REST_OUT);
@@ -654,7 +662,7 @@ export class Actor extends FollowActor {
     // 撫でられているあいだは、撫でられる動きを先にする。手が離れたあとは、また見る（撫でる前は、近づく手を見上げる）
     const calm = !idle || idle.act === "shift" || idle.act === "toeTap" || (idle.act === "look" && attending);
     const watchOk =
-      calm && !this.busy && !this.dodge && !this.spinDrag && !this.follow && !this.gaze &&
+      calm && !think && !this.busy && !this.dodge && !this.spinDrag && !this.follow && !this.gaze &&
       (!pat || pat.after > 0.05) &&
       this.floating <= 0.01 && this.held <= 0.01 && this.crouchAmount <= 0.01;
     const bodyHeight = this.body.height * PX_PER_METER;
@@ -699,6 +707,7 @@ export class Actor extends FollowActor {
       emotion: this.emotion,
       idle,
       pat,
+      think,
       rest: this.rest,
       spin: this.spin,
     };
@@ -959,8 +968,12 @@ export class Actor extends FollowActor {
   private updatePanel(dt: number) {
     const want = this.panelOn && !this.walk && !this.press && !this.drag && !this.scrolling ? 1 : 0;
     this.panelShown += (want - this.panelShown) * Math.min(1, dt * 6);
-    // 撫でられているあいだは、手を止める
+    // 撫でられているあいだと、考え中（手をあごから下ろしきるまで）は、手を止める
     if (!this.panelOn || want === 0 || this.tapping || this.typing || this.patClock.active) return;
+    if (this.state === "thinking" || this.thinkClock.amount > 0.05) {
+      this.panelNext = Math.max(this.panelNext, 0.15);
+      return;
+    }
     this.panelNext -= dt;
     if (this.panelNext > 0) return;
     this.panelNext = Math.random() < 0.35 ? 0.04 : 0.35 + Math.random() * 0.8;

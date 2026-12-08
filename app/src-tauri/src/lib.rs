@@ -14,6 +14,7 @@ mod folder;
 mod front;
 mod glass;
 mod hand;
+mod ledges;
 mod mcp;
 mod memory;
 mod messages;
@@ -41,6 +42,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             brain::body_event,
             stage::stage_info,
+            ledges::window_ledges,
             settings::toggle_settings,
             settings::play_motion,
             settings::set_shadow,

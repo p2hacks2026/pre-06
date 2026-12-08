@@ -422,12 +422,23 @@ pub fn shutdown() {
     }
 }
 
+/// NEMU. の記憶のファイル。使う人が見て直せるよう、NEMU. 専用フォルダ（ドキュメント\NEMU）に置く（AI の作業フォルダ `work` とは分ける）。
+/// 前の置き場所（アプリのデータのフォルダ）にあれば、引っ越す
 pub(crate) fn memory_file(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("memory.json"))
+    let root = crate::folder::root();
+    let file = root.join("memory.json");
+    if !file.exists() {
+        if let Ok(old) = app.path().app_data_dir().map(|d| d.join("memory.json")) {
+            if old.exists() {
+                std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+                if std::fs::rename(&old, &file).is_err() {
+                    std::fs::copy(&old, &file).map_err(|e| format!("記憶を引っ越せなかった: {e}"))?;
+                    let _ = std::fs::remove_file(&old);
+                }
+            }
+        }
+    }
+    Ok(file)
 }
 
 /// 使う頭脳と、その CLI の場所。選ばれていなければ、入っているものの最初を使う
@@ -479,7 +490,7 @@ struct Agent {
     stdin: ChildStdin,
     /// CLI が出した1行ずつの JSON。CLI が終わると切れる
     lines: Receiver<Value>,
-    /// CLI を動かしているフォルダ（性格と MCP の設定ファイルを置く。中身は空）
+    /// CLI に渡す設定ファイル（性格と MCP の設定）を置くフォルダ。CLI を止めたら消す（作業するのは `folder::work`）
     work: PathBuf,
     /// 次のリクエストの番号（Codex の JSON-RPC と、Claude Code の control_request）
     next_id: u64,
@@ -584,7 +595,8 @@ impl Agent {
     /// CLI を起動して、出力を1行ずつ読み始める
     fn spawn(brain: Brain, mut command: Command, work: PathBuf) -> Result<Self, String> {
         let mut child = command
-            .current_dir(&work)
+            // 作業するのは NEMU. 専用フォルダ（`folder.rs`）。AI が作ったファイルはそこに残る
+            .current_dir(crate::folder::work()?)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -774,7 +786,7 @@ impl Agent {
 
     fn codex_start(&mut self, mcp_url: &str) -> Result<(), String> {
         self.codex_hello()?;
-        let cwd = self.work.to_string_lossy().to_string();
+        let cwd = crate::folder::work()?.to_string_lossy().to_string();
         let thread = self.codex_request(
             "thread/start",
             json!({
@@ -933,7 +945,7 @@ impl Agent {
     }
 }
 
-/// CLI を動かす空のフォルダ（使う人のファイルを読ませない）
+/// CLI に渡す設定ファイル（性格の文・MCP の設定）を置くフォルダ。NEMU. 専用フォルダの logs の下に作り、CLI を止めたら消す
 fn work_dir() -> Result<PathBuf, String> {
     static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let stamp = std::time::SystemTime::now()
@@ -941,7 +953,7 @@ fn work_dir() -> Result<PathBuf, String> {
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let n = COUNT.fetch_add(1, Ordering::SeqCst);
-    let work = std::env::temp_dir().join(format!("nemu-chat-{stamp}-{n}"));
+    let work = crate::folder::logs()?.join(format!("nemu-chat-{stamp}-{n}"));
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     Ok(work)
 }

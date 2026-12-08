@@ -511,6 +511,8 @@ h2 { font-size: 17px; font-weight: 650; }
 
 /* 触らせないアプリ（#187） */
 .blocked-apps { display: grid; gap: 4px; margin-top: 10px; }
+.nemu-folder { display: grid; gap: 6px; justify-items: start; margin: 12px 0 0; }
+.nemu-folder small { color: var(--muted, #a9a3b8); font-size: 12px; }
 .blocked-apps small { color: var(--muted, #a9a3b8); font-size: 12px; }
 .blocked-apps textarea {
   width: 100%;

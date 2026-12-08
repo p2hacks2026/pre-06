@@ -147,6 +147,18 @@ backgroundMode.addEventListener("change", async () => {
 });
 
 // ---- 触らせないアプリ（#187）。1行に1つ、実行ファイルの名前。打ち終わって少ししたら残す ----
+// ---- NEMU. 専用フォルダ（ドキュメント\NEMU）をエクスプローラーで開く ----
+const openNemuFolder = document.querySelector<HTMLButtonElement>("#open-nemu-folder")!;
+openNemuFolder.disabled = !desktop;
+openNemuFolder.addEventListener("click", async () => {
+  try {
+    const path = await invoke<string>("open_nemu_folder");
+    status.textContent = `${path} を開きました`;
+  } catch (error) {
+    status.textContent = String(error);
+  }
+});
+
 const blockedApps = document.querySelector<HTMLTextAreaElement>("#blocked-apps")!;
 blockedApps.disabled = !desktop;
 if (desktop) {

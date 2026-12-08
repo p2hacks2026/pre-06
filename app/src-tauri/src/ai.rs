@@ -10,7 +10,8 @@
 //! NEMU. はその場で透明なパネルを指で押す。裏操作モードがオフなら、NEMU. が全身で動いて、本物のマウスで押す。
 //! はじめはどのウィンドウも選ばず、AI が `list_windows` で頼みごとに合うアプリを選ぶ（なければ `open_app` で開く。設定画面の
 //! 「触らせないアプリ」は除く）。専用の Chrome は、AI が 0 番を選んだときに開く。
-//! 道具の呼び出しと時間と、AI に返した画面の一覧は、`%TEMP%\nemu-ai-<時刻>.log` に残す（#36 の「かかった時間」を測るため）。
+//! 道具の呼び出しと時間と、AI に返した画面の一覧は、NEMU. 専用フォルダ（`folder.rs`）の `logs\nemu-ai-<時刻>.log` に残す（#36 の「かかった時間」を測るため）。
+//! AI は NEMU. 専用フォルダの `work` で動く（AI が作ったファイルはそこに残る）。
 //! AI の CLI のエラー出力は、終わったあとに同じファイルの最後に足す。
 
 use std::fs::File;
@@ -113,7 +114,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let log_path = std::env::temp_dir().join(format!("nemu-ai-{stamp}.log"));
+    let log_path = crate::folder::logs()?.join(format!("nemu-ai-{stamp}.log"));
     let mut log = Log::create(&log_path)?;
     log.write("task", &format!("{} {task}", brain.label()));
 
@@ -127,7 +128,8 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     let url = hand::serve()?;
     let (jobs, inbox) = channel::<Request>();
     hand::connect(jobs);
-    let work = std::env::temp_dir().join(format!("nemu-ai-{stamp}"));
+    // CLI の出力と設定ファイルを置くフォルダ（作業するのは `folder::work`）
+    let work = crate::folder::logs()?.join(format!("nemu-ai-{stamp}"));
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let mut child = launch(brain, &url, task, &work, confirm::full_access(performer.app()))?;
     log.write("ai_started", "");
@@ -691,7 +693,7 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: bool) -> Resul
         }
     };
     let mut child = command
-        .current_dir(work)
+        .current_dir(crate::folder::work()?)
         .stdin(Stdio::piped())
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err))
@@ -719,7 +721,7 @@ fn answer(brain: Brain, task: &str, work: &Path, success: bool) -> Result<String
     if logged_out(task, work) {
         return Err(format!("{}にログインし直してね", brain.label()));
     }
-    Err(format!("{}が途中で止まっちゃった。ログは %TEMP% の nemu-ai-…log", brain.label()))
+    Err(format!("{}が途中で止まっちゃった。ログはドキュメント\\NEMU\\logs の nemu-ai-…log", brain.label()))
 }
 
 /// ログインが切れて止まったか。AI の出力とエラー出力の最後のほうに、ログインのエラーが出ているかで見る。

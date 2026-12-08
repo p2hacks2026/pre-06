@@ -20,6 +20,11 @@ export type BodyCommand =
    * y は足もとの高さ。床（タスクバーの上）より下なら床に下りる。着いて立ったら done を返す
    */
   | { type: "moveTo"; id?: number; x: number; y: number }
+  /**
+   * ジェットパックで画面の中の (x, y) へ飛んでいく（歩かずに、遠いところ・高いところへそのまま行く）。
+   * y は足もとの高さ。床（タスクバーの上）より下なら床に下りる。着いて立ったら done を返す
+   */
+  | { type: "flyTo"; id?: number; x: number; y: number }
   /** その場でジャンプする。着地して立ったら done を返す */
   | { type: "jump"; id?: number }
   /** seconds 秒（省くと 1.5 秒）しゃがんで、立ち上がる。立ったら done を返す */

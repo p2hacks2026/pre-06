@@ -106,6 +106,12 @@ const POINT_FOREARM_TWIST = 0.85;
 const POINT_ANGLE = (Math.PI * 3) / 4;
 /** 腕を下ろした形（z の角度。右腕はプラス、左腕はマイナス） */
 const ARM_DOWN = 1.2;
+/** ジェットパックで飛ぶとき、進む向きへ体を回す角度（ラジアン）。背中のジェットパックが見えるよう、歩くときより少し横を向く */
+const FLY_TURN = 1.25;
+/** ジェットパックで飛ぶとき、体を進む向きへ傾ける角度（ラジアン。Motion.fly の tilt が 1 のとき） */
+const FLY_TILT = 0.42;
+/** ジェットパックの大きさの基準にする背の高さ（メートル）。背の高さに合わせて大きさを変える */
+const PACK_BASE_HEIGHT = 1.4;
 /**
  * スマホ：出し始める度合い（0〜1。両手が体の前でそろうころ）、傾ける角度（ラジアン）、
  * 両方の手首の真ん中から上・前へずらす長さ（メートル。idle-pose.ts の PHONE_ARM の持ち方で、指のすぐ後ろにスマホが来る長さ）。
@@ -253,6 +259,11 @@ export class HumanoidBody implements CharacterBody {
   private readonly phone: THREE.Mesh;
   /** スマホを出している度合い（0〜1） */
   private phoneShow = 0;
+  /** 飛ぶときに背負うジェットパック。胸の骨について動く（placeJetpack） */
+  private readonly jetpack: { group: THREE.Group; flames: THREE.Mesh[]; parts: THREE.Mesh[] };
+  /** ジェットパックを背負っている度合いと、火の強さ（0〜1） */
+  private packShow = 0;
+  private flame = 0;
   readonly low: LowReach;
   /** 体を、向いているほうへずらしている長さ（メートル。マイナスなら後ろ）。しゃがむとき、足を動かさずに腰を後ろへ引くのに使う */
   private slide = 0;
@@ -285,6 +296,7 @@ export class HumanoidBody implements CharacterBody {
     this.leapOffset = this.leapTip.x;
     this.leapReach = this.leapTip.y;
     this.phone = this.makePhone();
+    this.jetpack = this.makeJetpack();
     this.hipsY = this.rig.bones.hips?.getWorldPosition(new THREE.Vector3()).y ?? model.height * 0.5;
     this.low = this.measureLow();
   }
@@ -321,6 +333,82 @@ export class HumanoidBody implements CharacterBody {
     this.phone.position.set(at.x, at.y + (wrists ? PHONE_UP : PHONE_UP_TIP), at.z + (wrists ? PHONE_FRONT : 0));
     this.phone.rotation.set(-PHONE_TILT, 0, 0);
     this.phone.scale.setScalar(size);
+  }
+
+  /**
+   * ジェットパックを作る：白いタンク 2 本を、ミント色の帯でまとめる。下に噴き出し口と火（外はオレンジ、内は明るい黄色）。
+   * 背の高さ PACK_BASE_HEIGHT のときの大きさ（メートル）で作り、置くときに背の高さに合わせて大きさを変える。
+   * 原点は背中につける面の真ん中。+z が体のほう、-y が下
+   */
+  private makeJetpack() {
+    const group = new THREE.Group();
+    group.visible = false;
+    // NEMU. の服に合わせて、白っぽいラベンダーのタンクに、むらさきの帯と黄緑の線
+    const shell = new THREE.MeshStandardMaterial({ color: 0xf1ecfb, roughness: 0.35, metalness: 0.2 });
+    const band = new THREE.MeshStandardMaterial({ color: 0x4b2a86, roughness: 0.55 });
+    const accent = new THREE.MeshStandardMaterial({ color: 0xc8f03c, roughness: 0.4, emissive: 0x506010, emissiveIntensity: 0.4 });
+    const metal = new THREE.MeshStandardMaterial({ color: 0x4a4952, roughness: 0.3, metalness: 0.7 });
+    const parts: THREE.Mesh[] = [];
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x, y, z);
+      group.add(mesh);
+      parts.push(mesh);
+      return mesh;
+    };
+    const flames: THREE.Mesh[] = [];
+    const z = -0.065;
+    for (const x of [-0.064, 0.064]) {
+      add(new THREE.CapsuleGeometry(0.056, 0.19, 6, 16), shell, x, 0, z);
+      add(new THREE.CylinderGeometry(0.058, 0.058, 0.022, 16), accent, x, 0.075, z);
+      add(new THREE.CylinderGeometry(0.032, 0.045, 0.05, 14), metal, x, -0.165, z);
+      // 火：先が下を向く円すい。根もとを噴き出し口に合わせ、長さ（y）を火の強さで変える
+      for (const [r, len, color, opacity] of [[0.042, 0.34, 0xff8a3d, 0.8], [0.023, 0.2, 0xfff1b8, 0.95]] as const) {
+        const geo = new THREE.ConeGeometry(r, len, 12, 1, true);
+        geo.rotateX(Math.PI);
+        geo.translate(0, -len / 2, 0);
+        const mat = new THREE.MeshBasicMaterial({
+          color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+        });
+        const flame = new THREE.Mesh(geo, mat);
+        flame.position.set(x, -0.19, z);
+        group.add(flame);
+        flames.push(flame);
+      }
+    }
+    add(new THREE.BoxGeometry(0.2, 0.06, 0.11), band, 0, -0.03, z + 0.005);
+    this.object.add(group);
+    return { group, flames, parts };
+  }
+
+  /** ジェットパックを胸の骨の背中側に置く。背負っている度合いで大きさを、火の強さで火の長さを変える */
+  private placeJetpack(m: Motion) {
+    const dt = m.dt;
+    const want = m.fly?.pack ?? 0;
+    // 飛ぶのを途中でやめたときも、ぱっと消さずにしまう
+    this.packShow = m.fly ? want : Math.max(0, this.packShow - dt * 4);
+    this.flame = m.fly ? m.fly.flame : Math.max(0, this.flame - dt * 6);
+    const { group, flames } = this.jetpack;
+    const chest = this.rig.bones.chest ?? this.rig.bones.spine;
+    group.visible = this.packShow > 0.01 && !!chest;
+    if (!group.visible || !chest) return;
+    this.object.updateWorldMatrix(true, false);
+    const at = this.object.worldToLocal(chest.getWorldPosition(new THREE.Vector3()));
+    const turn = this.object.getWorldQuaternion(new THREE.Quaternion()).invert()
+      .multiply(chest.getWorldQuaternion(new THREE.Quaternion()));
+    const size = this.height / PACK_BASE_HEIGHT;
+    group.quaternion.copy(turn);
+    group.position.copy(at).add(new THREE.Vector3(0, -0.02 * size, -0.13 * size).applyQuaternion(turn));
+    // 出すときは少し大きくなってから落ち着く（ぽんと出る）
+    const pop = this.packShow < 1 ? 1 + 0.15 * Math.sin(this.packShow * Math.PI) : 1;
+    group.scale.setScalar(size * this.packShow * pop);
+    for (const [i, flame] of flames.entries()) {
+      const f = this.flame;
+      flame.visible = f > 0.02;
+      flame.castShadow = false;
+      const jitter = 0.8 + 0.4 * Math.random();
+      flame.scale.set(0.6 + 0.4 * f, Math.max(0.01, f * jitter * (i % 2 ? 1.1 : 1)), 0.6 + 0.4 * f);
+    }
   }
 
   private measureHipHalf(): number {
@@ -460,6 +548,7 @@ export class HumanoidBody implements CharacterBody {
       addRotation(pose, "head", CROUCH.head * k, 0, 0);
     }
     this.poseJump(m);
+    this.poseFly(m);
     this.posePress(m);
     const back = this.poseLeap(m);
     const low = this.poseLow(m);
@@ -489,7 +578,8 @@ export class HumanoidBody implements CharacterBody {
         : this.reachK > 0
           ? 0
           : this.walkDir * WALK_TURN * this.walkWeight +
-            (CROUCH_TURN * m.crouchTurn + HANDS_TURN * this.handsFront + SCROLL_TURN * this.facingScreen + idle.yaw) * still;
+            (CROUCH_TURN * m.crouchTurn + HANDS_TURN * this.handsFront + SCROLL_TURN * this.facingScreen + idle.yaw) * still +
+            (m.fly ? m.fly.dir * FLY_TURN * m.fly.face : 0);
     const yawBefore = this.yaw;
     this.yaw = tap
       ? tap.side * Math.PI / 2 * tap.turn
@@ -548,6 +638,7 @@ export class HumanoidBody implements CharacterBody {
   settle(m: Motion, dx: number, dy: number, offsetY: number) {
     this.placePhone();
     this.model.eyes?.(this.eyeX, this.eyeY);
+    this.placeJetpack(m);
     this.model.settle?.(m, dx, dy, -offsetY);
   }
 
@@ -635,6 +726,11 @@ export class HumanoidBody implements CharacterBody {
 
   dispose() {
     this.phone.geometry.dispose();
+    const { parts, flames } = this.jetpack;
+    for (const mesh of [...parts, ...flames]) {
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    }
     for (const m of this.phone.material as THREE.Material[]) m.dispose();
     this.model.dispose();
   }
@@ -746,6 +842,42 @@ export class HumanoidBody implements CharacterBody {
     addRotation(this.pose_, "leftUpperArm", 0, 0, 2.2 * arms);
     const drop = bendLegs(this.pose_, this.rig, bend);
     if (grounded) this.drop += drop;
+  }
+
+  /**
+   * ジェットパックで飛ぶ（Motion.fly）：床ではひざを曲げて構える・受けとめる。浮いているあいだは、脚を軽く曲げてぶらさげ
+   * （片ひざを少しだけ多く曲げて、ゆらす）、両手で肩ベルトをにぎる。
+   * 体は腰から進む向きへ傾け（止まる前は後ろへ）、顔は起こして進む先を見る
+   */
+  private poseFly(m: Motion) {
+    const f = m.fly;
+    if (!f) return;
+    const pose = this.pose_;
+    const a = f.air;
+    // 構える・受けとめる：足は床についているので、ひざを曲げた分だけ腰を下げる
+    if (f.bend > 0) {
+      this.drop += bendLegs(pose, this.rig, f.bend) * (1 - a);
+      addRotation(pose, "rightUpperArm", 0.5 * f.bend, 0, 0);
+      addRotation(pose, "leftUpperArm", 0.5 * f.bend, 0, 0);
+    }
+    if (a > 0) {
+      const sway = Math.sin(m.time * 3.2);
+      bendLegs(pose, this.rig, 0.22 * a);
+      addRotation(pose, "leftUpperLeg", (0.12 + 0.05 * sway) * a, 0, 0);
+      addRotation(pose, "rightUpperLeg", (0.02 - 0.05 * sway) * a, 0, 0);
+      addRotation(pose, "rightLowerLeg", (0.35 + 0.1 * sway) * a, 0, 0);
+      addRotation(pose, "leftFoot", 0.35 * a, 0, 0);
+      addRotation(pose, "rightFoot", 0.45 * a, 0, 0);
+      // 両手で肩ベルトをにぎる：上腕は体の横に下ろしたまま、ひじを曲げて手を胸の上へ
+      addRotation(pose, "rightUpperArm", 0.12 * a, 0, -0.1 * a);
+      addRotation(pose, "leftUpperArm", 0.12 * a, 0, 0.1 * a);
+      addRotation(pose, "rightLowerArm", 0, 2.35 * a, 0);
+      addRotation(pose, "leftLowerArm", 0, -2.35 * a, 0);
+    }
+    const tilt = f.tilt * FLY_TILT;
+    addRotation(pose, "hips", tilt, 0, 0);
+    addRotation(pose, "chest", -tilt * 0.25, 0, 0);
+    addRotation(pose, "head", -tilt * 0.45, 0, 0);
   }
 
   /** 押す：左腕（画面の右の肩）を押す場所へ伸ばす。近ければ、ひじを曲げて指先をちょうど届かせる */

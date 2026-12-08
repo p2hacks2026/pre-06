@@ -9,6 +9,16 @@ import {
   CROUCH_UP,
   DRAG_START,
   EDGE_LIP,
+  FLY_ARC,
+  FLY_ARC_MAX,
+  FLY_CRUISE_MAX,
+  FLY_CRUISE_MIN,
+  FLY_DESCEND,
+  FLY_HOVER,
+  FLY_LAND,
+  FLY_READY,
+  FLY_RISE,
+  FLY_SPEED,
   HOP_HEIGHT,
   HOP_TIME,
   JUMP_AIR,
@@ -395,6 +405,28 @@ export class Actor extends FollowActor {
     this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : leap()));
   }
 
+  /**
+   * ジェットパックで画面の中の (x, y) へ飛んでいく：背負って構える → 火をつけて浮き上がる → 進む向きへ体を傾けて飛ぶ →
+   * 着く場所の上で止まり、火を弱めて下りる → ひざで受けとめて立つ。歩かずに、遠いところ・高いところへそのまま行く。
+   * y は足もとの高さ（ウィンドウの上からの CSS ピクセル）。床より下なら床に下りる。着いて立ったら onDone(false)。
+   * 着く前に次の指示が来たら、onDone(true)
+   */
+  flyTo(x: number, y: number, onDone?: (interrupted: boolean) => void) {
+    this.startMotion(onDone, () => {
+      this.atHome = false;
+      const toX = this.clampX(x);
+      const toY = clamp(y, this.body.height * PX_PER_METER + 10, this.stage.floorY);
+      const fromX = this.x;
+      const fromY = this.groundY;
+      const meters = Math.hypot(toX - fromX, toY - fromY) / PX_PER_METER;
+      const cruise = clamp(meters / FLY_SPEED + 0.4, FLY_CRUISE_MIN, FLY_CRUISE_MAX);
+      // ふくらませた道でも、頭が画面の上に出ない高さまで
+      const room = (Math.min(fromY, toY) - 10) / PX_PER_METER - this.body.height - FLY_HOVER;
+      const arc = clamp(Math.min(FLY_ARC * meters, FLY_ARC_MAX), 0, Math.max(0, room));
+      this.flying = { t: 0, fromX, fromY, toX, toY, cruise, arc, onDone };
+    });
+  }
+
   /** つかまれているか。このあいだは、NEMU. の外でもクリックを受け取る（つかんだまま動かすため） */
   get holding(): boolean {
     return this.drag !== null;
@@ -514,6 +546,8 @@ export class Actor extends FollowActor {
       names.add("ani_歩く");
     }
     if (this.jumping) names.add("ani_ジャンプ");
+    // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
+    if (this.flying) names.add("flyTo");
     if (this.crouching) names.add("ani_しゃがむ");
     if (this.hopT >= 0) names.add("ani_はねる");
     // 透明なパネルを押すのは、ani_クリック のくり返し
@@ -606,6 +640,7 @@ export class Actor extends FollowActor {
     this.lift += this.floatLift;
     this.updateCrouch(dt);
     const jump = this.updateJump(dt);
+    const fly = this.updateFly(dt);
     const leap = this.press?.style ? this.updateLeap(dt) : null;
     const low = this.press?.low ? this.updateLow(dt) : null;
     const press = this.press?.style || this.press?.low ? null : this.updatePress(dt);
@@ -666,7 +701,7 @@ export class Actor extends FollowActor {
       dt,
       time: this.time,
       // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
-      stride: this.floating > 0.3 || this.drag || low?.drop ? 0 : moved,
+      stride: this.floating > 0.3 || this.drag || low?.drop || fly ? 0 : moved,
       moved,
       lift: this.lift,
       hop,
@@ -676,6 +711,7 @@ export class Actor extends FollowActor {
       crouch: this.crouchAmount,
       crouchTurn: this.crouchTurn,
       jump,
+      fly,
       press,
       leap,
       low,
@@ -699,7 +735,7 @@ export class Actor extends FollowActor {
       spin: this.spin,
     };
     const busy =
-      !!(this.walk || jump || press || leap || low || tap || typing || scroll || hop || pat) ||
+      !!(this.walk || jump || fly || press || leap || low || tap || typing || scroll || hop || pat) ||
       this.held > 0.01 ||
       this.floating > 0.01 ||
       this.crouchAmount > 0.01 ||
@@ -801,6 +837,82 @@ export class Actor extends FollowActor {
       return null;
     }
     return { phase: "land", k };
+  }
+
+  /**
+   * ジェットパックで飛ぶ動きを進める（flyTo）。足もとの位置（x と ground）を飛ぶ道にそって動かし、浮いている高さを lift に足す。
+   * 段階：構える（FLY_READY）→ 浮き上がる（FLY_RISE）→ 飛ぶ（cruise）→ 下りる（FLY_DESCEND）→ 受けとめる（FLY_LAND）
+   */
+  private updateFly(dt: number): Motion["fly"] {
+    const f = this.flying;
+    if (!f) return null;
+    f.t += dt;
+    const dir = Math.sign(f.toX - f.fromX);
+    const rise = f.t - FLY_READY;
+    const cruise = rise - FLY_RISE;
+    const descend = cruise - f.cruise;
+    const land = descend - FLY_DESCEND;
+    const out = { pack: 1, flame: 0, bend: 0, air: 0, face: 0, dir, tilt: 0 };
+    let up = 0; // 浮いている高さ（メートル）
+    // 火がぱちぱちとゆらぐ
+    const flicker = 0.88 + 0.12 * Math.sin(this.time * 47) * Math.sin(this.time * 31 + 1);
+    if (rise < 0) {
+      // 背負って、ひざを曲げて構える。終わりぎわに火がつく（ぼっ、ぼっ、と2回ためしてから）
+      const k = f.t / FLY_READY;
+      out.pack = smooth(k / 0.45);
+      out.bend = smooth((k - 0.3) / 0.7) * 0.45;
+      // 背中のジェットパックが見えるよう、進む向きへ少し体を向ける
+      out.face = 0.35 * smooth(k / 0.5);
+      out.flame = k < 0.55 ? 0 : k < 0.7 ? 0.35 * Math.sin(((k - 0.55) / 0.15) * Math.PI) : smooth((k - 0.75) / 0.25) * 0.7;
+    } else if (cruise < 0) {
+      // 床をはなれて、まっすぐ浮き上がる。最初に強くふかす
+      const k = rise / FLY_RISE;
+      up = FLY_HOVER * smooth(k);
+      out.bend = 0.45 * (1 - smooth(k / 0.4));
+      out.air = smooth(k / 0.6);
+      out.flame = (1 - 0.15 * k) * flicker;
+      out.face = 0.35 + 0.65 * smooth((k - 0.3) / 0.7);
+    } else if (descend < 0) {
+      // 飛ぶ道：まっすぐ結んだ線を arc だけ上へふくらませる。動き始めと止まる前をゆっくりに
+      const k = cruise / f.cruise;
+      const e = k * k * (3 - 2 * k);
+      this.x = f.fromX + (f.toX - f.fromX) * e;
+      this.ground = f.fromY + (f.toY - f.fromY) * e;
+      up = FLY_HOVER + f.arc * 4 * e * (1 - e) + 0.015 * Math.sin(this.time * 5);
+      out.air = 1;
+      out.face = 1;
+      // 速さに合わせて前へ傾き、加速するあいだはさらに前へ、止まる前は後ろへ（ブレーキ）
+      const speed = 6 * k * (1 - k); // 0〜1.5
+      const accel = 1 - 2 * k; // 1 → -1
+      const far = Math.min(1, Math.abs(f.toX - f.fromX) / PX_PER_METER / 1.2);
+      out.tilt = (0.55 * speed + 0.35 * accel) * far;
+      out.flame = (0.75 + 0.25 * Math.max(0, accel)) * flicker;
+    } else if (land < 0) {
+      // 着く場所の上で止まって、火を弱めながら下りる
+      const k = descend / FLY_DESCEND;
+      this.x = f.toX;
+      this.ground = f.toY;
+      up = FLY_HOVER * (1 - smooth(k));
+      out.air = 1 - smooth((k - 0.6) / 0.4);
+      out.face = 1 - smooth(k / 0.8);
+      out.tilt = -0.2 * (1 - smooth(k / 0.5)) * Math.min(1, Math.abs(f.toX - f.fromX) / PX_PER_METER / 1.2);
+      out.flame = (0.85 - 0.35 * k) * flicker;
+    } else {
+      // 足がついた。ひざで受けとめて立ち、ジェットパックをしまう
+      const k = land / FLY_LAND;
+      if (f.toY >= this.stage.floorY - 1) this.ground = null;
+      out.bend = 0.4 * Math.sin(Math.min(1, k * 1.6) * Math.PI * 0.5) * (1 - smooth(k));
+      out.flame = 0.4 * (1 - smooth(k / 0.3));
+      out.pack = 1 - smooth(k);
+      if (k >= 1) {
+        this.flying = null;
+        f.onDone?.(false);
+        return null;
+      }
+    }
+    // 頭が画面の上に出ない高さまで
+    this.lift += clamp(up, 0, Math.max(0, (this.groundY - 10) / PX_PER_METER - this.body.height));
+    return out;
   }
 
   /** ani_クリック の動きを進める。手がいちばん出たときに onTouch を呼ぶ */

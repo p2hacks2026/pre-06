@@ -28,6 +28,13 @@ export function setupMotionDemo(
     [0.6, 2],
   ];
   let spot = 0;
+  /** 「ジェットパックで飛ぶ」で回る場所（画面の幅・高さに対する割合。1 より下は床）。遠いところ・高いところを選ぶ */
+  const flySpots = [
+    [0.2, 0.3],
+    [0.8, 0.2],
+    [0.5, 2],
+  ];
+  let flySpot = 0;
   /** マウスとのかかわり方。同じボタンをもう一度押すとやめる */
   let follow: "chase" | "become" | "off" = "off";
   const words = ["明日の天気", "NEMU.", "おいしいプリン 近く"];
@@ -51,6 +58,15 @@ export function setupMotionDemo(
       command: () => {
         const [fx, fy] = spots[spot++ % spots.length];
         return { type: "moveTo", x: stage.width * fx, y: stage.height * fy };
+      },
+    },
+    {
+      key: "9",
+      label: "ジェットパックで飛ぶ",
+      // 画面の上のほうの2か所と床を順に飛んで回る
+      command: () => {
+        const [fx, fy] = flySpots[flySpot++ % flySpots.length];
+        return { type: "flyTo", x: stage.width * fx, y: stage.height * fy };
       },
     },
     { key: "j", label: "ジャンプ", command: () => ({ type: "jump" }) },

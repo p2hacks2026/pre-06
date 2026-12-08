@@ -126,6 +126,8 @@ export class ActorBase {
     y: number;
     id?: number;
     style?: PressStyle;
+    /** 後ろを向いて跳ぶ前に、歩いてきた足をそろえて正面を向くまで待つ残りの時間（秒） */
+    settle?: number;
     phase: "rise" | "hold" | "land";
     t: number;
     released: boolean;

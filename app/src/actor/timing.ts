@@ -9,11 +9,13 @@ export let EDGE = 60;
 /** はねる時間（秒）と高さ（メートル） */
 export const HOP_TIME = 0.45;
 export const HOP_HEIGHT = 0.18;
+/** 歩いてきて、後ろを向いて跳んで押すとき、足をそろえて正面を向くまで待つ時間（秒） */
+export const LEAP_SETTLE = 0.35;
 /** 割り込み前の表示から次のポーズへ移る時間（秒） */
 export const TRANSITION_TIME = 0.12;
 /** 押すときの、手を伸ばす（ジャンプする）時間と着地する時間（秒）。#85 のモックと同じ */
 export const PRESS_RISE = 0.58;
-/** 押す場所へ歩いて着く何秒前から、押す動きを重ねて始めるか（PRESS_RISE・LEAP_TURN より短く、手が届くのは着いたあとにする） */
+/** 押す場所へ歩いて着く何秒前から、押す動きを重ねて始めるか（PRESS_RISE より短く、手が届くのは着いたあとにする。跳んで押すときは重ねず、LEAP_SETTLE だけ待つ） */
 export const PRESS_LEAD = 0.35;
 export const PRESS_LAND = 0.49;
 /**

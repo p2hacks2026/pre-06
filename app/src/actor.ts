@@ -714,7 +714,7 @@ export class Actor extends FollowActor {
       spin: this.spin,
     };
     const busy =
-      !!(this.walk || jump || press || leap || low || tap || typing || scroll || hop || pat) ||
+      !!(this.walk || jump || press || leap || low || tap || typing || scroll || hop || pat || (this.press?.settle ?? 0) > 0) ||
       this.held > 0.01 ||
       this.floating > 0.01 ||
       this.crouchAmount > 0.01 ||

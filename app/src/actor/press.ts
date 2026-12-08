@@ -23,6 +23,7 @@ import {
   LEAP_MIN,
   LEAP_PUSH,
   LEAP_REACH,
+  LEAP_SETTLE,
   LEAP_TURN,
   POKE_BACK,
   POKE_OUT,
@@ -64,8 +65,10 @@ export class PressActor extends ActorBase {
       this.pressLow(reach, x, y, onTouch, onDone, id);
       return;
     }
-    const start = () => {
-      this.press = { x, y, id, style, phase: "rise", t: 0, released: false, onTouch, onDone };
+    const start = (walked = false) => {
+      // 歩いてきて後ろを向いて跳ぶときは、足をそろえて正面を向いてから跳ぶ（歩く形から 1 フレームで切り替わらないように）
+      const settle = style && walked ? LEAP_SETTLE : 0;
+      this.press = { x, y, id, style, phase: "rise", t: 0, released: false, onTouch, onDone, settle };
     };
     this.gaze = style ? { x, y } : null;
     // 押す部分（人型なら左腕。画面の右の肩）が押す場所の真下に来るところまで歩く。
@@ -73,13 +76,14 @@ export class PressActor extends ActorBase {
     const to = this.pressStandX(x, style);
     if (Math.abs(this.clampX(to) - this.x) > 4) {
       // 立ち止まってから押しはじめると、つなぎ目で一度止まって見える。着く少し前から手を出しはじめる
-      // （手が届く onTouch は着いたあと：PRESS_RISE・LEAP_TURN より短く重ねる）
+      // （手が届く onTouch は着いたあと：PRESS_RISE より短く重ねる）。
+      // 跳んで押すときは重ねない：歩きながら後ろを向くと、体の向きと足が 1 フレームで切り替わる
       let started = false;
       this.startWalk(to, (interrupted) => {
         if (interrupted) onDone?.(true);
-        else if (!started) start();
+        else if (!started) start(true);
       });
-      if (this.walk) {
+      if (this.walk && !style) {
         this.walk.near = {
           lead: PRESS_LEAD,
           start: () => {
@@ -143,6 +147,10 @@ export class PressActor extends ActorBase {
   protected updateLeap(dt: number): Motion["leap"] {
     const p = this.press!;
     const style = p.style!;
+    if (p.settle && p.settle > 0) {
+      p.settle -= dt;
+      return null;
+    }
     p.t += dt;
     // いちばん高いところで、まっすぐ上へ伸ばした指先が、押す場所にちょうど届く高さだけ跳ぶ
     const height = Math.max(HOP_MIN, this.leapNeed(p.y));

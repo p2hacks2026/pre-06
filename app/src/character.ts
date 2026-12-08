@@ -45,8 +45,26 @@ export interface Motion {
   leap: Leap | null;
   /** 低いところを押す（pressAt で、押す場所が手を下ろした高さより低いとき）。していなければ null */
   low: Low | null;
-  /** ani_クリック：手を出している度合いと、押す場所（足もとの真ん中から右・上。なければ体の前） */
-  tap: { k: number; target?: { dx: number; above: number } } | null;
+  /**
+   * ani_クリック：手を出す度合いと、画面を押す場所（足もとから右・上）。turn は方向転換、weight は重心移動の度合い。
+   * 腕は、次の順に少しずつ重ねて動かす（どれも 0〜1）：elbow ひじを体の外へ張って曲げる → finger 人差し指だけを出した手の形 →
+   * indexBend 人差し指を曲げる → roll 前腕を回して手の甲を上へ向ける（右腕は NEMU. から指先を見て反時計回り）→ extend 構えた所から押す場所へ手を伸ばす（伸ばす前に少しマイナスになり、手を引く）
+   */
+  tap: {
+    k: number;
+    point?: {
+      dx: number;
+      above: number;
+      side: 1 | -1;
+      turn: number;
+      weight: number;
+      finger: number;
+      elbow: number;
+      indexBend: number;
+      roll: number;
+      extend: number;
+    };
+  } | null;
   /** タイピング：手を出している度合い、いま打った手（0 か 1）、最後にキーを打ってからの時間 */
   typing: { k: number; hand: number; sinceKey: number } | null;
   /** スクロール：構えている度合いと、手の高さ（0 = ひざの前、1 = 頭の上） */
@@ -170,6 +188,8 @@ export interface LowReach {
 
 /** キャラの体。アプリは object を足もとの位置に置き、毎フレーム pose → （置く）→ settle の順に呼ぶ */
 export interface CharacterBody {
+  /** 立ったまま手で押すとき、対象からどれだけ横に離れて立てるか（メートル）。 */
+  pointTapOffset?(above: number): number | null;
   /** 3D の体。原点が足もとの真ん中、正面が +z。向き（体を回す）と形は、体が自分で決める */
   readonly object: THREE.Object3D;
   /** 背の高さ。吹き出しを頭の上に出す・画面の上に出ないようにするのに使う */

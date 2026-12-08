@@ -373,6 +373,7 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 id: None,
                 x: None,
                 y: None,
+                front: false,
             },
         ),
         "motion-stretch" => send_to_body(

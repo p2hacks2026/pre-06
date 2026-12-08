@@ -73,6 +73,12 @@ export function smooth(t: number): number {
   return u * u * (3 - 2 * u);
 }
 
+/** クリックに向かって最初は二次曲線で加速し、後半は対称に減速する。 */
+export function easeClick(t: number): number {
+  const u = clamp(t, 0, 1);
+  return u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) ** 2;
+}
+
 /** 体のメッシュがみな影を落とすようにする（影をつけていないあいだは、何もしない） */
 export function castShadow(object: THREE.Object3D) {
   object.traverse((o) => {

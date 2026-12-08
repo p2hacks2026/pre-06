@@ -10,6 +10,7 @@ mod demo;
 mod folder;
 mod glass;
 mod hand;
+mod mcp;
 mod memory;
 mod messages;
 mod perform;

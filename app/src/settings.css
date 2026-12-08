@@ -483,5 +483,19 @@ h2 { font-size: 17px; font-weight: 650; }
 .cue-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
+
+.cue-start {
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--violet, #c4adff);
+  color: #211934;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cue-start:hover { filter: brightness(1.1); }
+.cue-start:focus-visible { outline: 2px solid var(--violet, #c4adff); outline-offset: 2px; }

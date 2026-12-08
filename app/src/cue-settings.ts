@@ -1,13 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { shuffleTopics } from "./cue-topics";
 
 const STORAGE_KEY = "nemu.cuePartners";
-const GENERAL_TOPICS = [
-  "好きなアーティストは？",
-  "最近おいしかったものは？",
-  "次の休みにどこへ行きたい？",
-  "最近観てよかったものは？",
-];
 
 type Partner = { name: string; interest: string };
 type Status = "off" | "on" | "unavailable";
@@ -90,7 +85,8 @@ export async function setupCueSettings(desktop: boolean) {
     const personalTopic = partner.interest
       ? `${partner.name ? `${partner.name}の好きなもの` : "相手の好きなもの"}「${partner.interest}」について、最近の話を聞いてみる？`
       : partner.name ? `${partner.name}が最近ハマっていることは？` : undefined;
-    const topics = personalTopic ? [personalTopic, ...GENERAL_TOPICS] : GENERAL_TOPICS;
+    const topics = shuffleTopics();
+    if (personalTopic) topics.unshift(personalTopic);
     if (await configure(topics) && keep) {
       const remaining = partners.filter((p) => partner.name ? p.name !== partner.name : p.name !== "" || p.interest !== partner.interest);
       try {
@@ -100,7 +96,7 @@ export async function setupCueSettings(desktop: boolean) {
       }
     }
   });
-  document.querySelector("#cue-skip")!.addEventListener("click", () => void configure(GENERAL_TOPICS));
+  document.querySelector("#cue-skip")!.addEventListener("click", () => void configure(shuffleTopics()));
 
   try {
     await listen<Status>("cue-status", ({ payload }) => showStatus(payload));

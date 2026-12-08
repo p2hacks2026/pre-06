@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import type { CuePose } from "./cue-board";
 import type { Emotion } from "./messages";
 
 // キャラの決まり。アプリ（actor.ts）は「いつ・どこへ・何をしているか」を決め、
@@ -46,8 +47,8 @@ export interface Motion {
   typing: { k: number; hand: number; sinceKey: number } | null;
   /** スクロール：構えている度合いと、手の高さ（0 = ひざの前、1 = 頭の上） */
   scroll: { k: number; high: number } | null;
-  /** カンペを取り出す腕の動きの度合い */
-  cue: number;
+  /** カンペを両手で取り出し、持っている形 */
+  cue: CuePose | null;
   /**
    * 見る場所（画面の CSS ピクセル）と、足もとの位置。マウスを追いかけているときはカーソル。
    * 後ろを向いて跳んで押すときは、近づくところから押し終わるまで押す場所（screen：画面の中、体の後ろ側にある）

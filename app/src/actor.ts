@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { CharacterBody, Leap, Low, LowReach, Motion } from "./character";
+import { CueBoard, type CuePose } from "./cue-board";
 import type { Emotion, LowSample, PressStyle } from "./messages";
 import { clamp, PX_PER_METER, Stage } from "./stage";
 
@@ -258,6 +259,7 @@ export class Actor {
   private lift = 0; // 床からの高さ（メートル）
   private emotion: Emotion = "neutral";
   private time = 0;
+  private readonly cueBoard = new CueBoard();
 
   constructor(
     private readonly stage: Stage,
@@ -265,6 +267,7 @@ export class Actor {
   ) {
     stage.scene.add(this.root);
     this.root.add(body.object);
+    this.root.add(this.cueBoard.object);
     castShadow(body.object);
     stage.clipInside(body.object);
   }
@@ -305,6 +308,10 @@ export class Actor {
   /** 体の前の手より少し下の高さ（ウィンドウの上からの CSS ピクセル）。打った文字などを手もとに出すのに使う */
   get handY(): number {
     return this.groundY - (this.body.handHeight - this.body.drop + this.lift) * PX_PER_METER;
+  }
+
+  get cueBounds() {
+    return this.cueBoard.bounds(this.stage.height);
   }
 
   /**
@@ -614,7 +621,7 @@ export class Actor {
     this.emotion = emotion;
   }
 
-  update(dt: number, cue = 0) {
+  update(dt: number, cue: CuePose | null = null) {
     this.time += dt;
     const before = this.x;
     this.updateSpin(dt);
@@ -674,7 +681,7 @@ export class Actor {
       tap,
       typing,
       scroll,
-      cue,
+      cue: this.held > 0.15 || this.floating > 0.15 || press || low || leap || tap || typing || scroll ? null : cue,
       look:
         c && (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest"))
           ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
@@ -686,6 +693,7 @@ export class Actor {
     };
     const body = this.body;
     body.pose(m);
+    this.cueBoard.update(m.cue, body.height);
     this.lift = this.lift + body.rise + hop;
 
     const feet = this.stage.toWorld(this.x, this.groundY);

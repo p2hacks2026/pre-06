@@ -8,6 +8,7 @@ import { createPlaceholderBody } from "./characters/placeholder";
 import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
 import { CueView } from "./cue-view";
+import { shuffleTopics } from "./cue-topics";
 import type { BodyCommand } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
 import { Shadow } from "./shadow";
@@ -16,7 +17,7 @@ import { PX_PER_METER, Stage } from "./stage";
 declare global {
   interface Window {
     /** 開発者ツールのコンソールから、体に指示を送って試す。例：nemu.send({ type: "say", text: "やあ" }) */
-    nemu: { send(command: BodyCommand): void };
+    nemu: { send(command: BodyCommand): void; previewCue?(raised?: boolean): void };
   }
 }
 
@@ -34,7 +35,7 @@ const shadow = new Shadow(stage);
 const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
-const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLElement>("#cue-card")!);
+const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLButtonElement>("#cue-card")!);
 if (backend.name === "tauri") await cue.connect().catch(console.error);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let opening: Animation | undefined;
@@ -238,6 +239,7 @@ function handle(command: BodyCommand) {
 }
 await backend.onCommand(handle);
 window.nemu = { send: handle };
+if (import.meta.env.DEV) window.nemu.previewCue = (raised = false) => cue.preview(shuffleTopics(), raised);
 setupMotionDemo(
   document.querySelector<HTMLDivElement>("#motion-demo")!,
   handle,
@@ -351,10 +353,10 @@ function frame(now: number) {
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight);
   bubble.place(nemu.x, nemu.headY - 12);
   keyboard.place(nemu.x, nemu.handY);
-  cue.place(nemu.x, nemu.headY, nemu.handY);
+  cue.place(nemu.x, nemu.headY, nemu.cueBounds);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
-  clickThrough.update(!quitting && opening?.playState === "finished", cue.mark);
+  clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card);
   if (import.meta.env.DEV) renderStatus(now);
   requestAnimationFrame(frame);
 }

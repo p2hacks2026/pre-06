@@ -1,75 +1,116 @@
 import { listen } from "@tauri-apps/api/event";
+import { Bubble } from "./bubble";
+import type { CuePose } from "./cue-board";
 
-const REVEAL_MS = 460;
-const READ_MS = 8000;
-const EDGE = 8;
+const REVEAL_MS = 620;
+const FLIP_MS = 280;
+const READ_MS = 12000;
 
 export class CueView {
-  private topic: string | null = null;
-  private startedAt: number | undefined;
-  private reveal: Animation | undefined;
+  private topics: string[] = [];
+  private next = 0;
+  private ready = false;
+  private held: { topic: string; raised: boolean; startedAt: number; expiresAt: number } | undefined;
+  private flip: { startedAt: number; applied: boolean } | undefined;
+  private queuedFlips = 0;
+  private readonly bubble: Bubble;
+  private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  constructor(readonly mark: HTMLButtonElement, private readonly card: HTMLElement) {
+  constructor(readonly mark: HTMLButtonElement, readonly card: HTMLButtonElement) {
+    this.bubble = new Bubble(mark);
     mark.addEventListener("click", () => {
-      if (!this.topic) return;
-      this.hideCard();
-      this.card.textContent = this.topic;
-      this.setTopic(null);
-      this.card.hidden = false;
-      this.startedAt = performance.now();
-      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        this.reveal = this.card.animate(
-          [
-            { opacity: 0, translate: "-24px 32px", scale: 0.35, rotate: "-16deg" },
-            { opacity: 1, translate: "-8px 8px", scale: 0.8, rotate: "5deg", offset: 0.55 },
-            { opacity: 1, translate: "0 0", scale: 1, rotate: "0deg" },
-          ],
-          { duration: REVEAL_MS, easing: "ease-out" },
-        );
-      }
+      if (this.ready && this.topics.length) this.open(Math.random() < 0.1);
+    });
+    card.addEventListener("click", () => {
+      if (!this.held || this.topics.length < 2) return;
+      const now = performance.now();
+      this.held.expiresAt = now + READ_MS;
+      if (this.reducedMotion.matches) this.advance();
+      else if (this.flip) this.queuedFlips++;
+      else this.flip = { startedAt: now, applied: false };
     });
   }
 
   async connect() {
-    await listen<string | null>("cue-topic", ({ payload }) => this.setTopic(payload));
-    await listen<string>("cue-status", ({ payload }) => {
-      if (payload !== "on") this.stop();
+    await listen<string[] | null>("cue-topics", ({ payload }) => {
+      if (payload?.length && !this.topics.length) this.topics = payload;
+      this.ready = Boolean(payload?.length);
+      this.updateMark();
     });
+    await listen("cue-status", () => this.stop());
   }
 
   stop() {
-    this.setTopic(null);
-    this.hideCard();
+    this.ready = false;
+    this.topics = [];
+    this.next = 0;
+    this.close();
   }
 
-  pose(now: number) {
-    if (this.startedAt === undefined) return 0;
-    const elapsed = now - this.startedAt;
-    if (elapsed >= READ_MS) this.hideCard();
-    return elapsed >= REVEAL_MS || !this.reveal ? 0 : Math.max(0, Math.sin((elapsed / REVEAL_MS) * Math.PI));
+  preview(topics: string[], raised: boolean) {
+    this.stop();
+    this.topics = topics;
+    this.open(raised);
   }
 
-  place(x: number, headY: number, handY: number) {
-    if (!this.mark.hidden) this.pin(this.mark, x, headY - this.mark.offsetHeight - 10);
-    if (!this.card.hidden) this.pin(this.card, x, handY - this.card.offsetHeight / 2);
+  pose(now: number): CuePose | null {
+    const held = this.held;
+    if (!held) return null;
+    if (now >= held.expiresAt) {
+      this.close();
+      return null;
+    }
+
+    const raw = Math.max(0, Math.min(1, (now - held.startedAt) / REVEAL_MS));
+    const progress = this.reducedMotion.matches ? 1 : 1 - (1 - raw) ** 3;
+    let flipProgress = 0;
+    if (this.flip) {
+      flipProgress = Math.max(0, Math.min(1, (now - this.flip.startedAt) / FLIP_MS));
+      if (flipProgress >= 0.5 && !this.flip.applied) {
+        this.advance();
+        this.flip.applied = true;
+      }
+      if (flipProgress === 1) {
+        this.flip = this.queuedFlips > 0 ? { startedAt: now, applied: false } : undefined;
+        this.queuedFlips = Math.max(0, this.queuedFlips - 1);
+      }
+    }
+    return { progress, raised: held.raised, topic: held.topic, flip: flipProgress };
   }
 
-  private setTopic(topic: string | null) {
-    this.topic = topic;
-    this.mark.hidden = !topic;
+  place(x: number, headY: number, bounds: { left: number; top: number; width: number; height: number } | null) {
+    this.bubble.place(x, headY - 12);
+    this.card.hidden = !bounds || !this.held;
+    if (!bounds || this.card.hidden) return;
+    this.card.style.transform = `translate(${bounds.left}px, ${bounds.top}px)`;
+    this.card.style.width = `${bounds.width}px`;
+    this.card.style.height = `${bounds.height}px`;
   }
 
-  private hideCard() {
-    this.reveal?.cancel();
-    this.reveal = undefined;
-    this.startedAt = undefined;
+  private open(raised: boolean) {
+    const now = performance.now();
+    this.held = { topic: "", raised, startedAt: now, expiresAt: now + READ_MS };
+    this.ready = false;
+    this.advance();
+    this.updateMark();
+  }
+
+  private advance() {
+    if (!this.held) return;
+    this.held.topic = this.topics[this.next];
+    this.next = (this.next + 1) % this.topics.length;
+    this.card.setAttribute("aria-label", `${this.held.topic}　クリックで次のお題`);
+  }
+
+  private close() {
+    this.held = undefined;
+    this.flip = undefined;
+    this.queuedFlips = 0;
     this.card.hidden = true;
-    this.card.textContent = "";
+    this.updateMark();
   }
 
-  private pin(node: HTMLElement, center: number, top: number) {
-    const x = Math.max(EDGE, Math.min(center - node.offsetWidth / 2, window.innerWidth - node.offsetWidth - EDGE));
-    const y = Math.max(EDGE, Math.min(top, window.innerHeight - node.offsetHeight - EDGE));
-    node.style.transform = `translate(${x}px, ${y}px)`;
+  private updateMark() {
+    this.mark.hidden = !this.ready || Boolean(this.held);
   }
 }

@@ -33,7 +33,7 @@ pub fn configure_cue(app: AppHandle, cue: State<'_, Cue>, topics: Option<Vec<Str
     let mut session = cue.0.lock().unwrap();
     session.generation += 1;
     let generation = session.generation;
-    let _ = app.emit_to("main", "cue-topic", None::<&str>);
+    let _ = app.emit_to("main", "cue-topics", None::<&[String]>);
     session.status = if topics.is_some() {
         CueStatus::On
     } else {
@@ -49,7 +49,7 @@ pub fn configure_cue(app: AppHandle, cue: State<'_, Cue>, topics: Option<Vec<Str
                 let mut session = cue.0.lock().unwrap();
                 if session.generation == generation {
                     session.status = CueStatus::Unavailable;
-                    let _ = app.emit_to("main", "cue-topic", None::<&str>);
+                    let _ = app.emit_to("main", "cue-topics", None::<&[String]>);
                     let _ = app.emit("cue-status", session.status);
                 }
             }
@@ -95,7 +95,6 @@ fn monitor(
     let speakers = meter(eRender)?;
     let microphone = meter(eCapture)?;
     let mut silence = Silence::default();
-    let mut next_topic = 0;
     let cue = app.state::<Cue>();
     loop {
         {
@@ -106,11 +105,10 @@ fn monitor(
             let (output, input) = unsafe { (speakers.GetPeakValue()?, microphone.GetPeakValue()?) };
             match silence.sample(Instant::now(), output, input) {
                 Some(Notice::Hide) => {
-                    let _ = app.emit_to("main", "cue-topic", None::<&str>);
+                    let _ = app.emit_to("main", "cue-topics", None::<&[String]>);
                 }
                 Some(Notice::Show) => {
-                    let _ = app.emit_to("main", "cue-topic", Some(&topics[next_topic]));
-                    next_topic = (next_topic + 1) % topics.len();
+                    let _ = app.emit_to("main", "cue-topics", Some(topics));
                 }
                 None => {}
             }

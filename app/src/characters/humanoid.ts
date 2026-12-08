@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { CharacterBody, Low, LowReach, Motion } from "../character";
+import { cueBoardLayout } from "../cue-board";
 import { clamp, PX_PER_METER } from "../stage";
 import {
   addRotation,
@@ -320,10 +321,6 @@ export class HumanoidBody implements CharacterBody {
     const low = this.poseLow(m);
     const screen = Math.max(this.poseScroll(m), back);
     const front = Math.max(this.poseTap(m), this.poseTyping(m));
-    if (m.cue > 0 && !m.held && !m.press && !m.leap && !m.low && !m.scroll && !m.typing && !m.tap) {
-      addRotation(pose, "rightUpperArm", -1.1 * m.cue, 0, -0.38 * m.cue);
-      addRotation(pose, "rightLowerArm", 0, -0.65 * m.cue, 0);
-    }
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
     // 後ろを向くのは、くるりと回るので、手を出すより少しゆっくり
     this.facingScreen += (screen - this.facingScreen) * Math.min(1, dt * 6);
@@ -353,6 +350,15 @@ export class HumanoidBody implements CharacterBody {
     }
     applyPose(this.rig, pose);
     this.reachLow(m);
+    if (m.cue) {
+      const board = cueBoardLayout(this.height, m.cue);
+      const up = m.lift + this.rise + m.hop - this.drop;
+      for (const [arm, side] of [["left", 1], ["right", -1]] as const) {
+        const x = board.x + side * board.width * 0.41;
+        const y = board.y + board.height * (m.cue.raised ? 0.20 * side : -0.24);
+        this.reachArm(arm, new THREE.Vector3(x, y + up, board.z + 0.09), new THREE.Vector3(side * 0.7, -1, -0.2), m.cue.progress, up);
+      }
+    }
 
     const hand = this.reachK > 0 ? this.shoulder + this.armLength * this.reachK : 0;
     this.top = Math.max(this.height, hand, this.leapHand);

@@ -34,10 +34,13 @@ export class ClickThrough {
   }
 
   /** 毎フレーム、描いた直後に呼ぶ（描いた直後でないとピクセルを読めない） */
-  update(active: boolean, notice?: HTMLButtonElement) {
+  update(active: boolean, ...notices: HTMLButtonElement[]) {
     const c = this.cursor;
-    const bounds = notice && !notice.hidden ? notice.getBoundingClientRect() : undefined;
-    const overNotice = c && bounds && c.x >= bounds.left && c.x < bounds.right && c.y >= bounds.top && c.y < bounds.bottom;
+    const overNotice = c !== null && notices.some((notice) => {
+      if (notice.hidden) return false;
+      const bounds = notice.getBoundingClientRect();
+      return c.x >= bounds.left && c.x < bounds.right && c.y >= bounds.top && c.y < bounds.bottom;
+    });
     // 押しているあいだとカーソルになっているあいだは、NEMU. の手がカーソルに重なるので、いつも下のアプリに通す
     // つかまれているあいだは、マウスが NEMU. から外れても受け取り続ける（ドラッグを続けるため）
     const hit =

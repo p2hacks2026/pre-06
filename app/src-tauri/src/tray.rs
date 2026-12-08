@@ -111,6 +111,17 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &background,
         ],
     )?;
+    // 待機の動き（何も指示がないあいだの動き）。待ち時間を飛ばすか、動きを1つずつ見る
+    let idle = Submenu::with_id(app, "idle", "待機を見る", true)?;
+    for (id, name) in IDLE_ACTS {
+        idle.append(&MenuItem::with_id(
+            app,
+            format!("idle-{id}"),
+            name,
+            true,
+            None::<&str>,
+        )?)?;
+    }
     let motions = Submenu::with_items(
         app,
         "動きを見る",
@@ -160,6 +171,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(app, "state-done", "状態：できた", true, None::<&str>)?,
             &MenuItem::with_id(app, "state-trouble", "状態：困った", true, None::<&str>)?,
             &MenuItem::with_id(app, "state-idle", "状態：なし", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &idle,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(
                 app,
@@ -280,6 +293,21 @@ pub fn show_shadow(app: &AppHandle, on: bool) {
     }
 }
 
+/// 「待機を見る」のメニュー。id は体の `IdleAct`（`app/src/character.ts`）。`skip` は待ち時間を次の段階まで飛ばす
+const IDLE_ACTS: [(&str, &str); 11] = [
+    ("skip", "待ち時間を飛ばす（次の段階へ）"),
+    ("look", "きょろきょろ"),
+    ("shift", "体重を乗せかえる"),
+    ("yawn", "あくび"),
+    ("stretch", "のび"),
+    ("neck", "首を回す"),
+    ("toeTap", "つま先でトントン"),
+    ("scratch", "頭をかく"),
+    ("phone", "スマホ"),
+    ("doze", "居眠り"),
+    ("startle", "はっと気づく"),
+];
+
 /// メニューの「裏操作モード」のチェックを合わせる
 pub fn show_background(app: &AppHandle, on: bool) {
     if let Some(item) = app.try_state::<BackgroundItem>() {
@@ -363,6 +391,15 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
             send_to_body(app, BodyCommand::Panel { on });
         }
         "motion-say" => send_to_body(app, BodyCommand::SaySample),
+        id if id.starts_with("idle-") => {
+            let act = &id["idle-".len()..];
+            send_to_body(
+                app,
+                BodyCommand::Idle {
+                    act: (act != "skip").then(|| act.to_string()),
+                },
+            );
+        }
         "state-thinking" => show_state(app, AgentState::Thinking, None),
         "state-working" => show_state(app, AgentState::Working, None),
         "state-waiting" => show_state(app, AgentState::Waiting, None),

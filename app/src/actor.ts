@@ -5,6 +5,7 @@ import { clamp, PX_PER_METER } from "./stage";
 import {
   CROUCH_DOWN,
   CROUCH_HOLD,
+  CROUCH_TURN_TIME,
   CROUCH_UP,
   DRAG_START,
   EDGE_LIP,
@@ -349,7 +350,7 @@ export class Actor extends FollowActor {
   crouch(seconds = CROUCH_HOLD, onDone?: (interrupted: boolean) => void) {
     const c = this.crouching;
     // しゃがんでいる途中なら、下がる動きをやり直さない
-    const t = c ? Math.min(c.t, CROUCH_DOWN) : 0;
+    const t = c ? Math.min(c.t, CROUCH_TURN_TIME + CROUCH_DOWN) : 0;
     this.startMotion(onDone, () => {
       this.crouching = { t, hold: Math.max(0, seconds), onDone };
     });
@@ -490,6 +491,7 @@ export class Actor extends FollowActor {
       floatLift: this.floatLift,
       held: this.held,
       crouch: this.crouchAmount,
+      crouchTurn: this.crouchTurn,
       jump,
       press,
       leap,
@@ -513,7 +515,8 @@ export class Actor extends FollowActor {
       !!(this.walk || jump || press || leap || low || tap || typing || scroll || hop) ||
       this.held > 0.01 ||
       this.floating > 0.01 ||
-      this.crouchAmount > 0.01;
+      this.crouchAmount > 0.01 ||
+      this.crouchTurn > 0.01;
     const stateBob = this.updateState(dt, busy);
     const body = this.body;
     body.pose(m);
@@ -541,24 +544,38 @@ export class Actor extends FollowActor {
     body.settle(m, this.root.position.x - lastX, this.root.position.y - lastY, offsetY);
   }
 
-  /** しゃがむ動き。しゃがんでいる度合い（crouchAmount）を進める */
+  /**
+   * しゃがむ動き：足踏みして向きを変える → しゃがむ → しゃがんだまま待つ → 立ち上がる → 足踏みして向き直る。
+   * しゃがんでいる度合い（crouchAmount）と、向きを変える度合い（crouchTurn）を進める
+   */
   private updateCrouch(dt: number) {
     const c = this.crouching;
-    if (c) {
-      c.t += dt;
-      let target: number;
-      const up = c.t - CROUCH_DOWN - c.hold; // 立ち上がり始めてからの時間
-      if (up < 0) {
-        target = Math.min(1, c.t / CROUCH_DOWN);
-      } else {
-        target = Math.max(0, 1 - up / CROUCH_UP);
-        if (up >= CROUCH_UP) {
-          this.crouching = null;
-          c.onDone?.(false);
-        }
+    if (!c) return;
+    c.t += dt;
+    const smooth = (x: number) => x * x * (3 - 2 * x);
+    const down = c.t - CROUCH_TURN_TIME; // しゃがみ始めてからの時間
+    const up = down - CROUCH_DOWN - c.hold; // 立ち上がり始めてからの時間
+    const back = up - CROUCH_UP; // 向き直り始めてからの時間
+    let amount: number;
+    let turn: number;
+    if (up < 0) {
+      amount = clamp(down / CROUCH_DOWN, 0, 1);
+      turn = Math.min(1, c.t / CROUCH_TURN_TIME);
+    } else if (back < 0) {
+      amount = 1 - up / CROUCH_UP;
+      turn = 1;
+    } else {
+      amount = 0;
+      turn = Math.max(0, 1 - back / CROUCH_TURN_TIME);
+      if (back >= CROUCH_TURN_TIME) {
+        this.crouching = null;
+        c.onDone?.(false);
       }
-      this.crouchAmount = target * target * (3 - 2 * target);
     }
+    // 下がる・立ち上がるときの速さは、0 からだんだん速くなり、途中でいちばん速く、また 0 へ落ちる（なめらかに止まる）
+    const inOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - 4 * (1 - x) ** 3);
+    this.crouchAmount = inOut(amount);
+    this.crouchTurn = smooth(turn);
   }
 
   /** ジャンプ：かがむ → 跳ぶ → 着地してひざで受けとめる → 立つ。跳んでいる高さと、別の高さへ跳び移るときの足もとを進める */

@@ -8,6 +8,7 @@ fn main() {
             "open_settings",
             "play_motion",
             "set_shadow",
+            "glass_backdrop",
             "app_icon",
             "set_app_icon",
             "chat_brains",

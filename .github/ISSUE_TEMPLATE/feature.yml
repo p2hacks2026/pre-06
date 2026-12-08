@@ -44,7 +44,7 @@ body:
     id: depends
     attributes:
       label: 先に終わっている必要がある Issue
-      description: "Depends on #5 の形で書く（Issue マップと NEMU が読む）。なければ「なし」"
+      description: "Depends on #5 の形で書く（Issue マップと NEMU.ボットが読む）。なければ「なし」"
       placeholder: "Depends on #"
   - type: textarea
     id: notes

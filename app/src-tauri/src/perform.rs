@@ -72,20 +72,25 @@ impl Performer {
     pub fn press(
         &self,
         at: Point,
+        adaptive: bool,
         click: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
         let (x, y) = self.to_css(at)?;
+        let cursor = if adaptive { crate::screen::hide_current_cursor() } else { None };
         self.walk_to(x, y)?;
         let press = next_id();
-        send_to_body(&self.app, BodyCommand::PressAt { id: Some(press), x, y, style: None });
-        self.wait(Duration::from_secs(10), |e| match e {
-            BodyEvent::Touched { id } if *id == press => Some(Ok(())),
-            BodyEvent::Done { id, interrupted: true } if *id == press => {
-                Some(Err("押す途中で止められた".to_string()))
-            }
+        send_to_body(&self.app, BodyCommand::PressAt { id: Some(press), x, y, style: None, adaptive });
+        let touched = self.wait(Duration::from_secs(10), |e| match e {
+            BodyEvent::Touched { id } if *id == press => Some(true),
+            BodyEvent::Done { id, .. } if *id == press => Some(false),
             _ => None,
-        })??;
+        })?;
+        if !touched {
+            return Err("押す動きがクリックの前に止まった".into());
+        }
+        drop(cursor);
         let clicked = click();
+        let _cursor = if adaptive { crate::screen::hide_current_cursor() } else { None };
         send_to_body(&self.app, BodyCommand::Release { id: press });
         // 押せなかったときも、着地してから伝える
         self.wait(Duration::from_secs(10), |e| match e {
@@ -99,11 +104,14 @@ impl Performer {
     pub fn type_text(
         &self,
         text: &str,
-        at: Point,
+        at: Option<Point>,
         typing: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
-        let (x, y) = self.to_css(at)?;
-        self.walk_to(x, y)?;
+        let _cursor = crate::screen::hide_current_cursor();
+        if let Some(at) = at {
+            let (x, y) = self.to_css(at)?;
+            self.walk_to(x, y)?;
+        }
         let id = next_id();
         send_to_body(
             &self.app,

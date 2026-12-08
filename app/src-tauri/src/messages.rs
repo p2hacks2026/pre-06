@@ -100,6 +100,7 @@ pub enum BodyCommand {
         y: f64,
         #[serde(skip_serializing_if = "Option::is_none")]
         style: Option<PressStyle>,
+        adaptive: bool,
     },
     /// 見本：跳んで押す動きを見せる（押すふりだけ）。押す場所は、画面のまん中の、体がいま立っているところから手が届かない高さ。
     /// 床からではなく足もとから測るので、高いところに立っているときは、押す場所が画面の上の外になることがある
@@ -133,6 +134,12 @@ pub enum BodyCommand {
     SetCharacter { character: String },
     /// 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ
     SetShadow { on: bool },
+    /// 確かめるため：待機の動き（何も指示がないあいだの動き）を今すぐ見せる。
+    /// `act` は `app/src/character.ts` の `IdleAct`（`yawn` など）。省くと、待ち時間を次の段階まで飛ばす
+    Idle {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        act: Option<String>,
+    },
     /// 終了のセリフを出してから姿を消す
     Quit,
 }

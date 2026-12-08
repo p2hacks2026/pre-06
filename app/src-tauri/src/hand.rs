@@ -19,6 +19,7 @@ use tokio::sync::oneshot;
 /// NEMU.の手のパーツのスレッドにしてほしいこと
 pub enum Job {
     Windows,
+    ClickStart,
     Read { window: Option<usize> },
     Click { id: usize, irreversible: bool, say: Option<String> },
     Type { id: usize, text: String, submit: bool, irreversible: bool, say: Option<String> },
@@ -243,7 +244,14 @@ impl Hand {
     }
 
     #[tool(
-        description = "スタートメニューかデスクトップにあるアプリを、名前で開く。開いたウィンドウに切りかえて、画面の一覧を返す。頼まれたアプリが list_windows にないときに使う。"
+        description = "Windows のタスクバーにあるスタートボタンを実際にクリックし、開いたスタートメニューの一覧を返す。スタートから操作するよう頼まれたときに使う。アプリを検索するときは、このあと type_here で名前をキーボード入力する。"
+    )]
+    async fn click_start(&self) -> Result<String, ErrorData> {
+        ask(Job::ClickStart).await
+    }
+
+    #[tool(
+        description = "スタートメニューかデスクトップにあるアプリを、名前で直接開く。スタートボタン自体を押すときは click_start を使う。"
     )]
     async fn open_app(&self, Parameters(args): Parameters<OpenAppArgs>) -> Result<String, ErrorData> {
         ask(Job::OpenApp { name: args.name, say: args.say }).await

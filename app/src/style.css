@@ -344,3 +344,58 @@ body.in-browser #motion-demo {
   cursor: pointer;
   box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
 }
+
+/* 居眠りの「Zzz」。z が 1 つずつ、ふわっと上がって消える */
+#zzz {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  font: 700 22px/1 "Segoe UI", system-ui, sans-serif;
+  color: #8a7bd8;
+  text-shadow: 0 0 3px #fff, 0 0 6px #fff;
+  transform: translateY(-100%);
+}
+
+#zzz span {
+  position: absolute;
+  opacity: 0;
+  animation: zzz 3s ease-out infinite;
+}
+
+#zzz span:nth-child(2) {
+  font-size: 0.85em;
+  animation-delay: 1s;
+}
+
+#zzz span:nth-child(3) {
+  font-size: 1.2em;
+  animation-delay: 2s;
+}
+
+@keyframes zzz {
+  0% {
+    opacity: 0;
+    translate: 0 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 28px -46px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #zzz span {
+    animation: none;
+    opacity: 1;
+  }
+  #zzz span:nth-child(2) {
+    translate: 12px -16px;
+  }
+  #zzz span:nth-child(3) {
+    translate: 26px -34px;
+  }
+}

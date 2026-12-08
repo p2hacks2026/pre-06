@@ -176,3 +176,16 @@ test("an explicit motion replaces the idle pose on its first frame", () => {
   advance(actor, 1);
   assert.equal(actor.idleMotion, null);
 });
+
+test("an AI press chosen by height finishes on its own identified release", () => {
+  const actor = makeActor(createPlaceholderBody());
+  let touches = 0;
+  const done = [];
+  actor.pressForAction(actor.x + 80, 850 - 60, () => touches++, (value) => done.push(value), 7);
+  actor.setState("done");
+  advanceUntil(actor, () => touches === 1, "the finger should reach the target");
+  actor.release(7);
+  // 押しっぱなしの上限（5 秒）を待たずに、離してから 2 秒以内に終わる
+  advance(actor, 120);
+  assert.deepEqual(done, [false]);
+});

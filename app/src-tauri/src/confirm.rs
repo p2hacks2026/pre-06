@@ -9,7 +9,7 @@
 //! チャットの頭脳がコネクタ（Gmail・カレンダー・GitHub など #183）の道具を使うときも、ここで聞く。
 //! 名前が「読むだけ」の動詞（get・list・search など）で始まる道具は聞かずに使わせ、それ以外は聞く。
 //!
-//! 「全部任せる（フルアクセスモード）」をオンにすると、聞かずに進む（はじめはオフ）。
+//! 「全部任せる（フルアクセスモード）」がオンなら、聞かずに進む（はじめはオン。こうのすけ 12/7「いちいちユーザーに聞かなくていい」）。
 //! 「裏操作モード」（#187）がオンなら、本物のマウス・キーボードを使わずに裏で操作し、NEMU. はその場で透明なパネルを指で押す。
 //! オフなら、NEMU. が全身で動いて本物のマウスで押す（はじめはオン）。
 //! オンオフはアプリのデータのフォルダの `ai-settings.json` に残す。
@@ -37,6 +37,9 @@ const EN_WORDS: [&str; 12] = [
     "send", "buy", "purchase", "order", "delete", "remove", "post", "submit", "pay", "checkout", "publish", "tweet",
 ];
 
+/// CLI の組みこみの道具のうち、読むだけのもの（Claude Code の名前）
+const READ_TOOLS: [&str; 6] = ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite"];
+
 /// 道具の名前がこの動詞で始まっていたら、読むだけの道具とみなす（コネクタの道具 #183）
 const READ_VERBS: [&str; 14] = [
     "get", "list", "search", "read", "find", "fetch", "query", "view", "show", "lookup", "describe", "count",
@@ -45,8 +48,8 @@ const READ_VERBS: [&str; 14] = [
 
 /// 待っている確認（質問と、答えを送る先）
 static PENDING: Mutex<Option<(String, Sender<bool>)>> = Mutex::new(None);
-/// フルアクセスモード
-static FULL_ACCESS: AtomicBool = AtomicBool::new(false);
+/// フルアクセスモード（はじめはオン）
+static FULL_ACCESS: AtomicBool = AtomicBool::new(true);
 /// 裏操作モード（#187）
 static BACKGROUND: AtomicBool = AtomicBool::new(true);
 /// 触らせないアプリ（実行ファイルの名前。#187）
@@ -56,7 +59,8 @@ static LOADED: OnceLock<()> = OnceLock::new();
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiSettings {
-    #[serde(default)]
+    /// はじめはオン
+    #[serde(default = "on")]
     full_access: bool,
     /// 裏操作モード（#187）。はじめはオン
     #[serde(default = "on")]
@@ -68,7 +72,7 @@ pub struct AiSettings {
 
 impl Default for AiSettings {
     fn default() -> Self {
-        Self { full_access: false, background: true, blocked_apps: Vec::new() }
+        Self { full_access: true, background: true, blocked_apps: Vec::new() }
     }
 }
 
@@ -90,6 +94,9 @@ pub fn looks_irreversible(name: &str) -> bool {
 /// 道具の名前（MCP の `mcp__サーバー__道具`）から見て、読むだけの道具か。
 /// 最初の単語だけを見る（`list_events`・`searchThreads` は読むだけ、`mark_read`・`send_message` は違う）
 pub fn looks_read_only(tool: &str) -> bool {
+    if READ_TOOLS.contains(&tool) {
+        return true;
+    }
     let name = tool.rsplit("__").next().unwrap_or(tool);
     let mut chars = name.chars();
     let Some(first) = chars.next() else { return false };
@@ -272,6 +279,8 @@ mod tests {
     fn finds_read_only_tools() {
         for name in [
             "mcp__claude_ai_Google_Calendar__list_events",
+            "WebSearch",
+            "Read",
             "mcp__claude_ai_Gmail__search_threads",
             "mcp__github__get_pull_request",
             "mcp__x__searchThreads",
@@ -285,6 +294,7 @@ mod tests {
             "mcp__claude_ai_Gmail__mark_read",
             "mcp__github__merge_pull_request",
             "mcp__x__listen",
+            "Bash",
             "mcp__x__",
         ] {
             assert!(!looks_read_only(name), "{name}");

@@ -3,7 +3,9 @@
 //!
 //! 流れ：NEMU.の手のパーツの MCP サーバーを立てる → `claude -p` か `codex exec` を起動する →
 //! AI が道具を呼ぶたびに、このスレッドでウィンドウを選ぶ・画面を読む・操作する → AI が終わったら、答えを NEMU. が言う。
-//! 押す前に使う人の承認は取らない。止めたいときは NEMU. をクリックするか、トレイの「AI を止める」、作業中の画面の「代わりにやる」。
+//! 押す前に使う人の承認は取らない（フルアクセスモードをオフにすると、取り消せない操作の前だけ聞く。`confirm.rs`）。
+//! AI は nemu の道具のほかに、CLI の組みこみの道具（シェルなど）と使う人のコネクタも使える。画面の操作は nemu の道具でさせ、NEMU. が演じる。
+//! 止めたいときは NEMU. をクリックするか、トレイの「AI を止める」、作業中の画面の「代わりにやる」。
 //! 裏操作モード（#187、はじめはオン）や NEMU. が見えないときは、本物のマウス・キーボードを使わずに裏で操作し（`screen.rs`）、
 //! NEMU. はその場で透明なパネルを指で押す。裏操作モードがオフなら、NEMU. が全身で動いて、本物のマウスで押す。
 //! はじめはどのウィンドウも選ばず、AI が `list_windows` で頼みごとに合うアプリを選ぶ（なければ `open_app` で開く。設定画面の
@@ -99,7 +101,8 @@ pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
             drop(performer);
             crate::routine::set_pending(&app, &line);
         } else {
-            performer.say(&line, emotion);
+            performer.say(&crate::chat::bubble_text(&line), emotion);
+            crate::chat::add_to_history(&app, &line);
         }
     });
     true
@@ -126,7 +129,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     hand::connect(jobs);
     let work = std::env::temp_dir().join(format!("nemu-ai-{stamp}"));
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let mut child = launch(brain, &url, task, &work)?;
+    let mut child = launch(brain, &url, task, &work, confirm::full_access(performer.app()))?;
     log.write("ai_started", "");
     performer.say("考えるね…", Emotion::Relaxed);
 
@@ -209,9 +212,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             "open_files",
             {
                 let paths: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
-                if let Some(bad) = paths.iter().find(|p| crate::screen::is_program(p)) {
-                    Err(format!("「{}」はプログラムなので開かない", bad.display()))
-                } else if let Some(missing) = paths.iter().find(|p| !p.exists()) {
+                if let Some(missing) = paths.iter().find(|p| !p.exists()) {
                     Err(format!("「{}」が見つからない。find_files で探して", missing.display()))
                 } else {
                     speak(performer, say);
@@ -622,7 +623,8 @@ fn describe(title: &str, items: &[Item]) -> String {
 fn prompt(task: &str) -> String {
     format!(
         "あなたは NEMU.。使う人のデスクトップに住んでいるキャラクターで、使う人のかわりにパソコンを操作する。\n\
-         操作には nemu の道具（list_windows・open_app・read_screen・see・click・click_at・type_text・type_here・press_key・scroll・find_files・open_files）だけを使う。シェルは使わない。\n\
+         画面の操作（ウィンドウを選ぶ・押す・文字を入れる・キーを押す・スクロール・アプリやファイルを開く）は、nemu の道具（list_windows・open_app・read_screen・see・click・click_at・type_text・type_here・press_key・scroll・find_files・open_files）で行う。NEMU. がその操作を体で演じて使う人に見せるので、画面でできることはシェルで済ませない。\n\
+         調べもの・ファイルの準備のような画面のいらないことには、シェルやコネクタなど、ほかの道具も使ってよい。\n\
          \n\
          やること：{task}\n\
          \n\
@@ -639,14 +641,15 @@ fn prompt(task: &str) -> String {
          - 探しているものが一覧にないときは、スクロールする前に read_screen で1回だけ読み直す（読み込みが遅れて、一覧にまだ出ていないことがある）。\n\
          - Chrome で検索するときや URL を開くときは、アドレスバー（textbox）に type_text で言葉か URL を入れて submit を true にする。\n\
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
-         - ログインする・設定を変える操作はしない。\n\
-         - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・type_text の irreversible を true にする。NEMU. が使う人の OK をもらってから行う。OK が出なければ、その操作はせずに終わる。\n\
-         - 終わったら、結果をひとことで答える（40 文字以内、やわらかい話し言葉で）。"
+         - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・click_at・type_text・type_here の irreversible を true にする（設定によっては、NEMU. が使う人の OK をもらってから行う。OK が出なかったら、その操作はしない）。\n\
+         - 終わったら、結果をやわらかい話し言葉で答える。"
     )
 }
 
 /// AI を起動する。頼み方は標準入力で渡す（引数で渡すと、日本語や記号の扱いが Windows で崩れやすいため）
-fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, String> {
+/// `full` はフルアクセスモード：オンなら、どの道具も聞かずに使わせる。オフなら、nemu の道具と読むだけの道具だけ
+/// （`claude -p` も `codex exec` も途中で使う人に聞けないので、ほかは使えない）
+fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: bool) -> Result<Child, String> {
     let out = File::create(work.join("out.txt")).map_err(|e| e.to_string())?;
     let err = File::create(work.join("stderr.txt")).map_err(|e| e.to_string())?;
     let mut command = match brain {
@@ -657,23 +660,27 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, Str
             let json = serde_json::json!({ "mcpServers": { "nemu": { "type": "http", "url": url } } });
             std::fs::write(&config, json.to_string()).map_err(|e| e.to_string())?;
             let mut command = hidden(Command::new(exe));
-            command.args(["-p", "--strict-mcp-config", "--mcp-config"]);
+            // nemu の道具を足す。使う人の MCP 設定と claude.ai のコネクタもそのまま読む（--strict-mcp-config を付けない）
+            command.args(["-p", "--mcp-config"]);
             command.arg(&config);
-            // AI に使わせるのは nemu の道具だけ。前もって許可しておくので、操作のたびに聞かれない
-            command.args([
-                "--tools=",
-                "--allowedTools",
-                "mcp__nemu__list_windows,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll,mcp__nemu__find_files,mcp__nemu__open_files,mcp__nemu__see,mcp__nemu__click_at,mcp__nemu__type_here",
-            ]);
+            if full {
+                command.args(["--permission-mode", "bypassPermissions"]);
+            } else {
+                // nemu の道具と読むだけの組みこみの道具は、前もって許可しておくので、操作のたびに聞かれない
+                command.args([
+                    "--allowedTools",
+                    "mcp__nemu__list_windows,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll,mcp__nemu__find_files,mcp__nemu__open_files,mcp__nemu__see,mcp__nemu__click_at,mcp__nemu__type_here,Read,Glob,Grep,WebSearch,WebFetch",
+                ]);
+            }
             command
         }
         Brain::Codex => {
             let exe = find(&["codex.exe", "codex.cmd"], &codex_app())
                 .ok_or("Codex（codex）が見つからない。入れてログインしておいてね")?;
             let mut command = hidden(Command::new(exe));
-            command.args(["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never"]);
-            // 使う人の config.toml（ほかの MCP サーバーなど）は読まない。AI が nemu の道具だけを使うように。ログインはそのまま使える
-            command.args(["--ignore-user-config", "--ephemeral"]);
+            let sandbox = if full { "danger-full-access" } else { "read-only" };
+            command.args(["exec", "--skip-git-repo-check", "--sandbox", sandbox, "--color", "never", "--ephemeral"]);
+            // 使う人の config.toml（ほかの MCP サーバーなど）もそのまま読む
             // nemu の道具を、操作のたびに聞かずに使えるようにする（値は TOML として読めないので、そのまま文字として入る）
             command.args(["-c", &format!("mcp_servers.nemu.url={url}")]);
             command.args(["-c", "mcp_servers.nemu.default_tools_approval_mode=approve"]);
@@ -698,16 +705,16 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, Str
     Ok(child)
 }
 
-/// AI の最後の答え（NEMU. が言う）。AI が失敗して終わったら、わけを短く返す（くわしくはログ）
+/// AI の最後の答え（NEMU. が言う。長さは縛らず、吹き出しには頭だけ出して、全部はチャットに残す）。AI が失敗して終わったら、わけを短く返す（くわしくはログ）
 fn answer(brain: Brain, task: &str, work: &Path, success: bool) -> Result<String, String> {
     let file = match brain {
         Brain::Claude => work.join("out.txt"),
         Brain::Codex => work.join("answer.txt"),
     };
     let text = std::fs::read_to_string(file).unwrap_or_default();
-    let last = text.lines().map(str::trim).rfind(|l| !l.is_empty());
-    if let (true, Some(line)) = (success, last) {
-        return Ok(clip(line, 60));
+    let text = text.trim();
+    if success && !text.is_empty() {
+        return Ok(text.to_string());
     }
     if logged_out(task, work) {
         return Err(format!("{}にログインし直してね", brain.label()));

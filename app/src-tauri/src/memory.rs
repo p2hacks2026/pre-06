@@ -288,9 +288,6 @@ fn use_pc(task: &str) -> String {
     if task.is_empty() {
         return "task が空っぽ".into();
     }
-    if crate::chat::quiet() {
-        return "ルーティンの中では PC を操作しない".into();
-    }
     let Some(app) = APP.get() else {
         return "PC を操作できない".into();
     };

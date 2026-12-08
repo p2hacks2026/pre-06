@@ -102,7 +102,7 @@ const HEEL_PER_LEG = 0.14;
 const ANKLE_PER_LEG = 0.2;
 
 /** 靴の形（メートル）。モデルから測ってあればそれを、なければ脚の長さからの目安を返す */
-function soleOf(rig: Rig): NonNullable<Rig["sole"]> {
+export function soleOf(rig: Rig): NonNullable<Rig["sole"]> {
   const leg = rig.thigh + rig.shin;
   return rig.sole ?? { toe: leg * TOE_PER_LEG, heel: leg * HEEL_PER_LEG, ankle: leg * ANKLE_PER_LEG };
 }

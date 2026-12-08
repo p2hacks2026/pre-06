@@ -424,8 +424,7 @@ pub fn chat_forget(app: AppHandle) -> Result<(), String> {
         inbox.partial.clear();
         inbox.done.clear();
     }
-    memory::forget(memory_file(&app)?);
-    Ok(())
+    memory::forget(memory_file(&app)?)
 }
 
 /// 覚えていることの一覧（設定画面の「NEMU. の記憶」、#165）
@@ -437,7 +436,7 @@ pub fn memory_list(app: AppHandle) -> Result<Vec<memory::NoteView>, String> {
 /// 記憶を1つ消す（設定画面の「忘れる」、#165）
 #[tauri::command]
 pub fn memory_forget(app: AppHandle, note: memory::NoteView) -> Result<(), String> {
-    if memory::forget_one(memory_file(&app)?, &note) {
+    if memory::forget_one(memory_file(&app)?, &note)? {
         Ok(())
     } else {
         Err("その記憶は、もうなかったよ".into())
@@ -531,8 +530,8 @@ struct Agent {
 
 impl Drop for Agent {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // CLI が起動したシェルなども残さない
+        crate::ai::kill_tree(&mut self.child);
         let _ = std::fs::remove_dir_all(&self.work);
     }
 }
@@ -589,6 +588,11 @@ impl Agent {
 
     /// モデルの候補を聞くためだけに、道具も記憶もつながない CLI を起動して、聞いたら終わる
     fn list_models(brain: Brain, exe: &Path) -> Result<Vec<ModelInfo>, String> {
+        Self::ask_models(brain, Self::models_command(brain, exe))
+    }
+
+    /// モデルの候補を聞くための CLI の起動のしかた
+    fn models_command(brain: Brain, exe: &Path) -> Command {
         let mut command = hidden(Command::new(exe));
         match brain {
             Brain::Claude => {
@@ -607,6 +611,11 @@ impl Agent {
                 command.arg("app-server");
             }
         }
+        command
+    }
+
+    /// `command` で起動した CLI に、モデルの候補を聞く（テストでは偽の CLI を渡す）
+    fn ask_models(brain: Brain, command: Command) -> Result<Vec<ModelInfo>, String> {
         let mut agent = Agent::spawn(brain, command, work_dir()?)?;
         match brain {
             Brain::Claude => {
@@ -968,6 +977,8 @@ impl Agent {
             let Some(j) = self.next(Duration::from_millis(100))? else { continue };
             heard = Instant::now();
             if self.codex_answer_server(&j, Some(app))? {
+                // 使う人が確認カードを読んでいたあいだは、Codex が黙っていた時間に数えない
+                heard = Instant::now();
                 continue;
             }
             // turn/start への答えがエラーなら、話しかけられなかった
@@ -1207,6 +1218,71 @@ mod answer_tests {
         assert!(elicitation_question(&form).contains("gmail"));
         let url = json!({ "serverName": "github", "message": "ログインして", "mode": "url", "url": "https://example.com/login", "elicitationId": "1" });
         assert!(elicitation_question(&url).contains("https://example.com/login"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 偽の CLI。テストの実行ファイルを `NEMU_FAKE_CLI` 付きでもう一度起動すると、ここが Claude Code か Codex のふりをする。
+    /// ふつうにテストを走らせたときは何もしない
+    #[test]
+    fn fake_cli() {
+        let Ok(kind) = std::env::var("NEMU_FAKE_CLI") else { return };
+        let mut out = std::io::stdout();
+        for line in std::io::stdin().lines() {
+            let Ok(line) = line else { break };
+            let Ok(j) = serde_json::from_str::<Value>(&line) else { continue };
+            let answer = match kind.as_str() {
+                "claude" if j["request"]["subtype"] == "initialize" => json!({
+                    "type": "control_response",
+                    "response": {
+                        "subtype": "success",
+                        "request_id": j["request_id"],
+                        "response": { "models": [
+                            { "value": "default", "resolvedModel": "fake-big" },
+                            { "value": "fake-big", "resolvedModel": "fake-big", "displayName": "Fake Big", "supportedEffortLevels": ["low", "high"] },
+                        ] },
+                    },
+                }),
+                "codex" if j["method"] == "initialize" => json!({ "id": j["id"], "result": {} }),
+                "codex" if j["method"] == "model/list" => json!({ "id": j["id"], "result": { "data": [
+                    { "model": "fake-codex", "displayName": "Fake Codex", "isDefault": true, "defaultReasoningEffort": "medium",
+                      "supportedReasoningEfforts": [{ "reasoningEffort": "medium" }] },
+                ] } }),
+                _ => continue,
+            };
+            // JSON の前に、ふつうの CLI のような関係ない行もまぜる（捨てられるはず）
+            let _ = writeln!(out, "warning: fake");
+            let _ = writeln!(out, "{answer}");
+            let _ = out.flush();
+        }
+        std::process::exit(0);
+    }
+
+    fn fake(kind: &str) -> Command {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", "chat::tests::fake_cli", "--quiet", "--test-threads=1"]).env("NEMU_FAKE_CLI", kind);
+        command
+    }
+
+    /// Claude Code にモデルの候補を聞くと、一覧が返る（#195 のように「読み込み中…」のままにならない）
+    #[test]
+    fn lists_models_from_claude() {
+        let models = Agent::ask_models(Brain::Claude, fake("claude")).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "fake-big");
+        assert!(models[0].is_default);
+        assert_eq!(models[0].efforts, ["low", "high"]);
+    }
+
+    #[test]
+    fn lists_models_from_codex() {
+        let models = Agent::ask_models(Brain::Codex, fake("codex")).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "fake-codex");
+        assert_eq!(models[0].default_effort.as_deref(), Some("medium"));
     }
 }
 

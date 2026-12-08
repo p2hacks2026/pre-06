@@ -172,18 +172,15 @@ function handle(command: BodyCommand) {
     case "scroll":
       nemu.scroll(command.direction !== "up", command.seconds, done);
       break;
-    case "pressAt":
-      nemu.pressAt(
-        command.x,
-        command.y,
-        () => {
-          ripple(command.x, command.y);
-          if (command.id != null) void backend.send({ type: "touched", id: command.id });
-        },
-        done,
-        command.style,
-      );
+    case "pressAt": {
+      const touched = () => {
+        ripple(command.x, command.y);
+        if (command.id != null) void backend.send({ type: "touched", id: command.id });
+      };
+      if (command.adaptive) nemu.pressForAction(command.x, command.y, touched, done, command.id);
+      else nemu.pressAt(command.x, command.y, touched, done, command.style, command.id);
       break;
+    }
     case "pressSample": {
       const at = nemu.samplePress(command.style);
       nemu.pressAt(at.x, at.y, () => ripple(at.x, at.y), done, command.style);
@@ -209,7 +206,7 @@ function handle(command: BodyCommand) {
       break;
     }
     case "release":
-      nemu.release();
+      nemu.release(command.id);
       break;
     case "say":
       // 前のセリフの終わりの処理（表情を戻す）が先に走るので、表情は show のあとで変える

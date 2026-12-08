@@ -85,6 +85,8 @@ export type BodyCommand =
   | { type: "saySample" }
   /** キャラを替える。character は app/src/characters/index.ts の一覧の id（"nemu"・"dummy"・"slime"） */
   | { type: "setCharacter"; character: string }
+  /** いま動いているアニメーションの名前を、足もとの札に出す・消す（#241）。on を省くと切り替える。選んだものは、次に起動したときも同じ */
+  | { type: "motionLabel"; on?: boolean }
   /** 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ */
   | { type: "setShadow"; on: boolean }
   /**

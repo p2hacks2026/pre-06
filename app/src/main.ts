@@ -118,9 +118,9 @@ function useShadow(on: boolean) {
 function handle(command: BodyCommand) {
   if (quitting) return;
   // 見本で人の手の代わりに動かしていたら、そこで終える（影を変えるのは動きの指示ではないので除く）
-  if (command.type !== "setShadow") stopScript();
+  if (command.type !== "setShadow" && command.type !== "motionLabel") stopScript();
   // 指示が来たら、待機の動きはすぐやめる（影を変える・待機を見るは、動きの指示ではないので除く）
-  if (command.type !== "setShadow" && command.type !== "idle") nemu.wake();
+  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle") nemu.wake();
   const id = "id" in command ? command.id : undefined;
   const done = (interrupted: boolean) => {
     if (id != null) void backend.send({ type: "done", id, interrupted });
@@ -249,6 +249,9 @@ function handle(command: BodyCommand) {
       break;
     case "setShadow":
       useShadow(command.on);
+      break;
+    case "motionLabel":
+      useMotionLabel(command.on ?? !motionLabelOn);
       break;
     case "idle":
       nemu.playIdle(command.act);
@@ -379,6 +382,35 @@ function renderStatus(now: number) {
   statusEl.style.top = `${left < 8 ? 8 : stage.floorY - 70}px`;
 }
 
+// ---- いま動いているアニメーションの名前の札（#241）。足もとの下に出す。下に場所がなければ足もとの横 ----
+// オン・オフは localStorage に残す。設定の画面は同じ localStorage を書きかえるので、storage のイベントで合わせる
+const MOTION_LABEL_KEY = "nemu.motionLabel";
+const motionLabel = document.querySelector<HTMLDivElement>("#motion-label")!;
+let motionLabelOn = localStorage.getItem(MOTION_LABEL_KEY) === "on";
+function useMotionLabel(on: boolean) {
+  motionLabelOn = on;
+  localStorage.setItem(MOTION_LABEL_KEY, on ? "on" : "off");
+}
+window.addEventListener("storage", (event) => {
+  if (event.key === MOTION_LABEL_KEY) motionLabelOn = event.newValue === "on";
+});
+/** 登場・退場は体の外（キャンバスの動き）で見せるので、ここで足す */
+let exiting = false;
+function placeMotionLabel() {
+  const names = motionLabelOn ? nemu.motionNames : [];
+  if (opening?.playState === "running") names.unshift("ani_登場");
+  if (exiting || quitting) names.unshift("ani_退場");
+  const show = motionLabelOn && names.length > 0;
+  if (motionLabel.hidden === show) motionLabel.hidden = !show;
+  if (!show) return;
+  const text = names.join(" ＋ ");
+  if (motionLabel.textContent !== text) motionLabel.textContent = text;
+  const below = nemu.groundY + 28 <= stage.height;
+  motionLabel.style.left = `${below ? nemu.x : nemu.x + PX_PER_METER * 0.3}px`;
+  motionLabel.style.top = `${below ? nemu.groundY + 4 : nemu.groundY - 26}px`;
+  motionLabel.style.transform = below ? "translateX(-50%)" : "none";
+}
+
 // ---- 居眠りの「Zzz」。頭の右上に出す ----
 const zzz = document.querySelector<HTMLDivElement>("#zzz")!;
 function placeZzz() {
@@ -493,9 +525,13 @@ function playSample(motion: SampleMotion) {
       // 終了のときと同じセリフと消え方。アプリは終わらず、少しして登場でまた出てくる
       const line = chooseLine(activeCharacter?.farewellLines ?? GENERIC_FAREWELL_LINES, localStorage.getItem(FAREWELL_KEY));
       nemu.setEmotion("relaxed");
+      exiting = true;
       bubble.show(line, (interrupted) => {
         nemu.setEmotion("neutral");
-        if (interrupted || quitting) return;
+        if (interrupted || quitting) {
+          exiting = false;
+          return;
+        }
         const fade = canvas.animate([{ opacity: 1 }, { opacity: 0 }], {
           duration: reducedMotion.matches ? 0 : 300,
           easing: "ease-in",
@@ -504,6 +540,7 @@ function playSample(motion: SampleMotion) {
         void fade.finished.then(() =>
           window.setTimeout(() => {
             fade.cancel();
+            exiting = false;
             if (!quitting) playOpening();
           }, EXIT_AWAY),
         );
@@ -531,6 +568,7 @@ function frame(now: number) {
   stateMark.place(nemu.x + (notice.shown ? 52 : 0), nemu.headY - 12, bubble.shown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
   placeZzz();
+  placeMotionLabel();
   panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。

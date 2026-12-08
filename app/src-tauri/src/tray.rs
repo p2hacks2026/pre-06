@@ -231,6 +231,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     let routine = MenuItem::with_id(app, "routine-try", "ルーティンを試す（「！」を出す）", true, None::<&str>)?;
     let shadow = CheckMenuItem::with_id(app, "shadow", "影をつける", true, true, None::<&str>)?;
     app.manage(ShadowItem(shadow.clone()));
+    // いま動いているアニメーションの名前の札（#241）。オン・オフは体が覚えている（設定の画面でも変えられる）ので、チェックにはしない
+    let motion_label = MenuItem::with_id(app, "motion-label", "動きの名前を出す・消す", true, None::<&str>)?;
     let hide = CheckMenuItem::with_id(app, "hide", "NEMU. を隠す", true, false, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -238,6 +240,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &motions,
             &characters,
             &shadow,
+            &motion_label,
             &hide,
             &ai,
             &routine,
@@ -281,6 +284,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                     }
                 }
             }
+            "motion-label" => send_to_body(app, BodyCommand::MotionLabel { on: None }),
             "routine-try" => crate::routine::try_first(app),
             // チェックはメニューが先に切り替えている。体に伝え、体からの知らせでチェックをもう一度合わせる
             "shadow" => {

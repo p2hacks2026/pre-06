@@ -134,6 +134,11 @@ pub enum BodyCommand {
     SaySample,
     /// キャラを替える。`character` は `app/src/characters/index.ts` の一覧の id
     SetCharacter { character: String },
+    /// いま動いているアニメーションの名前を、足もとの札に出す・消す（#241）。`on` を省くと切り替える
+    MotionLabel {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        on: Option<bool>,
+    },
     /// 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ
     SetShadow { on: bool },
     /// 確かめるため：待機の動き（何も指示がないあいだの動き）を今すぐ見せる。

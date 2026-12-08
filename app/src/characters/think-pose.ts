@@ -102,14 +102,12 @@ export function poseThink(pose: Pose, m: Motion): ThinkResult {
 }
 
 /**
- * 考え中の顔。expression は NEMU. のモデルに足してある表情（pout：口をとがらせて「んー」。目も少し細くなる）、
- * 抜けたあとの余韻は surprised（ぱっと思いつく）。考えていなければ null
+ * 考え中の顔。考えているあいだは表情を変えず（目の向きだけ）、抜けたあとの余韻で surprised（ぱっと思いつく）。
+ * それ以外のときは null
  */
-export function thinkFace(m: Motion): { expression: string; fallback: string | null } | null {
+export function thinkFace(m: Motion): { expression: string; fallback: string } | null {
   const th = m.think;
   if (!th || m.emotion !== "neutral") return null;
   if (th.release > 0.3) return { expression: "surprised", fallback: "surprised" };
-  // 指でとんとんしているあいだは、口をとがらせて「んー」
-  if (th.k > 0.7 && th.hmm > 0.5) return { expression: "pout", fallback: null };
   return null;
 }

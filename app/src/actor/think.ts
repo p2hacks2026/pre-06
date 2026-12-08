@@ -118,12 +118,9 @@ export class ThinkClock {
       this.tapT += dt;
       const n = Math.max(0, this.tapT) / TAP_TIME;
       th.tap = n < TAPS ? Math.sin(Math.PI * (n % 1)) : 0;
-      // 「んー」は、とんとんの少し前から、終わって少しあとまで
-      th.hmm = this.tapT > -0.3 && n < TAPS + 1.2 ? 1 : 0;
-      if (n >= TAPS + 1.2) this.tapT = null;
+      if (n >= TAPS) this.tapT = null;
     } else {
       th.tap = 0;
-      th.hmm = 0;
     }
     // 抜けたあとの余韻
     if (this.releaseT >= 0) {
@@ -133,7 +130,7 @@ export class ThinkClock {
     } else {
       th.release = 0;
     }
-    if (!want) th.tap = th.hmm = 0;
+    if (!want) th.tap = 0;
     return th;
   }
 
@@ -150,7 +147,7 @@ export class ThinkClock {
     if (!this.think) {
       // 手をあごに当てる側は、毎回少し変える（右手が多め）
       this.side = Math.random() < 0.7 ? 1 : -1;
-      this.think = { k: 0, t: 0, side: this.side, tilt: 0, gaze: { x: 0, y: 0 }, tap: 0, hmm: 0, ready: 0, release: 0 };
+      this.think = { k: 0, t: 0, side: this.side, tilt: 0, gaze: { x: 0, y: 0 }, tap: 0, ready: 0, release: 0 };
       this.tiltV = 0;
       this.beat = 0;
     }

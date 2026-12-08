@@ -1,5 +1,5 @@
 import type { IdleAct, Motion } from "../character";
-import { addRotation, bendLegs, liftToe, type Pose, type Rig, shiftWeight, tiptoe } from "./motion";
+import { addRotation, FINGER_CHAINS, bendLegs, liftToe, type Pose, type Rig, shiftWeight, tiptoe } from "./motion";
 
 // 人型の待機の動き（何も指示がないあいだ）。どの動きをいつするかはアプリ（idle.ts）が決め、ここは骨の角度だけを決める。
 // 骨の決まりは motion.ts（右腕は T ポーズで -x、z をプラスに回すと下がる。x をマイナスに回すと前へ振れる。
@@ -50,6 +50,11 @@ const YAWN_ARM: ArmShape = [-0.92, -0.17, 1.67, 0.3, 0.65, -0.2, 0.3, 0.18];
 const SCRATCH_ARM: ArmShape = [-0.17, -1.76, 0.3, 0.8, 0.24, 0.02, 0.14, -0.74];
 /** スマホ：両手を胸の前でそろえて、スマホの下半分を左右から持つ */
 export const PHONE_ARM: ArmShape = [0.6, -0.69, 1.51, 0.51, 0.84, 0.04, 0.72, -0.07];
+/**
+ * スマホ：人さし指から小指までの、つけ根・まん中・先の関節を曲げる角度（ラジアン）。
+ * 少しだけ曲げて、指の腹でスマホの裏を下から支える（指がスマホに入らない。置く場所は humanoid.ts の PHONE_UP・PHONE_FRONT）
+ */
+const PHONE_FINGERS = [0.25, 0.3, 0.2] as const;
 /** 居眠り：しゃがんで、両手をひざの上に置く */
 const KNEE_ARM: ArmShape = [-1.14, 0.62, 0.22, 0.59, 0.08, 0, 0, 0];
 /**
@@ -179,6 +184,8 @@ export interface IdleResult {
   yaw: number;
   /** スマホを出している度合い（0〜1） */
   phone: number;
+  /** スマホの画面を親指ですべらせている量（0〜0.06。ふえているあいだ、上へすべらせている） */
+  swipe: number;
   /** 腰を横へ動かす長さ（メートル。プラスで体の左へ）。足は元の場所に残してある */
   shift: number;
   /** 体の向きを変えても、足を床の元の場所に残す度合い（0〜1）。足を残すのは、体の向きを決める側（plantFeet） */
@@ -187,7 +194,7 @@ export interface IdleResult {
 
 /** 待機の動きを、ポーズに足す */
 export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): IdleResult {
-  const out: IdleResult = { drop: 0, rise: 0, yaw: 0, phone: 0, shift: 0, plant: 0 };
+  const out: IdleResult = { drop: 0, rise: 0, yaw: 0, phone: 0, swipe: 0, shift: 0, plant: 0 };
   // 体重の乗せかえ。side はどちらの足に乗るか（-1〜1。プラスで体の左）、on はその度合い、wide は腰を動かす長さの倍率、
   // loose は乗っていない足のかかとを浮かす度合い。待機の動きによっては、乗せる足を決めたり、やめたりする
   const weight = { side: weightSide(m.time), on: smooth(m.rest), wide: 1, loose: 1 };
@@ -451,11 +458,16 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       for (const side of ["right", "left"] as const) {
         armTo(side, PHONE_ARM, g);
         around(side, g);
+        const sign = side === "left" ? 1 : -1;
+        for (const chain of FINGER_CHAINS.slice(1)) {
+          chain.forEach((name, j) => addRotation(pose, `${side}${name}`, 0, 0, -sign * PHONE_FINGERS[j] * g));
+        }
       }
       arm("right", 0, 0, swipe * g);
       addRotation(pose, "head", 0.42 * g, 0, 0.06 * g);
       addRotation(pose, "spine", 0.06 * g, 0, 0);
       out.phone = g;
+      out.swipe = swipe;
       break;
     }
     case "doze": {
@@ -505,6 +517,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
         const back = poseIdle(pose, rig, { ...m, rest: 0, idle: { ...i.prev, w: i.prev.w * fade } }, armDown);
         out.drop += back.drop;
         out.phone = back.phone;
+        out.swipe = back.swipe;
         if (i.prev.act === "doze") weight.on *= 1 - dozeSit(i.prev.t) * fade;
       }
       const g = keys(k, [

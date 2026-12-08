@@ -20,6 +20,7 @@ import {
   LOW_MARGIN,
   PANEL_READY,
   PRESS_CLICK_RADIUS,
+  GLANCE_TURN,
   REST_DELAY,
   REST_IN,
   REST_OUT,
@@ -544,8 +545,13 @@ export class Actor extends FollowActor {
     else if (this.idleClock.idleFor > REST_DELAY) this.rest = Math.min(1, this.rest + dt / REST_IN);
     const c = this.cursor;
     const idle = this.idle;
-    // きょろきょろの途中で、ときどきカーソルをちらっと見る
-    const glance = c && idle?.act === "look" && idle.side > 0 && idle.t > idle.time * 0.4 && idle.t < idle.time * 0.62;
+    // きょろきょろの途中で、ときどきカーソルをちらっと見る。
+    // 首をいきなりカーソルへ向けるとかくつくので、見始めと見終わりは少しずつ向ける（glanceWeight）
+    const glanceWeight =
+      c && idle?.act === "look" && idle.side > 0
+        ? smooth((idle.t / idle.time - 0.3) / GLANCE_TURN) * smooth((0.62 - idle.t / idle.time) / GLANCE_TURN)
+        : 0;
+    const glance = glanceWeight > 0;
     const m: Motion = {
       dt,
       time: this.time,
@@ -569,7 +575,7 @@ export class Actor extends FollowActor {
       look:
         c && !this.drag && !this.commandActive &&
           (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest") || glance)
-          ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
+          ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY, weight: glance && this.follow !== "chase" && !(this.dodge && this.dodge.phase !== "rest") ? glanceWeight : 1 }
           : this.gaze
             ? { ...this.gaze, feetX: this.x, groundY: this.groundY, screen: true }
             : null,

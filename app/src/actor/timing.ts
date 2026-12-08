@@ -148,3 +148,8 @@ export const DODGE_REST = 0.35;
 export const REST_DELAY = 0.6;
 export const REST_IN = 1.2;
 export const REST_OUT = 0.25;
+/**
+ * きょろきょろの途中でカーソルをちらっと見るとき、首を向け始めてから向けきるまで（と、戻すまで）の長さ。
+ * きょろきょろの長さに対する割合（0.1 で約 0.4 秒）
+ */
+export const GLANCE_TURN = 0.1;

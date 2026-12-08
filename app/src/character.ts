@@ -53,9 +53,10 @@ export interface Motion {
   scroll: { k: number; high: number } | null;
   /**
    * 見る場所（画面の CSS ピクセル）と、足もとの位置。マウスを追いかけているときはカーソル。
-   * 後ろを向いて跳んで押すときは、近づくところから押し終わるまで押す場所（screen：画面の中、体の後ろ側にある）
+   * 後ろを向いて跳んで押すときは、近づくところから押し終わるまで押す場所（screen：画面の中、体の後ろ側にある）。
+   * weight はそちらを見る度合い（0〜1。省くと 1）。きょろきょろの途中でカーソルをちらっと見るときに、首を少しずつ向けるのに使う
    */
-  look: { x: number; y: number; feetX: number; groundY: number; screen?: boolean } | null;
+  look: { x: number; y: number; feetX: number; groundY: number; screen?: boolean; weight?: number } | null;
   emotion: Emotion;
   /** 待機の動き（何も指示がないあいだ）。ほかの動きをしているあいだは null（重ねない。#146） */
   idle: IdleMotion | null;

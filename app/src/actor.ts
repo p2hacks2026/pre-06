@@ -228,13 +228,17 @@ export class Actor extends FollowActor {
     this.startMotion(onDone, () => this.startPress(x, y, onTouch, onDone, style, id));
   }
 
-  /** 実操作では、足場の高さと指先の届く範囲に合わせて押し方を選ぶ。 */
+  /**
+   * 実操作では、足場の高さと指先の届く範囲に合わせて、人がするように押し方を選ぶ：
+   * 手を下ろした高さより低ければ、しゃがむか腹ばい（pressLow）。それより上は、横を向いて人差し指で押す（ani_クリック。
+   * 届かなければつま先立ち）。つま先立ちでも届かなければ跳ぶ（ani_背伸びジャンプで押す・ani_大ジャンプで押す）。
+   * 正面で腕を上げて押す（ani_立って押す）は、クリックできない体（pointTapOffset がない）だけ
+   */
   pressForAction(x: number, y: number, onTouch: () => void, onDone: (interrupted: boolean) => void, id?: number) {
     const press = () => {
-      const rise = this.leapNeed(y);
-      const style = rise < LEAP_MIN ? undefined : rise <= this.body.height / 2 ? "stretch" : "leap";
       const above = (this.groundY - y) / PX_PER_METER;
-      const offset = !style && above >= (this.body.low?.hand ?? 0) ? this.body.pointTapOffset?.(above) : null;
+      const low = above < (this.body.low?.hand ?? 0);
+      const offset = low ? null : this.body.pointTapOffset?.(above);
       if (offset != null) {
         const preferred = x < this.x ? -1 : 1;
         // 画面端で押す位置の片側に立てないなら、反対側に回る。
@@ -253,7 +257,15 @@ export class Actor extends FollowActor {
         });
         return;
       }
-      this.pressAt(x, y, onTouch, onDone, style, id);
+      const rise = this.leapNeed(y);
+      const style = rise <= this.body.height / 2 ? "stretch" : "leap";
+      // クリックできる体は、クリックで届かない高い場所なら、少しだけ上でも跳ぶ
+      const jump = !low && !!this.body.pointTapOffset && above > this.body.height / 2;
+      if (jump) {
+        this.startMotion(onDone, () => this.startPress(x, y, onTouch, onDone, style, id, true));
+      } else {
+        this.pressAt(x, y, onTouch, onDone, rise < LEAP_MIN ? undefined : style, id);
+      }
     };
     if (y > this.groundY && y < this.stage.floorY && this.stage.floorY - this.groundY >= 4) {
       const landing = Math.min(this.stage.floorY, y + this.body.height * PX_PER_METER * 0.45);

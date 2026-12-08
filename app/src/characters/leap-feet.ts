@@ -92,13 +92,13 @@ export class LeapFeet {
     return this.solve(root, yaw, offsetY, weight, (leg) => this.placeLeap(leg, leap, pitch));
   }
 
-  /** クリックの方向転換は、行きも戻りも一度に片足だけを置き直す。 */
-  applyClick(root: THREE.Object3D, side: 1 | -1, turn: number, offsetY: number): number {
+  /** クリックの方向転換は、行きも戻りも一度に片足だけを置き直す。pitch はつま先立ちで上げたかかとの角度 */
+  applyClick(root: THREE.Object3D, side: 1 | -1, turn: number, offsetY: number, pitch = 0): number {
     const angle = side * Math.PI / 2;
     const leading = side === 1 ? 0 : 1;
     return this.solve(root, angle * turn, offsetY, 1, (leg) => {
       const step = THREE.MathUtils.clamp(turn * 2 - (leg.index === leading ? 0 : 1), 0, 1);
-      this.place(leg, angle * THREE.MathUtils.smoothstep(step, 0, 1), CLICK_STEP_HEIGHT * Math.sin(Math.PI * step), 0);
+      this.place(leg, angle * THREE.MathUtils.smoothstep(step, 0, 1), CLICK_STEP_HEIGHT * Math.sin(Math.PI * step), pitch);
     });
   }
 

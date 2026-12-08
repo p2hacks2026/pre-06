@@ -19,6 +19,7 @@ import {
   LEAP_CROUCH,
   LEAP_GIVEUP,
   LEAP_LAND,
+  HOP_MIN,
   LEAP_MIN,
   LEAP_PUSH,
   LEAP_REACH,
@@ -51,9 +52,11 @@ export class PressActor extends ActorBase {
 
   protected startPress(
     x: number, y: number, onTouch?: () => void, onDone?: (interrupted: boolean) => void, style?: PressStyle, id?: number,
+    jump = false,
   ) {
     // 跳んで押す動きは、いま立っているところから手が届かない高さのときだけ。届く高さなら、ふつうに押す
-    if (style && this.leapNeed(y) < LEAP_MIN) style = undefined;
+    // （jump なら、少しだけ跳べば届く高さでも跳ぶ。クリックでは届かず、正面で腕を上げて押すと不自然なとき）
+    if (style && !jump && this.leapNeed(y) < LEAP_MIN) style = undefined;
     // 手を下ろした高さより低い場所は、しゃがむ・腹ばいになる・とびおりる（体がその動きを持っていれば）
     const reach = this.body.low;
     if (!style && reach && (this.groundY - y) / PX_PER_METER < reach.hand) {
@@ -127,7 +130,7 @@ export class PressActor extends ActorBase {
     const style = p.style!;
     p.t += dt;
     // いちばん高いところで、まっすぐ上へ伸ばした指先が、押す場所にちょうど届く高さだけ跳ぶ
-    const height = Math.max(LEAP_MIN, this.leapNeed(p.y));
+    const height = Math.max(HOP_MIN, this.leapNeed(p.y));
     const rise = Math.sqrt((2 * height) / GRAVITY); // 跳び上がってから、いちばん上までの時間
     // 時間割：後ろを向く → （背伸び）→ かがむ → 床をける → 跳ぶ（上がって落ちる）→ 着地 → 向き直る
     const plan: [Leap["phase"], number][] = [

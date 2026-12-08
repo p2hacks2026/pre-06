@@ -71,7 +71,7 @@ AI に任せた作業は `tasks.json` に残る（`src-tauri/src/tasks.rs`）。
 ## NEMU. の記憶を見る・忘れさせる（#165）
 
 設定画面（⚙）の「NEMU. の記憶」に、NEMU. がチャットで覚えたこと（使う人のこと・最近の出来事）が出る。「忘れる」で1つずつ消せる。チャットで「〜は忘れて」と言うと、頭脳が記憶の道具 `forget` で消す。
-どちらで忘れても、記憶のファイルだけでなく、頭脳の CLI の会話の流れ（CLI を止めて、次に話しかけたら新しい会話で始める）、チャットの記録（そのことばをふくむやりとり）、ルーティンが前に知らせたことからも消す（`chat.rs` の `forgot`。外部監査⑬）。考えている途中なら、返事が終わってから消す。チャットの画面を閉じていても、次に開いたときに記録から消える（`chat_status` の `forgot`）。チャットで忘れさせて当てはまる記憶がなかったときは、会話の流れを新しくするだけで、記録は消さない。
+どちらで忘れても、記憶のファイルだけでなく、頭脳の CLI の会話の流れ（CLI を止めて、次に話しかけたら新しい会話で始める）、チャットの記録（そのことばをふくむやりとり）、ルーティンが前に知らせたことからも消す（`chat/` の `forgot`。外部監査⑬）。考えている途中なら、返事が終わってから消す。チャットの画面を閉じていても、次に開いたときに記録から消える（`chat_status` の `forgot`）。チャットで忘れさせて当てはまる記憶がなかったときは、会話の流れを新しくするだけで、記録は消さない。
 ブラウザ（`npm run dev`）では、ダミーの記憶で画面を試せる。
 
 ## いま何をしているかを見せる（#163）
@@ -215,6 +215,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src/main.ts` | 入口。部品をつなぎ、バックエンドからの指示を体に渡す。キャラの切り替え |
 | `src/stage.ts` | 舞台。NEMU. についていく透明なキャンバス、カメラ、画面の位置と 3D の位置の対応 |
 | `src/actor.ts` | アプリ側の共通の口。指示を受け取り、立つ場所・動きの進み方を決めて、キャラの体に渡す |
+| `src/actor/` | `actor.ts` の中身を分けたもの。`base.ts` いまの状態と動きを始める・割りこむ手順、`press.ts` 押す動き（跳んで押す・低いところを押す）、`follow.ts` カーソルとのかかわりと回す向き、`timing.ts` 動きの時間・高さ・速さ、`curves.ts` 動きの曲線などの小さな道具 |
 | `src/character.ts` | キャラの決まり（キャラの体の形 `CharacterBody`、毎フレーム渡す `Motion`） |
 | `src/characters/index.ts` | キャラの一覧 |
 | `src/characters/humanoid.ts` | 人型のキャラの体。`Motion` を骨の角度にする |
@@ -241,7 +242,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/cursor.rs` | マウスの位置をフロントエンドに送る |
 | `src-tauri/src/messages.rs` | メッセージの形（`src/messages.ts` と同じ） |
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |
-| `src-tauri/src/ai.rs` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す |
+| `src-tauri/src/ai/` | AI に任せる。AI の CLI を起動し、呼ばれた道具を行い、時間をログに残す。`mod.rs` に始める・止める・ログ、`launch.rs` に CLI の起動と頼み方、`act.rs` に道具を1つずつ行うところ、`look.rs` に操作のあとに画面を読み直すところ |
 | `src-tauri/src/tasks.rs` | AI に任せた作業と「！」の知らせを `tasks.json` に残す。途中で終わった作業を続ける（画面は `src/tasks.ts`） |
 | `src-tauri/src/folder.rs` | NEMU. 専用フォルダ（ドキュメント\NEMU）の場所と、設定画面から開くコマンド |
 | `src-tauri/src/blocked.rs` | 触らせないアプリ（#187）を、アプリ・ファイルを開く前にも見る（ショートカットの先と、ファイルの既定のアプリ） |
@@ -255,7 +256,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/perform.rs` | 操作を体で演じる（真下まで歩く → 手を伸ばして押す、打つ、スクロール）。AI とデモが使う |
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |
-| `src-tauri/src/chat.rs` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる |
+| `src-tauri/src/chat/` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる。`mod.rs` に画面から呼ぶコマンドと記録、`agent.rs` に CLI の起動とやりとり、`claude.rs`・`codex.rs` にそれぞれとの 1 回の返事、`models.rs` にモデルの候補（偽の CLI のテストもここ） |
 | `src-tauri/src/cli.rs` | AI の CLI（Claude Code・Codex）の名前と探し方。チャットと「AI に任せる」で同じものを使う |
 | `src-tauri/src/mcp.rs` | `hand.rs` と `memory.rs` の MCP サーバーを立てる共通の部分（rmcp＋axum、`127.0.0.1` と毎回ちがう URL） |
 | `src-tauri/src/memory.rs` | NEMU. の記憶。CLI によらない記憶を、MCP サーバー（`remember`・`recall`・`forget`・`use_pc`）として出す |

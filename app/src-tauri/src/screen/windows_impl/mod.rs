@@ -143,7 +143,7 @@ impl Screen {
         self.chrome_pid = pid;
     }
 
-    /// 裏で操作するか（`ai.rs` の `behind`）。裏なら、選んだウィンドウを「NEMU.」の仮想デスクトップに移して操作する
+    /// 裏で操作するか（`ai/act.rs` の `behind`）。裏なら、選んだウィンドウを「NEMU.」の仮想デスクトップに移して操作する
     /// （外部監査 差2）。裏でなくなったら（全身で本物のマウスを使う）、移したウィンドウを使う人の画面に戻す
     pub fn go_away(&mut self, on: bool) {
         if on {

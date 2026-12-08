@@ -172,7 +172,7 @@ fn load(app: &AppHandle) {
     });
 }
 
-/// 裏操作モードか（設定のオンオフ。NEMU. が見えないときも裏で操作するのは `ai.rs`）
+/// 裏操作モードか（設定のオンオフ。NEMU. が見えないときも裏で操作するのは `ai/`）
 pub fn background(app: &AppHandle) -> bool {
     load(app);
     BACKGROUND.load(Ordering::Relaxed)

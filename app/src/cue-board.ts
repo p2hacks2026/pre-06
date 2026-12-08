@@ -81,7 +81,7 @@ export class CueBoard {
       lines = [""];
       for (const char of topic) {
         const last = lines.length - 1;
-        if (ctx.measureText(lines[last] + char).width > width - 92) lines.push(char);
+        if (ctx.measureText(lines[last] + char).width > width - 154) lines.push(char);
         else lines[last] += char;
       }
       if (lines.length * fontSize * 1.22 <= height - 72) break;

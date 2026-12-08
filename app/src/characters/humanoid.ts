@@ -354,8 +354,8 @@ export class HumanoidBody implements CharacterBody {
       const board = cueBoardLayout(this.height, m.cue);
       const up = m.lift + this.rise + m.hop - this.drop;
       for (const [arm, side] of [["left", 1], ["right", -1]] as const) {
-        const x = board.x + side * board.width * 0.41;
-        const y = board.y + board.height * (m.cue.raised ? 0.20 * side : -0.24);
+        const x = board.x + side * board.width * (m.cue.raised ? 0.41 : 0.61);
+        const y = board.y + board.height * (m.cue.raised ? 0.20 * side : -0.35);
         this.reachArm(arm, new THREE.Vector3(x, y + up, board.z + 0.09), new THREE.Vector3(side * 0.7, -1, -0.2), m.cue.progress, up);
       }
     }

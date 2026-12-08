@@ -17,8 +17,11 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "phone",
   "doze",
   "startle",
+  "swing",
 ];
 
+/** 座って船をこぐ：頭がゆっくり落ちて、かくんと起きる 1 回の長さ（秒） */
+const ROW_TIME = 3.4;
 /** 居眠り：こっくりこっくりする時間、しゃがみこむ時間（秒）。そのあとは、しゃがんだまま寝る */
 export const DOZE_NOD = 9;
 const DOZE_SIT = 1.8;
@@ -119,6 +122,17 @@ export function dozeNod(t: number): number {
   return base * (0.85 + 0.15 * Math.sin((t / NOD_TIME) * Math.PI * 2 - Math.PI / 2));
 }
 
+/**
+ * 座って居眠り：船をこぐ。頭がゆっくり落ちていき、落ちきるとかくんと起き、また落ちる（0〜1）。
+ * 最初の 1 回は、起きているところからゆっくり落ちる
+ */
+export function rowNod(t: number): number {
+  const c = (t % ROW_TIME) / ROW_TIME;
+  const fall = smooth(c / 0.8) ** 1.6;
+  const jerk = c < 0.8 ? 1 : 1 - smooth((c - 0.8) / 0.07);
+  return fall * jerk;
+}
+
 /** 腕の z（上下）を、右腕なら z、左腕なら -z にして足す */
 export function poseArm(
   pose: Pose,
@@ -146,6 +160,15 @@ export function poseArmTo(pose: Pose, side: "right" | "left", shape: ArmShape, w
     shape[6] * w,
     shape[7] * w,
   ]);
+}
+
+/**
+ * 手を上げ下げする途中（w が 0 と 1 のあいだ）は、ひじを外へ amount ラジアン張る。手は腰のポーチのすぐ外に下がっているので、
+ * まっすぐ前へ出すとポーチを通り抜ける。外を回して、よける。動き始めてすぐに外へ出て、終わりぎわまで外にいる（0.6 乗して、山を前に寄せる）
+ */
+export function swingOut(pose: Pose, side: "right" | "left", w: number, amount = ARM_AROUND) {
+  const u = Math.min(1, Math.max(0, w));
+  addRotation(pose, `${side}UpperArm`, 0, 0, (side === "right" ? -1 : 1) * amount * Math.sin(Math.PI * u ** 0.6));
 }
 
 export interface IdleResult {
@@ -220,15 +243,11 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
   };
   /**
    * 手を上げ下げするときに呼ぶ。w は腕を動かしている度合い（0 で下ろしたまま、1 で動かし終わった形）。
-   * - 途中（w が 0 と 1 のあいだ）は、ひじを外へ amount ラジアン張る。手は腰のポーチのすぐ外に下がっているので、
-   *   まっすぐ前へ出すとポーチを通り抜ける。外を回して、よける
-   * - 腕を使っているあいだは、体重の乗せかえで腕を振らない
+   * 途中はひじを外へ張って回す（swingOut）。腕を使っているあいだは、体重の乗せかえで腕を振らない
    */
   const around = (side: "right" | "left", w: number, amount = ARM_AROUND) => {
-    const u = Math.min(1, Math.max(0, w));
-    // 動き始めてすぐに外へ出て、終わりぎわまで外にいる（0.6 乗して、山を前に寄せる）
-    addRotation(pose, `${side}UpperArm`, 0, 0, (side === "right" ? -1 : 1) * amount * Math.sin(Math.PI * u ** 0.6));
-    hang[side] = Math.min(hang[side], 1 - u);
+    swingOut(pose, side, w, amount);
+    hang[side] = Math.min(hang[side], 1 - Math.min(1, Math.max(0, w)));
   };
 
   switch (i.act) {
@@ -441,8 +460,10 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
     }
     case "doze": {
       // こっくりこっくり → しゃがみこんで、ひざに手を置き、背中を丸めて寝る
+      // 腰かけているときは、船をこいで（かくんと起きるのをくり返す）から、背中を丸めて寝る（しゃがまない。脚は sit-pose.ts が決める）
+      const seated = m.sit?.k ?? 0;
       const sit = dozeSit(i.t) * a;
-      const nod = dozeNod(i.t) * (1 - dozeSit(i.t)) * a;
+      const nod = (dozeNod(i.t) * (1 - seated) + rowNod(i.t) * seated) * (1 - dozeSit(i.t)) * a;
       // 頭が落ちるのといっしょに、上半身も前と横へ少し傾く
       // 足は床につけたまま（腰は傾けない）。傾く向きは変えず、下がった頭が少しだけ上下にゆれる
       addRotation(pose, "head", 0.4 * nod, 0, 0.06 * s * nod);
@@ -473,6 +494,9 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       addRotation(pose, "chest", 0.2 * sit, 0, 0);
       break;
     }
+    case "swing":
+      // 足ぶらぶらは、腰かけた脚で見せる（sit-pose.ts）
+      break;
     case "startle": {
       // はっと気づく：前にしていた動き（スマホ・居眠り）からすばやく戻りながら、背すじが伸び、腕が少し開き、ぴょこっと浮く
       if (i.prev) {
@@ -501,11 +525,13 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
 }
 
 /**
- * 待機の動きのときの顔。expression は NEMU. のモデルに足してある表情の名前（yawn・sleepy・drowsy・squeeze・pout・laugh）か
+ * 待機の動きのときの顔。expression は NEMU. のモデルに足してある表情の名前（yawn・sleepy・drowsy・squeeze・laugh）か
  * VRM の決まった表情（surprised）。closed は目を閉じている度合い（0〜1）。しゃべって表情を変えているあいだは何もしない
  */
 export function idleFace(m: Motion): { expression: string | null; closed: number } {
   const none = { expression: null, closed: 0 };
+  // 腰かけていて、タスクが来て、はっと顔を上げた
+  if (m.sit && m.sit.alert > 0.3 && m.emotion === "neutral") return { expression: "surprised", closed: 0 };
   const i = m.idle;
   if (!i || m.emotion !== "neutral" || i.w < 0.5) return none;
   const k = i.t / i.time;
@@ -518,8 +544,6 @@ export function idleFace(m: Motion): { expression: string | null; closed: number
       return k > 0.32 && k < 0.74 ? { expression: "squeeze", closed: 1 } : none;
     case "neck":
       return k > 0.1 && k < 0.9 ? { expression: "sleepy", closed: 0.5 } : none;
-    case "toeTap":
-      return k > 0.1 && k < 0.9 ? { expression: "pout", closed: 0 } : none;
     case "phone":
       // SNS を見て、ふっと笑う
       return k > 0.55 && k < 0.63 ? { expression: "laugh", closed: 0 } : none;

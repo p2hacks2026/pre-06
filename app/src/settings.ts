@@ -227,14 +227,14 @@ blockedApps.addEventListener("input", () => {
 
 // ---- アプリのアイコン（#135）。選べるものと絵は app_icon.rs の CHOICES と public/app-icons/ にそろえる ----
 const appIcons = [
-  { id: "a", label: "寝顔" },
-  { id: "b", label: "N." },
+  { id: "a", label: "紫シルエット" },
+  { id: "b", label: "白シルエット" },
   { id: "c", label: "フードの顔" },
   { id: "d", label: "ターミナル" },
 ];
 async function showAppIcons() {
   const container = document.querySelector<HTMLElement>("#app-icons")!;
-  const current = desktop ? await invoke<string>("app_icon").catch(() => "c") : "c";
+  const current = desktop ? await invoke<string>("app_icon").catch(() => "a") : "a";
   for (const icon of appIcons) {
     const label = document.createElement("label");
     label.className = "app-icon";

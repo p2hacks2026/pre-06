@@ -215,18 +215,19 @@ class SlimeBody implements CharacterBody {
       sy *= 1 - 0.25 * p.k * p.k;
       lean -= clamp(p.dx * 0.5, -0.3, 0.3) * p.k;
     }
-    // ani_クリック：押す場所へ傾いて伸びる。場所がなければ、その場でぺたんとつぶれる
+    // ani_クリック：押す場所へ傾いて伸びる。場所がなければ（体の横をつつく）、つつく側へ傾いて、触れるたびにぺたんとつぶれる
     let front = 0;
     const t = m.tap;
-    if (t && !p) {
-      if (t.point) {
-        const angle = Math.atan2(t.point.above - HEIGHT * 0.5, t.point.dx);
-        lean -= Math.cos(angle) * 0.4 * t.k;
-        sy *= 1 + 0.15 * t.k * Math.max(0, Math.sin(angle));
-      } else {
-        sy *= 1 - 0.2 * t.k;
-        front = 1;
-      }
+    if (t?.point && !p) {
+      const angle = Math.atan2(t.point.above - HEIGHT * 0.5, t.point.dx);
+      lean -= Math.cos(angle) * 0.4 * t.k;
+      sy *= 1 + 0.15 * t.k * Math.max(0, Math.sin(angle));
+    }
+    const poke = m.poke;
+    if (poke && !p && !t?.point) {
+      lean -= poke.side * 0.12 * poke.ready * (1 + Math.max(0, poke.push));
+      sy *= 1 - 0.2 * Math.max(0, poke.push) * poke.ready;
+      front = poke.ready;
     }
     // タイピング：キーを打つたびに、左右にぷるっとゆれる
     const ty = m.typing;

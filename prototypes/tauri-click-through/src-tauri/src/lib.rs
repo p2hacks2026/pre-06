@@ -1,7 +1,7 @@
 use std::time::Duration;
 use tauri::{Emitter, Manager, WebviewWindow};
 
-/// フロントエンドに送るマウスの位置（窓の左上からの論理ピクセル）
+/// フロントエンドに送るマウスの位置（ウィンドウの左上からの論理ピクセル）
 #[derive(Clone, serde::Serialize)]
 struct CursorPayload {
     x: f64,
@@ -42,7 +42,7 @@ fn watch_cursor(window: WebviewWindow) {
                 inside,
             };
             if window.emit_to(window.label(), "cursor", payload).is_err() {
-                break; // 窓が閉じられた
+                break; // ウィンドウが閉じられた
             }
         }
     });
@@ -54,7 +54,7 @@ pub fn run() {
         .setup(|app| {
             let window = app
                 .get_webview_window("main")
-                .expect("tauri.conf.json に main の窓がない");
+                .expect("tauri.conf.json に main のウィンドウがない");
             watch_cursor(window);
             Ok(())
         })

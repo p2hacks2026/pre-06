@@ -51,7 +51,7 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         seconds: Option<f64>,
     },
-    /// ポチ：すばやく手を出して押し、戻す（クリックしているように見せるだけ）。
+    /// ani_クリック：すばやく手を出して押し、戻す（クリックしているように見せるだけ）。
     /// `x`・`y` があればその向きへ手を出し、なければ体の前を押す。手がいちばん出たときに `Touched`、戻ったら `Done` を返す
     Tap {
         #[serde(skip_serializing_if = "Option::is_none")]

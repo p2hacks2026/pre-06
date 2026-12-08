@@ -236,7 +236,7 @@ pub fn deliver(event: &BodyEvent) -> bool {
     }
 }
 
-/// その場で体の前をポチと押す動きをする（キーを押すときなど。終わるのは待たない）
+/// その場で体の前を押す、ani_クリック の動きをする（キーを押すときなど。終わるのは待たない）
 pub fn tap(app: &AppHandle) {
     send_to_body(app, BodyCommand::Tap { id: None, x: None, y: None });
 }

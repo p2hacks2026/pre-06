@@ -1,8 +1,11 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { setupCueSettings } from "./cue-settings";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-import { clearChat, setupChat } from "./chat";
+import { chosenBrainId, clearChat, setupChat } from "./chat";
+import { setupMemoryView } from "./memory-view";
 import { setupGlass } from "./glass";
+import { setupRoutines } from "./routine";
 
 // ---- チャットの画面と設定の画面の切り替え。右上の設定マークで設定へ、左上の「‹」でチャットに戻る ----
 const chatView = document.querySelector<HTMLElement>("#chat")!;
@@ -102,6 +105,83 @@ shadowSwitch.addEventListener("change", async () => {
   }
 });
 
+// ---- AI に任せる（#164）：フルアクセスモード。オンなら、取り消せない操作の前にも聞かない ----
+const fullAccess = document.querySelector<HTMLInputElement>("#full-access")!;
+fullAccess.disabled = !desktop;
+if (desktop) {
+  void invoke<{ fullAccess: boolean }>("ai_settings")
+    .then((s) => (fullAccess.checked = s.fullAccess))
+    .catch(console.error);
+}
+fullAccess.addEventListener("change", async () => {
+  const on = fullAccess.checked;
+  try {
+    await invoke("set_full_access", { on });
+    status.textContent = on ? "全部任せる（確認しない）にしました" : "取り消せない操作の前に確認するようにしました";
+  } catch (error) {
+    fullAccess.checked = !on;
+    status.textContent = String(error);
+  }
+});
+
+// ---- 裏操作モード（#187）。トレイのメニューで変えたときも合わせる ----
+const backgroundMode = document.querySelector<HTMLInputElement>("#background-mode")!;
+backgroundMode.disabled = !desktop;
+const loadBackground = () =>
+  invoke<{ background: boolean }>("ai_settings")
+    .then((s) => (backgroundMode.checked = s.background))
+    .catch(console.error);
+if (desktop) {
+  void loadBackground();
+  void listen("ai-settings", () => void loadBackground());
+} else {
+  backgroundMode.checked = true;
+}
+backgroundMode.addEventListener("change", async () => {
+  const on = backgroundMode.checked;
+  try {
+    await invoke("set_background", { on });
+    status.textContent = on ? "裏で操作するようにしました" : "NEMU. が全身で動いて操作するようにしました";
+  } catch (error) {
+    backgroundMode.checked = !on;
+    status.textContent = String(error);
+  }
+});
+
+// ---- 触らせないアプリ（#187）。1行に1つ、実行ファイルの名前。打ち終わって少ししたら残す ----
+// ---- NEMU. 専用フォルダ（ドキュメント\NEMU）をエクスプローラーで開く ----
+const openNemuFolder = document.querySelector<HTMLButtonElement>("#open-nemu-folder")!;
+openNemuFolder.disabled = !desktop;
+openNemuFolder.addEventListener("click", async () => {
+  try {
+    const path = await invoke<string>("open_nemu_folder");
+    status.textContent = `${path} を開きました`;
+  } catch (error) {
+    status.textContent = String(error);
+  }
+});
+
+const blockedApps = document.querySelector<HTMLTextAreaElement>("#blocked-apps")!;
+blockedApps.disabled = !desktop;
+if (desktop) {
+  void invoke<{ blockedApps: string[] }>("ai_settings")
+    .then((s) => (blockedApps.value = s.blockedApps.join("\n")))
+    .catch(console.error);
+}
+let blockedTimer = 0;
+blockedApps.addEventListener("input", () => {
+  window.clearTimeout(blockedTimer);
+  blockedTimer = window.setTimeout(async () => {
+    const apps = blockedApps.value.split("\n").map((a) => a.trim()).filter(Boolean);
+    try {
+      await invoke("set_blocked_apps", { apps });
+      status.textContent = apps.length ? `触らせないアプリ：${apps.join("、")}` : "どのアプリも触れるようにしました";
+    } catch (error) {
+      status.textContent = String(error);
+    }
+  }, 600);
+});
+
 // ---- アプリのアイコン（#135）。選べるものと絵は app_icon.rs の CHOICES と public/app-icons/ にそろえる ----
 const appIcons = [
   { id: "a", label: "寝顔" },
@@ -142,6 +222,8 @@ async function showAppIcons() {
 
 void showAppIcons();
 void setupChat();
+void setupRoutines(status, chosenBrainId);
+void setupMemoryView(status);
 showActions(document.querySelector<HTMLElement>("#motions")!, motions);
 showActions(document.querySelector<HTMLElement>("#pointer-actions")!, pointerActions);
 if (desktop) {

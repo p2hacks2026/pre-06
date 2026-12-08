@@ -11,6 +11,13 @@
     <canvas id="glass-lens" aria-hidden="true"></canvas>
     <main id="chat" class="chat">
       <ol id="messages" class="messages" aria-live="polite"></ol>
+      <div id="confirm" class="confirm" role="alertdialog" aria-labelledby="confirm-text" hidden>
+        <p id="confirm-text"></p>
+        <div class="confirm-buttons">
+          <button id="confirm-ok" class="confirm-ok" type="button">OK、押して</button>
+          <button id="confirm-cancel" class="text-button" type="button">やめる</button>
+        </div>
+      </div>
       <form id="composer" class="composer">
         <textarea id="input" rows="1" placeholder="NEMU. に話しかける" aria-label="NEMU. に話しかける"></textarea>
         <div class="composer-bar">
@@ -67,6 +74,50 @@
           </div>
         </form>
         <p id="cue-status" role="status"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="memory-title">
+        <div class="panel-heading">
+          <h2 id="memory-title">NEMU. の記憶</h2>
+          <p>NEMU. がチャットで覚えたことです。この PC の中だけにあります。いらないものは「忘れる」で消せます。チャットで「〜は忘れて」と言っても消えます。</p>
+        </div>
+        <div id="memory-list" class="memory-list"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="ai-title">
+        <h2 id="ai-title" class="panel-title">AI に任せる</h2>
+        <label class="toggle">
+          <span class="toggle-text">
+            <span>全部任せる（フルアクセスモード）</span>
+            <small>オフのときは、送信・購入・削除・投稿のような取り消せない操作の前に、NEMU. が「押していい？」と聞きます。コネクタ（Gmail・カレンダー・GitHub など）で読む以外のことをするときも聞きます。PC の操作がいる頼みごとは、チャットで頼むと NEMU. が任せます。</small>
+          </span>
+          <input id="full-access" type="checkbox" role="switch" />
+        </label>
+        <label class="toggle">
+          <span class="toggle-text">
+            <span>裏操作モード</span>
+            <small>オンのときは、本物のマウス・キーボードを使わずに裏で操作します（任せているあいだも PC を使えます）。NEMU. はその場で透明なパネルを指で押し、画面の右下に作業中の画面が出ます。オフのときは、NEMU. が全身で動いて、本物のマウスで押します。NEMU. を隠しているときは、いつも裏で操作します。</small>
+          </span>
+          <input id="background-mode" type="checkbox" role="switch" />
+        </label>
+        <label class="blocked-apps">
+          <span>触らせないアプリ（1行に1つ。例：1Password.exe）</span>
+          <small>NEMU. は、Chrome 以外のアプリも、なるべく本物のマウスを使わずに操作します。ここに書いたアプリは、読みも触りもしません。</small>
+          <textarea id="blocked-apps" rows="2" spellcheck="false" placeholder="1Password.exe"></textarea>
+        </label>
+        <p class="nemu-folder">
+          <small>AI が作ったファイル（work）、ダウンロード（downloads）、AI に任せたときの記録（logs）、NEMU. の記憶（memory.json）は、ドキュメントの NEMU フォルダにまとめてあります。</small>
+          <button id="open-nemu-folder" class="text-button" type="button">NEMU. のフォルダを開く</button>
+        </p>
+      </section>
+
+      <section class="panel" aria-labelledby="routine-title">
+        <div class="panel-heading">
+          <h2 id="routine-title">ルーティン（NEMU. から話しかける）</h2>
+          <p>決めた時刻や、しばらく話していないときに、NEMU. が話題を考えて頭に「！」を出します。「！」の NEMU. をクリックすると話しかけてきます。「ときどき見回る」は、サブスク（Claude）につないだコネクタで予定やメールを見て、知らせることがあるときだけ「！」を出します。</p>
+        </div>
+        <ul id="routines" class="routines"></ul>
+        <button id="add-routine" class="text-button" type="button">ルーティンを足す</button>
       </section>
 
       <section class="panel" aria-labelledby="motion-title">

@@ -41,14 +41,14 @@ export class ClickThrough {
       const bounds = notice.getBoundingClientRect();
       return c.x >= bounds.left && c.x < bounds.right && c.y >= bounds.top && c.y < bounds.bottom;
     });
-    // 押しているあいだとカーソルになっているあいだは、NEMU. の手がカーソルに重なるので、いつも下のアプリに通す
+    // 押す場所の近くは、NEMU. の手が重なっても下のアプリに通す。それ以外では NEMU. をつかめる
     // つかまれているあいだは、マウスが NEMU. から外れても受け取り続ける（ドラッグを続けるため）
     const hit =
       active &&
       (this.nemu.holding ||
         this.nemu.spinning ||
         overNotice ||
-        (c !== null && !this.nemu.passesClicks && this.nemu.isNear(c.x, c.y) && this.stage.isOpaqueAt(c.x, c.y)));
+        (c !== null && !this.nemu.passesClicksAt(c.x, c.y) && this.nemu.isNear(c.x, c.y) && this.stage.isOpaqueAt(c.x, c.y)));
 
     // 切り替えすぎると Windows 10 で透明な部分が黒くなる報告（tauri#15947）があるので、
     // 同じ判定が 2 回続いたときだけ切り替える

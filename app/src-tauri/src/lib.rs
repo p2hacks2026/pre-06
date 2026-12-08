@@ -4,14 +4,18 @@ mod brain;
 mod cdp;
 mod chat;
 mod chrome;
+mod confirm;
 mod cue;
 mod cursor;
 mod demo;
+mod folder;
 mod glass;
 mod hand;
 mod memory;
 mod messages;
 mod perform;
+mod preview;
+mod routine;
 mod screen;
 mod settings;
 mod shortcut_icon;
@@ -41,7 +45,20 @@ pub fn run() {
             chat::chat_send,
             chat::chat_status,
             chat::chat_stop,
-            chat::chat_forget
+            chat::chat_forget,
+            chat::memory_list,
+            chat::memory_forget,
+            routine::routine_list,
+            routine::routine_save,
+            routine::routine_try,
+            confirm::ai_confirm_status,
+            confirm::ai_confirm,
+            confirm::ai_settings,
+            confirm::set_full_access,
+            confirm::set_blocked_apps,
+            confirm::set_background,
+            preview::ai_takeover,
+            folder::open_nemu_folder
         ])
         .setup(|app| {
             let window = app
@@ -53,8 +70,10 @@ pub fn run() {
             stage::place(&window)?;
             window.show()?;
             cursor::watch(window);
+            folder::init(app.handle());
             tray::setup(app)?;
             app_icon::setup(app.handle());
+            routine::start(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -71,7 +90,11 @@ mod command_permission_tests {
         let handler = lib.split("generate_handler![").nth(1).expect("generate_handler がない");
         let handler = handler.split(']').next().unwrap();
         let build = include_str!("../build.rs");
-        let capabilities = [include_str!("../capabilities/default.json"), include_str!("../capabilities/settings.json")];
+        let capabilities = [
+            include_str!("../capabilities/default.json"),
+            include_str!("../capabilities/settings.json"),
+            include_str!("../capabilities/preview.json"),
+        ];
         for path in handler.split(',').map(str::trim).filter(|s| !s.is_empty()) {
             let name = path.rsplit("::").next().unwrap();
             assert!(build.contains(&format!("\"{name}\"")), "build.rs の commands に {name} がない");

@@ -3,12 +3,15 @@
 //!
 //! 流れ：NEMU.の手のパーツの MCP サーバーを立てる → `claude -p` か `codex exec` を起動する →
 //! AI が道具を呼ぶたびに、このスレッドでウィンドウを選ぶ・画面を読む・操作する → AI が終わったら、答えを NEMU. が言う。
-//! 押す前に使う人の承認は取らない。止めたいときは NEMU. をクリックするか、トレイの「AI を止める」、作業中の画面の「代わりにやる」。
+//! 押す前に使う人の承認は取らない（フルアクセスモードをオフにすると、取り消せない操作の前だけ聞く。`confirm.rs`）。
+//! AI は nemu の道具のほかに、CLI の組みこみの道具（シェルなど）と使う人のコネクタも使える。画面の操作は nemu の道具でさせ、NEMU. が演じる。
+//! 止めたいときは NEMU. をクリックするか、トレイの「AI を止める」、作業中の画面の「代わりにやる」。
 //! 裏操作モード（#187、はじめはオン）や NEMU. が見えないときは、本物のマウス・キーボードを使わずに裏で操作し（`screen.rs`）、
 //! NEMU. はその場で透明なパネルを指で押す。裏操作モードがオフなら、NEMU. が全身で動いて、本物のマウスで押す。
 //! はじめはどのウィンドウも選ばず、AI が `list_windows` で頼みごとに合うアプリを選ぶ（なければ `open_app` で開く。設定画面の
 //! 「触らせないアプリ」は除く）。専用の Chrome は、AI が 0 番を選んだときに開く。
-//! 道具の呼び出しと時間と、AI に返した画面の一覧は、`%TEMP%\nemu-ai-<時刻>.log` に残す（#36 の「かかった時間」を測るため）。
+//! 道具の呼び出しと時間と、AI に返した画面の一覧は、NEMU. 専用フォルダ（`folder.rs`）の `logs\nemu-ai-<時刻>.log` に残す（#36 の「かかった時間」を測るため）。
+//! AI は NEMU. 専用フォルダの `work` で動く（AI が作ったファイルはそこに残る）。
 //! AI の CLI のエラー出力は、終わったあとに同じファイルの最後に足す。
 
 use std::fs::File;
@@ -23,9 +26,11 @@ use tauri::AppHandle;
 
 use crate::cdp::Cdp;
 use crate::chrome::{hidden, Chrome};
+use crate::confirm;
 use crate::hand::{self, Job, Request};
-use crate::messages::{Emotion, ScrollDirection};
+use crate::messages::{show_state, AgentState, Emotion, ScrollDirection};
 use crate::perform::{self, Performer};
+use crate::preview;
 use crate::screen::{Done, Item, Screen, Wheel};
 
 /// どの AI に任せるか（どちらも、使う人が自分のアカウントでログインしておく）
@@ -68,7 +73,7 @@ pub fn stop() {
 }
 
 /// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。
-/// `notify` は、チャットの頭脳が `use_pc` で任せたとき true（`memory.rs`）、トレイからなら false。結果はいまはどちらも、終わったらすぐ吹き出しで言う
+/// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory.rs`）、結果は「！」で知らせる。false なら（トレイから）すぐ吹き出しで言う
 pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
     let Some(performer) = Performer::begin(app) else {
         perform::say(app, "いま操作しているところだよ", Emotion::Relaxed);
@@ -77,17 +82,29 @@ pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
     RUNNING.store(true, Ordering::Relaxed);
     STOP.store(false, Ordering::Relaxed);
     let task = task.to_string();
+    let app = app.clone();
+    show_state(&app, AgentState::Working, Some(&format!("AI に任せた作業：{task}")));
     std::thread::spawn(move || {
         let result = run(&performer, brain, &task);
         hand::disconnect();
         RUNNING.store(false, Ordering::Relaxed);
+        match &result {
+            _ if STOP.load(Ordering::Relaxed) => show_state(&app, AgentState::Idle, None),
+            Ok(_) => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
+            Err(e) => show_state(&app, AgentState::Trouble, Some(e)),
+        }
         let (line, emotion) = match result {
             Ok(answer) => (answer, Emotion::Happy),
             Err(e) => (format!("うまくいかなかった…（{e}）"), Emotion::Sad),
         };
-        // チャットから任せたとき（`notify`）は、ルーティンの「！」（#162）が入ったら、それで知らせるようにする。いまはその場で言う
-        let _ = notify;
-        performer.say(&line, emotion);
+        if notify && !STOP.load(Ordering::Relaxed) {
+            // 使う人はほかのことをしているかもしれないので、「！」で知らせて、クリックされたら話す
+            drop(performer);
+            crate::routine::set_pending(&app, &line);
+        } else {
+            performer.say(&crate::chat::bubble_text(&line), emotion);
+            crate::chat::add_to_history(&app, &line);
+        }
     });
     true
 }
@@ -97,7 +114,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let log_path = std::env::temp_dir().join(format!("nemu-ai-{stamp}.log"));
+    let log_path = crate::folder::logs()?.join(format!("nemu-ai-{stamp}.log"));
     let mut log = Log::create(&log_path)?;
     log.write("task", &format!("{} {task}", brain.label()));
 
@@ -105,14 +122,16 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     // はじめはどのウィンドウも選ばない。AI が list_windows で、頼みごとに合うアプリを選ぶ（#187）。
     // 専用の Chrome は、AI が選んだときに開く（Web がいらない頼みごとで Chrome を開かないように）
     let mut screen = Screen::new()?;
+    let _preview = preview::start(performer.app(), None);
     behind(performer);
 
     let url = hand::serve()?;
     let (jobs, inbox) = channel::<Request>();
     hand::connect(jobs);
-    let work = std::env::temp_dir().join(format!("nemu-ai-{stamp}"));
+    // CLI の出力と設定ファイルを置くフォルダ（作業するのは `folder::work`）
+    let work = crate::folder::logs()?.join(format!("nemu-ai-{stamp}"));
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let mut child = launch(brain, &url, task, &work)?;
+    let mut child = launch(brain, &url, task, &work, confirm::full_access(performer.app()))?;
     log.write("ai_started", "");
     performer.say("考えるね…", Emotion::Relaxed);
 
@@ -124,6 +143,9 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
             let _ = child.kill();
             log.write("stopped", "");
             log.append_file("ai_stderr", &work.join("stderr.txt"));
+            if preview::taken_over() {
+                return Ok("ここからはおまかせするね".into());
+            }
             return Ok("止めたよ".into());
         }
         if heard.elapsed() > QUIET_LIMIT {
@@ -169,6 +191,18 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
     let behind = behind(performer);
     match job {
         Job::Windows => ("list_windows", list_windows(performer, screen)),
+        Job::ClickStart => (
+            "click_start",
+            (|| {
+                if behind {
+                    return Err("実際にスタートを押すには、裏操作モードをオフにして NEMU. を表示してね".into());
+                }
+                let blocked = confirm::blocked_apps(performer.app());
+                let at = screen.start_button(&blocked)?;
+                performer.press(at, true, || screen.click_start(at, &blocked))?;
+                Ok(format!("スタートボタンを押した。\n{}", look(screen)?))
+            })(),
+        ),
         Job::Read { window } => (
             "read_screen",
             match window {
@@ -192,9 +226,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             "open_files",
             {
                 let paths: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
-                if let Some(bad) = paths.iter().find(|p| crate::screen::is_program(p)) {
-                    Err(format!("「{}」はプログラムなので開かない", bad.display()))
-                } else if let Some(missing) = paths.iter().find(|p| !p.exists()) {
+                if let Some(missing) = paths.iter().find(|p| !p.exists()) {
                     Err(format!("「{}」が見つからない。find_files で探して", missing.display()))
                 } else {
                     speak(performer, say);
@@ -252,15 +284,18 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                         return Ok(format!("({x}, {y}) は{NO_MOUSE}\n{}", look(screen)?));
                     }
                 } else {
-                    performer.press(at, || match screen.click_with_mouse_as(at, kind) {
+                    performer.press(at, true, || match screen.click_with_mouse_as(at, kind) {
                         Ok(()) => Ok(()),
-                        Err(_) => screen.click_quietly(at, kind).map(|_| ()),
+                        Err(error) => match screen.click_quietly(at, kind)? {
+                            Done::Quietly | Done::Added => Ok(()),
+                            Done::NeedsMouse => Err(error),
+                        },
                     })?;
                 }
                 settle(500);
                 Ok(format!(
                     "({x}, {y}) を押した。押せたかは see で確かめる。\n{}",
-                    look_settled(screen, &before)?
+                    look_after_action(performer, screen, &before)?
                 ))
             }),
         ),
@@ -272,15 +307,23 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                     && confirm::needed(performer.app(), "", irreversible)
                     && !ask_user(performer, &format!("「{}」を送っていい？", clip(&text, 20)));
                 let before = screen.title();
-                if !behind {
-                    perform::tap(performer.app());
-                }
-                screen.type_here(&text, submit && !declined, !behind).and_then(|done| {
+                let typed = if behind {
+                    screen.type_here(&text, submit && !declined, false)
+                } else {
+                    performer.type_text(&text, None, || screen.type_here(&text, false, true).map(|_| ()))
+                        .and_then(|()| {
+                            if submit && !declined {
+                                screen.press_enter_with_keyboard()?;
+                            }
+                            Ok(Done::Quietly)
+                        })
+                };
+                typed.and_then(|done| {
                     if done == Done::NeedsMouse {
                         return Ok(format!("文字を入れるのは{NO_MOUSE}\n{}", look(screen)?));
                     }
                     settle(300);
-                    let after = look_settled(screen, &before)?;
+                    let after = look_after_action(performer, screen, &before)?;
                     Ok(if declined {
                         format!("「{text}」を入れたが、使う人の OK が出なかったので Enter は押さなかった。ここでやめて、そう答える。\n{after}")
                     } else {
@@ -312,7 +355,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 } else {
                     // 全身で動くときは、手が届いたところで本物のマウスで押す。
                     // 押せなければ（ほかのウィンドウが重なっているなど）、本物のマウスを使わずに押す
-                    performer.press(item.at, || {
+                    performer.press(item.at, true, || {
                         if screen.click_with_mouse(item.at).is_ok() {
                             return Ok(());
                         }
@@ -323,7 +366,7 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                     })?;
                 }
                 settle(300);
-                Ok(format!("{} 「{}」を押した。\n{}", item.kind, item.name, look_settled(screen, &before)?))
+                Ok(format!("{} 「{}」を押した。\n{}", item.kind, item.name, look_after_action(performer, screen, &before)?))
             }),
         ),
         Job::Type {
@@ -336,8 +379,8 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
             "type_text",
             screen.locate(id).and_then(|item| {
                 speak(performer, say);
-                // 文字は本物のキーボードを使わずに入れる（日本語入力の状態に左右されないため。決定 007）。
-                // 全身で動くときは、打つ動きのあいだに入れ、Enter は打ち終わってから押す（先にページが変わらないように）
+                // 全身で動くときは、打つ動きのあいだに Unicode のキー入力で入れる。
+                // Enter は動きが終わってから押す（先にページが変わらないようにする）。
                 // 長い文・複数行の文が入っていたら、消さずにカーソルの位置に足す（Done::Added）
                 let added = std::cell::Cell::new(false);
                 if behind {
@@ -348,13 +391,9 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                         done => added.set(done == Done::Added),
                     }
                 } else {
-                    performer.type_text(&text, item.at, || match screen.type_into(id, &text)? {
-                        Done::Quietly => Ok(()),
-                        Done::Added => {
-                            added.set(true);
-                            Ok(())
-                        }
-                        Done::NeedsMouse => screen.type_with_keyboard(id, &text),
+                    performer.type_text(&text, Some(item.at), || {
+                        added.set(screen.type_with_keyboard(id, &text)?);
+                        Ok(())
                     })?;
                 }
                 // Enter で送ってしまう（取り消せない）なら、Enter の前に使う人に聞く（#164）
@@ -369,12 +408,10 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
                 }
                 let after = if submit {
                     let before = screen.title();
-                    match screen.submit(id, &text)? {
-                        Done::Quietly | Done::Added => {}
-                        Done::NeedsMouse if !behind => screen.press_enter_with_keyboard()?,
-                        Done::NeedsMouse => {
-                            return Ok(format!("「{text}」を入れたが、Enter を押すのは{NO_MOUSE}\n{}", look(screen)?));
-                        }
+                    if !behind {
+                        screen.press_enter_with_keyboard()?;
+                    } else if let Done::NeedsMouse = screen.submit(id, &text)? {
+                        return Ok(format!("「{text}」を入れたが、Enter を押すのは{NO_MOUSE}\n{}", look(screen)?));
                     }
                     settle(300);
                     look_settled(screen, &before)?
@@ -428,32 +465,16 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
 /// 裏で操作しているときに、本物のマウス・キーボードが要るものを頼まれたら AI に返すことば
 const NO_MOUSE: &str = "本物のマウス・キーボードがないとできないが、いまは裏で操作している（裏操作モードか、NEMU. が見えていない）ので、しなかった。ほかのやり方を探すか、できなければここでやめて、そう答える。";
 
-/// 裏で操作するか（#187）：裏操作モードのとき、全画面のアプリが前にあって NEMU. が見えないとき。
-/// そうでなければ、NEMU. が全身で動いて、本物のマウスで押す。
-/// 裏操作モードの切りかえ（設定画面・トレイ）と、裏で操作するあいだの体の動き・作業中の画面は、フロントエンドの PR で足す
+/// 裏で操作するか（#187）：裏操作モードのとき、NEMU. を隠しているとき、全画面のアプリが前にあって NEMU. が見えないとき。
+/// 裏で操作するあいだは、NEMU. がその場で透明なパネルを指で押し、作業中の画面を出す。
+/// そうでなければ、NEMU. が全身で動いて、本物のマウスで押す
 fn behind(performer: &Performer) -> bool {
-    confirm::background(performer.app()) || crate::screen::fullscreen_app_running()
-}
-
-/// 使う人の設定（#164・#187）。設定画面と確認のカードはフロントエンドの PR（#172・#189）で足すので、それまではここで決まった値を返す
-mod confirm {
-    use tauri::AppHandle;
-
-    /// 「触らせないアプリ」（実行ファイルの名前）。設定画面ができるまでは空
-    pub fn blocked_apps(_app: &AppHandle) -> Vec<String> {
-        Vec::new()
-    }
-
-    /// 取り消せない操作の前に使う人に聞くか。AI が取り消せないと言った（`irreversible`）操作だけ。
-    /// 押す先の名前で見分けるのは、確認のカードといっしょに入れる
-    pub fn needed(_app: &AppHandle, _name: &str, declared: bool) -> bool {
-        declared
-    }
-
-    /// 裏操作モードか。切りかえができるまでは、いつも裏で操作する（使う人のマウス・キーボードを取らない）
-    pub fn background(_app: &AppHandle) -> bool {
-        true
-    }
+    let on = confirm::background(performer.app())
+        || crate::tray::nemu_hidden()
+        || crate::screen::fullscreen_app_running();
+    performer.panel(on);
+    preview::show(on);
+    on
 }
 
 /// 0 番（NEMU. 専用の Chrome）を選んだ：まだ開いていなければ開いて、DevTools Protocol でつなぎ、これから Chrome を操作する
@@ -464,6 +485,7 @@ fn open_chrome(screen: &mut Screen) -> Result<(), String> {
         // DevTools Protocol でつなぐ。つなげなければ、UI Automation と本物のマウスで操作する
         match Cdp::connect(chrome.profile()) {
             Ok(cdp) => {
+                preview::use_cdp(cdp.another());
                 screen.use_cdp(cdp);
             }
             Err(e) => eprintln!("Chrome に DevTools Protocol でつなげなかった: {e}"),
@@ -496,17 +518,23 @@ fn list_windows(performer: &Performer, screen: &mut Screen) -> Result<String, St
 }
 
 /// 使う人に確認する。OK なら true。待っているあいだに止められたら false
-fn ask_user(_performer: &Performer, _question: &str) -> bool {
-    // 確認のカード（#164）ができるまでは、使う人に聞けないので、取り消せない操作（送信・購入・削除など）はしない。
-    // AI に任せられるアプリが専用の Chrome から全部のアプリに広がったので、聞かずに進めはしない
-    false
+fn ask_user(performer: &Performer, question: &str) -> bool {
+    confirm::ask(performer.app(), question, AgentState::Working, || STOP.load(Ordering::Relaxed))
 }
 
 /// 画面を読んで、AI に返す一覧にする
 fn look(screen: &mut Screen) -> Result<String, String> {
     let items = screen.read()?;
     let title = screen.title();
+    preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
     Ok(describe(&title, &items) + &sound(screen))
+}
+
+fn look_after_action(performer: &Performer, screen: &mut Screen, before: &str) -> Result<String, String> {
+    if screen.launcher_active() && !screen.refresh_start_search(&confirm::blocked_apps(performer.app()))? {
+        return list_windows(performer, screen);
+    }
+    look_settled(screen, before)
 }
 
 /// 音を出すアプリなら、いま鳴っているかの1行（音楽をかけたあとに、本当に鳴ったかを AI が確かめるため）
@@ -568,6 +596,7 @@ fn look_settled(screen: &mut Screen, before: &str) -> Result<String, String> {
         title = next_title;
         items = next;
     }
+    preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
     Ok(describe(&title, &items) + &sound(screen))
 }
 
@@ -620,12 +649,14 @@ fn describe(title: &str, items: &[Item]) -> String {
 fn prompt(task: &str) -> String {
     format!(
         "あなたは NEMU.。使う人のデスクトップに住んでいるキャラクターで、使う人のかわりにパソコンを操作する。\n\
-         操作には nemu の道具（list_windows・open_app・read_screen・see・click・click_at・type_text・type_here・press_key・scroll・find_files・open_files）だけを使う。シェルは使わない。\n\
+         画面の操作（ウィンドウを選ぶ・押す・文字を入れる・キーを押す・スクロール・アプリやファイルを開く）は、nemu の道具（list_windows・open_app・read_screen・see・click・click_at・type_text・type_here・press_key・scroll・find_files・open_files）で行う。NEMU. がその操作を体で演じて使う人に見せるので、画面でできることはシェルで済ませない。\n\
+         調べもの・ファイルの準備のような画面のいらないことには、シェルやコネクタなど、ほかの道具も使ってよい。\n\
          \n\
          やること：{task}\n\
          \n\
          進め方：\n\
-         - 最初に list_windows で開いているウィンドウを見て、やることに合うアプリのウィンドウを選び、read_screen の window に番号を入れて読む。\n\
+         - スタートから操作するよう頼まれたときは、最初に click_start でタスクバーのスタートボタンを押す。スタートメニューでアプリ名を type_here で打ち、検索結果のアプリをクリックする。開いたブラウザは list_windows と read_screen で選ぶ。\n\
+         - それ以外は、最初に list_windows で開いているウィンドウを見て、やることに合うアプリのウィンドウを選び、read_screen の window に番号を入れて読む。\n\
          - やることに名前が出てくるアプリ（MusicBee・メモ帳など）は、そのアプリを使う。一覧になければ open_app で開く。\n\
          - 0 番の NEMU. 専用の Chrome は、Web のページを見る・操作するときだけ選ぶ（選ぶと開く）。アプリでできることに Chrome を使わない。\n\
          - 番号を選んで click・type_text・press_key・scroll で1つずつ操作する。どれも操作のあとの画面の一覧を返すので、それを見て次を決める（ふつうは読み直さなくてよい）。\n\
@@ -637,14 +668,15 @@ fn prompt(task: &str) -> String {
          - 探しているものが一覧にないときは、スクロールする前に read_screen で1回だけ読み直す（読み込みが遅れて、一覧にまだ出ていないことがある）。\n\
          - Chrome で検索するときや URL を開くときは、アドレスバー（textbox）に type_text で言葉か URL を入れて submit を true にする。\n\
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
-         - ログインする・設定を変える操作はしない。\n\
-         - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・type_text の irreversible を true にする。NEMU. が使う人の OK をもらってから行う。OK が出なければ、その操作はせずに終わる。\n\
-         - 終わったら、結果をひとことで答える（40 文字以内、やわらかい話し言葉で）。"
+         - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・click_at・type_text・type_here の irreversible を true にする（設定によっては、NEMU. が使う人の OK をもらってから行う。OK が出なかったら、その操作はしない）。\n\
+         - 終わったら、結果をやわらかい話し言葉で答える。"
     )
 }
 
 /// AI を起動する。頼み方は標準入力で渡す（引数で渡すと、日本語や記号の扱いが Windows で崩れやすいため）
-fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, String> {
+/// `full` はフルアクセスモード：オンなら、どの道具も聞かずに使わせる。オフなら、nemu の道具と読むだけの道具だけ
+/// （`claude -p` も `codex exec` も途中で使う人に聞けないので、ほかは使えない）
+fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: bool) -> Result<Child, String> {
     let out = File::create(work.join("out.txt")).map_err(|e| e.to_string())?;
     let err = File::create(work.join("stderr.txt")).map_err(|e| e.to_string())?;
     let mut command = match brain {
@@ -655,23 +687,27 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, Str
             let json = serde_json::json!({ "mcpServers": { "nemu": { "type": "http", "url": url } } });
             std::fs::write(&config, json.to_string()).map_err(|e| e.to_string())?;
             let mut command = hidden(Command::new(exe));
-            command.args(["-p", "--strict-mcp-config", "--mcp-config"]);
+            // nemu の道具を足す。使う人の MCP 設定と claude.ai のコネクタもそのまま読む（--strict-mcp-config を付けない）
+            command.args(["-p", "--mcp-config"]);
             command.arg(&config);
-            // AI に使わせるのは nemu の道具だけ。前もって許可しておくので、操作のたびに聞かれない
-            command.args([
-                "--tools=",
-                "--allowedTools",
-                "mcp__nemu__list_windows,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll,mcp__nemu__find_files,mcp__nemu__open_files,mcp__nemu__see,mcp__nemu__click_at,mcp__nemu__type_here",
-            ]);
+            if full {
+                command.args(["--permission-mode", "bypassPermissions"]);
+            } else {
+                // nemu の道具と読むだけの組みこみの道具は、前もって許可しておくので、操作のたびに聞かれない
+                command.args([
+                    "--allowedTools",
+                    "mcp__nemu__list_windows,mcp__nemu__click_start,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll,mcp__nemu__find_files,mcp__nemu__open_files,mcp__nemu__see,mcp__nemu__click_at,mcp__nemu__type_here,Read,Glob,Grep,WebSearch,WebFetch",
+                ]);
+            }
             command
         }
         Brain::Codex => {
             let exe = find(&["codex.exe", "codex.cmd"], &codex_app())
                 .ok_or("Codex（codex）が見つからない。入れてログインしておいてね")?;
             let mut command = hidden(Command::new(exe));
-            command.args(["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never"]);
-            // 使う人の config.toml（ほかの MCP サーバーなど）は読まない。AI が nemu の道具だけを使うように。ログインはそのまま使える
-            command.args(["--ignore-user-config", "--ephemeral"]);
+            let sandbox = if full { "danger-full-access" } else { "read-only" };
+            command.args(["exec", "--skip-git-repo-check", "--sandbox", sandbox, "--color", "never", "--ephemeral"]);
+            // 使う人の config.toml（ほかの MCP サーバーなど）もそのまま読む
             // nemu の道具を、操作のたびに聞かずに使えるようにする（値は TOML として読めないので、そのまま文字として入る）
             command.args(["-c", &format!("mcp_servers.nemu.url={url}")]);
             command.args(["-c", "mcp_servers.nemu.default_tools_approval_mode=approve"]);
@@ -682,7 +718,7 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, Str
         }
     };
     let mut child = command
-        .current_dir(work)
+        .current_dir(crate::folder::work()?)
         .stdin(Stdio::piped())
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err))
@@ -696,21 +732,21 @@ fn launch(brain: Brain, url: &str, task: &str, work: &Path) -> Result<Child, Str
     Ok(child)
 }
 
-/// AI の最後の答え（NEMU. が言う）。AI が失敗して終わったら、わけを短く返す（くわしくはログ）
+/// AI の最後の答え（NEMU. が言う。長さは縛らず、吹き出しには頭だけ出して、全部はチャットに残す）。AI が失敗して終わったら、わけを短く返す（くわしくはログ）
 fn answer(brain: Brain, task: &str, work: &Path, success: bool) -> Result<String, String> {
     let file = match brain {
         Brain::Claude => work.join("out.txt"),
         Brain::Codex => work.join("answer.txt"),
     };
     let text = std::fs::read_to_string(file).unwrap_or_default();
-    let last = text.lines().map(str::trim).rfind(|l| !l.is_empty());
-    if let (true, Some(line)) = (success, last) {
-        return Ok(clip(line, 60));
+    let text = text.trim();
+    if success && !text.is_empty() {
+        return Ok(text.to_string());
     }
     if logged_out(task, work) {
         return Err(format!("{}にログインし直してね", brain.label()));
     }
-    Err(format!("{}が途中で止まっちゃった。ログは %TEMP% の nemu-ai-…log", brain.label()))
+    Err(format!("{}が途中で止まっちゃった。ログはドキュメント\\NEMU\\logs の nemu-ai-…log", brain.label()))
 }
 
 /// ログインが切れて止まったか。AI の出力とエラー出力の最後のほうに、ログインのエラーが出ているかで見る。

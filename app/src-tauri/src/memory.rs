@@ -1,8 +1,10 @@
 //! NEMU. の記憶（#142）：頭脳の CLI（Claude Code・Codex）によらない記憶を、NEMU. の中の MCP サーバーとして出す。
 //! どちらの CLI も `127.0.0.1` のこの URL につないで、`remember`・`recall` の道具で同じ記憶を読み書きする。
 //! 同じサーバーに、PC の操作を任せる道具 `use_pc`（#187）も置く。チャットの頭脳が、操作のいる頼みごとだと判断したら呼ぶ。
-//! 中身はアプリのデータのフォルダの `memory.json` に残る（アプリを閉じても消えない）。
+//! 中身は NEMU. 専用フォルダ（ドキュメント\NEMU、`folder.rs`）の `memory.json` に残る（アプリを閉じても消えない。使う人が開いて直せる）。
 //! iuti さんの試作 `prototypes/agent-chat/memory.mjs`（`feature/138-agent-chat`）を Rust にしたもの。
+//!
+//! 設定画面では、覚えていることを一覧で見て、1つずつ消せる（#165）。チャットで「忘れて」と言うと、頭脳が `forget` で消す。
 //!
 //! 層は2つ。性格・口調は固定で、`chat.rs` の `PERSONA` が渡す（ここでは書き換えない）。
 //! - user：使う人について覚えていること（会話から足していく）
@@ -42,11 +44,22 @@ struct Memory {
 }
 
 impl Memory {
+    /// 読めないファイル（使う人が手で直して JSON が壊れたなど）は、上書きしないよう
+    /// `memory-broken-<時刻>.json` に名前を変えて残し、空から始める
     fn load(file: PathBuf) -> Self {
-        let data = std::fs::read_to_string(&file)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let data = match std::fs::read_to_string(&file) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let broken = file.with_file_name(format!("memory-broken-{stamp}.json"));
+                eprintln!("記憶のファイルが読めないので {} に残した: {e}", broken.display());
+                let _ = std::fs::rename(&file, &broken);
+                Data::default()
+            }),
+            Err(_) => Data::default(),
+        };
         Self { file, data }
     }
 
@@ -72,6 +85,24 @@ impl Memory {
             self.data.user.push(Note { text, at });
         }
         self.save();
+    }
+
+    /// `query` をふくむ記憶を消して、消したものを返す（MCP の forget）
+    fn forget_matching(&mut self, query: &str) -> Vec<String> {
+        let mut gone = Vec::new();
+        for list in [&mut self.data.user, &mut self.data.recent] {
+            list.retain(|n| {
+                let hit = n.text.contains(query);
+                if hit {
+                    gone.push(n.text.clone());
+                }
+                !hit
+            });
+        }
+        if !gone.is_empty() {
+            self.save();
+        }
+        gone
     }
 
     fn recall(&self, query: &str) -> String {
@@ -247,6 +278,18 @@ fn call(name: &str, args: &Value) -> String {
             "覚えた".into()
         }
         "recall" => memory.recall(args.get("query").and_then(Value::as_str).unwrap_or("")),
+        "forget" => {
+            let query = args.get("query").and_then(Value::as_str).unwrap_or("").trim();
+            if query.is_empty() {
+                return "消すものの言葉が空っぽ（全部は消さない）".into();
+            }
+            let gone = memory.forget_matching(query);
+            if gone.is_empty() {
+                format!("「{query}」をふくむ記憶はなかった")
+            } else {
+                format!("忘れた:\n{}", gone.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n"))
+            }
+        }
         _ => format!("知らない道具: {name}"),
     }
 }
@@ -291,11 +334,72 @@ fn tools() -> Value {
             }
         },
         {
+            "name": "forget",
+            "description": "NEMU. の記憶から消す。使う人に「〜は忘れて」と言われたときに使う。query をふくむ記憶を全部消して、消したものを返す。",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "query": { "type": "string" } },
+                "required": ["query"]
+            }
+        },
+        {
             "name": "recall",
             "description": "NEMU. の記憶を読む。query を入れるとその言葉をふくむものだけ、空なら全部。使う人について答える前に使う。",
             "inputSchema": { "type": "object", "properties": { "query": { "type": "string" } } }
         }
     ])
+}
+
+/// 設定画面に見せる記憶1つ（#165）
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteView {
+    /// "user"（使う人のこと）か "recent"（最近の出来事）
+    layer: String,
+    text: String,
+    /// 覚えた時刻（UNIX 秒）
+    at: u64,
+}
+
+fn shared(file: PathBuf) -> &'static Mutex<Memory> {
+    MEMORY.get_or_init(|| Mutex::new(Memory::load(file)))
+}
+
+/// 覚えていることの一覧（設定画面の「NEMU. の記憶」）。チャットをまだ始めていなくても、ファイルから読む
+pub fn list(file: PathBuf) -> Vec<NoteView> {
+    let Ok(memory) = shared(file).lock() else {
+        return Vec::new();
+    };
+    let view = |layer: &str, list: &[Note]| {
+        list.iter()
+            .map(|n| NoteView {
+                layer: layer.into(),
+                text: n.text.clone(),
+                at: n.at,
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut all = view("user", &memory.data.user);
+    all.extend(view("recent", &memory.data.recent));
+    all
+}
+
+/// 記憶を1つ消す（設定画面の「忘れる」）。同じ層・同じ時刻・同じ文のものを消す。消したら true
+pub fn forget_one(file: PathBuf, note: &NoteView) -> bool {
+    let Ok(mut memory) = shared(file).lock() else {
+        return false;
+    };
+    let list = if note.layer == "recent" {
+        &mut memory.data.recent
+    } else {
+        &mut memory.data.user
+    };
+    let Some(i) = list.iter().position(|n| n.at == note.at && n.text == note.text) else {
+        return false;
+    };
+    list.remove(i);
+    memory.save();
+    true
 }
 
 /// 記憶を全部消す（設定画面の「チャットの記録を消す」）
@@ -308,4 +412,45 @@ pub fn forget(file: PathBuf) {
         }
     }
     let _ = std::fs::remove_file(file);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forgets_only_matching_notes() {
+        let file = std::env::temp_dir().join(format!("nemu-memory-test-{}.json", std::process::id()));
+        let mut memory = Memory::load(file.clone());
+        memory.remember(false, "名前はこうのすけ".into());
+        memory.remember(false, "プリンが好き".into());
+        memory.remember(true, "プリンを買いに行った".into());
+        let gone = memory.forget_matching("プリン");
+        assert_eq!(gone.len(), 2);
+        assert_eq!(memory.data.user.len(), 1);
+        assert!(memory.data.recent.is_empty());
+        // ファイルにも残っている
+        let again = Memory::load(file.clone());
+        assert_eq!(again.data.user[0].text, "名前はこうのすけ");
+        let _ = std::fs::remove_file(file);
+    }
+
+    #[test]
+    fn keeps_a_broken_file_instead_of_overwriting_it() {
+        let dir = std::env::temp_dir().join(format!("nemu-memory-broken-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("memory.json");
+        std::fs::write(&file, "{ \"user\": [ { \"text\": \"手で直しそこねた\" ").unwrap();
+        let mut memory = Memory::load(file.clone());
+        assert!(memory.data.user.is_empty());
+        memory.remember(false, "新しく覚えた".into());
+        let broken: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("memory-broken-"))
+            .collect();
+        assert_eq!(broken.len(), 1);
+        assert!(std::fs::read_to_string(broken[0].path()).unwrap().contains("手で直しそこねた"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

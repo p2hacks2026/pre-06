@@ -44,6 +44,10 @@ const modelButton = document.querySelector<HTMLButtonElement>("#model-button")!;
 const modelName = document.querySelector<HTMLElement>("#model-name")!;
 const modelMenu = document.querySelector<HTMLElement>("#model-menu")!;
 const brainList = document.querySelector<HTMLElement>("#brains")!;
+const confirmCard = document.querySelector<HTMLElement>("#confirm")!;
+const confirmText = document.querySelector<HTMLElement>("#confirm-text")!;
+/** ブラウザのダミーで、確認を待っている質問 */
+let mockQuestion: string | null = null;
 
 let history: Turn[] = load();
 let brains: BrainInfo[] = [];
@@ -118,6 +122,11 @@ function render() {
 function chosenBrain(): BrainInfo | undefined {
   const saved = localStorage.getItem(BRAIN_KEY);
   return brains.find((b) => b.id === saved && b.installed) ?? brains.find((b) => b.installed);
+}
+
+/** 選ばれている頭脳の id（ルーティンを試すときにも使う） */
+export function chosenBrainId(): string | null {
+  return chosenBrain()?.id ?? null;
 }
 
 function chooseBrain(id: string) {
@@ -325,6 +334,13 @@ async function send(text: string) {
       if (reply.text || !reply.stopped) {
         history.push({ from: "nemu", text: reply.text, stopped: reply.stopped });
       }
+      // 操作を頼まれたら（PC の操作は NEMU. が自分で判断して任せる。#187）、少しして「送っていい？」の確認を出す
+      if (/送|押|かけ|開い/.test(text)) {
+        window.setTimeout(() => {
+          mockQuestion = "「送信」を押していい？";
+          void showConfirm();
+        }, 1500);
+      }
     }
   } catch (error) {
     console.error(error);
@@ -364,6 +380,30 @@ function onDelta(all: string) {
   render();
 }
 
+/** 取り消せない操作の前の確認（#164）。待っている質問があれば、カードを出す */
+async function showConfirm() {
+  const question = desktop ? await invoke<string | null>("ai_confirm_status").catch(() => null) : mockQuestion;
+  confirmCard.hidden = !question;
+  confirmText.textContent = question ?? "";
+  if (question) document.querySelector<HTMLButtonElement>("#confirm-ok")!.focus();
+}
+
+async function answerConfirm(ok: boolean) {
+  const question = confirmText.textContent;
+  confirmCard.hidden = true;
+  history.push({ from: "user", text: ok ? `OK（${question}）` : `やめて（${question}）` });
+  save();
+  render();
+  if (desktop) {
+    await invoke("ai_confirm", { ok }).catch(console.error);
+  } else {
+    mockQuestion = null;
+    history.push({ from: "nemu", text: ok ? "（ブラウザのダミー）押したよ！" : "（ブラウザのダミー）押さずにやめたよ" });
+    save();
+    render();
+  }
+}
+
 /** 返事の途中で止める */
 function stop() {
   if (desktop) void invoke("chat_stop").catch(console.error);
@@ -392,6 +432,8 @@ form.addEventListener("submit", (event) => {
   void send(text);
 });
 input.addEventListener("input", fitInput);
+document.querySelector("#confirm-ok")!.addEventListener("click", () => void answerConfirm(true));
+document.querySelector("#confirm-cancel")!.addEventListener("click", () => void answerConfirm(false));
 modelButton.addEventListener("click", () => openMenu(modelMenu.hidden));
 // メニューの外を押すか Esc で閉じる
 document.addEventListener("pointerdown", (event) => {
@@ -425,6 +467,8 @@ export async function setupChat() {
   if (desktop) {
     await listen<{ all: string }>("chat-delta", (event) => onDelta(event.payload.all));
     await listen("chat-done", () => void collect());
+    await listen("ai-confirm", () => void showConfirm());
+    await showConfirm();
     // 閉じているあいだに届いた返事と、考えている途中なら、その続き
     await collect();
   } else {

@@ -2,6 +2,8 @@
 // 形を変えるときは、src-tauri/src/messages.rs と backend-mock.ts も一緒に変える。
 // 決めた理由は docs/decisions/005-body-messages.md。
 
+import type { IdleAct } from "./character";
+
 /** 気持ち。VRM の表情の名前と同じ */
 export type Emotion = "neutral" | "happy" | "angry" | "sad" | "relaxed" | "surprised";
 
@@ -39,6 +41,8 @@ export type BodyCommand =
    * "become"：カーソルのところへ浮かび、指先をカーソルにつけていっしょに動く（そのあいだクリックは下に通す）。"off"：やめる
    */
   | { type: "followCursor"; mode: "chase" | "become" | "off" }
+  /** 体の前に透明なパネルを出して、指でちょんちょん押しつづける（on が false でしまう）。裏操作モードで AI に任せているあいだ（#187） */
+  | { type: "panel"; on: boolean }
   /** seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**
@@ -48,7 +52,7 @@ export type BodyCommand =
    * 手が届いたら { type: "touched", id } を返し、release が来るまで押したまま待つ（5 秒たったら自分で戻る）。
    * 戻って着地したら done を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
    */
-  | { type: "pressAt"; id?: number; x: number; y: number; style?: PressStyle }
+  | { type: "pressAt"; id?: number; x: number; y: number; style?: PressStyle; adaptive?: boolean }
   /**
    * 見本：跳んで押す動きを見せる（押すふりだけ）。押す場所は、画面のまん中の、NEMU. がいま立っているところから手が届かない高さ。
    * 床からではなく足もとから測るので、高いところに立っているときは、押す場所が画面の上の外になることがある
@@ -63,12 +67,24 @@ export type BodyCommand =
   | { type: "release"; id: number }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
   | { type: "say"; id?: number; text: string; emotion?: Emotion }
+  /**
+   * いま何をしているか（#163）を、体の動きと頭の上の印で見せる。text はカーソルを重ねたときに出すひとこと（省くと state ごとの決まり文句）。
+   * done と trouble は、しばらくたつと自分で idle に戻る。ほかの動き（歩く・押すなど）のあいだは、状態の動きを止めてその動きを優先する
+   */
+  | { type: "status"; state: AgentState; text?: string }
+  /** 頭の上に「！」を出す・消す（ルーティン #162 で、NEMU. が話したいことがあるとき）。出しているあいだは、クリックされるまで消えない */
+  | { type: "notice"; on: boolean }
   /** 表示中のキャラのサンプルからセリフを一つ選んで出す */
   | { type: "saySample" }
   /** キャラを替える。character は app/src/characters/index.ts の一覧の id（"nemu"・"dummy"・"slime"） */
   | { type: "setCharacter"; character: string }
   /** 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ */
   | { type: "setShadow"; on: boolean }
+  /**
+   * 確かめるため：待機の動き（何も指示がないあいだの動き）を今すぐ見せる。
+   * act を省くと、待ち時間を次の段階まで飛ばす（小さなゆれ → あくび・のび → スマホ → 居眠り）
+   */
+  | { type: "idle"; act?: IdleAct }
   /** 終了のセリフを出してから姿を消す */
   | { type: "quit" };
 
@@ -79,6 +95,9 @@ export type BodyCommand =
  * どちらも、いちばん高いところで touched を返し、着地して向き直ったら done を返す（release は待たない）
  */
 export type PressStyle = "stretch" | "leap";
+
+/** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
+export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";
 
 /**
  * 低いところを押す見本（pressLowSample）。"squat" は、しゃがんで指先で押す。"prone" は、腹ばいになって手を下へ伸ばして押す。

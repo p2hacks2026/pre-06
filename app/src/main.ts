@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
 import { connectBackend } from "./backend";
-import { Bubble, Typed } from "./bubble";
+import { StateMark } from "./agent-state";
+import { Bubble, Notice, Typed } from "./bubble";
 import type { CharacterBody, CharacterDef } from "./character";
 import { CHARACTERS, DEFAULT_CHARACTER, findCharacter, GENERIC_FAREWELL_LINES, GENERIC_SAMPLE_LINES } from "./characters";
 import { createPlaceholderBody } from "./characters/placeholder";
@@ -11,6 +12,7 @@ import { CueView } from "./cue-view";
 import { shuffleTopics } from "./cue-topics";
 import type { BodyCommand } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
+import { Panel } from "./panel";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, Stage } from "./stage";
 
@@ -32,8 +34,15 @@ const stage = new Stage(canvas);
 // キャラを読むまでは仮の体
 const nemu = new Actor(stage, createPlaceholderBody());
 const shadow = new Shadow(stage);
-const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
+const bubbleElement = document.querySelector<HTMLDivElement>("#bubble")!;
+const bubble = new Bubble(bubbleElement);
+const stateMark = new StateMark(document.querySelector<HTMLDivElement>("#agent-state")!, () => {
+  nemu.setState("idle");
+  if (!bubble.shown) nemu.setEmotion("neutral");
+});
+const notice = new Notice(document.querySelector<HTMLDivElement>("#notice")!);
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
+const panel = new Panel(document.querySelector<HTMLDivElement>("#panel")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
 const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLButtonElement>("#cue-card")!);
 if (backend.name === "tauri") await cue.connect().catch(console.error);
@@ -113,6 +122,8 @@ function useShadow(on: boolean) {
 // ---- バックエンドからの指示 ----
 function handle(command: BodyCommand) {
   if (quitting) return;
+  // 指示が来たら、待機の動きはすぐやめる（影を変える・待機を見るは、動きの指示ではないので除く）
+  if (command.type !== "setShadow" && command.type !== "idle") nemu.wake();
   const id = "id" in command ? command.id : undefined;
   const done = (interrupted: boolean) => {
     if (id != null) void backend.send({ type: "done", id, interrupted });
@@ -155,24 +166,27 @@ function handle(command: BodyCommand) {
         },
       );
       break;
+    case "panel":
+      nemu.panel(command.on, () => {
+        const tip = nemu.fingertip;
+        if (tip) panel.poke(tip.x, tip.y, nemu.x, nemu.handY);
+      });
+      break;
     case "followCursor":
       nemu.setFollow(command.mode === "off" ? null : command.mode);
       break;
     case "scroll":
       nemu.scroll(command.direction !== "up", command.seconds, done);
       break;
-    case "pressAt":
-      nemu.pressAt(
-        command.x,
-        command.y,
-        () => {
-          ripple(command.x, command.y);
-          if (command.id != null) void backend.send({ type: "touched", id: command.id });
-        },
-        done,
-        command.style,
-      );
+    case "pressAt": {
+      const touched = () => {
+        ripple(command.x, command.y);
+        if (command.id != null) void backend.send({ type: "touched", id: command.id });
+      };
+      if (command.adaptive) nemu.pressForAction(command.x, command.y, touched, done, command.id);
+      else nemu.pressAt(command.x, command.y, touched, done, command.style, command.id);
       break;
+    }
     case "pressSample": {
       const at = nemu.samplePress(command.style);
       nemu.pressAt(at.x, at.y, () => ripple(at.x, at.y), done, command.style);
@@ -198,15 +212,32 @@ function handle(command: BodyCommand) {
       break;
     }
     case "release":
-      nemu.release();
+      nemu.release(command.id);
       break;
     case "say":
       // 前のセリフの終わりの処理（表情を戻す）が先に走るので、表情は show のあとで変える
       bubble.show(command.text, (interrupted) => {
-        if (!interrupted) nemu.setEmotion("neutral");
+        if (!interrupted) {
+          nemu.setEmotion("neutral");
+          nemu.talking = false;
+        }
         done(interrupted);
       });
       nemu.setEmotion(command.emotion ?? "neutral");
+      nemu.talking = true;
+      break;
+    case "status":
+      stateMark.set(command.state, command.text);
+      nemu.setState(command.state);
+      // できた・困ったは、吹き出しが出ていなければ表情でも見せる（吹き出しはセリフの表情を優先）
+      if (!bubble.shown && (command.state === "done" || command.state === "trouble")) {
+        nemu.setEmotion(command.state === "done" ? "happy" : "sad");
+      }
+      break;
+    case "notice":
+      // 気づいてほしいので、出すときに小さく跳ねる
+      if (command.on && !notice.shown) nemu.hop();
+      notice.toggle(command.on);
       break;
     case "saySample": {
       lastSample = chooseLine(activeCharacter?.sampleLines ?? GENERIC_SAMPLE_LINES, lastSample);
@@ -219,6 +250,9 @@ function handle(command: BodyCommand) {
     case "setShadow":
       useShadow(command.on);
       break;
+    case "idle":
+      nemu.playIdle(command.act);
+      break;
     case "quit": {
       // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
       if (!opening) break;
@@ -227,6 +261,9 @@ function handle(command: BodyCommand) {
       if (nemu.holding) nemu.letGo();
       if (nemu.spinning) nemu.endSpin();
       nemu.setFollow(null);
+      stateMark.set("idle");
+      nemu.setState("idle");
+      notice.toggle(false);
       const line = chooseLine(activeCharacter?.farewellLines ?? GENERIC_FAREWELL_LINES, localStorage.getItem(FAREWELL_KEY));
       localStorage.setItem(FAREWELL_KEY, line);
       nemu.setEmotion("relaxed");
@@ -269,7 +306,7 @@ const release = (event: PointerEvent) => {
   }
   if (!nemu.holding) return;
   if (!nemu.letGo()) {
-    if (event.type === "pointerup" && cue.request()) return;
+    if (event.type === "pointerup" && (!notice.shown || bubble.shown) && cue.request()) return;
     nemu.hop();
     void backend.send({ type: "clicked" });
   }
@@ -343,6 +380,17 @@ function renderStatus(now: number) {
   statusEl.style.top = `${left < 8 ? 8 : stage.floorY - 70}px`;
 }
 
+// ---- 居眠りの「Zzz」。頭の右上に出す ----
+const zzz = document.querySelector<HTMLDivElement>("#zzz")!;
+function placeZzz() {
+  const idle = nemu.idleMotion;
+  const show = idle?.act === "doze" && idle.t > 2.5 && idle.w > 0.5 && !quitting;
+  if (zzz.hidden === show) zzz.hidden = !show;
+  if (!show) return;
+  zzz.style.left = `${nemu.x + 40}px`;
+  zzz.style.top = `${nemu.headY - 10}px`;
+}
+
 // ---- 毎フレーム ----
 let last = performance.now();
 function frame(now: number) {
@@ -354,8 +402,18 @@ function frame(now: number) {
   stage.cut(nemu.footing);
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight);
   bubble.place(nemu.x, nemu.headY - 12);
+  const routineShown = notice.shown && !bubble.shown;
+  const cueShown = !cue.mark.hidden;
+  const bothShown = routineShown && cueShown;
+  notice.place(nemu.x - (bothShown ? 30 : 0), nemu.headY - 12, bubble.shown);
+  // ルーティンとカンペの「！」を離し、状態の印はその右に置く。
+  const stateOffset = bothShown ? 82 : routineShown || cueShown ? 52 : 0;
+  stateMark.place(nemu.x + stateOffset, nemu.headY - 12, bubble.shown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
-  cue.place(nemu.x, nemu.headY, nemu.cueBounds, cuePose);
+  placeZzz();
+  panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
+  const cueHeadY = bubble.shown ? Math.min(nemu.headY, bubbleElement.getBoundingClientRect().top + 6) : nemu.headY;
+  cue.place(nemu.x + (bothShown ? 30 : 0), cueHeadY, nemu.cueBounds, cuePose);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
   clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card);

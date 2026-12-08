@@ -262,17 +262,8 @@ const MEDIA_EXTENSIONS: [&str; 16] = [
     "mp3", "flac", "m4a", "aac", "wav", "ogg", "opus", "wma", "alac", "ape", "aiff", "mp4", "m4v", "mkv", "webm", "mov",
 ];
 
-/// 開かせない種類のファイル（プログラム・スクリプト・ショートカット）
-const PROGRAM_EXTENSIONS: [&str; 14] =
-    ["exe", "bat", "cmd", "com", "ps1", "vbs", "js", "jse", "wsf", "msi", "lnk", "scr", "reg", "hta"];
-
 fn extension(path: &std::path::Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
-}
-
-/// プログラム・スクリプトなど、開くと何かが動いてしまうファイルか
-pub fn is_program(path: &std::path::Path) -> bool {
-    PROGRAM_EXTENSIONS.contains(&extension(path).as_str())
 }
 
 /// `roots` の下から、名前（root からの道のり）に `query` の言葉がぜんぶ入っているファイル・フォルダを探す（大文字小文字は区別しない）。
@@ -350,6 +341,8 @@ pub fn media_files(paths: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
 
 #[cfg(windows)]
 pub use windows_impl::{fullscreen_app_running, Screen};
+#[cfg(windows)]
+pub(crate) use windows_impl::hide_current_cursor;
 
 #[cfg(not(windows))]
 pub use stub::{fullscreen_app_running, Screen};
@@ -408,6 +401,8 @@ mod windows_impl {
         cdp: Option<Cdp>,
         /// ウィンドウを選んだか（はじめは何も選んでいない。AI が `list_windows` で選ぶ）
         chosen: bool,
+        /// スタートと検索は別のウィンドウなので、この間だけ前面に出た方を読み直す。
+        launcher: bool,
         /// 最後に撮ったウィンドウの画像の、画面での左上と縮めた割合（画像の座標 ÷ 割合 ＋ 左上 ＝ 画面の座標）
         shot_frame: Option<(i32, i32, f64)>,
     }
@@ -447,6 +442,7 @@ mod windows_impl {
                 listed: Vec::new(),
                 cdp: None,
                 chosen: false,
+                launcher: false,
                 shot_frame: None,
             })
         }
@@ -466,8 +462,92 @@ mod windows_impl {
             self.window = find_window(&self.automation, self.chrome_pid)?;
             self.pid = self.chrome_pid;
             self.chosen = true;
+            self.launcher = false;
             self.last.clear();
             Ok(())
+        }
+
+        pub fn start_button(&self, blocked: &[String]) -> Result<Point, String> {
+            let (_, at) = self.start_target(blocked)?;
+            Ok(at)
+        }
+
+        fn start_target(&self, blocked: &[String]) -> Result<(u32, Point), String> {
+            use windows::core::{w, PCWSTR};
+            use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+            let taskbar = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }
+                .map_err(|_| "Windows のタスクバーが見つからない".to_string())?;
+            let root = self.automation.element_from_handle(taskbar.into()).map_err(err)?;
+            let condition = self.automation.create_property_condition(
+                UIProperty::AutomationId, Variant::from("StartButton"), None,
+            ).map_err(err)?;
+            let start = root.find_first(TreeScope::Descendants, &condition)
+                .map_err(|_| "タスクバーに表示中のスタートボタンが見つからない".to_string())?;
+            let pid = start.get_process_id().map_err(err)?;
+            if is_blocked(&process_name(pid), blocked) || start.is_offscreen().unwrap_or(true) {
+                return Err("スタートボタンは現在操作できない".into());
+            }
+            let rect = start.get_bounding_rectangle().map_err(err)?;
+            if rect.get_width() <= 0 || rect.get_height() <= 0 {
+                return Err("スタートボタンの位置を取得できなかった".into());
+            }
+            Ok((pid, center(&rect)))
+        }
+
+        pub fn click_start(&mut self, at: Point, blocked: &[String]) -> Result<(), String> {
+            let (pid, current) = self.start_target(blocked)?;
+            if current != at {
+                return Err("押す動きの途中でスタートボタンが移動した".into());
+            }
+            // タスクバーをフォーカスし直さず、手が届いた位置を押す。
+            self.click_on_owner(at, super::ClickKind::Left, pid)?;
+            self.launcher = true;
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            loop {
+                if self.refresh_launcher(blocked)? {
+                    return Ok(());
+                }
+                if std::time::Instant::now() >= until {
+                    self.launcher = false;
+                    return Err("スタートボタンを押したがスタートメニューの表示を確認できなかった".into());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+
+        fn refresh_launcher(&mut self, blocked: &[String]) -> Result<bool, String> {
+            use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+            let hwnd = unsafe { GetForegroundWindow() };
+            let mut pid = 0;
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+            let app = process_name(pid);
+            if !["StartMenuExperienceHost.exe", "SearchHost.exe", "SearchApp.exe"]
+                .iter().any(|name| app.eq_ignore_ascii_case(name))
+            {
+                return Ok(false);
+            }
+            if is_blocked(&app, blocked) {
+                return Err("スタートメニューが操作対象から除外されている".into());
+            }
+            if !self.chosen || self.pid != pid || self.hwnd().ok() != Some(hwnd) {
+                self.window = self.automation.element_from_handle(hwnd.into()).map_err(err)?;
+                self.pid = pid;
+                self.chosen = true;
+                self.last.clear();
+                self.shot_frame = None;
+            }
+            Ok(true)
+        }
+
+        pub fn launcher_active(&self) -> bool {
+            self.launcher
+        }
+
+        pub fn refresh_start_search(&mut self, blocked: &[String]) -> Result<bool, String> {
+            if !self.launcher {
+                return Ok(false);
+            }
+            self.refresh_launcher(blocked)
         }
 
         /// `name` のアプリを、スタートメニューかデスクトップのショートカットから開き、そのウィンドウをこれから読む・操作する。
@@ -608,6 +688,11 @@ mod windows_impl {
             self.window.get_name().unwrap_or_default()
         }
 
+        /// いま読んでいるアプリの名前（chrome.exe など）
+        pub fn app_name(&self) -> String {
+            process_name(self.pid)
+        }
+
         /// デスクトップに出ているウィンドウの一覧。`blocked` のアプリ（実行ファイルの名前）と NEMU. 自身は入れない。
         /// 0 番はいつも NEMU. 専用の Chrome（まだ開いていなければ、選んだときに開く）
         pub fn windows(&mut self, blocked: &[String]) -> Result<Vec<Window>, String> {
@@ -672,6 +757,7 @@ mod windows_impl {
                 .map_err(|_| "そのウィンドウはもうない（閉じられた？）。list_windows で一覧を読み直して".to_string())?;
             self.pid = pid;
             self.chosen = true;
+            self.launcher = false;
             self.last.clear();
             self.shot_frame = None;
             Ok(())
@@ -787,16 +873,7 @@ mod windows_impl {
 
         /// `at` を本物のマウスで左クリックする。押す前に、その点がいまのウィンドウ（か NEMU.）の上かを確かめる。マウスは元の場所に戻す
         pub fn click_with_mouse(&self, at: Point) -> Result<(), String> {
-            self.front()?;
-            self.check_point(at)?;
-            let mut input = Enigo::new(&Settings::default()).map_err(err)?;
-            let previous = input.location().map_err(err)?;
-            let clicked = input
-                .move_mouse(at.x, at.y, Coordinate::Abs)
-                .and_then(|_| input.button(Button::Left, Direction::Click))
-                .map_err(err);
-            let _ = input.move_mouse(previous.0, previous.1, Coordinate::Abs);
-            clicked
+            self.click_with_mouse_as(at, super::ClickKind::Left)
         }
 
         /// いまのウィンドウの画像を撮って、JPEG にして返す（長いほうの辺が SHOT_MAX まで）。幅・高さも返す。
@@ -884,24 +961,31 @@ mod windows_impl {
         /// 画面の `at` を本物のマウスで押す（ダブルクリック・右クリックも）。押す前に、その点がいまのウィンドウの上かを確かめる
         pub fn click_with_mouse_as(&self, at: Point, kind: super::ClickKind) -> Result<(), String> {
             self.front()?;
-            // `at` は see の画像からの、画面の本当の画素の座標
-            in_pixels(|| self.click_in_pixels(at, kind))
+            self.click_on_owner(at, kind, self.pid)
         }
 
-        fn click_in_pixels(&self, at: Point, kind: super::ClickKind) -> Result<(), String> {
-            self.check_point(at)?;
-            let mut input = Enigo::new(&Settings::default()).map_err(err)?;
-            let previous = input.location().map_err(err)?;
-            let button = if kind == super::ClickKind::Right { Button::Right } else { Button::Left };
-            let clicked = input.move_mouse(at.x, at.y, Coordinate::Abs).and_then(|_| {
-                input.button(button, Direction::Click)?;
-                if kind == super::ClickKind::Double {
+        fn click_on_owner(&self, at: Point, kind: super::ClickKind, pid: u32) -> Result<(), String> {
+            in_pixels(|| {
+                self.check_owner(at, pid)?;
+                let mut input = Enigo::new(&Settings::default()).map_err(err)?;
+                let previous = input.location().map_err(err)?;
+                let _cursor = HiddenClickCursor::at(at);
+                let button = if kind == super::ClickKind::Right { Button::Right } else { Button::Left };
+                let clicked = input.move_mouse(at.x, at.y, Coordinate::Abs).and_then(|_| {
                     input.button(button, Direction::Click)?;
+                    if kind == super::ClickKind::Double {
+                        input.button(button, Direction::Click)?;
+                    }
+                    Ok(())
+                });
+                // SendInput は入力をキューに入れる。対象が処理する前に戻すと、押し下げや
+                // 押し上げの時点でカーソルが対象の外にあり、クリックが成立しないことがある。
+                if clicked.is_ok() {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
                 }
-                Ok(())
-            });
-            let _ = input.move_mouse(previous.0, previous.1, Coordinate::Abs);
-            clicked.map_err(err)
+                let _ = input.move_mouse(previous.0, previous.1, Coordinate::Abs);
+                clicked.map_err(err)
+            })
         }
 
         /// いまのウィンドウのフォーカスのあるところに、文字を入れる（画面の一覧に出ない入れるところ用。`click_at` で押したあとに使う）。
@@ -973,12 +1057,24 @@ mod windows_impl {
             Ok(if post_text(&self.automation, element, text) { Done::Added } else { Done::NeedsMouse })
         }
 
-        /// 本物のキーボードで、`id` のものに文字を打つ（ウィンドウを前に出して、クリックしてから）
-        pub fn type_with_keyboard(&self, id: usize, text: &str) -> Result<(), String> {
-            let item = self.locate(id)?;
-            self.click_with_mouse(item.at)?;
+        /// 前面の入力欄へ Unicode のキーイベントを送り、長い文や複数行は追記する。
+        pub fn type_with_keyboard(&self, id: usize, text: &str) -> Result<bool, String> {
+            self.locate(id)?;
+            self.front()?;
+            let (element, _) = self.element(id)?;
+            element.set_focus().map_err(err)?;
+            let replace = element.get_pattern::<UIValuePattern>().ok()
+                .and_then(|pattern| pattern.get_value().ok())
+                .is_some_and(|current| replaceable(&current));
             let mut input = Enigo::new(&Settings::default()).map_err(err)?;
-            input.text(text).map_err(err)
+            if replace {
+                input.key(Key::Control, Direction::Press).map_err(err)?;
+                let selected = input.key(Key::Unicode('a'), Direction::Click);
+                let released = input.key(Key::Control, Direction::Release);
+                selected.and(released).map_err(err)?;
+            }
+            input.text(text).map_err(err)?;
+            Ok(!replace)
         }
 
         /// 入れた文字を送る（Enter）。`id` は文字を入れたもの、`text` は入れた文字。
@@ -1127,6 +1223,12 @@ mod windows_impl {
 
         /// いまのウィンドウを前に出す（本物のマウス・キーボードを使うときだけ）
         fn front(&self) -> Result<(), String> {
+            use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+            let mut pid = 0;
+            unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+            if pid == self.pid && pid != 0 {
+                return Ok(());
+            }
             self.window
                 .set_focus()
                 .map_err(|_| "ウィンドウを前に出せなかった".to_string())
@@ -1135,17 +1237,88 @@ mod windows_impl {
         /// その点を受け取るのが、いまのウィンドウか（ほかのウィンドウに隠れていないか）。
         /// NEMU. のウィンドウは画面全体を覆う透明なウィンドウで、押すときはクリックを下に通すので、隠しているに数えない
         fn check_point(&self, at: Point) -> Result<(), String> {
+            self.check_owner(at, self.pid)
+        }
+
+        fn check_owner(&self, at: Point, expected: u32) -> Result<(), String> {
             let element = self
                 .automation
                 .element_from_point(uiautomation::types::Point::new(at.x, at.y))
                 .map_err(err)?;
             let owner = element.get_process_id().map_err(err)?;
-            if owner == self.pid || owner == std::process::id() {
+            if owner == expected || owner == std::process::id() {
                 Ok(())
             } else {
                 Err("押す場所が、ほかのウィンドウに隠れている".into())
             }
         }
+    }
+
+    /// ShowCursor は入力キューごとに効くので、クリック先のキューに結びつけている間だけ隠す。
+    /// 他のアプリのカーソルテーマは変更せず、マウスを元の場所へ戻してから表示回数も戻す。
+    pub(crate) struct HiddenClickCursor {
+        thread: u32,
+        attached: Option<u32>,
+        hidden: u32,
+    }
+
+    impl HiddenClickCursor {
+        fn at(at: Point) -> Self {
+            use windows::Win32::Foundation::POINT;
+            use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetWindowThreadProcessId, PeekMessageW, ShowCursor, WindowFromPoint, MSG, PM_NOREMOVE,
+            };
+            unsafe {
+                let thread = GetCurrentThreadId();
+                let hwnd = WindowFromPoint(POINT { x: at.x, y: at.y });
+                let target = GetWindowThreadProcessId(hwnd, None);
+                let mut guard = Self { thread, attached: None, hidden: 0 };
+                if target == 0 {
+                    return guard;
+                }
+                if thread != target {
+                    // このワーカースレッドにも入力キューを作る。
+                    let _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE);
+                    if !AttachThreadInput(thread, target, true).as_bool() {
+                        return guard;
+                    }
+                    guard.attached = Some(target);
+                }
+                for _ in 0..16 {
+                    guard.hidden += 1;
+                    if ShowCursor(false) < 0 {
+                        break;
+                    }
+                }
+                guard
+            }
+        }
+    }
+
+    impl Drop for HiddenClickCursor {
+        fn drop(&mut self) {
+            use windows::Win32::System::Threading::AttachThreadInput;
+            use windows::Win32::UI::WindowsAndMessaging::ShowCursor;
+            unsafe {
+                for _ in 0..self.hidden {
+                    ShowCursor(true);
+                }
+                if let Some(target) = self.attached {
+                    let _ = AttachThreadInput(self.thread, target, false);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn hide_current_cursor() -> Option<HiddenClickCursor> {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        in_pixels(|| {
+            let mut at = POINT::default();
+            unsafe { GetCursorPos(&mut at) }.ok()?;
+            Some(HiddenClickCursor::at(Point { x: at.x, y: at.y }))
+        })
     }
 
     /// 全画面のアプリ（ゲーム・動画・スライドの発表など）が前にいるか。いれば NEMU. は見えていない
@@ -1741,6 +1914,11 @@ mod windows_impl {
     }
 }
 
+#[cfg(not(windows))]
+pub(crate) fn hide_current_cursor() -> Option<()> {
+    None
+}
+
 /// Windows のほかでは、ビルドできるようにするだけ（NEMU.の手のパーツは動かない）
 #[cfg(not(windows))]
 mod stub {
@@ -1764,6 +1942,18 @@ mod stub {
             false
         }
         pub fn use_chrome(&mut self) -> Result<(), String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn start_button(&self, _blocked: &[String]) -> Result<Point, String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn click_start(&mut self, _at: Point, _blocked: &[String]) -> Result<(), String> {
+            Err(ONLY_WINDOWS.into())
+        }
+        pub fn launcher_active(&self) -> bool {
+            false
+        }
+        pub fn refresh_start_search(&mut self, _blocked: &[String]) -> Result<bool, String> {
             Err(ONLY_WINDOWS.into())
         }
         pub fn open_app(&mut self, _name: &str, _blocked: &[String]) -> Result<String, String> {
@@ -1805,6 +1995,9 @@ mod stub {
         pub fn title(&self) -> String {
             String::new()
         }
+        pub fn app_name(&self) -> String {
+            String::new()
+        }
         pub fn windows(&mut self, _blocked: &[String]) -> Result<Vec<Window>, String> {
             Err(ONLY_WINDOWS.into())
         }
@@ -1826,7 +2019,7 @@ mod stub {
         pub fn type_into(&mut self, _id: usize, _text: &str) -> Result<Done, String> {
             Err(ONLY_WINDOWS.into())
         }
-        pub fn type_with_keyboard(&self, _id: usize, _text: &str) -> Result<(), String> {
+        pub fn type_with_keyboard(&self, _id: usize, _text: &str) -> Result<bool, String> {
             Err(ONLY_WINDOWS.into())
         }
         pub fn submit(&mut self, _id: usize, _text: &str) -> Result<Done, String> {
@@ -1892,8 +2085,6 @@ mod tests {
         assert!(super::find_files(&roots, "ない名前", 5).is_empty());
         // フォルダを渡すと、中の音楽のファイルを名前の順に（画像は入れない）
         assert_eq!(super::media_files(&[root.join("Macico")]), vec![album.join("01 a.mp3"), album.join("02 b.flac")]);
-        assert!(super::is_program(std::path::Path::new("a.EXE")));
-        assert!(!super::is_program(&album.join("01 a.mp3")));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

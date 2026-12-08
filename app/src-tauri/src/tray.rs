@@ -109,6 +109,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(app, "ai-stop", "AI を止める", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &background,
+            // ふだんの Chrome（ログインしたまま）のタブを操作できるようにする拡張を入れる（`extension.rs`）
+            &MenuItem::with_id(app, "ai-chrome-extension", "ふだんの Chrome とつなぐ（拡張を入れる）", true, None::<&str>)?,
         ],
     )?;
     let motions = Submenu::with_items(
@@ -232,6 +234,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                 crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK, false);
             }
             "ai-stop" => crate::ai::stop(),
+            "ai-chrome-extension" => crate::extension::open_install(app),
             "ai-background" => {
                 let on = app.state::<BackgroundItem>().0.is_checked().unwrap_or(true);
                 if let Err(e) = crate::confirm::set_background_mode(app, on) {

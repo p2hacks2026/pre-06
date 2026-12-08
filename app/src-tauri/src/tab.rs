@@ -1,0 +1,540 @@
+//! ふだんの Chrome（使う人がログインしている Chrome）の1つのタブを、読む・操作する。
+//! NEMU. の Chrome 拡張（`extension.rs`）を通して、DevTools Protocol の命令を送る（`cdp.rs` の `Cdp::extension`）。
+//! タブが後ろにあっても、ほかのウィンドウに隠れていても、ページの中を読んで押せる（本物のマウス・キーボードは使わない）。
+//!
+//! 読むのは UI Automation ではなく、ページの中のスクリプト（`scripts/read-page.js`）。1 番はいつも「アドレスバー」で、
+//! 入れて送ると、その URL を開くか検索する（専用の Chrome のアドレスバーと同じ使い方）。
+//! 画面の座標（`Point`）は、ページの CSS ピクセルを Chrome のウィンドウの位置から見積もったもの（NEMU. が歩いていく先に使う）。
+
+// Windows のほかでは `screen.rs` が使わないので、使われない警告を出さない
+#![cfg_attr(not(windows), allow(dead_code))]
+
+use serde_json::{json, Value};
+
+use crate::cdp::Cdp;
+use crate::perform::Point;
+use crate::screen::{BaseKey, ClickKind, Done, Item, KeySpec};
+
+const READ_PAGE: &str = include_str!("../scripts/read-page.js");
+
+/// AI に見せる画像の長いほうの辺の最大（`screen.rs` の SHOT_MAX と同じ）
+const SHOT_MAX: f64 = 1280.0;
+
+/// ページの見え方（最後に読んだとき）
+#[derive(Debug, Clone, Copy)]
+struct Frame {
+    /// Chrome のウィンドウの左上（CSS ピクセル）
+    screen_x: f64,
+    screen_y: f64,
+    /// タブの並びとツールバーの高さ（CSS ピクセル）
+    chrome_top: f64,
+    /// 物理ピクセル ÷ CSS ピクセル
+    dpr: f64,
+}
+
+impl Default for Frame {
+    fn default() -> Self {
+        Self { screen_x: 0.0, screen_y: 0.0, chrome_top: 0.0, dpr: 1.0 }
+    }
+}
+
+/// ふだんの Chrome のタブ
+pub struct Tab {
+    id: i64,
+    /// 最後に読んだもの（1 番はアドレスバー）と、ページの CSS ピクセルの点
+    items: Vec<(Item, f64, f64)>,
+    frame: Frame,
+    /// 最後に `see` で撮った画像の、画像のピクセル ÷ CSS ピクセル
+    shot_scale: Option<f64>,
+}
+
+impl Tab {
+    /// いま開いているタブ `id` を使う
+    pub fn attach(id: i64) -> Result<Self, String> {
+        crate::extension::call("tab", json!({ "tabId": id }))?;
+        Ok(Self::with_id(id))
+    }
+
+    /// NEMU. 用の新しいタブを開いて使う（NEMU. 用のウィンドウに開く。使う人のウィンドウは前に出さない）
+    pub fn open_new() -> Result<Self, String> {
+        let tab = crate::extension::call("new_tab", json!({ "url": "about:blank" }))?;
+        let id = tab["id"].as_i64().ok_or("新しいタブを開けなかった")?;
+        Ok(Self::with_id(id))
+    }
+
+    fn with_id(id: i64) -> Self {
+        Self { id, items: Vec::new(), frame: Frame::default(), shot_scale: None }
+    }
+
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
+    fn cdp(&self) -> Cdp {
+        Cdp::extension(self.id)
+    }
+
+    fn info(&self) -> Result<Value, String> {
+        crate::extension::call("tab", json!({ "tabId": self.id }))
+            .map_err(|e| format!("{e}（タブが閉じられた？ list_windows で選び直して）"))
+    }
+
+    /// ページのタイトル
+    pub fn title(&self) -> String {
+        self.info().ok().and_then(|t| t["title"].as_str().map(str::to_string)).unwrap_or_default()
+    }
+
+    /// タブから音が出ているか
+    pub fn sound(&self) -> Option<bool> {
+        self.info().ok().and_then(|t| t["audible"].as_bool())
+    }
+
+    /// ページのスクリプトを動かして、答えを返す
+    fn eval(&self, expression: &str) -> Result<Value, String> {
+        let result = self.cdp().call(
+            "",
+            "Runtime.evaluate",
+            json!({ "expression": expression, "returnByValue": true, "awaitPromise": true }),
+        )?;
+        if let Some(error) = result.get("exceptionDetails") {
+            let text = error["exception"]["description"].as_str().or(error["text"].as_str()).unwrap_or("");
+            return Err(format!("ページで読めなかった：{text}"));
+        }
+        Ok(result["result"]["value"].clone())
+    }
+
+    /// 見えている、押せるもの・入れられるものを読む
+    pub fn read(&mut self) -> Result<Vec<Item>, String> {
+        let page = self.eval(READ_PAGE)?;
+        let number = |key: &str, default: f64| page[key].as_f64().unwrap_or(default);
+        self.frame = Frame {
+            screen_x: number("screenX", 0.0),
+            screen_y: number("screenY", 0.0),
+            chrome_top: number("chromeTop", 0.0),
+            dpr: number("dpr", 1.0).max(0.1),
+        };
+        let url = page["url"].as_str().unwrap_or("").to_string();
+        let mut items = vec![(
+            Item {
+                id: 1,
+                kind: "textbox",
+                name: "アドレスバー".into(),
+                value: Some(clip(&url, 120)),
+                at: self.to_screen(0.0, -self.frame.chrome_top / 2.0),
+                in_page: false,
+            },
+            0.0,
+            0.0,
+        )];
+        for raw in page["items"].as_array().cloned().unwrap_or_default() {
+            let (x, y) = (raw["x"].as_f64().unwrap_or(0.0), raw["y"].as_f64().unwrap_or(0.0));
+            let item = Item {
+                id: items.len() + 1,
+                kind: kind_name(raw["kind"].as_str().unwrap_or("button")),
+                name: clip(raw["name"].as_str().unwrap_or(""), 80),
+                value: raw["value"].as_str().map(|v| clip(v, 120)),
+                at: self.to_screen(x, y),
+                in_page: true,
+            };
+            items.push((item, x, y));
+        }
+        self.items = items;
+        Ok(self.items.iter().map(|(item, _, _)| item.clone()).collect())
+    }
+
+    /// ページの CSS ピクセルの点を、画面の物理ピクセルにする（見積もり）
+    fn to_screen(&self, x: f64, y: f64) -> Point {
+        let f = self.frame;
+        Point {
+            x: ((f.screen_x + x) * f.dpr).round() as i32,
+            y: ((f.screen_y + f.chrome_top + y) * f.dpr).round() as i32,
+        }
+    }
+
+    /// 画面の物理ピクセルの点を、ページの CSS ピクセルにする（`to_screen` の逆）
+    fn to_page(&self, at: Point) -> (f64, f64) {
+        let f = self.frame;
+        (f64::from(at.x) / f.dpr - f.screen_x, f64::from(at.y) / f.dpr - f.screen_y - f.chrome_top)
+    }
+
+    fn entry(&self, id: usize) -> Result<&(Item, f64, f64), String> {
+        self.items
+            .iter()
+            .find(|(item, _, _)| item.id == id)
+            .ok_or_else(|| "その番号はない。read_screen で画面を読み直して".to_string())
+    }
+
+    /// `id` のもの（読んだあとに動いていたら、新しい場所）
+    pub fn locate(&self, id: usize) -> Result<Item, String> {
+        let (item, _, _) = self.entry(id)?;
+        if !item.in_page {
+            return Ok(item.clone());
+        }
+        let (x, y) = self.bring_into_view(id)?;
+        Ok(Item { at: self.to_screen(x, y), ..item.clone() })
+    }
+
+    /// `id` のものを、ページの表示の範囲に入れて、真ん中の点（CSS ピクセル）を返す
+    fn bring_into_view(&self, id: usize) -> Result<(f64, f64), String> {
+        // ページの中のものは 2 番から（1 番はアドレスバー）
+        let index = id.checked_sub(2).ok_or("それはページの中のものではない")?;
+        let point = self.eval(&format!(
+            "(() => {{ const el = (window.__nemuItems || [])[{index}]; \
+             if (!el || !el.isConnected) return null; \
+             const r0 = el.getBoundingClientRect(); \
+             if (r0.top < 0 || r0.bottom > innerHeight || r0.left < 0 || r0.right > innerWidth) el.scrollIntoView({{ block: 'center', inline: 'center' }}); \
+             const r = el.getBoundingClientRect(); let x = r.left + r.width / 2, y = r.top + r.height / 2; \
+             let w = el.ownerDocument.defaultView; \
+             while (w && w.frameElement) {{ const f = w.frameElement.getBoundingClientRect(); x += f.left + w.frameElement.clientLeft; y += f.top + w.frameElement.clientTop; w = w.parent; }} \
+             return [x, y]; }})()"
+        ))?;
+        match (point[0].as_f64(), point[1].as_f64()) {
+            (Some(x), Some(y)) => Ok((x, y)),
+            _ => Err("画面が変わって、それはもうない。read_screen で画面を読み直して".into()),
+        }
+    }
+
+    /// `id` のものを押す
+    pub fn press(&self, id: usize) -> Result<Done, String> {
+        let (item, _, _) = self.entry(id)?;
+        if !item.in_page {
+            // アドレスバーを押すだけでは何もしない（type_text で入れて送る）
+            return Ok(Done::Quietly);
+        }
+        let (x, y) = self.bring_into_view(id)?;
+        self.cdp().click("", x, y)?;
+        Ok(Done::Quietly)
+    }
+
+    /// `id` のもの（入れられるもの）に文字を入れる。前に入っていた文字は消える。
+    /// 選ぶ欄（select）なら、`text` を名前にふくむ選択肢を選ぶ
+    pub fn type_into(&self, id: usize, text: &str) -> Result<Done, String> {
+        let (item, _, _) = self.entry(id)?;
+        if !item.in_page {
+            // アドレスバー：送る（submit）ときに開く。入れるだけなら何もしない
+            return Ok(Done::Quietly);
+        }
+        let index = id - 2;
+        let text_json = serde_json::to_string(text).map_err(|e| e.to_string())?;
+        let selected = self.eval(&format!(
+            "(() => {{ const el = (window.__nemuItems || [])[{index}]; \
+             if (!el || el.tagName !== 'SELECT') return null; \
+             const want = {text_json}.trim(); \
+             const o = [...el.options].find(o => o.text.trim() === want) || [...el.options].find(o => o.text.includes(want) || o.value === want); \
+             if (!o) return false; el.value = o.value; \
+             el.dispatchEvent(new Event('input', {{ bubbles: true }})); el.dispatchEvent(new Event('change', {{ bubbles: true }})); return true; }})()"
+        ))?;
+        match selected.as_bool() {
+            Some(true) => return Ok(Done::Quietly),
+            Some(false) => return Err(format!("「{text}」という選択肢がない")),
+            None => {}
+        }
+        let (x, y) = self.bring_into_view(id)?;
+        let mut cdp = self.cdp();
+        cdp.click("", x, y)?;
+        cdp.replace_text("", text)?;
+        Ok(Done::Quietly)
+    }
+
+    /// 入れた文字を送る。アドレスバーならその URL を開くか検索し、ページの中なら Enter を押す
+    pub fn submit(&self, id: usize, text: &str) -> Result<Done, String> {
+        let (item, _, _) = self.entry(id)?;
+        let mut cdp = self.cdp();
+        if item.in_page {
+            cdp.enter("")?;
+        } else {
+            cdp.open("", text)?;
+        }
+        Ok(Done::Quietly)
+    }
+
+    /// フォーカスのあるところに文字を入れる。`submit` なら最後に Enter
+    pub fn type_here(&self, text: &str, submit: bool) -> Result<Done, String> {
+        let mut cdp = self.cdp();
+        cdp.call("", "Input.insertText", json!({ "text": text }))?;
+        if submit {
+            cdp.enter("")?;
+        }
+        Ok(Done::Quietly)
+    }
+
+    /// キーを押す（Ctrl などとの組み合わせも、ページの中に送れる）
+    pub fn press_key(&self, spec: &KeySpec) -> Result<Done, String> {
+        let (key, code, vk, text) = key_event(spec.key).ok_or("そのキーはページに送れない")?;
+        let modifiers = i32::from(spec.alt) | (i32::from(spec.ctrl) << 1) | (i32::from(spec.shift) << 3);
+        let typed = !text.is_empty() && !spec.ctrl && !spec.alt;
+        let mut down = json!({
+            "type": if typed { "keyDown" } else { "rawKeyDown" },
+            "key": key, "code": code, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk, "modifiers": modifiers,
+        });
+        if typed {
+            down["text"] = json!(text);
+        }
+        let up = json!({ "type": "keyUp", "key": key, "code": code, "windowsVirtualKeyCode": vk, "nativeVirtualKeyCode": vk, "modifiers": modifiers });
+        let mut cdp = self.cdp();
+        cdp.call("", "Input.dispatchKeyEvent", down)?;
+        cdp.call("", "Input.dispatchKeyEvent", up)?;
+        Ok(Done::Quietly)
+    }
+
+    /// 1 画面ぶんスクロールする
+    pub fn scroll(&self, down: bool) -> Result<Done, String> {
+        self.cdp().scroll("", down)?;
+        Ok(Done::Quietly)
+    }
+
+    /// ページの画像（JPEG）と、その幅・高さ（長いほうの辺が SHOT_MAX まで）
+    pub fn see(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
+        use base64::Engine;
+        // 撮る前にページの見え方を読み直す（see の座標を押すときに使う）
+        self.read()?;
+        let mut cdp = self.cdp();
+        let view = cdp.viewport("")?;
+        let scale = (SHOT_MAX / (view.width.max(view.height) * view.ratio)).min(1.0);
+        let data = cdp.screenshot("", scale)?;
+        let jpeg = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;
+        let (width, height) = jpeg_size(&jpeg).ok_or("画面を撮れなかった（画像が読めない）")?;
+        self.shot_scale = Some(f64::from(width) / view.width);
+        Ok((jpeg, width, height))
+    }
+
+    /// 最後に `see` で撮った画像の座標（x, y）が、画面のどこか
+    pub fn shot_point(&self, x: f64, y: f64) -> Result<Point, String> {
+        let scale = self.shot_scale.ok_or("先に see でタブの画像を見て、その画像の座標を入れる")?;
+        Ok(self.to_screen(x / scale, y / scale))
+    }
+
+    /// 画面の `at`（`shot_point` か `locate` の点）を押す
+    pub fn click_at(&self, at: Point, kind: ClickKind) -> Result<Done, String> {
+        let (x, y) = self.to_page(at);
+        let (button, clicks) = match kind {
+            ClickKind::Left => ("left", 1),
+            ClickKind::Double => ("left", 2),
+            ClickKind::Right => ("right", 1),
+        };
+        self.cdp().click_as("", x, y, button, clicks)?;
+        Ok(Done::Quietly)
+    }
+}
+
+impl Drop for Tab {
+    /// 使い終わったら、拡張に debugger を外してもらう（Chrome の「デバッグを開始しました」の帯を消す）
+    fn drop(&mut self) {
+        let _ = crate::extension::call("release", json!({ "tabId": self.id }));
+    }
+}
+
+/// read-page.js の種類の名前を、`Item::kind` にする
+fn kind_name(kind: &str) -> &'static str {
+    match kind {
+        "link" => "link",
+        "textbox" => "textbox",
+        "combobox" => "combobox",
+        "tab" => "tab",
+        "menuitem" => "menuitem",
+        "listitem" => "listitem",
+        "treeitem" => "treeitem",
+        "checkbox" => "checkbox",
+        "radio" => "radio",
+        _ => "button",
+    }
+}
+
+/// キーを、DevTools Protocol のキーの知らせ（key・code・仮想キーコード・打つ文字）にする
+fn key_event(key: BaseKey) -> Option<(String, String, u16, String)> {
+    let named = |key: &str, code: &str, vk: u16, text: &str| Some((key.to_string(), code.to_string(), vk, text.to_string()));
+    match key {
+        BaseKey::Media(_) => None,
+        BaseKey::Named(vk) => match vk {
+            0x0D => named("Enter", "Enter", vk, "\r"),
+            0x09 => named("Tab", "Tab", vk, ""),
+            0x1B => named("Escape", "Escape", vk, ""),
+            0x20 => named(" ", "Space", vk, " "),
+            0x08 => named("Backspace", "Backspace", vk, ""),
+            0x2E => named("Delete", "Delete", vk, ""),
+            0x26 => named("ArrowUp", "ArrowUp", vk, ""),
+            0x28 => named("ArrowDown", "ArrowDown", vk, ""),
+            0x25 => named("ArrowLeft", "ArrowLeft", vk, ""),
+            0x27 => named("ArrowRight", "ArrowRight", vk, ""),
+            0x24 => named("Home", "Home", vk, ""),
+            0x23 => named("End", "End", vk, ""),
+            0x21 => named("PageUp", "PageUp", vk, ""),
+            0x22 => named("PageDown", "PageDown", vk, ""),
+            0x70..=0x7B => {
+                let name = format!("F{}", vk - 0x6F);
+                named(&name, &name, vk, "")
+            }
+            _ => None,
+        },
+        BaseKey::Char(c) => {
+            let upper = c.to_ascii_uppercase();
+            let (code, vk) = if upper.is_ascii_alphabetic() {
+                (format!("Key{upper}"), upper as u16)
+            } else if c.is_ascii_digit() {
+                (format!("Digit{c}"), c as u16)
+            } else {
+                (String::new(), 0)
+            };
+            Some((c.to_string(), code, vk, c.to_string()))
+        }
+    }
+}
+
+/// JPEG の幅と高さ（SOF の印から読む）
+fn jpeg_size(jpeg: &[u8]) -> Option<(u32, u32)> {
+    let mut i = 2;
+    while i + 9 < jpeg.len() {
+        if jpeg[i] != 0xFF {
+            return None;
+        }
+        let marker = jpeg[i + 1];
+        let length = usize::from(u16::from_be_bytes([jpeg[i + 2], jpeg[i + 3]]));
+        if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
+            let height = u16::from_be_bytes([jpeg[i + 5], jpeg[i + 6]]);
+            let width = u16::from_be_bytes([jpeg[i + 7], jpeg[i + 8]]);
+            return Some((u32::from(width), u32::from(height)));
+        }
+        i += 2 + length;
+    }
+    None
+}
+
+fn clip(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max {
+        text.to_string()
+    } else {
+        text.chars().take(max).collect::<String>() + "…"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_jpeg_sizes() {
+        // 幅 3・高さ 2 の SOF0 だけの JPEG の頭
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x02, 0x00, 0x03, 0x03, 0, 0, 0, 0, 0, 0];
+        assert_eq!(jpeg_size(&jpeg), Some((3, 2)));
+        assert_eq!(jpeg_size(&[0xFF, 0xD8]), None);
+    }
+
+    #[test]
+    fn makes_key_events() {
+        assert_eq!(key_event(BaseKey::Named(0x0D)).unwrap().0, "Enter");
+        assert_eq!(key_event(BaseKey::Named(0x74)).unwrap().0, "F5");
+        let a = key_event(BaseKey::Char('a')).unwrap();
+        assert_eq!((a.1.as_str(), a.2), ("KeyA", 0x41));
+        assert!(key_event(BaseKey::Media(0xB3)).is_none());
+    }
+
+    /// 入っている Chromium に NEMU. の拡張を入れて、拡張を通して読む・押す・打つ・送る・撮るができるか
+    /// （`cargo test tab::tests::drives_a_tab_through_the_extension -- --ignored`。ポート 47615 を使う）
+    #[test]
+    #[ignore]
+    fn drives_a_tab_through_the_extension() {
+        use std::time::{Duration, Instant};
+        let exe = std::env::var("NEMU_TEST_CHROME").map(std::path::PathBuf::from).unwrap_or_else(|_| {
+            std::fs::read_dir("/opt/pw-browsers")
+                .unwrap()
+                .flatten()
+                .flat_map(|e| [e.path().join("chrome-linux64/chrome"), e.path().join("chrome-linux/chrome")])
+                .find(|p| p.exists() && !p.to_string_lossy().contains("headless"))
+                .unwrap()
+        });
+        let extension = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../chrome-extension");
+        let profile = std::env::temp_dir().join(format!("nemu-tab-test-{}", std::process::id()));
+        crate::extension::listen(|| {});
+        let mut child = std::process::Command::new(exe)
+            .arg(format!("--user-data-dir={}", profile.display()))
+            .arg(format!("--load-extension={}", extension.display()))
+            .arg(format!("--disable-extensions-except={}", extension.display()))
+            .args(["--headless=new", "--no-sandbox", "--no-first-run", "--window-size=900,700", "about:blank"])
+            .spawn()
+            .unwrap();
+        let result = (|| -> Result<(), String> {
+            let since = Instant::now();
+            while !crate::extension::connected() {
+                if since.elapsed() > Duration::from_secs(30) {
+                    return Err("拡張がつないでこなかった".into());
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            let tabs = crate::extension::call("tabs", json!({}))?;
+            assert!(!tabs.as_array().unwrap().is_empty(), "{tabs}");
+
+            let mut tab = Tab::open_new()?;
+            // ページは小さな HTTP サーバーで出す（拡張からは data: の URL に移れないため）
+            let html = "<!doctype html><meta charset=utf-8><title>Test</title>\
+                <label>名前 <input id=q></label>\
+                <button onclick=\"document.title='clicked:'+q.value\">go</button>\
+                <select id=s onchange=\"document.title='picked:'+s.value\"><option value=a>りんご</option><option value=b>みかん</option></select>\
+                <form onsubmit=\"document.title='sent:'+t.value;return false\"><input id=t aria-label=送る欄></form>\
+                <div style='height:3000px'></div><a href='#end' id=end>いちばん下</a>";
+            let server = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+            let url = format!("http://127.0.0.1:{}/", server.local_addr().unwrap().port());
+            std::thread::spawn(move || {
+                use std::io::{Read, Write};
+                for mut stream in server.incoming().flatten() {
+                    let mut buf = [0u8; 2048];
+                    let _ = stream.read(&mut buf);
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+                        html.len()
+                    );
+                }
+            });
+            // アドレスバー（1 番）に URL を入れて送ると開く
+            tab.read()?;
+            tab.submit(1, &url)?;
+            std::thread::sleep(Duration::from_millis(800));
+            let title = |tab: &Tab| -> String { tab.eval("document.title").unwrap().as_str().unwrap_or("").to_string() };
+
+            let items = tab.read()?;
+            let find = |items: &[Item], name: &str| items.iter().find(|i| i.name == name).map(|i| i.id).unwrap_or_else(|| panic!("「{name}」がない: {items:?}"));
+            assert_eq!(items[0].name, "アドレスバー");
+            assert!(items.iter().all(|i| i.name != "いちばん下"), "画面の外のものは出さない: {items:?}");
+            let input = find(&items, "名前");
+            let button = find(&items, "go");
+            tab.type_into(input, "こんにちは")?;
+            tab.press(button)?;
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(title(&tab), "clicked:こんにちは");
+
+            let select = items.iter().find(|i| i.kind == "combobox").map(|i| i.id).unwrap();
+            tab.type_into(select, "みかん")?;
+            assert_eq!(title(&tab), "picked:b");
+
+            let field = find(&items, "送る欄");
+            tab.type_into(field, "やあ")?;
+            tab.submit(field, "やあ")?;
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(title(&tab), "sent:やあ");
+
+            // 画面の外のものは、押すときに表示の範囲に入れる
+            tab.scroll(true)?;
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(tab.eval("scrollY")?.as_f64().unwrap_or(0.0) > 100.0);
+
+            let (jpeg, width, height) = tab.see()?;
+            assert!(jpeg.len() > 500 && width > 100 && height > 100, "{width}x{height}");
+            // 画像の左上あたりを押しても、エラーにならない
+            let at = tab.shot_point(10.0, 10.0)?;
+            tab.click_at(at, ClickKind::Left)?;
+
+            tab.press_key(&crate::screen::parse_key("end")?)?;
+            // アドレスバーで開く
+            tab.read()?;
+            tab.submit(1, "about:blank")?;
+            std::thread::sleep(Duration::from_millis(500));
+            assert_eq!(tab.eval("location.href")?.as_str(), Some("about:blank"));
+            Ok(())
+        })();
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&profile);
+        result.unwrap();
+    }
+}

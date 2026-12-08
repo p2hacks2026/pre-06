@@ -10,6 +10,7 @@
 //! NEMU. はその場で透明なパネルを指で押す。裏操作モードがオフなら、NEMU. が全身で動いて、本物のマウスで押す。
 //! はじめはどのウィンドウも選ばず、AI が `list_windows` で頼みごとに合うアプリを選ぶ（なければ `open_app` で開く。設定画面の
 //! 「触らせないアプリ」は除く）。専用の Chrome は、AI が 0 番を選んだときに開く。
+//! ふだんの Chrome（ログインしたまま）に NEMU. の拡張が入っていれば、そのタブも一覧に出て、選ぶと拡張を通して操作する（`tab.rs`）。
 //! 道具の呼び出しと時間と、AI に返した画面の一覧は、NEMU. 専用フォルダ（`folder.rs`）の `logs\nemu-ai-<時刻>.log` に残す（#36 の「かかった時間」を測るため）。
 //! AI は NEMU. 専用フォルダの `work` で動く（AI が作ったファイルはそこに残る）。
 //! AI の CLI のエラー出力は、終わったあとに同じファイルの最後に足す。
@@ -482,6 +483,13 @@ fn list_windows(performer: &Performer, screen: &mut Screen) -> Result<String, St
     let windows = screen.windows(&confirm::blocked_apps(performer.app()))?;
     let mut text = String::from("ウィンドウの一覧（read_screen の window に番号を入れると切りかえる）：\n");
     for w in windows {
+        if w.browser_tab && w.title.is_empty() {
+            text.push_str(&format!(
+                "{} chrome.exe （ふだんの Chrome に新しいタブを開く。使う人がログインしたまま使える）\n",
+                w.id
+            ));
+            continue;
+        }
         text.push_str(&format!(
             "{} {} \"{}\"{}\n",
             w.id,
@@ -489,6 +497,8 @@ fn list_windows(performer: &Performer, screen: &mut Screen) -> Result<String, St
             w.title,
             if w.nemu_chrome {
                 "（NEMU. の Chrome）"
+            } else if w.browser_tab {
+                "（ふだんの Chrome のタブ。使う人がログインしたまま）"
             } else if w.minimized {
                 "（最小化。選ぶと元の大きさに戻る）"
             } else {
@@ -509,7 +519,7 @@ fn ask_user(performer: &Performer, question: &str) -> bool {
 fn look(screen: &mut Screen) -> Result<String, String> {
     let items = screen.read()?;
     let title = screen.title();
-    preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
+    preview::set_target(&title, &screen.app_name(), screen.on_browser());
     Ok(describe(&title, &items) + &sound(screen))
 }
 
@@ -558,7 +568,7 @@ fn look_settled(screen: &mut Screen, before: &str) -> Result<String, String> {
     loop {
         let quiet = if title == before { SETTLE_QUIET } else { SETTLE_QUIET_MOVED };
         // Chrome ではページの中のものが出るまで待つ。ほかのアプリはページがないので、変わらなくなるまでだけ待つ
-        let loaded = !screen.on_nemu_chrome() || items.iter().any(|i| i.in_page);
+        let loaded = !screen.on_browser() || items.iter().any(|i| i.in_page);
         let ready = loaded && quiet_since.elapsed() >= quiet;
         if ready || Instant::now() >= until {
             break;
@@ -566,13 +576,13 @@ fn look_settled(screen: &mut Screen, before: &str) -> Result<String, String> {
         settle(250);
         let next_title = screen.title();
         let next = screen.read()?;
-        if next_title != title || page_part(&next, screen.on_nemu_chrome()) != page_part(&items, screen.on_nemu_chrome()) {
+        if next_title != title || page_part(&next, screen.on_browser()) != page_part(&items, screen.on_browser()) {
             quiet_since = Instant::now();
         }
         title = next_title;
         items = next;
     }
-    preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
+    preview::set_target(&title, &screen.app_name(), screen.on_browser());
     Ok(describe(&title, &items) + &sound(screen))
 }
 
@@ -633,7 +643,7 @@ fn prompt(task: &str) -> String {
          進め方：\n\
          - 最初に list_windows で開いているウィンドウを見て、やることに合うアプリのウィンドウを選び、read_screen の window に番号を入れて読む。\n\
          - やることに名前が出てくるアプリ（MusicBee・メモ帳など）は、そのアプリを使う。一覧になければ open_app で開く。\n\
-         - 0 番の NEMU. 専用の Chrome は、Web のページを見る・操作するときだけ選ぶ（選ぶと開く）。アプリでできることに Chrome を使わない。\n\
+         - Web のページを見る・操作するときは、一覧に「ふだんの Chrome」のタブがあれば、そちらを使う（使う人がログインしたままなので、ログインが要るサイトもそのまま使える）。開いているタブがやることに合えばそのタブを、合わなければ「新しいタブを開く」を選ぶ。「ふだんの Chrome」がなければ、0 番の NEMU. 専用の Chrome を選ぶ（選ぶと開く）。アプリでできることに Chrome を使わない。\n\
          - 番号を選んで click・type_text・press_key・scroll で1つずつ操作する。どれも操作のあとの画面の一覧を返すので、それを見て次を決める（ふつうは読み直さなくてよい）。\n\
          - read_screen の一覧に、押したいもの・入れたいところが出てこないとき（画面を自分で描くアプリ：音楽プレーヤー・ゲーム・お絵かきアプリなど）は、see でウィンドウの画像を見て、click_at で画像の座標を押し、type_here で文字を入れる。押したあとは see で結果を確かめる。\n\
          - 画面の一覧に押すものがほとんど出てこないアプリ（音楽プレーヤーなど）は、press_key のキーでも操作できる。再生・一時停止・次の曲・前の曲・音量は、メディアキー（play_pause・next_track・prev_track・volume_up・volume_down）で、どのウィンドウからでも効く。\n\

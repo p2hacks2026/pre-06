@@ -7,6 +7,7 @@ mod chrome;
 mod confirm;
 mod cursor;
 mod demo;
+mod extension;
 mod folder;
 mod glass;
 mod hand;
@@ -19,6 +20,7 @@ mod screen;
 mod settings;
 mod shortcut_icon;
 mod stage;
+mod tab;
 mod tray;
 
 use tauri::Manager;
@@ -67,6 +69,8 @@ pub fn run() {
             window.show()?;
             cursor::watch(window);
             folder::init(app.handle());
+            // ふだんの Chrome に入れた NEMU. の拡張を待つ（`extension.rs`）
+            extension::start(app.handle().clone());
             tray::setup(app)?;
             app_icon::setup(app.handle());
             routine::start(app.handle().clone());

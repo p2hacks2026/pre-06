@@ -45,6 +45,8 @@ pub struct Window {
     pub title: String,
     /// NEMU. が開いた専用の Chrome か
     pub nemu_chrome: bool,
+    /// ふだんの Chrome のタブか（NEMU. の拡張を通して操作する。`tab.rs`）。`title` が空なら「新しいタブを開く」
+    pub browser_tab: bool,
     /// 最小化されているか（選ぶと、前に出さずに元の大きさに戻す）
     pub minimized: bool,
 }
@@ -360,6 +362,7 @@ mod windows_impl {
 
     use super::{Done, Item, Point, Wheel, Window};
     use crate::cdp::Cdp;
+    use crate::tab::Tab;
 
     /// AI に見せる要素の最大数（多すぎると読むのが遅く、AI に渡す文も長くなる）
     const MAX_ITEMS: usize = 150;
@@ -401,6 +404,10 @@ mod windows_impl {
         chosen: bool,
         /// 最後に撮ったウィンドウの画像の、画面での左上と縮めた割合（画像の座標 ÷ 割合 ＋ 左上 ＝ 画面の座標）
         shot_frame: Option<(i32, i32, f64)>,
+        /// いま操作している、ふだんの Chrome のタブ（あれば、ウィンドウではなくこのタブを読む・操作する）
+        tab: Option<Tab>,
+        /// 最後に一覧にした、ふだんの Chrome のタブ（`Window::id` と、タブの id。None は「新しいタブを開く」）
+        tab_choices: Vec<(usize, Option<i64>)>,
     }
 
     impl Screen {
@@ -439,6 +446,8 @@ mod windows_impl {
                 cdp: None,
                 chosen: false,
                 shot_frame: None,
+                tab: None,
+                tab_choices: Vec::new(),
             })
         }
 
@@ -454,6 +463,12 @@ mod windows_impl {
 
         /// これから専用の Chrome を読む・操作する
         pub fn use_chrome(&mut self) -> Result<(), String> {
+            if self.tab.take().is_some() {
+                // ふだんの Chrome のタブから戻ってきたら、作業中の画面も専用の Chrome を流す
+                if let Some(cdp) = &self.cdp {
+                    crate::preview::use_cdp(cdp.another());
+                }
+            }
             self.window = find_window(&self.automation, self.chrome_pid)?;
             self.pid = self.chrome_pid;
             self.chosen = true;
@@ -575,6 +590,9 @@ mod windows_impl {
 
         /// いま選んでいるアプリが音を出しているか（0.6 秒測る）。音を出すアプリでなければ（音のセッションがなければ）None
         pub fn sound(&self) -> Option<bool> {
+            if let Some(tab) = &self.tab {
+                return tab.sound();
+            }
             if !self.chosen {
                 return None;
             }
@@ -588,11 +606,19 @@ mod windows_impl {
 
         /// いま読んでいるのが、NEMU. が開いた専用の Chrome か
         pub fn on_nemu_chrome(&self) -> bool {
-            self.pid == self.chrome_pid
+            self.tab.is_none() && self.pid == self.chrome_pid
+        }
+
+        /// いま読んでいるのが、Chrome のページか（専用の Chrome か、ふだんの Chrome のタブ）
+        pub fn on_browser(&self) -> bool {
+            self.tab.is_some() || self.on_nemu_chrome()
         }
 
         /// ウィンドウのタイトル（Chrome なら、ふつうはページのタイトル）
         pub fn title(&self) -> String {
+            if let Some(tab) = &self.tab {
+                return tab.title();
+            }
             if !self.chosen {
                 return String::new();
             }
@@ -601,6 +627,9 @@ mod windows_impl {
 
         /// いま読んでいるアプリの名前（chrome.exe など）
         pub fn app_name(&self) -> String {
+            if self.tab.is_some() {
+                return "chrome.exe".into();
+            }
             process_name(self.pid)
         }
 
@@ -609,13 +638,19 @@ mod windows_impl {
         pub fn windows(&mut self, blocked: &[String]) -> Result<Vec<Window>, String> {
             // ウィンドウは Win32 で数える。UI Automation で1つずつ聞くと、固まりかけのアプリ（LINE など）に待たされて、
             // 実機で一覧に数秒かかり、アプリを開いて待つあいだ（何度も一覧にする）が 20 秒を超えた
+            // ふだんの Chrome と NEMU. の拡張でつながっていれば、Chrome のウィンドウの代わりに、タブを1つずつ出す（`tab.rs`）
+            let tabs = if crate::extension::connected() && !is_blocked("chrome.exe", blocked) {
+                crate::extension::call("tabs", serde_json::json!({})).ok().and_then(|t| t.as_array().cloned())
+            } else {
+                None
+            };
             let mut listed = Vec::new();
             for top in top_windows() {
                 if top.pid == std::process::id() || (self.chrome_pid != 0 && top.pid == self.chrome_pid) {
                     continue;
                 }
                 let app = process_name(top.pid);
-                if is_blocked(&app, blocked) {
+                if is_blocked(&app, blocked) || (tabs.is_some() && app.eq_ignore_ascii_case("chrome.exe")) {
                     continue;
                 }
                 let window = Window {
@@ -623,6 +658,7 @@ mod windows_impl {
                     app,
                     title: clip(&top.title, 80),
                     nemu_chrome: false,
+                    browser_tab: false,
                     minimized: top.minimized,
                 };
                 listed.push((top, window));
@@ -639,16 +675,63 @@ mod windows_impl {
                     "（まだ開いていない。Web のページを見る・操作するときに選ぶと開く）".into()
                 },
                 nemu_chrome: true,
+                browser_tab: false,
                 minimized: false,
             };
             let mut windows = vec![chrome];
             windows.extend(listed.iter().map(|(_, w)| w.clone()));
+            self.tab_choices.clear();
+            if let Some(tabs) = tabs {
+                for tab in tabs.iter().filter(|t| !t["incognito"].as_bool().unwrap_or(false)).take(60) {
+                    let id = windows.len();
+                    let title = tab["title"].as_str().unwrap_or("");
+                    let url = tab["url"].as_str().unwrap_or("");
+                    windows.push(Window {
+                        id,
+                        app: "chrome.exe".into(),
+                        title: format!("{} — {}", clip(title, 60), clip(url, 60)),
+                        nemu_chrome: false,
+                        browser_tab: true,
+                        minimized: false,
+                    });
+                    self.tab_choices.push((id, tab["id"].as_i64()));
+                }
+                let id = windows.len();
+                windows.push(Window {
+                    id,
+                    app: "chrome.exe".into(),
+                    title: String::new(),
+                    nemu_chrome: false,
+                    browser_tab: true,
+                    minimized: false,
+                });
+                self.tab_choices.push((id, None));
+            }
             self.listed = listed;
             Ok(windows)
         }
 
         /// `windows` の一覧の `id` のウィンドウを、これから読む・操作する
         pub fn switch(&mut self, id: usize, blocked: &[String]) -> Result<(), String> {
+            if let Some((_, tab)) = self.tab_choices.iter().find(|(i, _)| *i == id).copied() {
+                if is_blocked("chrome.exe", blocked) {
+                    return Err("そのアプリは、使う人が「触らせない」にしている".into());
+                }
+                // 前のタブを先に手放す（同じタブを選び直したときに、debugger を外したあとでつけ直す）
+                self.tab = None;
+                let tab = match tab {
+                    Some(tab) => Tab::attach(tab)?,
+                    None => Tab::open_new()?,
+                };
+                crate::preview::use_cdp(Cdp::extension(tab.id()));
+                self.tab = Some(tab);
+                self.pid = 0;
+                self.chosen = true;
+                self.last.clear();
+                self.shot_frame = None;
+                return Ok(());
+            }
+            self.tab = None;
             let (top, window) = self
                 .listed
                 .iter()
@@ -677,6 +760,9 @@ mod windows_impl {
         /// 1つも読めなければ、少し待ってもう一度読む（Chrome・Discord などの Chromium のアプリは、
         /// UI Automation で最初に聞かれてから中身を出しはじめる）
         pub fn read(&mut self) -> Result<Vec<Item>, String> {
+            if let Some(tab) = self.tab.as_mut() {
+                return tab.read();
+            }
             let items = self.read_once()?;
             if !items.is_empty() {
                 return Ok(items);
@@ -752,6 +838,9 @@ mod windows_impl {
 
         /// `id` のものが、いまどこにあるか（読んだあとに動いていたら、新しい場所）
         pub fn locate(&self, id: usize) -> Result<Item, String> {
+            if let Some(tab) = &self.tab {
+                return tab.locate(id);
+            }
             let (element, item) = self.element(id)?;
             let rect = element
                 .get_bounding_rectangle()
@@ -767,6 +856,9 @@ mod windows_impl {
 
         /// `id` のものを、本物のマウスを使わずに押す
         pub fn press(&mut self, id: usize) -> Result<Done, String> {
+            if let Some(tab) = &self.tab {
+                return tab.press(id);
+            }
             let item = self.locate(id)?;
             if item.in_page && self.on_nemu_chrome() {
                 if let Some((x, y)) = self.css_point(item.at) {
@@ -783,6 +875,9 @@ mod windows_impl {
 
         /// `at` を本物のマウスで左クリックする。押す前に、その点がいまのウィンドウ（か NEMU.）の上かを確かめる。マウスは元の場所に戻す
         pub fn click_with_mouse(&self, at: Point) -> Result<(), String> {
+            if let Some(tab) = &self.tab {
+                return tab.click_at(at, super::ClickKind::Left).map(|_| ());
+            }
             self.front()?;
             self.check_point(at)?;
             let mut input = Enigo::new(&Settings::default()).map_err(err)?;
@@ -798,6 +893,9 @@ mod windows_impl {
         /// いまのウィンドウの画像を撮って、JPEG にして返す（長いほうの辺が SHOT_MAX まで）。幅・高さも返す。
         /// ほかのウィンドウの後ろにあっても、そのウィンドウだけを撮る（PrintWindow）。最小化していたら元の大きさに戻す
         pub fn see(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
+            if let Some(tab) = self.tab.as_mut() {
+                return tab.see();
+            }
             if !self.chosen {
                 return Err("まだウィンドウを選んでいない。list_windows で一覧を見て、read_screen の window に番号を入れる".into());
             }
@@ -824,6 +922,9 @@ mod windows_impl {
 
         /// 最後に `see` で撮った画像の座標（x, y）が、画面のどこか
         pub fn shot_point(&self, x: f64, y: f64) -> Result<Point, String> {
+            if let Some(tab) = &self.tab {
+                return tab.shot_point(x, y);
+            }
             let (left, top, scale) = self.shot_frame.ok_or("先に see でウィンドウの画像を見て、その画像の座標を入れる")?;
             Ok(Point {
                 x: left + (x / scale).round() as i32,
@@ -834,6 +935,9 @@ mod windows_impl {
         /// 画面の `at` を、本物のマウスを使わずに押す（そのウィンドウにクリックの知らせを直接送る。ほかのウィンドウの後ろにあっても届く）。
         /// 知らせを受け取らないアプリもある
         pub fn click_quietly(&mut self, at: Point, kind: super::ClickKind) -> Result<Done, String> {
+            if let Some(tab) = &self.tab {
+                return tab.click_at(at, kind);
+            }
             let hwnd = self.hwnd()?;
             self.last.clear();
             // その点にボタンなどの部品があれば、UI Automation のパターンで押す。
@@ -879,6 +983,9 @@ mod windows_impl {
 
         /// 画面の `at` を本物のマウスで押す（ダブルクリック・右クリックも）。押す前に、その点がいまのウィンドウの上かを確かめる
         pub fn click_with_mouse_as(&self, at: Point, kind: super::ClickKind) -> Result<(), String> {
+            if let Some(tab) = &self.tab {
+                return tab.click_at(at, kind).map(|_| ());
+            }
             self.front()?;
             // `at` は see の画像からの、画面の本当の画素の座標
             in_pixels(|| self.click_in_pixels(at, kind))
@@ -903,6 +1010,9 @@ mod windows_impl {
         /// いまのウィンドウのフォーカスのあるところに、文字を入れる（画面の一覧に出ない入れるところ用。`click_at` で押したあとに使う）。
         /// `real` が false なら文字の知らせを送り、true なら前に出して本物のキーボードで打つ。`submit` なら最後に Enter
         pub fn type_here(&mut self, text: &str, submit: bool, real: bool) -> Result<Done, String> {
+            if let Some(tab) = &self.tab {
+                return tab.type_here(text, submit);
+            }
             use super::BaseKey;
             if !self.chosen {
                 return Err("まだウィンドウを選んでいない。list_windows で選んでから入れる".into());
@@ -944,6 +1054,9 @@ mod windows_impl {
         /// Chrome のページの中は DevTools Protocol で、ほかは UI Automation（ValuePattern。日本語入力の状態に左右されず、
         /// クリップボードも使わない。決定 007）で入れる
         pub fn type_into(&mut self, id: usize, text: &str) -> Result<Done, String> {
+            if let Some(tab) = &self.tab {
+                return tab.type_into(id, text);
+            }
             let item = self.locate(id)?;
             if item.in_page && self.on_nemu_chrome() {
                 if let Some((x, y)) = self.css_point(item.at) {
@@ -971,6 +1084,9 @@ mod windows_impl {
 
         /// 本物のキーボードで、`id` のものに文字を打つ（ウィンドウを前に出して、クリックしてから）
         pub fn type_with_keyboard(&self, id: usize, text: &str) -> Result<(), String> {
+            if let Some(tab) = &self.tab {
+                return tab.type_into(id, text).map(|_| ());
+            }
             let item = self.locate(id)?;
             self.click_with_mouse(item.at)?;
             let mut input = Enigo::new(&Settings::default()).map_err(err)?;
@@ -981,6 +1097,9 @@ mod windows_impl {
         /// Chrome のアドレスバーなら、その URL を開くか検索する。ページの中なら Enter を送る。
         /// ほかのアプリでは、そのもののウィンドウに Enter のキーの知らせを送る
         pub fn submit(&mut self, id: usize, text: &str) -> Result<Done, String> {
+            if let Some(tab) = &self.tab {
+                return tab.submit(id, text);
+            }
             let item = self.locate(id)?;
             if self.on_nemu_chrome() {
                 let title = self.title();
@@ -999,6 +1118,10 @@ mod windows_impl {
 
         /// 本物のキーボードで Enter を押す（いまのウィンドウを前に出して）
         pub fn press_enter_with_keyboard(&self) -> Result<(), String> {
+            if let Some(tab) = &self.tab {
+                let enter = super::KeySpec { ctrl: false, alt: false, shift: false, key: super::BaseKey::Named(0x0D) };
+                return tab.press_key(&enter).map(|_| ());
+            }
             self.front()?;
             let mut input = Enigo::new(&Settings::default()).map_err(err)?;
             input.key(Key::Return, Direction::Click).map_err(err)
@@ -1018,6 +1141,9 @@ mod windows_impl {
                     return Ok(Done::Quietly);
                 }
                 return send_media_key(vk).map(|_| Done::Quietly);
+            }
+            if let Some(tab) = &self.tab {
+                return tab.press_key(spec);
             }
             if !self.chosen {
                 return Err("まだウィンドウを選んでいない。list_windows で選んでから押す".into());
@@ -1050,6 +1176,9 @@ mod windows_impl {
 
         /// 本物のマウスを使わずにスクロールする
         pub fn scroll(&mut self, wheel: Wheel) -> Result<Done, String> {
+            if let Some(tab) = &self.tab {
+                return tab.scroll(matches!(wheel, Wheel::Down));
+            }
             let down = matches!(wheel, Wheel::Down);
             if self.on_nemu_chrome() {
                 let title = self.title();
@@ -1077,6 +1206,9 @@ mod windows_impl {
 
         /// 本物のマウスのホイールで、いまのウィンドウの真ん中をスクロールする。マウスは元の場所に戻す
         pub fn scroll_with_mouse(&self, wheel: Wheel) -> Result<(), String> {
+            if let Some(tab) = &self.tab {
+                return tab.scroll(matches!(wheel, Wheel::Down)).map(|_| ());
+            }
             self.front()?;
             let frame = self.window.get_bounding_rectangle().map_err(err)?;
             let at = center(&frame);
@@ -1795,7 +1927,7 @@ mod stub {
             Err(ONLY_WINDOWS.into())
         }
         pub fn use_cdp(&mut self, _cdp: Cdp) {}
-        pub fn on_nemu_chrome(&self) -> bool {
+        pub fn on_browser(&self) -> bool {
             false
         }
         pub fn title(&self) -> String {

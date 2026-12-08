@@ -97,6 +97,24 @@ AI ははじめにどのウィンドウも選んでいない。`list_windows` �
 ブラウザ（`npm run dev`）では、O のキーか「パネル」のボタンでパネルの動きを、http://localhost:1420/preview.html で作業中の画面の見た目を試せる。トレイの「動きを見る」→「透明なパネルを押す」でも出せる。
 `app/src-tauri/` で `cargo test probe_click -- --ignored --nocapture` を Windows で動かすと、どのアプリでも「画像で見る → 座標で押す → もう一度見る」を試せる（`NEMU_PROBE_APP` にアプリの名前の一部、`NEMU_PROBE_CLICK` に画像の座標「x,y」。画像は `%TEMP%\nemu-probe-before.jpg`・`nemu-probe-after.jpg`）。
 
+### ふだんの Chrome（ログインしたまま）を操作させる
+
+NEMU. の Chrome 拡張（`app/chrome-extension/`）を、いつも使っている Chrome に入れておくと、AI がそのタブを読んで操作できる。Gmail・カレンダー・ショッピングのような、ログインが要るサイトも、ログインしたまま使える。決めた理由は [`docs/decisions/015-logged-in-chrome-extension.md`](../docs/decisions/015-logged-in-chrome-extension.md)。
+
+入れ方（1 回だけ）：
+
+1. タスクトレイの NEMU. のアイコン →「AI に任せる」→「ふだんの Chrome とつなぐ（拡張を入れる）」。拡張のフォルダ（`ドキュメント\NEMU\chrome-extension`）がエクスプローラーで開き、Chrome で拡張機能の画面（`chrome://extensions`）が開く
+2. 拡張機能の画面の右上の「デベロッパー モード」をオンにする
+3. 「パッケージ化されていない拡張機能を読み込む」を押して、開いたフォルダを選ぶ
+
+つながると、Chrome のツールバーの NEMU. の拡張のアイコンに「ON」が出る（NEMU. が起動していないあいだは消える。起動すると 30 秒以内につながる）。
+
+- つながっているあいだ、`list_windows` には Chrome のウィンドウの代わりに、ふだんの Chrome のタブ（タイトルと URL）と「新しいタブを開く」が出る。新しいタブは、NEMU. 用のウィンドウ（フォーカスを取らない）に「NEMU.」のタブグループで開く。
+- 拡張の `chrome.debugger`（DevTools Protocol）で操作するので、タブが後ろにあっても、ほかのウィンドウに隠れていても、読んで押せる。操作しているあいだ、Chrome の上に「NEMU. がこのブラウザのデバッグを開始しました」の帯が出る（AI の作業が終わると消える）。
+- 画面はページのスクリプト（`src-tauri/scripts/read-page.js`）で読む。1 番はいつも「アドレスバー」で、`type_text` で URL か言葉を入れて `submit` にすると開く・検索する。
+- 拡張は `127.0.0.1:47615` に WebSocket でつなぐ。NEMU. は Origin が NEMU. の拡張のものだけ受け付ける（拡張の ID は `manifest.json` の `key` で決まる。変えたら `extension.rs` の `EXTENSION_ID` も変える。`cargo test extension` で合っているか確かめられる）。
+- Linux で `cargo test tab::tests -- --ignored` を動かすと、入っている Chromium に拡張を入れて、読む・押す・打つ・送る・撮るを確かめる。
+
 ## 動きを1つずつ見る（#26）
 
 チャットの画面の右上の設定マーク（⚙）を押すと設定画面になる。「NEMU. の動き」「マウスとあそぶ」のボタンからデスクトップ上の NEMU. を動かせる。左上の「‹」でチャットに戻る。

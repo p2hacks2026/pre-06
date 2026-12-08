@@ -6,15 +6,18 @@ import { clamp } from "../stage";
 // ここで決めるのは「いつ乗るか・どう乗るか・どれだけ乗るか」だけ。見せ方（骨の角度）はキャラの体に任せる。
 //
 // - 曲が鳴り始めたら、必ず乗る：一瞬「お？」と気づいてから、まず頭でうなずき、ひざ、左右の揺れの順に加わる
-// - そのあとは、乗ったり休んだりをくり返す。乗り方（うなずくだけ・左右に揺れる・全身で）も毎回変える。
+// - そのあとは、乗ったり休んだりをくり返す。乗り方（うなずくだけ・左右に揺れる・全身で・体を横にゆったり揺らす）も毎回変える。
+//   ゆっくりの曲（BPM 低め）では、体を横にゆったり揺らす乗り方が多くなる
 //   サビのように盛り上がると乗りやすく、静かになると休みやすい
 // - 乗り始めは拍の少し前から（タメ）、やめるときは揺れが少しずつ小さくなって収まる（フォロースルー）
-// - 拍に合わせられないとき（テンポが分からない・拍がはっきりしない）は、うなずきとひざを控えめにして、ゆっくり左右に揺れる
+// - 拍に合わせられないとき（テンポが分からない・拍がはっきりしない）は、うなずきとひざを控えめにして、体を横にゆったり揺らす
 // 時間の単位は、書いていなければ秒。拍は、体を揺らすテンポでの拍の数
 
 /** 体を揺らすテンポの範囲（BPM）。速い曲は半分の速さ、遅い曲は倍の速さで揺れる（人もそうする） */
 const TEMPO_MAX = 135;
-const TEMPO_MIN = 66;
+const TEMPO_MIN = 56;
+/** これより遅い曲（体を揺らすテンポで）は、ゆっくりの曲とみなす */
+const SLOW_BPM = 96;
 /** テンポが分からないときのテンポ */
 const FREE_BPM = 92;
 /** これより拍がはっきりしていれば、拍に合わせる */
@@ -49,24 +52,29 @@ const EASE_AWAY = 6;
 
 type Phase = "off" | "notice" | "intro" | "groove" | "rest";
 
-/** 乗り方。うなずき・ひざ・左右の揺れの度合い（0〜1）と、目を細めるか */
+/** 乗り方。うなずき・ひざ・左右の揺れ・横にゆったり揺れる度合い（0〜1）と、目を細めるか */
 interface Style {
   nod: number;
   bounce: number;
   sway: number;
+  drift: number;
   bliss: boolean;
 }
 
-/** 乗り方の候補と、選ばれやすさ */
-const STYLES: [Style, number][] = [
-  [{ nod: 1, bounce: 0.25, sway: 0.15, bliss: false }, 3], // うなずくだけ
-  [{ nod: 0.55, bounce: 0.35, sway: 1, bliss: false }, 3], // 左右に揺れる
-  [{ nod: 0.85, bounce: 1, sway: 0.6, bliss: false }, 2], // 全身で
-  [{ nod: 0.7, bounce: 0.5, sway: 0.9, bliss: true }, 2], // 目を細めて、ゆったり
+/** 乗り方の候補と、選ばれやすさ（ふつうの曲・ゆっくりの曲） */
+const STYLES: [Style, number, number][] = [
+  [{ nod: 1, bounce: 0.25, sway: 0.15, drift: 0, bliss: false }, 3, 1], // うなずくだけ
+  [{ nod: 0.55, bounce: 0.35, sway: 1, drift: 0, bliss: false }, 3, 0.5], // 左右に揺れる
+  [{ nod: 0.85, bounce: 1, sway: 0.6, drift: 0, bliss: false }, 2, 0], // 全身で
+  [{ nod: 0.7, bounce: 0.5, sway: 0.9, drift: 0, bliss: true }, 2, 0.5], // 目を細めて、拍で揺れる
+  [{ nod: 0.35, bounce: 0.1, sway: 0, drift: 1, bliss: false }, 1, 4], // 体を横にゆったり揺らす
+  [{ nod: 0.25, bounce: 0, sway: 0, drift: 1, bliss: true }, 1, 3], // 目を細めて、横にゆったり
 ];
-const INTRO: Style = { nod: 0.9, bounce: 0.75, sway: 0.7, bliss: false };
-const FAINT: Style = { nod: 0.25, bounce: 0, sway: 0, bliss: false };
-const STILL: Style = { nod: 0, bounce: 0, sway: 0, bliss: false };
+const INTRO: Style = { nod: 0.9, bounce: 0.75, sway: 0.7, drift: 0, bliss: false };
+/** ゆっくりの曲の鳴り始めと、テンポがまだ分からないとき */
+const INTRO_SLOW: Style = { nod: 0.4, bounce: 0.15, sway: 0, drift: 1, bliss: false };
+const FAINT: Style = { nod: 0.25, bounce: 0, sway: 0, drift: 0, bliss: false };
+const STILL: Style = { nod: 0, bounce: 0, sway: 0, drift: 0, bliss: false };
 
 const between = ([a, b]: [number, number]) => a + Math.random() * (b - a);
 const smooth = (x: number) => {
@@ -98,6 +106,7 @@ export class GrooveClock {
   private nod = 0;
   private bounce = 0;
   private sway = 0;
+  private drift = 0;
   private bliss = 0;
   private noticeT = -1;
 
@@ -108,7 +117,7 @@ export class GrooveClock {
 
   /** いま体が揺れているか */
   get moving(): boolean {
-    return Math.max(this.nod, this.bounce, this.sway) > 0.02 || this.noticeT >= 0;
+    return Math.max(this.nod, this.bounce, this.sway, this.drift) > 0.02 || this.noticeT >= 0;
   }
 
   /** Rust から届いた曲の様子 */
@@ -175,7 +184,7 @@ export class GrooveClock {
       case "rest":
         this.left -= dt;
         if (this.energy > HYPE && Math.random() < dt * HYPE_CHANCE) this.left = 0;
-        if (this.left <= 0) this.begin("groove", pick(), between(GROOVE_BEATS));
+        if (this.left <= 0) this.begin("groove", pick(this.tempo < SLOW_BPM), between(GROOVE_BEATS));
         break;
       case "off":
         break;
@@ -183,6 +192,8 @@ export class GrooveClock {
     // 乗り始めは、拍の少し前（タメ）から
     if (this.waitBeat && crossed(-0.35)) this.waitBeat = false;
 
+    // 鳴り始めの乗り方は、テンポが分かってから決める（分かるまでは、横にゆったり揺れる）
+    if (this.phase === "intro") this.style = locked && this.tempo >= SLOW_BPM ? INTRO : INTRO_SLOW;
     const on = this.phase !== "off" && this.phase !== "notice" && !this.waitBeat && allowed;
     const s = on ? this.style : STILL;
     // 拍に合わせられないときは、うなずきとひざを控えめに
@@ -190,17 +201,25 @@ export class GrooveClock {
     const loud = clamp(0.75 + 0.25 * this.energy, 0.7, 1.1);
     // 鳴り始めは、頭から入り、ひざ・左右の揺れがあとから加わる
     const layer = this.phase === "intro" ? this.into : Infinity;
+    // 拍に合わせられないときは、拍で揺れる代わりに、横にゆったり揺れる
+    const sway = locked ? s.sway : 0;
+    const drift = locked ? s.drift : Math.max(s.drift, s.sway);
     const want = {
       nod: s.nod * loud * (locked ? 1 : 0.6),
       bounce: s.bounce * loud * sure * smooth((layer - 1.5) / 2),
-      sway: s.sway * loud * smooth((layer - 3) / 3),
+      sway: sway * loud * smooth((layer - 3) / 3),
+      drift: drift * loud * smooth((layer - 1) / 3),
     };
     const perBeat = (this.tempo / 60) * dt;
-    const ease = (now: number, target: number) =>
-      now + (target - now) * Math.min(1, target > now ? perBeat * EASE_IN : allowed ? perBeat * EASE_OUT : dt * EASE_AWAY);
+    const ease = (now: number, target: number, speed = 1) =>
+      now +
+      (target - now) *
+        Math.min(1, target > now ? perBeat * EASE_IN * speed : allowed ? perBeat * EASE_OUT * speed : dt * EASE_AWAY);
     this.nod = ease(this.nod, want.nod);
     this.bounce = ease(this.bounce, want.bounce);
     this.sway = ease(this.sway, want.sway);
+    // 横にゆったり揺れるのは、入りも収まりもゆっくり
+    this.drift = ease(this.drift, want.drift, 0.6);
     this.bliss += ((on && s.bliss ? 1 : 0) - this.bliss) * Math.min(1, dt * 1.5);
     if (this.noticeT >= 0) {
       this.noticeT += dt;
@@ -213,6 +232,7 @@ export class GrooveClock {
       nod: this.nod,
       bounce: this.bounce,
       sway: this.sway,
+      drift: this.drift,
       notice,
       bliss: this.bliss,
       legs: 1,
@@ -235,12 +255,14 @@ export class GrooveClock {
   }
 }
 
-function pick(): Style {
-  const total = STYLES.reduce((sum, [, w]) => sum + w, 0);
+/** 次の乗り方を選ぶ。ゆっくりの曲では、横にゆったり揺れる乗り方が選ばれやすい */
+function pick(slow: boolean): Style {
+  const weight = (entry: (typeof STYLES)[number]) => (slow ? entry[2] : entry[1]);
+  const total = STYLES.reduce((sum, e) => sum + weight(e), 0);
   let r = Math.random() * total;
-  for (const [style, w] of STYLES) {
-    r -= w;
-    if (r <= 0) return style;
+  for (const e of STYLES) {
+    r -= weight(e);
+    if (r <= 0) return e[0];
   }
   return STYLES[0][0];
 }

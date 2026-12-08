@@ -152,6 +152,8 @@ export interface Groove {
   nod: number;
   bounce: number;
   sway: number;
+  /** 体を横にゆったり揺らす度合い（0〜1）。4 拍で片方の足からもう片方へ、ゆっくり乗せかえる */
+  drift: number;
   /** 曲の鳴り始めに「お？」と気づく度合い（0〜1。0.7 秒くらいで上がって下がる） */
   notice: number;
   /** 気持ちよさそうに目を細める度合い（0〜1） */

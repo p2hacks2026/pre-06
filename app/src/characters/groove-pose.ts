@@ -10,6 +10,8 @@ import { addRotation, bendLegs, type Pose, type Rig, shiftWeight } from "./motio
 // - 頭：ひざより少し遅れてうなずく（重い頭が体についてくる。フォロースルー）
 // - 左右：2 拍で片方の足に体重を乗せかえ、乗っていない足のかかとが少し浮く。腰が横へ動き、上半身は体重を乗せた側へ少し傾く。
 //   頭と腕は、腰より遅れて振れる（ふりこのように、あとからついてくる）
+// - 横にゆったり（drift）：2 拍かけて片方の足に乗り、少しとどまってから、また 2 拍かけて反対の足へ。上半身は大きめに傾き、
+//   頭と腕は、もっと遅れてついてくる。ひざはやわらかくゆるめたまま
 // - 肩：沈んだあとに、少しはずむ
 // - 座っているとき（legs が 0）：脚は使わず、上半身でうなずき、左右に揺れる
 
@@ -38,6 +40,9 @@ const ARM_SWING = 0.07;
 const ARM_LAG = 0.3;
 const ELBOW = 0.3;
 const ARM_OPEN = 0.07;
+/** 横にゆったり：腰を横へ動かす長さ・かかとを浮かす高さ（脚の長さとの比）、上半身・頭が傾く角度（ラジアン）、
+ * 頭・腕が遅れる長さ（拍）、ひざをゆるめる深さ */
+const DRIFT = { x: 0.085, heel: 0.02, lean: 0.065, head: 0.1, headLag: 0.45, arm: 0.08, armLag: 0.7, knee: 0.05, twist: 0.05 };
 /** 沈んだあと、肩がはずむ角度（ラジアン）と遅れ（拍） */
 const SHRUG = 0.05;
 const SHRUG_LAG = 0.2;
@@ -67,29 +72,36 @@ export function poseGroove(pose: Pose, rig: Rig, m: Motion): GrooveResult {
   // 左右：偶数の拍で体の左の足、奇数の拍で右の足に乗る。乗せかえは拍と拍のあいだ
   const side = Math.cos(Math.PI * b) * g.sway;
   const sideLate = (lag: number) => Math.cos(Math.PI * (b - lag)) * g.sway;
-  const level = Math.max(g.nod, bounce, g.sway);
+  // 横にゆったり：4 拍で 1 往復。片方の足に乗ったところで少しとどまる
+  const drifted = (lag: number) => {
+    const c = Math.cos((Math.PI * (b - lag)) / 2);
+    return Math.sign(c) * Math.abs(c) ** 0.75 * g.drift;
+  };
+  const drift = drifted(0);
+  const level = Math.max(g.nod, bounce, g.sway, g.drift * 0.7);
 
   // ひざ（立っているとき）：ふだん少しゆるめて、拍で沈む
   if (legs > 0) {
-    out.drop += bendLegs(pose, rig, (KNEE.base + KNEE.beat * sink) * bounce * legs, true);
-    out.shift = SWAY_X * leg * side * legs;
-    out.drop += shiftWeight(pose, rig, out.shift, SWAY_HEEL * leg * Math.abs(side) * legs);
+    out.drop += bendLegs(pose, rig, ((KNEE.base + KNEE.beat * sink) * bounce + DRIFT.knee * g.drift) * legs, true);
+    out.shift = (SWAY_X * side + DRIFT.x * drift) * leg * legs;
+    out.drop += shiftWeight(pose, rig, out.shift, (SWAY_HEEL * Math.abs(side) + DRIFT.heel * Math.abs(drift)) * leg * legs);
   }
   // 座っているとき：背中で沈み、上半身で左右に揺れる
   const seated = 1 - legs;
-  addRotation(pose, "spine", SEATED_BOB * sink * bounce * seated, 0, -SEATED_SWAY * side * seated);
+  addRotation(pose, "spine", SEATED_BOB * sink * bounce * seated, 0, -SEATED_SWAY * (side + 1.4 * drift) * seated);
 
   // 上半身：体重を乗せた側へ傾き、腰を少しひねる。胸は沈むときに少し前へ
-  addRotation(pose, "hips", 0, SWAY_TWIST * side, 0);
-  addRotation(pose, "spine", 0, -SWAY_TWIST * 0.5 * side, -SWAY_LEAN * 0.6 * side);
-  addRotation(pose, "chest", 0.03 * sink * bounce, 0, -SWAY_LEAN * 0.4 * side);
+  const lean = SWAY_LEAN * side + DRIFT.lean * drifted(0.15);
+  addRotation(pose, "hips", 0, SWAY_TWIST * side + DRIFT.twist * drift, 0);
+  addRotation(pose, "spine", 0, -SWAY_TWIST * 0.5 * side, -lean * 0.6);
+  addRotation(pose, "chest", 0.03 * sink * bounce, 0, -lean * 0.4);
   // 頭：ひざより遅れてうなずき、腰より遅れて横へ傾く。鳴り始めには、顔を上げて少し首をかしげる（お？）
   addRotation(
     pose,
     "head",
     NOD * g.nod * (nod - 0.35) - 0.1 * g.notice,
     0,
-    -SWAY_HEAD * sideLate(HEAD_LAG) + 0.09 * g.notice,
+    -SWAY_HEAD * sideLate(HEAD_LAG) - DRIFT.head * drifted(DRIFT.headLag) + 0.09 * g.notice,
   );
   addRotation(pose, "spine", -0.025 * g.notice, 0, 0);
   // 肩：沈んだあとに、少しはずむ
@@ -97,8 +109,7 @@ export function poseGroove(pose: Pose, rig: Rig, m: Motion): GrooveResult {
   addRotation(pose, "rightShoulder", 0, 0, -shrug);
   addRotation(pose, "leftShoulder", 0, 0, shrug);
   // 腕：上半身が傾いても、重さで下がったまま（肩と上半身の傾きの分を戻す）。ふりこのように遅れて振れ、ひじはゆるく曲げる
-  const lean = SWAY_LEAN * side;
-  const swing = ARM_SWING * sideLate(ARM_LAG);
+  const swing = ARM_SWING * sideLate(ARM_LAG) + DRIFT.arm * drifted(DRIFT.armLag);
   for (const arm of ["right", "left"] as const) {
     const sign = arm === "right" ? 1 : -1;
     addRotation(pose, `${arm}UpperArm`, 0, 0, sign * shrug + lean - swing - sign * ARM_OPEN * level);

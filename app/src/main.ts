@@ -647,17 +647,19 @@ function playSample(motion: SampleMotion) {
       );
       break;
     }
-    case "groove": {
-      // 曲が流れているふり（118 BPM）：静かに始まる → サビで盛り上がる → 静かになる → また盛り上がる → 止まる。
-      // 乗ったり休んだりは毎回ちがう（actor/groove.ts が決める）
-      const time = 48;
-      const bpm = 118;
+    case "groove":
+    case "grooveSlow": {
+      // 曲が流れているふり。groove は 118 BPM：静かに始まる → サビで盛り上がる → 静かになる → また盛り上がる → 止まる。
+      // grooveSlow は 74 BPM のゆったりした曲。乗ったり休んだりは毎回ちがう（actor/groove.ts が決める）
+      const slow = motion === "grooveSlow";
+      const time = slow ? 40 : 48;
+      const bpm = slow ? 74 : 118;
       const song = --sampleSong;
       runScript(
         time,
         (k) => {
           const t = k * time;
-          const energy = t < 16 ? 0.95 : t < 30 ? 1.3 : t < 38 ? 0.7 : 1.25;
+          const energy = slow ? (t < 20 ? 0.95 : 1.1) : t < 16 ? 0.95 : t < 30 ? 1.3 : t < 38 ? 0.7 : 1.25;
           nemu.setMusic({ playing: true, song, bpm, phase: ((t * bpm) / 60) % 1, confidence: 0.5, energy });
         },
         () => nemu.setMusic({ playing: false, song, bpm: 0, phase: 0, confidence: 0, energy: 0 }),

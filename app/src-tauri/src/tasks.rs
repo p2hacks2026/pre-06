@@ -204,11 +204,13 @@ pub fn finish(app: &AppHandle, id: u64, state: TaskState, result: &str) -> bool 
         }
         let words = std::mem::take(&mut book.forget_later);
         let had = book.tasks.iter().any(|t| t.id == id);
-        if !words.is_empty() {
-            forget_in(book, &words);
-        }
-        had && !book.tasks.iter().any(|t| t.id == id)
+        let (removed, left) = if words.is_empty() { (false, book.notices.len()) } else { forget_in(book, &words) };
+        (had && !book.tasks.iter().any(|t| t.id == id), removed && left == 0)
     });
+    let (forgotten, no_notice) = forgotten;
+    if no_notice {
+        send_to_body(app, BodyCommand::Notice { on: false });
+    }
     changed(app);
     forgotten
 }

@@ -9,7 +9,14 @@
 - NEMU.の手のパーツ（AI の指示を受けて、マウスやキーボードを操作する部分）は、MCP サーバーとして NEMU. のアプリの中に置く（`app/src-tauri/src/hand.rs`）。`127.0.0.1` の HTTP（Streamable HTTP）で待つ。MCP は `rmcp`、HTTP は `axum`。
 - AI は、使う人のサブスクの CLI（`claude -p` か `codex exec`）を NEMU. が起動して使う（`app/src-tauri/src/ai.rs`）。NEMU.の手のパーツの URL を設定で渡し、NEMU.の手のパーツの道具は前もって許可しておく（Claude Code は `--allowedTools`、Codex は `default_tools_approval_mode=approve`）。AI の操作のたびに人に聞かない。
 - NEMU.の手のパーツの道具は「画面を読む（`read_screen`）・押す（`click`）・文字を入れる（`type_text`）・スクロール（`scroll`）」。押す先は座標ではなく、読んだ一覧の番号で指す。押す・入れる・スクロールは、操作のあとの画面の一覧を返し、NEMU. に言わせるセリフ（`say`）も引数で受け取る。AI とのやりとりの回数を減らすため（実機で、遅さの約 8 割が AI 側の往復だった）。
-- NEMU.の手のパーツが読む・押すのは、NEMU. が開いた専用の Chrome のウィンドウの中だけ。画面は UI Automation（`uiautomation`）で読み、マウスとキーボードは `enigo` で動かす（#36 の試作と同じ）。
+- ~~NEMU.の手のパーツが読む・押すのは、NEMU. が開いた専用の Chrome のウィンドウの中だけ。画面は UI Automation（`uiautomation`）で読み、マウスとキーボードは `enigo` で動かす（#36 の試作と同じ）。~~ 変更：2026-12-07、[#187](https://github.com/p2hacks2026/pre-06/issues/187)（こうのすけ「もう全部のアプリ触らせてよくない？」）。任せているあいだも使う人が PC を使えるよう、本物のマウスとキーボードを使わない（裏操作）。
+  - 専用の Chrome は Chrome DevTools Protocol（`--remote-debugging-port`）で押す・入れる・スクロールする（`app/src-tauri/src/cdp.rs`）。ウィンドウが前に出ていなくても届く。
+  - ほかのアプリ（NEMU. 自身を除く全部）は、UI Automation のパターン（Invoke・Toggle・SelectionItem・ExpandCollapse・LegacyIAccessible・Value・Scroll）で操作する。Enter はそのウィンドウに `PostMessage` で送る。
+  - はじめに専用の Chrome を開かない。AI が `list_windows` で頼みごとに合うアプリを選ぶ（0 番が専用の Chrome で、選んだときに開く）。道具に「アプリを開く（`open_app`）」「キーを押す（`press_key`）」を足した（こうのすけ「MusicBee を使わせようとしたら、毎回 Chrome を開こうとしてくる」）。
+  - 画面を自分で描くアプリ（MusicBee など）は、UI Automation の一覧にボタンがほとんど出ない。どのアプリでも操作できるように、道具に「ウィンドウの画像を見る（`see`。PrintWindow で、後ろにあっても撮る）」「画像の座標を押す（`click_at`。その点にボタンなどの部品があれば UI Automation のパターンで押し、なければそのウィンドウにクリックの知らせを直接送る。ストアのアプリ（電卓など）はクリックの知らせを受け取らないため）」「カーソルの位置に文字を入れる（`type_here`）」を足した（こうのすけ「MusicBee にだけ適応できてもあんま意味なくて、もっと汎用的に」）。あわせて、音を出すアプリは一覧に「音：」の行を出し（音量メーター）、ファイルを探してアプリに渡す道具（`find_files`・`open_files`）を足した。
+  - 頼みごとはチャットの頭脳が自分で判断して任せる（`memory.rs` の道具 `use_pc`）。
+  - 本物のマウスで全身を使って押すモード、触らせないアプリ、作業中の画面は、フロントエンドの PR（#189）で足す。
+  - 触れるアプリが全部に広がったので、AI が取り消せないと言った操作（道具の `irreversible`）は、使う人に聞けるようになる（#164 の確認カード）まではしない。
 - 押す・入れる・スクロールは、NEMU. が体で演じてから本当に行う（`app/src-tauri/src/perform.rs`。押す場所の真下まで歩く → 手を伸ばす → 手が届いたら押す → 着地）。押す前に使う人の承認は取らない。止めたいときは NEMU. をクリックする。
 
 ## 理由

@@ -16,6 +16,7 @@ export const BONES = [
   "rightUpperArm",
   "rightLowerArm",
   "leftHand",
+  "rightHand",
   "leftUpperLeg",
   "leftLowerLeg",
   "rightUpperLeg",
@@ -77,6 +78,23 @@ export function bendLegs(pose: Pose, rig: Rig, amount: number): number {
   addRotation(pose, "spine", amount * 0.45, 0, 0);
   addRotation(pose, "head", -amount * 0.3, 0, 0);
   return rig.thigh * (1 - Math.cos(a)) + rig.shin * (1 - Math.cos(b));
+}
+
+/**
+ * 深くしゃがむ：ももを前へ thigh、すねを前へ shin だけ傾ける（ラジアン）。足の裏は床につけたままにする（かかとを上げない）。
+ * 腰は足首より後ろへ下がる。腰が下がる量（drop）と、後ろへ下がる量（back）を返す（メートル）。
+ * 足を動かさないよう、呼ぶ側が体を back だけ後ろへずらす
+ */
+export function squatLegs(pose: Pose, rig: Rig, thigh: number, shin: number): { drop: number; back: number } {
+  for (const side of ["left", "right"] as const) {
+    addRotation(pose, `${side}UpperLeg`, -thigh, 0, 0);
+    addRotation(pose, `${side}LowerLeg`, thigh + shin, 0, 0);
+    addRotation(pose, `${side}Foot`, -shin, 0, 0);
+  }
+  return {
+    drop: rig.thigh * (1 - Math.cos(thigh)) + rig.shin * (1 - Math.cos(shin)),
+    back: rig.thigh * Math.sin(thigh) - rig.shin * Math.sin(shin),
+  };
 }
 
 /**

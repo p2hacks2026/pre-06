@@ -13,7 +13,9 @@ use tauri::{
     App, AppHandle, Manager, Wry,
 };
 
-use crate::messages::{send_to_body, BodyCommand, FollowMode, PressStyle, ScrollDirection};
+use crate::messages::{
+    send_to_body, BodyCommand, FollowMode, LowSample, PressStyle, ScrollDirection,
+};
 
 /// 「歩く」を選ぶたびに、左と右へ交互に歩く
 static WALK_LEFT: AtomicBool = AtomicBool::new(true);
@@ -102,6 +104,27 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                 None::<&str>,
             )?,
             &MenuItem::with_id(app, "motion-leap", "大ジャンプで押す", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                "motion-squat-press",
+                "しゃがんで押す",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "motion-prone-press",
+                "腹ばいで手をのばして押す",
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "motion-drop-press",
+                "とびおりて落ちながら押す",
+                true,
+                None::<&str>,
+            )?,
             &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-type", "タイピング", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-say", "セリフを試す", true, None::<&str>)?,
@@ -168,8 +191,12 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             "quit" => request_quit(app),
             _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
-            "ai-claude" => crate::ai::start(app, crate::ai::Brain::Claude, crate::ai::TASK),
-            "ai-codex" => crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK),
+            "ai-claude" => {
+                crate::ai::start(app, crate::ai::Brain::Claude, crate::ai::TASK, false);
+            }
+            "ai-codex" => {
+                crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK, false);
+            }
             "ai-stop" => crate::ai::stop(),
             "routine-try" => crate::routine::try_first(app),
             // チェックはメニューが先に切り替えている。体に伝え、体からの知らせでチェックをもう一度合わせる
@@ -237,6 +264,24 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
             app,
             BodyCommand::PressSample {
                 style: PressStyle::Leap,
+            },
+        ),
+        "motion-squat-press" => send_to_body(
+            app,
+            BodyCommand::PressLowSample {
+                how: LowSample::Squat,
+            },
+        ),
+        "motion-prone-press" => send_to_body(
+            app,
+            BodyCommand::PressLowSample {
+                how: LowSample::Prone,
+            },
+        ),
+        "motion-drop-press" => send_to_body(
+            app,
+            BodyCommand::PressLowSample {
+                how: LowSample::Drop,
             },
         ),
         "motion-scroll" => send_to_body(

@@ -195,17 +195,19 @@ NEMU. の頭の上でマウスカーソルを左右に往復させると、頭�
 $env:NEMU_WINDOW = "small"; npm run app
 ```
 
-## AI に任せる（#14）
+## AI に任せる（#14・#164・#187）
 
-タスクトレイの NEMU. のアイコン →「AI に任せる」→「Claude Code：…」か「Codex：…」を選ぶ。Chrome と、選んだ AI の CLI（`claude` か `codex`）が要る。CLI は自分のアカウントでログインしておく（`claude` を一度起動してログイン、`codex login`）。
+PC の操作がいる頼みごとは、チャットで頼めばよい（チャットの頭脳が `use_pc` で任せる。`memory.rs`）。決まった頼みごとを試すだけなら、タスクトレイの NEMU. のアイコン →「AI に任せる」→「Claude Code：…」か「Codex：…」。どちらも、選んだ AI の CLI（`claude` か `codex`）を自分のアカウントでログインしておく（`claude` を一度起動してログイン、`codex login`）。Web を見るときは Chrome も要る。
 
-1. NEMU. が別のプロフィールで Chrome を開き、AI（`claude -p` か `codex exec`）を起動する
-2. AI が Chrome の画面を読み（UI Automation の一覧）、次に押すもの・入れる文字を決めて、NEMU.の手のパーツの道具を呼ぶ
-3. 呼ばれるたびに、NEMU. が押す場所の真下まで歩き、手を伸ばして（届かなければジャンプして）押す。文字はタイピングの動きをしながら入れる。押す前に使う人には聞かない
-4. AI は押したあとに画面を読み直して、次を決める。終わったら、AI の答えを NEMU. が言う
+1. NEMU. が AI（`claude -p` か `codex exec`）を起動し、NEMU.の手のパーツ（MCP サーバー、`hand.rs`）につなぐ
+2. AI はウィンドウの一覧（`list_windows`）から操作するアプリを選び、画面を読む（`read_screen` は UI Automation の一覧、`see` はそのウィンドウだけの画像）。Web なら 0 番の NEMU. 専用の Chrome を選ぶ（選んだときに別のプロフィールで開く）。一覧にないアプリは `open_app` で開く
+3. AI が押すもの・入れる文字を決めて道具を呼ぶ。裏操作モード（はじめはオン）なら、本物のマウス・キーボードは使わず、NEMU. はその場で透明なパネルを押して見せる。オフなら、NEMU. が押す場所の真下まで歩き、手を伸ばして（届かなければジャンプして）本物のマウスで押す
+4. フルアクセスモード（はじめはオン）なら、押す前に使う人には聞かない。オフなら、取り消せない操作の前に確認カードで聞く（下の「確認」）
+5. 終わったら、チャットから任せたときは頭に「！」を出し、クリックされたら結果を言う（トレイからのときは、すぐ吹き出しで言う）
 
-止めたいときは、NEMU. をクリックするか、メニューの「AI を止める」。長い頼みごとでも続けるが、AI が 5 分のあいだ何もしなくなったら（固まったとみなして）自分でやめる。
-道具の呼び出しとかかった時間、AI に返した画面の一覧は NEMU. 専用フォルダの `logs\nemu-ai-<時刻>.log` に残る（AI の CLI のエラーも、終わったあとにここに足す）。NEMU.の手のパーツのつくりは [`docs/decisions/011-ai-hand-mcp.md`](../docs/decisions/011-ai-hand-mcp.md)。
+止めたいときは、NEMU. をクリックするか、メニューの「AI を止める」。止めたあとは、準備中の 1 手も押さない。長い頼みごとでも続けるが、AI が 5 分のあいだ道具も呼ばず、CLI の出力も増えなければ（固まったとみなして）止める。
+触らせないアプリ（設定画面の「AI に任せる」）は、一覧に出さず、開く前にも止める（`blocked.rs`）。
+道具の呼び出しとかかった時間、AI に返した画面の一覧は NEMU. 専用フォルダの `logs\nemu-ai-<時刻>.log` に残る（画像は書かない。AI の CLI のエラーも、終わったあとにここに足す）。NEMU.の手のパーツのつくりは [`docs/decisions/011-ai-hand-mcp.md`](../docs/decisions/011-ai-hand-mcp.md)。
 
 ## 操作のデモ（#96）
 
@@ -215,7 +217,7 @@ $env:NEMU_WINDOW = "small"; npm run app
 2. NEMU. が手を伸ばし、届かない高さならジャンプして押す。押すあいだ、クリックは Chrome に通る
 3. 次はアドレスバーで同じことをして、「明日の天気」を入れて検索する。検索の結果が出たかまで確かめる
 
-押す場所の取り方と押し方は [`docs/decisions/007-press-with-ui-automation.md`](../docs/decisions/007-press-with-ui-automation.md)。
+押す場所の取り方と押し方は [`docs/decisions/007-press-with-ui-automation.md`](../docs/decisions/007-press-with-ui-automation.md)（このデモだけの押し方。AI に任せる作業は上のとおり）。
 
 ## Rust なしで、フロントエンドだけ見る
 

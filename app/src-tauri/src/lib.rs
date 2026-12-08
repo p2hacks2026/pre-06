@@ -11,6 +11,7 @@ mod cursor;
 mod demo;
 mod extension;
 mod folder;
+mod front;
 mod glass;
 mod hand;
 mod mcp;

@@ -4,6 +4,7 @@ mod brain;
 mod cdp;
 mod chat;
 mod chrome;
+mod confirm;
 mod cursor;
 mod demo;
 mod glass;
@@ -11,6 +12,8 @@ mod hand;
 mod memory;
 mod messages;
 mod perform;
+mod preview;
+mod routine;
 mod screen;
 mod settings;
 mod shortcut_icon;
@@ -39,7 +42,17 @@ pub fn run() {
             chat::chat_stop,
             chat::chat_forget,
             chat::memory_list,
-            chat::memory_forget
+            chat::memory_forget,
+            routine::routine_list,
+            routine::routine_save,
+            routine::routine_try,
+            confirm::ai_confirm_status,
+            confirm::ai_confirm,
+            confirm::ai_settings,
+            confirm::set_full_access,
+            confirm::set_blocked_apps,
+            confirm::set_background,
+            preview::ai_takeover
         ])
         .setup(|app| {
             let window = app
@@ -53,6 +66,7 @@ pub fn run() {
             cursor::watch(window);
             tray::setup(app)?;
             app_icon::setup(app.handle());
+            routine::start(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

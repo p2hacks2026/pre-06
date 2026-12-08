@@ -1,6 +1,33 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings",
-  "windows": ["settings"],
-  "permissions": ["allow-play-motion", "allow-set-shadow", "allow-glass-backdrop", "allow-app-icon", "allow-set-app-icon", "allow-chat-brains", "allow-chat-send", "allow-chat-status", "allow-chat-stop", "allow-chat-forget", "allow-memory-list", "allow-memory-forget", "core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-set-size"]
+  "windows": [
+    "settings"
+  ],
+  "permissions": [
+    "allow-play-motion",
+    "allow-set-shadow",
+    "allow-glass-backdrop",
+    "allow-app-icon",
+    "allow-set-app-icon",
+    "allow-chat-brains",
+    "allow-chat-send",
+    "allow-chat-status",
+    "allow-chat-stop",
+    "allow-chat-forget",
+    "allow-memory-list",
+    "allow-memory-forget",
+    "allow-routine-list",
+    "allow-routine-save",
+    "allow-routine-try",
+    "allow-ai-confirm-status",
+    "allow-ai-confirm",
+    "allow-ai-settings",
+    "allow-set-full-access",
+    "allow-set-blocked-apps",
+    "allow-set-background",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-set-size"
+  ]
 }

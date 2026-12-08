@@ -61,6 +61,11 @@ impl Cdp {
         }
     }
 
+    /// 同じ Chrome に、もう1つつなぐ（作業中の画面を流すスレッド用）
+    pub fn another(&self) -> Self {
+        Self { port: self.port, page: None, next_id: 1 }
+    }
+
     /// 命令を1つ送って、答えを待つ。`window_title` は、いま前に出ているタブを選ぶための、Chrome のウィンドウのタイトル
     pub fn call(&mut self, window_title: &str, method: &str, params: Value) -> Result<Value, String> {
         self.attach(window_title)?;
@@ -185,8 +190,12 @@ impl Cdp {
         self.call(window_title, "Page.navigate", json!({ "url": address(text) })).map(|_| ())
     }
 
-    /// いまのページの画面（JPEG を base64 にしたもの）。`scale` で小さくする（作業中の画面で使う。いまはテストだけ）
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// いまのタブを前に出す（使う人が引き取るとき）
+    pub fn bring_to_front(&mut self, window_title: &str) -> Result<(), String> {
+        self.call(window_title, "Page.bringToFront", json!({})).map(|_| ())
+    }
+
+    /// いまのページの画面（JPEG を base64 にしたもの）。`scale` で小さくする
     pub fn screenshot(&mut self, window_title: &str, scale: f64) -> Result<String, String> {
         let view = self.viewport(window_title)?;
         let result = self.call(

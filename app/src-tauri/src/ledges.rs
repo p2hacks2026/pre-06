@@ -12,6 +12,8 @@ pub struct Ledge {
     left: f64,
     right: f64,
     y: f64,
+    /// ウィンドウの下の端（影をウィンドウの面に落とすのに使う）
+    bottom: f64,
     /// ほかのウィンドウに隠れていない部分（[左, 右] の並び）
     open: Vec<[f64; 2]>,
 }
@@ -62,6 +64,7 @@ fn ledges_of(windows: &[(isize, Rect)], origin: (f64, f64), scale: f64) -> Vec<L
                 left: css(r.left, origin.0),
                 right: css(r.right, origin.0),
                 y: css(r.top, origin.1),
+                bottom: css(r.bottom, origin.1),
                 open: open.into_iter().map(|(a, b)| [css(a, origin.0), css(b, origin.0)]).collect(),
             }
         })
@@ -176,6 +179,7 @@ mod tests {
         let got = ledges_of(&[(7, rect(300.0, 500.0, 900.0, 800.0))], (100.0, 0.0), 2.0);
         assert_eq!(got.len(), 1);
         assert_eq!((got[0].id, got[0].left, got[0].right, got[0].y), (7.0, 100.0, 400.0, 250.0));
+        assert_eq!(got[0].bottom, 400.0);
         assert_eq!(got[0].open, vec![[100.0, 400.0]]);
     }
 

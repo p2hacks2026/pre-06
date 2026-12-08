@@ -44,6 +44,7 @@ import {
 } from "./actor/timing";
 import { castShadow, easeClick, smooth } from "./actor/curves";
 import { FollowActor } from "./actor/follow";
+import type { PatEvent } from "./actor/pat";
 
 // アプリ側の共通の口。指示（歩く・押す・しゃべる・表情など）を受け取り、いつ・どこへ・何をしているかを決める。
 // 見せ方（骨を回す・形を変える）は、キャラの体（character.ts の CharacterBody）に任せる。
@@ -452,6 +453,31 @@ export class Actor extends FollowActor {
     this.idleClock.play(act);
   }
 
+  /** 頭を撫でられているあいだに起きたこと（撫ではじめた・手が往復した・気分が変わった・手が離れた）を受け取る */
+  set onPat(handler: ((event: PatEvent) => void) | undefined) {
+    this.patClock.onEvent = handler;
+  }
+
+  /** いま頭を撫でられているか（手が頭にのっている） */
+  get patted(): boolean {
+    return this.patClock.active;
+  }
+
+  /** カーソルが頭の上にあって、撫でられるか（カーソルを手の形にするのに使う） */
+  get pattable(): boolean {
+    return this.overHead;
+  }
+
+  /** 撫でられる頭の真ん中と半径（ウィンドウの左上からの CSS ピクセル）。体が決めていなければ、体のいちばん上のあたり */
+  get headSpot(): { x: number; y: number; r: number } {
+    const head = this.body.head ?? { y: this.body.height * 0.86, r: this.body.height * 0.14 };
+    return {
+      x: this.x,
+      y: this.groundY - (head.y - this.body.drop + this.lift) * PX_PER_METER,
+      r: head.r * PX_PER_METER,
+    };
+  }
+
   /** いまの待機の動き（居眠りの「Zzz」を出すのに使う） */
   get idleMotion(): IdleMotion | null {
     return this.idle;
@@ -480,6 +506,8 @@ export class Actor extends FollowActor {
     if (this.typing) names.add("ani_タイピング");
     if (this.scrolling) names.add("ani_スクロール");
     if (this.idle) names.add(IDLE_NAMES[this.idle.act]);
+    // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
+    if (this.patClock.motion) names.add("pat");
     const state = STATE_NAMES[this.state];
     if (state && this.stateAmount > 0.05) names.add(state);
     // 何もしないで立っているときの小さい体重移動
@@ -535,6 +563,8 @@ export class Actor extends FollowActor {
   update(dt: number) {
     this.time += dt;
     const before = this.x;
+    // 頭の場所は、前のコマで描いた高さで測る
+    const headSpot = this.headSpot;
     this.updateSpin(dt);
 
     if (this.walk) {
@@ -573,9 +603,18 @@ export class Actor extends FollowActor {
       hop = Math.max(0, Math.sin((this.hopT / HOP_TIME) * Math.PI)) * HOP_HEIGHT;
       if (this.hopT > HOP_TIME) this.hopT = -1;
     }
+    // 頭を撫でられる。ほかの動きをしているあいだは始めない（つかむ・回す・押すなどが先）
+    const c = this.cursor;
+    const patOk =
+      !this.busy && !this.dodge && !this.outsideDrag && !this.spinDrag &&
+      this.chase.phase === "idle" && this.floating <= 0.01 && this.held <= 0.01;
+    if (!patOk) this.patClock.stop();
+    const pat = this.patClock.update(dt, c, headSpot, { x: this.x, y: this.groundY }, PX_PER_METER, patOk);
+    this.overHead = patOk && c !== null && Math.hypot(c.x - headSpot.x, c.y - headSpot.y) <= headSpot.r;
     // ほかの動きをしていなければ、待機の動きをする。何か始まったら、すぐやめる（重ねない。#146）
     const idleBusy =
       this.busy ||
+      pat !== null ||
       this.talking ||
       this.hopT >= 0 ||
       this.dodge !== null ||
@@ -587,7 +626,6 @@ export class Actor extends FollowActor {
     // 立って待っている度合い。止まって少ししてからゆっくり上がり、何か始まったらすぐ下がる
     if (idleBusy) this.rest = Math.max(0, this.rest - dt / REST_OUT);
     else if (this.idleClock.idleFor > REST_DELAY) this.rest = Math.min(1, this.rest + dt / REST_IN);
-    const c = this.cursor;
     const idle = this.idle;
     // きょろきょろの途中で、ときどきカーソルをちらっと見る
     const glance = c && idle?.act === "look" && idle.side > 0 && idle.t > idle.time * 0.4 && idle.t < idle.time * 0.62;
@@ -613,18 +651,20 @@ export class Actor extends FollowActor {
       scroll,
       look:
         c && !this.drag && !this.commandActive &&
-          (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest") || glance)
+          // 撫でる手が離れたあとは、手を目で追う
+          (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest") || glance || (pat && pat.after > 0.05))
           ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
           : this.gaze
             ? { ...this.gaze, feetX: this.x, groundY: this.groundY, screen: true }
             : null,
       emotion: this.emotion,
       idle,
+      pat,
       rest: this.rest,
       spin: this.spin,
     };
     const busy =
-      !!(this.walk || jump || press || leap || low || tap || typing || scroll || hop) ||
+      !!(this.walk || jump || press || leap || low || tap || typing || scroll || hop || pat) ||
       this.held > 0.01 ||
       this.floating > 0.01 ||
       this.crouchAmount > 0.01 ||
@@ -795,7 +835,8 @@ export class Actor extends FollowActor {
   private updatePanel(dt: number) {
     const want = this.panelOn && !this.walk && !this.press && !this.drag && !this.scrolling ? 1 : 0;
     this.panelShown += (want - this.panelShown) * Math.min(1, dt * 6);
-    if (!this.panelOn || want === 0 || this.tapping || this.typing) return;
+    // 撫でられているあいだは、手を止める
+    if (!this.panelOn || want === 0 || this.tapping || this.typing || this.patClock.active) return;
     this.panelNext -= dt;
     if (this.panelNext > 0) return;
     this.panelNext = Math.random() < 0.35 ? 0.04 : 0.35 + Math.random() * 0.8;

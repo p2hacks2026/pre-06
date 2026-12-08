@@ -5,6 +5,7 @@ import {
   VRMExpressionTextureTransformBind,
   VRMLoaderPlugin,
   VRMSpringBoneCollider,
+  VRMSpringBoneColliderShapeCapsule,
   VRMSpringBoneColliderShapePlane,
   VRMUtils,
 } from "@pixiv/three-vrm";
@@ -13,6 +14,7 @@ import { clamp } from "../stage";
 import { Coat } from "./coat";
 import { HumanoidBody, type HumanoidModel } from "./humanoid";
 import { idleFace } from "./idle-pose";
+import { patFace } from "./pat-pose";
 import { BONES, type BoneName, type Rig } from "./motion";
 import { PLACEHOLDER_HEIGHT } from "./placeholder";
 
@@ -32,8 +34,15 @@ const BLINK_TIME = 0.16;
 const HALF_CLOSED = "sleepy";
 
 const EMOTIONS = ["happy", "angry", "sad", "relaxed", "surprised"] as const;
-/** 待機の動きで使う、NEMU. のモデルに足してある表情（ほかの VRM になければ、何もしない） */
-const IDLE_EXPRESSIONS = ["yawn", "drowsy", "squeeze", "pout", "laugh"] as const;
+/** 待機の動きと撫でられたときに使う、NEMU. のモデルに足してある表情（ほかの VRM になければ、何もしない） */
+const EXTRA_EXPRESSIONS = ["yawn", "drowsy", "squeeze", "pout", "laugh", "teary", "cat"] as const;
+/** ほおを赤くする表情の名前（NEMU. のモデルに足してある。ほかの表情に重ねられる） */
+const BLUSH = "blush";
+/** 2D の顔で、口の絵だけを替える表情（目の絵は替えないので、まばたきを重ねられる） */
+const MOUTH_ONLY = "cat";
+/** 撫でる手（カーソル）が髪をよける太さ（半径。メートル）と、画面の奥・手前へ伸ばす長さ（メートル） */
+const HAND_RADIUS = 0.045;
+const HAND_DEPTH = 0.4;
 
 /** VRM を読んで、人型の体にする。url か、ドラッグ＆ドロップされたファイル */
 export async function loadVrmBody(source: string | File): Promise<HumanoidBody> {
@@ -145,6 +154,25 @@ function vrmModel(loaded: VRM): HumanoidModel {
   }
   const floorAt = new THREE.Vector3();
   const upright = new THREE.Quaternion();
+  /**
+   * 撫でる手。カーソルの場所に、画面の奥から手前へ伸びる棒を置いて、頭から下がる髪・飾りのゆれ（あほ毛・前髪など）をよけさせる。
+   * 撫でられていないあいだは、太さを 0 にしておく
+   */
+  const handShape = new VRMSpringBoneColliderShapeCapsule({
+    offset: new THREE.Vector3(0, 0, -HAND_DEPTH),
+    tail: new THREE.Vector3(0, 0, HAND_DEPTH),
+    radius: 0,
+  });
+  const patHand = new VRMSpringBoneCollider(handShape);
+  loaded.scene.add(patHand);
+  const headBone = h.getRawBoneNode("head");
+  for (const joint of loaded.springBoneManager?.joints ?? []) {
+    if (under(joint.bone, headBone)) {
+      joint.colliderGroups = [...joint.colliderGroups, { colliders: [patHand], name: "hand" }];
+    }
+  }
+  const handAt = new THREE.Vector3();
+  let handSize = 0;
   let nextBlink = 2;
 
   /** 表情とまばたき */
@@ -153,14 +181,19 @@ function vrmModel(loaded: VRM): HumanoidModel {
     if (!em) return;
     // 待機の動き（あくび・居眠りなど）の顔。モデルにその表情がなければ、目を閉じる度合いだけ使う
     const idle = idleFace(m);
-    const expression = idle.expression && em.getExpression(idle.expression) ? idle.expression : null;
-    for (const name of EMOTIONS) em.setValue(name, name === m.emotion || name === expression ? 1 : 0);
-    for (const name of IDLE_EXPRESSIONS) em.setValue(name, name === expression ? 1 : 0);
+    // 撫でられているあいだは、その顔を先にする（しゃべっている表情よりも）
+    const pat = patFace(m);
+    const wanted = pat ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback) : idle.expression;
+    const expression = wanted && em.getExpression(wanted) ? wanted : null;
+    const emotion = pat ? "neutral" : m.emotion;
+    for (const name of EMOTIONS) em.setValue(name, name === emotion || name === expression ? 1 : 0);
+    for (const name of EXTRA_EXPRESSIONS) em.setValue(name, name === expression ? 1 : 0);
+    if (em.getExpression(BLUSH)) em.setValue(BLUSH, pat?.blush ?? 0);
 
     const t = m.time - nextBlink; // まばたきを始めてからの時間
     const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
     if (t > BLINK_TIME) nextBlink = m.time + 2 + Math.random() * 3;
-    const closed = Math.max(blink, expression ? 0 : idle.closed);
+    const closed = Math.max(blink, expression && expression !== MOUTH_ONLY ? 0 : pat ? 0 : idle.closed);
     if (!flatFace) {
       em.setValue("blink", closed);
       em.setValue(HALF_CLOSED, expression === HALF_CLOSED ? 1 : 0);
@@ -168,7 +201,8 @@ function vrmModel(loaded: VRM): HumanoidModel {
     }
     // 2D の顔は、開き → 半目 → 閉じ → 半目 → 開きの絵を1枚ずつ出す。
     // 2枚の絵を同時に選ぶと別の絵が出るので、表情で目の絵を替えているあいだは、まばたきしない
-    const k = m.emotion === "neutral" && (!expression || expression === HALF_CLOSED) ? closed : 0;
+    const k =
+      emotion === "neutral" && (!expression || expression === HALF_CLOSED || expression === MOUTH_ONLY) ? closed : 0;
     em.setValue("blink", k > 0.6 ? 1 : 0);
     em.setValue(HALF_CLOSED, expression === HALF_CLOSED || (k > 0.1 && k <= 0.6) ? 1 : 0);
   };
@@ -180,6 +214,7 @@ function vrmModel(loaded: VRM): HumanoidModel {
     shoulder: shoulder ? shoulder.y : height * 0.82,
     armLength: shoulder && hand ? shoulder.distanceTo(hand) * 1.15 : height * 0.38,
     shoulderX: shoulder && hips ? Math.abs(shoulder.x - hips.x) : height * 0.1,
+    head: headZone(loaded, height),
     settle(m, dx, dy, floorY) {
       updateFace(m);
       // しゃがむ・腹ばいになるあいだは、コートを腕に合わせない（形は立った姿勢で作ってある）
@@ -196,6 +231,18 @@ function vrmModel(loaded: VRM): HumanoidModel {
       scene.parent?.localToWorld(floorAt);
       floor.position.copy(scene.worldToLocal(floorAt));
       floor.quaternion.copy(scene.getWorldQuaternion(upright).invert());
+      // 撫でる手を、カーソルの場所に置く（足もとは、アプリが体を置く入れ物から floorY の高さ）。棒は画面の奥行きの向きに保つ
+      const at = m.pat?.hand;
+      const holder = scene.parent?.parent;
+      handSize += ((at ? m.pat!.k : 0) - handSize) * Math.min(1, dt * 12);
+      handShape.radius = HAND_RADIUS * handSize;
+      if (at && holder) {
+        holder.getWorldPosition(handAt);
+        handAt.x += at.dx;
+        handAt.y += at.above + floorY;
+        patHand.position.copy(scene.worldToLocal(handAt));
+        patHand.quaternion.copy(upright);
+      }
       // ゆれの計算は、骨の長さを前のコマの位置から測る。体を動かしたあとで位置をそろえておかないと、速く動いたときに長さがくるう
       loaded.scene.updateWorldMatrix(true, true);
       loaded.update(dt);
@@ -208,6 +255,18 @@ function vrmModel(loaded: VRM): HumanoidModel {
       VRMUtils.deepDispose(loaded.scene);
     },
   };
+}
+
+/**
+ * 撫でられる頭の場所を測る（T ポーズ、大きさをそろえたあと）。首の上（頭の骨）から、いちばん上までを頭とみなす。
+ * 頭の骨がなければ、背の高さからの目安（省く）
+ */
+function headZone(loaded: VRM, height: number): { y: number; r: number } | undefined {
+  const head = loaded.humanoid.getNormalizedBoneNode("head");
+  if (!head) return undefined;
+  const neck = new THREE.Vector3().setFromMatrixPosition(head.matrixWorld).y;
+  const r = (height - neck) / 2;
+  return r > 0 ? { y: neck + r, r } : undefined;
 }
 
 /** VRM の大きさを変える。髪や服のゆれ（spring bone）の長さ・力は倍率が自動でかからないので、いっしょに変える */

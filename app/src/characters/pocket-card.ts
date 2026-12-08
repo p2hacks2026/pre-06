@@ -28,15 +28,18 @@ export class PocketCardProp {
   private readonly hingeV = new THREE.Group();
   private readonly hingeH: THREE.Group[] = [];
   private readonly texture: THREE.CanvasTexture;
-  private readonly canvas = document.createElement("canvas");
+  /** 紙の絵。Node（app/tests/ のテスト）には document がないので、そのときは作らず絵なしにする */
+  private readonly canvas = typeof document === "undefined" ? null : document.createElement("canvas");
   private readonly materials: THREE.Material[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private title: string | null = null;
 
   constructor() {
-    this.canvas.width = 384;
-    this.canvas.height = 270;
-    this.texture = new THREE.CanvasTexture(this.canvas);
+    if (this.canvas) {
+      this.canvas.width = 384;
+      this.canvas.height = 270;
+    }
+    this.texture = new THREE.CanvasTexture(this.canvas ?? undefined);
     this.texture.colorSpace = THREE.SRGBColorSpace;
     const front = new THREE.MeshBasicMaterial({ map: this.texture, side: THREE.FrontSide, transparent: true });
     const back = new THREE.MeshBasicMaterial({ color: 0xe4e2ec, side: THREE.BackSide, transparent: true });
@@ -78,8 +81,8 @@ export class PocketCardProp {
 
   /** ブラウザのウィンドウに見える絵を描く。title はタブに書く名前 */
   private draw(title: string) {
-    const g = this.canvas.getContext("2d");
-    if (!g) return;
+    const g = this.canvas?.getContext("2d");
+    if (!this.canvas || !g) return;
     const { width: w, height: h } = this.canvas;
     g.clearRect(0, 0, w, h);
     const r = 16;

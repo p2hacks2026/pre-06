@@ -3,7 +3,7 @@ import type { CharacterBody, IdleMotion } from "../character";
 import { IdleClock } from "../idle";
 import type { AgentState, Emotion, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, Stage } from "../stage";
-import { EDGE, GRAVITY, TRANSITION_TIME, WALK_SPEED } from "./timing";
+import { EDGE, GRAVITY, TRANSITION_RISE, TRANSITION_TIME, WALK_SPEED } from "./timing";
 import { type LowPress, castShadow } from "./curves";
 import { PatClock } from "./pat";
 import { type Ledge, SitClock } from "./sit";
@@ -192,6 +192,8 @@ export class ActorBase {
     elapsed: number;
     offsetY: number;
     heightTime: number;
+    /** ポーズを切り替える秒。次のポーズが分かった最初のフレームで、向きの変わり方から決める */
+    time?: number;
     pose: {
       object: THREE.Object3D;
       position: THREE.Vector3;
@@ -244,7 +246,8 @@ export class ActorBase {
       elapsed: 0,
       offsetY,
       // 高いところで止めたときは、ポーズを切り替えながら元の高さへゆっくり下りる。
-      heightTime: Math.max(TRANSITION_TIME, Math.sqrt((2 * Math.max(0, offsetY)) / GRAVITY)),
+      // しゃがんだところから立つ（いまより上へ戻る）ときも、一瞬で伸び上がらないよう、高さに合わせてゆっくり
+      heightTime: Math.max(TRANSITION_TIME, Math.sqrt((2 * Math.max(0, offsetY)) / GRAVITY), Math.max(0, -offsetY) / TRANSITION_RISE),
       pose: (this.body.poseObjects ?? [this.body.object]).map((object) => ({
         object,
         position: object.position.clone(),
@@ -324,7 +327,9 @@ export class ActorBase {
     this.atHome = false;
     const to = this.clampX(x);
     const time = Math.max(0.25, Math.abs(to - this.x) / WALK_SPEED);
-    this.walk = { from: this.x, to, t: 0, time, onArrive };
+    // しゃがんだところから歩き出すときは、立ち上がってから歩く（立ちながら足がすべらないように）
+    const rise = this.transition ? Math.max(0, this.transition.heightTime - TRANSITION_TIME) : 0;
+    this.walk = { from: this.x, to, t: -rise, time, onArrive };
   }
 
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。床より下にはならない */

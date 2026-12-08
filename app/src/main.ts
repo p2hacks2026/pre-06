@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
 import { connectBackend } from "./backend";
+import { StateMark } from "./agent-state";
 import { Bubble, Notice, Typed } from "./bubble";
 import type { CharacterBody, CharacterDef } from "./character";
 import { CHARACTERS, DEFAULT_CHARACTER, findCharacter, GENERIC_FAREWELL_LINES, GENERIC_SAMPLE_LINES } from "./characters";
@@ -9,6 +10,7 @@ import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
 import type { BodyCommand } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
+import { Panel } from "./panel";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, Stage } from "./stage";
 
@@ -31,8 +33,13 @@ const stage = new Stage(canvas);
 const nemu = new Actor(stage, createPlaceholderBody());
 const shadow = new Shadow(stage);
 const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
+const stateMark = new StateMark(document.querySelector<HTMLDivElement>("#agent-state")!, () => {
+  nemu.setState("idle");
+  if (!bubble.shown) nemu.setEmotion("neutral");
+});
 const notice = new Notice(document.querySelector<HTMLDivElement>("#notice")!);
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
+const panel = new Panel(document.querySelector<HTMLDivElement>("#panel")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let opening: Animation | undefined;
@@ -151,6 +158,12 @@ function handle(command: BodyCommand) {
         },
       );
       break;
+    case "panel":
+      nemu.panel(command.on, () => {
+        const tip = nemu.fingertip;
+        if (tip) panel.poke(tip.x, tip.y, nemu.x, nemu.handY);
+      });
+      break;
     case "followCursor":
       nemu.setFollow(command.mode === "off" ? null : command.mode);
       break;
@@ -204,6 +217,14 @@ function handle(command: BodyCommand) {
       });
       nemu.setEmotion(command.emotion ?? "neutral");
       break;
+    case "status":
+      stateMark.set(command.state, command.text);
+      nemu.setState(command.state);
+      // できた・困ったは、吹き出しが出ていなければ表情でも見せる（吹き出しはセリフの表情を優先）
+      if (!bubble.shown && (command.state === "done" || command.state === "trouble")) {
+        nemu.setEmotion(command.state === "done" ? "happy" : "sad");
+      }
+      break;
     case "notice":
       // 気づいてほしいので、出すときに小さく跳ねる
       if (command.on && !notice.shown) nemu.hop();
@@ -228,6 +249,8 @@ function handle(command: BodyCommand) {
       if (nemu.holding) nemu.letGo();
       if (nemu.spinning) nemu.endSpin();
       nemu.setFollow(null);
+      stateMark.set("idle");
+      nemu.setState("idle");
       notice.toggle(false);
       const line = chooseLine(activeCharacter?.farewellLines ?? GENERIC_FAREWELL_LINES, localStorage.getItem(FAREWELL_KEY));
       localStorage.setItem(FAREWELL_KEY, line);
@@ -354,7 +377,10 @@ function frame(now: number) {
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight);
   bubble.place(nemu.x, nemu.headY - 12);
   notice.place(nemu.x, nemu.headY - 12, bubble.shown);
+  // 「！」が出ているときは、状態の印をその右にずらす
+  stateMark.place(nemu.x + (notice.shown ? 52 : 0), nemu.headY - 12, bubble.shown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
+  panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
   clickThrough.update(!quitting && opening?.playState === "finished");

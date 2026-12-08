@@ -608,6 +608,11 @@ mod windows_impl {
             self.window.get_name().unwrap_or_default()
         }
 
+        /// いま読んでいるアプリの名前（chrome.exe など）
+        pub fn app_name(&self) -> String {
+            process_name(self.pid)
+        }
+
         /// デスクトップに出ているウィンドウの一覧。`blocked` のアプリ（実行ファイルの名前）と NEMU. 自身は入れない。
         /// 0 番はいつも NEMU. 専用の Chrome（まだ開いていなければ、選んだときに開く）
         pub fn windows(&mut self, blocked: &[String]) -> Result<Vec<Window>, String> {
@@ -1803,6 +1808,9 @@ mod stub {
             false
         }
         pub fn title(&self) -> String {
+            String::new()
+        }
+        pub fn app_name(&self) -> String {
             String::new()
         }
         pub fn windows(&mut self, _blocked: &[String]) -> Result<Vec<Window>, String> {

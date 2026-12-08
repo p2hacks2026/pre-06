@@ -484,3 +484,43 @@ h2 { font-size: 17px; font-weight: 650; }
 .routine .toggle { padding: 0; border: none; background: none; }
 .routine-buttons { display: flex; gap: 6px; }
 .routine-buttons .action { min-height: 0; padding: 4px 12px; }
+
+/* 取り消せない操作の前の確認カード（#164） */
+.confirm {
+  display: grid;
+  gap: 8px;
+  margin: 0 12px 8px;
+  padding: 12px;
+  border: 1px solid #e0a020;
+  border-radius: 14px;
+  background: #3a2f1c;
+}
+.confirm[hidden] { display: none; }
+.confirm p { font-weight: 650; }
+.confirm-buttons { display: flex; align-items: center; gap: 12px; }
+.confirm-ok {
+  padding: 6px 16px;
+  color: #3a2410;
+  font-weight: 700;
+  border: none;
+  border-radius: 10px;
+  background: #f2b94a;
+  cursor: pointer;
+}
+.confirm-ok:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+
+/* 触らせないアプリ（#187） */
+.blocked-apps { display: grid; gap: 4px; margin-top: 10px; }
+.blocked-apps small { color: var(--muted, #a9a3b8); font-size: 12px; }
+.blocked-apps textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: #1d1e2b;
+  resize: vertical;
+}
+.blocked-apps textarea:focus { outline: none; border-color: #9674ce; }

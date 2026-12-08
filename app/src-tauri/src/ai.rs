@@ -23,9 +23,11 @@ use tauri::AppHandle;
 
 use crate::cdp::Cdp;
 use crate::chrome::{hidden, Chrome};
+use crate::confirm;
 use crate::hand::{self, Job, Request};
-use crate::messages::{Emotion, ScrollDirection};
+use crate::messages::{show_state, AgentState, Emotion, ScrollDirection};
 use crate::perform::{self, Performer};
+use crate::preview;
 use crate::screen::{Done, Item, Screen, Wheel};
 
 /// どの AI に任せるか（どちらも、使う人が自分のアカウントでログインしておく）
@@ -68,7 +70,7 @@ pub fn stop() {
 }
 
 /// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。
-/// `notify` は、チャットの頭脳が `use_pc` で任せたとき true（`memory.rs`）、トレイからなら false。結果はいまはどちらも、終わったらすぐ吹き出しで言う
+/// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory.rs`）、結果は「！」で知らせる。false なら（トレイから）すぐ吹き出しで言う
 pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
     let Some(performer) = Performer::begin(app) else {
         perform::say(app, "いま操作しているところだよ", Emotion::Relaxed);
@@ -77,17 +79,28 @@ pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
     RUNNING.store(true, Ordering::Relaxed);
     STOP.store(false, Ordering::Relaxed);
     let task = task.to_string();
+    let app = app.clone();
+    show_state(&app, AgentState::Working, Some(&format!("AI に任せた作業：{task}")));
     std::thread::spawn(move || {
         let result = run(&performer, brain, &task);
         hand::disconnect();
         RUNNING.store(false, Ordering::Relaxed);
+        match &result {
+            _ if STOP.load(Ordering::Relaxed) => show_state(&app, AgentState::Idle, None),
+            Ok(_) => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
+            Err(e) => show_state(&app, AgentState::Trouble, Some(e)),
+        }
         let (line, emotion) = match result {
             Ok(answer) => (answer, Emotion::Happy),
             Err(e) => (format!("うまくいかなかった…（{e}）"), Emotion::Sad),
         };
-        // チャットから任せたとき（`notify`）は、ルーティンの「！」（#162）が入ったら、それで知らせるようにする。いまはその場で言う
-        let _ = notify;
-        performer.say(&line, emotion);
+        if notify && !STOP.load(Ordering::Relaxed) {
+            // 使う人はほかのことをしているかもしれないので、「！」で知らせて、クリックされたら話す
+            drop(performer);
+            crate::routine::set_pending(&app, &line);
+        } else {
+            performer.say(&line, emotion);
+        }
     });
     true
 }
@@ -105,6 +118,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     // はじめはどのウィンドウも選ばない。AI が list_windows で、頼みごとに合うアプリを選ぶ（#187）。
     // 専用の Chrome は、AI が選んだときに開く（Web がいらない頼みごとで Chrome を開かないように）
     let mut screen = Screen::new()?;
+    let _preview = preview::start(performer.app(), None);
     behind(performer);
 
     let url = hand::serve()?;
@@ -124,6 +138,9 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
             let _ = child.kill();
             log.write("stopped", "");
             log.append_file("ai_stderr", &work.join("stderr.txt"));
+            if preview::taken_over() {
+                return Ok("ここからはおまかせするね".into());
+            }
             return Ok("止めたよ".into());
         }
         if heard.elapsed() > QUIET_LIMIT {
@@ -428,32 +445,16 @@ fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, R
 /// 裏で操作しているときに、本物のマウス・キーボードが要るものを頼まれたら AI に返すことば
 const NO_MOUSE: &str = "本物のマウス・キーボードがないとできないが、いまは裏で操作している（裏操作モードか、NEMU. が見えていない）ので、しなかった。ほかのやり方を探すか、できなければここでやめて、そう答える。";
 
-/// 裏で操作するか（#187）：裏操作モードのとき、全画面のアプリが前にあって NEMU. が見えないとき。
-/// そうでなければ、NEMU. が全身で動いて、本物のマウスで押す。
-/// 裏操作モードの切りかえ（設定画面・トレイ）と、裏で操作するあいだの体の動き・作業中の画面は、フロントエンドの PR で足す
+/// 裏で操作するか（#187）：裏操作モードのとき、NEMU. を隠しているとき、全画面のアプリが前にあって NEMU. が見えないとき。
+/// 裏で操作するあいだは、NEMU. がその場で透明なパネルを指で押し、作業中の画面を出す。
+/// そうでなければ、NEMU. が全身で動いて、本物のマウスで押す
 fn behind(performer: &Performer) -> bool {
-    confirm::background(performer.app()) || crate::screen::fullscreen_app_running()
-}
-
-/// 使う人の設定（#164・#187）。設定画面と確認のカードはフロントエンドの PR（#172・#189）で足すので、それまではここで決まった値を返す
-mod confirm {
-    use tauri::AppHandle;
-
-    /// 「触らせないアプリ」（実行ファイルの名前）。設定画面ができるまでは空
-    pub fn blocked_apps(_app: &AppHandle) -> Vec<String> {
-        Vec::new()
-    }
-
-    /// 取り消せない操作の前に使う人に聞くか。AI が取り消せないと言った（`irreversible`）操作だけ。
-    /// 押す先の名前で見分けるのは、確認のカードといっしょに入れる
-    pub fn needed(_app: &AppHandle, _name: &str, declared: bool) -> bool {
-        declared
-    }
-
-    /// 裏操作モードか。切りかえができるまでは、いつも裏で操作する（使う人のマウス・キーボードを取らない）
-    pub fn background(_app: &AppHandle) -> bool {
-        true
-    }
+    let on = confirm::background(performer.app())
+        || crate::tray::nemu_hidden()
+        || crate::screen::fullscreen_app_running();
+    performer.panel(on);
+    preview::show(on);
+    on
 }
 
 /// 0 番（NEMU. 専用の Chrome）を選んだ：まだ開いていなければ開いて、DevTools Protocol でつなぎ、これから Chrome を操作する
@@ -464,6 +465,7 @@ fn open_chrome(screen: &mut Screen) -> Result<(), String> {
         // DevTools Protocol でつなぐ。つなげなければ、UI Automation と本物のマウスで操作する
         match Cdp::connect(chrome.profile()) {
             Ok(cdp) => {
+                preview::use_cdp(cdp.another());
                 screen.use_cdp(cdp);
             }
             Err(e) => eprintln!("Chrome に DevTools Protocol でつなげなかった: {e}"),
@@ -496,16 +498,15 @@ fn list_windows(performer: &Performer, screen: &mut Screen) -> Result<String, St
 }
 
 /// 使う人に確認する。OK なら true。待っているあいだに止められたら false
-fn ask_user(_performer: &Performer, _question: &str) -> bool {
-    // 確認のカード（#164）ができるまでは、使う人に聞けないので、取り消せない操作（送信・購入・削除など）はしない。
-    // AI に任せられるアプリが専用の Chrome から全部のアプリに広がったので、聞かずに進めはしない
-    false
+fn ask_user(performer: &Performer, question: &str) -> bool {
+    confirm::ask(performer.app(), question, AgentState::Working, || STOP.load(Ordering::Relaxed))
 }
 
 /// 画面を読んで、AI に返す一覧にする
 fn look(screen: &mut Screen) -> Result<String, String> {
     let items = screen.read()?;
     let title = screen.title();
+    preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
     Ok(describe(&title, &items) + &sound(screen))
 }
 
@@ -568,6 +569,7 @@ fn look_settled(screen: &mut Screen, before: &str) -> Result<String, String> {
         title = next_title;
         items = next;
     }
+    preview::set_target(&title, &screen.app_name(), screen.on_nemu_chrome());
     Ok(describe(&title, &items) + &sound(screen))
 }
 

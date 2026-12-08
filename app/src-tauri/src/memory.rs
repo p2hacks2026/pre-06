@@ -269,9 +269,11 @@ fn forget_matching(query: &str) -> String {
         Some(Err(e)) => return format!("忘れられなかった。記憶はそのまま（{e}）"),
     };
     // 会話の流れを新しくし、忘れたものがあればチャットの記録からも消す（返事が終わってから。`chat::forgot`）。
-    // 当てはまる記憶がなかったときは、関係ないやりとりを消さないように、ことばを渡さない
+    // 当てはまる記憶がなかったときは、関係ないやりとりを消さないように、チャットにはことばを渡さない。
+    // 任せた作業の記録と「！」は、記憶になくても、頼まれたことばをふくむものを消す（`tasks::forget`）
     if let Some(app) = APP.get() {
         let words = if gone.is_empty() {
+            crate::tasks::forget(app, &[query.to_string()]);
             Vec::new()
         } else {
             let mut words = gone.clone();

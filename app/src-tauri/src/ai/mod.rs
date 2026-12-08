@@ -111,7 +111,7 @@ pub fn start_as(app: &AppHandle, brain: Brain, task: &str, title: &str, notify: 
             Ok(answer) => answer.as_str(),
             Err(e) => e.as_str(),
         };
-        crate::tasks::finish(&app, id, state, said);
+        let forgotten = crate::tasks::finish(&app, id, state, said);
         match &result {
             _ if stopped => show_state(&app, AgentState::Idle, None),
             Ok(_) => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
@@ -121,7 +121,9 @@ pub fn start_as(app: &AppHandle, brain: Brain, task: &str, title: &str, notify: 
             Ok(answer) => (answer, Emotion::Happy),
             Err(e) => (format!("うまくいかなかった…（{e}）"), Emotion::Sad),
         };
-        if notify && !STOP.load(Ordering::Relaxed) {
+        if forgotten {
+            // 操作している途中に「忘れて」と言われた作業は、答えも「！」やチャットの記録に残さない
+        } else if notify && !STOP.load(Ordering::Relaxed) {
             // 使う人はほかのことをしているかもしれないので、「！」で知らせて、クリックされたら話す
             drop(performer);
             crate::tasks::notify(&app, &line);

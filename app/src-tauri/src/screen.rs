@@ -1481,7 +1481,7 @@ mod windows_impl {
         if !printed {
             return Err("ウィンドウの画像を撮れなかった".into());
         }
-        let rgb: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+        let rgb: Vec<u8> = bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
         let image = image::RgbImage::from_raw(w as u32, h as u32, rgb).ok_or("画像を作れなかった")?;
         // ウィンドウのまわりの見えない縁（大きさを変えるつまみ。撮ると黒い帯になる）を切り落とす
         let mut frame = RECT::default();

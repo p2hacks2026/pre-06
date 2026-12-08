@@ -332,12 +332,13 @@ function watchOutsideDrag(x: number, y: number, button: boolean) {
   if (Math.hypot(x - pressFrom.x, y - pressFrom.y) >= OUTSIDE_DRAG_START) nemu.setOutsideDrag(true);
 }
 
+// 右クリックでチャットのウィンドウを開く。開いていれば閉じる（クリックで閉じるのは brain.rs）
 if (backend.name === "tauri") {
   canvas.addEventListener("contextmenu", (e) => {
     if (import.meta.env.DEV && e.shiftKey) return;
     if (quitting || !clickThrough.hit || !nemu.isNear(e.clientX, e.clientY)) return;
     e.preventDefault();
-    void invoke("open_settings").catch(console.error);
+    void invoke("toggle_settings").catch(console.error);
   });
 }
 if (!import.meta.env.DEV) {

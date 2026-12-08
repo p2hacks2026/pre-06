@@ -39,7 +39,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             brain::body_event,
             stage::stage_info,
-            settings::open_settings,
+            settings::toggle_settings,
             settings::play_motion,
             settings::set_shadow,
             glass::glass_backdrop,

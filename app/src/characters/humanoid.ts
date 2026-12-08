@@ -8,6 +8,9 @@ import { poseGroove } from "./groove-pose";
 import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, swingBody } from "./sit-pose";
 import { poseThink } from "./think-pose";
 import { Phone } from "./phone";
+import { PocketCardProp } from "./pocket-card";
+import { posePocketFold, type PocketCard } from "./pocket-fold-pose";
+import { posePocket } from "./pocket-pose";
 import { clamp, PX_PER_METER } from "../stage";
 import {
   TYPING_FINGERS,
@@ -138,6 +141,11 @@ const TANK_GAP = 0.025;
  * 手首の骨がない体は、指先の真ん中から PHONE_UP_TIP だけ上に置く
  */
 const PHONE_SHOW = 0.75;
+/** ani_ポケットにしまう：右の脚のつけ根から見た、腰のポーチの口の場所（メートル。体の右は -x） */
+const POUCH_AT = new THREE.Vector3(-0.07, 0.02, 0.1);
+/** ani_たたんでしまう：紙を持つ場所を、両手首の真ん中から上・前へずらす長さ（メートル） */
+const CARD_UP = 0.03;
+const CARD_FRONT = 0.06;
 const PHONE_TILT = 0.7;
 const PHONE_UP = 0.0783;
 const PHONE_FRONT = 0.0495;
@@ -291,6 +299,10 @@ export class HumanoidBody implements CharacterBody {
   /** スマホの画面をすべらせている量（idle-pose.ts の swipe）と、タイムラインを送った位置 */
   private phoneSwipe = 0;
   private phoneScroll = 0;
+  /** ani_たたんでしまう でたたむ紙と、いまの様子・紙のタブに書く名前 */
+  private readonly card = new PocketCardProp();
+  private cardState: PocketCard | null = null;
+  private cardTitle = "";
   /** 飛ぶときに背負うジェットパック。胸の骨について動く（placeJetpack） */
   private readonly jetpack: {
     group: THREE.Group;
@@ -337,6 +349,7 @@ export class HumanoidBody implements CharacterBody {
     this.leapOffset = this.leapTip.x;
     this.leapReach = this.leapTip.y;
     this.object.add(this.phone.object);
+    this.object.add(this.card.object);
     this.jetpack = this.makeJetpack();
     this.hipsY = this.rig.bones.hips?.getWorldPosition(new THREE.Vector3()).y ?? model.height * 0.5;
     this.low = this.measureLow();
@@ -600,7 +613,11 @@ export class HumanoidBody implements CharacterBody {
     this.slide += crouchSlide;
     const screen = Math.max(this.poseScroll(m), back);
     const tap = m.tap?.point;
-    const front = Math.max(this.poseTap(m), this.poseTyping(m));
+    const fold = m.pocket?.style === "fold" ? posePocketFold(this.pose_, this.rig, m) : null;
+    if (m.pocket?.style === "pop") this.rise += posePocket(this.pose_, m);
+    this.drop += fold?.drop ?? 0;
+    this.cardState = fold?.card ?? null;
+    const front = Math.max(this.poseTap(m), this.poseTyping(m), fold?.front ?? 0);
     this.posePoke(m);
     // 待機の動き（ほかの動きをしていないときだけ来る）
     const idle = poseIdle(pose, this.rig, m, ARM_DOWN);
@@ -716,6 +733,8 @@ export class HumanoidBody implements CharacterBody {
 
   settle(m: Motion, dx: number, dy: number, offsetY: number) {
     this.placePhone();
+    this.cardTitle = m.pocket?.title ?? "";
+    this.placeCard();
     this.model.eyes?.(this.eyeX, this.eyeY);
     this.placeJetpack(m);
     this.model.settle?.(m, dx, dy, -offsetY);
@@ -803,8 +822,57 @@ export class HumanoidBody implements CharacterBody {
     return tip?.getWorldPosition(new THREE.Vector3()) ?? this.fingertip(side);
   }
 
+  /**
+   * ani_たたんでしまう の紙を置く。両手の真ん中（手首の少し上・前）で持ち、ポーチへは右手で入れる。
+   * 手もとまで飛んでくるあいだは pocket-view.ts が描くので、ここでは手に届いてから出す
+   */
+  private placeCard() {
+    const card = this.cardState;
+    const { rightHand, leftHand } = this.rig.bones;
+    const none = new THREE.Vector3();
+    if (!card || !rightHand || !leftHand) {
+      this.card.place(null, "", none, none, none, new THREE.Vector2(1, 1));
+      return;
+    }
+    this.object.updateWorldMatrix(true, false);
+    const right = this.object.worldToLocal(rightHand.getWorldPosition(new THREE.Vector3()));
+    const hold = this.holdLocal();
+    // 紙に触れている手の指先。ポーチへ運ぶあいだは右手だけ
+    const sides = card.toRight > 0.3 ? (["right"] as const) : (["right", "left"] as const);
+    const tips = sides.flatMap((side) =>
+      ["ThumbDistal", "IndexDistal", "MiddleDistal", "RingDistal", "LittleDistal"].flatMap((name) => {
+        const bone = this.rig.bones[`${side}${name}` as BoneName];
+        return bone ? [this.object.worldToLocal(bone.getWorldPosition(new THREE.Vector3()))] : [];
+      }),
+    );
+    this.card.place(card, this.cardTitle, hold, right.add(new THREE.Vector3(0, 0.02, 0.04)), hold, new THREE.Vector2(1, 1), tips);
+  }
+
+  /** 両手首の真ん中から少し上・前（体の中の座標）。手首の骨がなければ null */
+  private holdLocal(): THREE.Vector3 {
+    const { rightHand, leftHand } = this.rig.bones;
+    if (!rightHand || !leftHand) return new THREE.Vector3(0, this.handHeight, CARD_FRONT);
+    this.object.updateWorldMatrix(true, false);
+    const right = this.object.worldToLocal(rightHand.getWorldPosition(new THREE.Vector3()));
+    const left = this.object.worldToLocal(leftHand.getWorldPosition(new THREE.Vector3()));
+    return right.add(left).multiplyScalar(0.5).add(new THREE.Vector3(0, CARD_UP, CARD_FRONT));
+  }
+
+  holdSpot(): THREE.Vector3 | null {
+    return this.object.localToWorld(this.holdLocal());
+  }
+
+  pouchSpot(): THREE.Vector3 | null {
+    const leg = this.rig.bones.rightUpperLeg;
+    if (!leg) return null;
+    this.object.updateWorldMatrix(true, false);
+    const at = this.object.worldToLocal(leg.getWorldPosition(new THREE.Vector3())).add(POUCH_AT);
+    return this.object.localToWorld(at);
+  }
+
   dispose() {
     this.phone.dispose();
+    this.card.dispose();
     const { parts, flames } = this.jetpack;
     for (const mesh of [...parts, ...flames]) {
       mesh.geometry.dispose();

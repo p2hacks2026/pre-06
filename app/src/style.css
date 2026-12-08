@@ -494,6 +494,133 @@ body.picking, body.picking canvas { cursor: crosshair; }
   pointer-events: none;
 }
 
+/*
+ * ani_ポケットにしまう の紙ときらきら（pocket-view.ts）。
+ * 紙は閉じたウィンドウの大きさで出て、--speck（0〜1）が上がるほど中身が消えて、黄緑に光る粒になる
+ */
+.pocket-view {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* NEMU.（#stage-viewport）より手前。紙が体の後ろに隠れないように */
+  z-index: 11;
+}
+.pocket-view[hidden],
+.pocket-view [hidden] {
+  display: none;
+}
+.pocket-card {
+  --speck: 0;
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 2px solid #8a7fb0;
+  background: color-mix(in srgb, #fff calc((1 - var(--speck)) * 100%), #d6ff6a);
+  box-shadow:
+    0 6px 18px rgb(40 20 80 / calc((1 - var(--speck)) * 22%)),
+    0 0 calc(var(--speck) * 40px) calc(var(--speck) * 12px) rgb(200 255 60 / calc(var(--speck) * 90%));
+  transform-origin: 50% 50%;
+  font: 14px/1.4 var(--font-ui);
+  color: #5b4b8a;
+}
+.pocket-card > * {
+  opacity: calc(1 - var(--speck) * 2.5);
+}
+.pocket-card__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 10px;
+  background: #e7e3f3;
+}
+.pocket-card__title {
+  font-weight: bold;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pocket-card__close {
+  font-size: 18px;
+}
+.pocket-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+.pocket-card__body i {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: #cfcadf;
+}
+.pocket-card__body .pocket-card__head {
+  width: 40%;
+  height: 16px;
+  background: #b8f03c;
+}
+/* きらきら：4 つの角の星を、真ん中から外へ広げる（--r は広がった半径、--size は大きさ） */
+.pocket-burst {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.pocket-burst i {
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  background: #c8ff3c;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  transform: translate(calc(var(--dx) * var(--r)), calc(var(--dy) * var(--r))) rotate(calc(var(--spin) * var(--u)))
+    scale(var(--size));
+}
+.pocket-burst i[data-color="1"] {
+  background: #a77bff;
+}
+.pocket-burst i[data-color="2"] {
+  background: #fff;
+  filter: drop-shadow(0 0 2px #a77bff);
+}
+
+/* ブラウザの「動きを見る」で ani_ポケットにしまう を試す、仮のウィンドウ（motion-demo.ts） */
+.fake-tab {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #8a7fb0;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+  z-index: 2;
+}
+.fake-tab__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  border-radius: 8px 8px 0 0;
+  background: #e7e3f3;
+  color: #5b4b8a;
+  font: 15px var(--font-ui);
+}
+.fake-tab__bar button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+.fake-tab__bar button:hover {
+  background: #e33;
+  color: #fff;
+  border-radius: 4px;
+}
+
 /* ブラウザで開いたときの、ダミーのウィンドウ（dummy-windows.ts）。NEMU. が上のふちに腰かけられるか確かめる。NEMU. より後ろに出す */
 .dummy-window {
   position: absolute;

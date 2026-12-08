@@ -1,6 +1,7 @@
 // NEMU. の Chrome 拡張：ふだんの Chrome（使う人がログインしている Chrome）に入れておくと、
 // デスクトップの NEMU.（アプリ）と WebSocket（127.0.0.1 だけ）でつながり、NEMU. に頼まれたタブを
 // chrome.debugger（Chrome DevTools Protocol）で読む・押す・打つ。ログインしたままのサイトを、そのまま操作できる。
+// タブやウィンドウを閉じたときは、その名前と場所を NEMU. に知らせる（NEMU. がポケットにしまう動きをする）。
 //
 // つなぐ先は NEMU. の `app/src-tauri/src/extension.rs`（ポートは同じ番号にする）。
 // NEMU. が起動していないあいだは、30 秒ごとにつなぎ直す（chrome.alarms で Service Worker を起こす）。
@@ -28,6 +29,7 @@ function connect() {
   socket = ws;
   ws.onopen = () => {
     send({ type: "hello", version: chrome.runtime.getManifest().version, userAgent: navigator.userAgent });
+    rememberAll();
     badge(true);
   };
   ws.onmessage = (event) => {
@@ -174,6 +176,73 @@ function releaseAll() {
     release(tabId);
   }
 }
+
+// ---- タブ・ウィンドウを閉じたことを NEMU. に知らせる（ani_ポケットにしまう） ----
+// 閉じたあとは、タブの名前もウィンドウの場所も聞けないので、前もって覚えておく。
+// ウィンドウごと閉じたときは、タブの数だけではなく 1 回だけ知らせる。
+
+/** タブの名前（タブの id → 名前） */
+const titles = new Map();
+/** ウィンドウの場所と大きさ（画面の CSS ピクセル。ウィンドウの id → { left, top, width, height }） */
+const windows = new Map();
+/** もう知らせた、閉じたウィンドウ */
+const closedWindows = new Set();
+
+function remember(tab) {
+  if (tab.id !== undefined && tab.id >= 0 && !tab.incognito) {
+    titles.set(tab.id, tab.title || "");
+  }
+}
+
+function rememberWindow(win) {
+  if (win.id !== undefined && win.state !== "minimized") {
+    windows.set(win.id, { left: win.left, top: win.top, width: win.width, height: win.height });
+  }
+}
+
+async function rememberAll() {
+  for (const tab of await chrome.tabs.query({})) {
+    remember(tab);
+  }
+  for (const win of await chrome.windows.getAll()) {
+    rememberWindow(win);
+  }
+}
+
+chrome.tabs.onCreated.addListener(remember);
+chrome.tabs.onUpdated.addListener((_id, _change, tab) => remember(tab));
+chrome.windows.onCreated.addListener(rememberWindow);
+chrome.windows.onBoundsChanged.addListener(rememberWindow);
+chrome.tabs.onRemoved.addListener(async (tabId, { windowId, isWindowClosing }) => {
+  const title = titles.get(tabId);
+  titles.delete(tabId);
+  // シークレットのタブ（名前を覚えていない）は知らせない
+  if (title === undefined) {
+    return;
+  }
+  if (isWindowClosing) {
+    if (closedWindows.has(windowId)) {
+      return;
+    }
+    closedWindows.add(windowId);
+  }
+  let bounds = windows.get(windowId) ?? null;
+  if (!isWindowClosing) {
+    try {
+      const win = await chrome.windows.get(windowId);
+      rememberWindow(win);
+      bounds = windows.get(windowId) ?? bounds;
+    } catch {
+      // もうない
+    }
+  }
+  send({ type: "closed", title, window: isWindowClosing, bounds });
+});
+chrome.windows.onRemoved.addListener((windowId) => {
+  windows.delete(windowId);
+  setTimeout(() => closedWindows.delete(windowId), 5000);
+});
+rememberAll();
 
 chrome.debugger.onDetach.addListener((source) => {
   if (source.tabId !== undefined) {

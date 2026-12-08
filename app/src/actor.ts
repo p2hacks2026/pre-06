@@ -627,8 +627,6 @@ export class Actor extends FollowActor {
     if (idleBusy) this.rest = Math.max(0, this.rest - dt / REST_OUT);
     else if (this.idleClock.idleFor > REST_DELAY) this.rest = Math.min(1, this.rest + dt / REST_IN);
     const idle = this.idle;
-    // きょろきょろの途中で、ときどきカーソルをちらっと見る
-    const glance = c && idle?.act === "look" && idle.side > 0 && idle.t > idle.time * 0.4 && idle.t < idle.time * 0.62;
     const m: Motion = {
       dt,
       time: this.time,
@@ -652,7 +650,7 @@ export class Actor extends FollowActor {
       look:
         c && !this.drag && !this.commandActive &&
           // 撫でる手が離れたあとは、手を目で追う
-          (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest") || glance || (pat && pat.after > 0.05))
+          (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest") || (pat && pat.after > 0.05))
           ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
           : this.gaze
             ? { ...this.gaze, feetX: this.x, groundY: this.groundY, screen: true }

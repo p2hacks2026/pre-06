@@ -244,7 +244,16 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
         [0.78, -0.85],
         [0.92, 0],
       ]) * s * a;
-      if (!m.look) addRotation(pose, "head", -0.08 * Math.abs(turn), 0.4 * turn, 0);
+      // 首は、体が反対側へ向き直るときに少しだけ遅れてついていく（前に見ていた側に少し残る）
+      const headTurn = keys(k, [
+        [0.05, 0],
+        [0.18, 1],
+        [0.48, 1],
+        [0.62, -0.85],
+        [0.78, -0.85],
+        [0.92, 0],
+      ]) * s * a;
+      if (!m.look) addRotation(pose, "head", -0.08 * Math.abs(headTurn), 0.4 * headTurn, 0);
       addRotation(pose, "hips", 0, 0.12 * turn, 0);
       addRotation(pose, "spine", 0, 0.22 * turn, -0.05 * turn);
       addRotation(pose, "chest", 0, 0.15 * turn, 0);

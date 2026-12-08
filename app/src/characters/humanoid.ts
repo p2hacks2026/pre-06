@@ -320,6 +320,10 @@ export class HumanoidBody implements CharacterBody {
     const low = this.poseLow(m);
     const screen = Math.max(this.poseScroll(m), back);
     const front = Math.max(this.poseTap(m), this.poseTyping(m));
+    if (m.cue > 0 && !m.held && !m.press && !m.leap && !m.low && !m.scroll && !m.typing && !m.tap) {
+      addRotation(pose, "rightUpperArm", -1.1 * m.cue, 0, -0.38 * m.cue);
+      addRotation(pose, "rightLowerArm", 0, -0.65 * m.cue, 0);
+    }
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
     // 後ろを向くのは、くるりと回るので、手を出すより少しゆっくり
     this.facingScreen += (screen - this.facingScreen) * Math.min(1, dt * 6);

@@ -451,3 +451,37 @@ h2 { font-size: 17px; font-weight: 650; }
 .app-icon:has(input:focus-visible) { outline: 2px solid var(--violet); outline-offset: 2px; }
 .app-icon input { position: absolute; opacity: 0; pointer-events: none; }
 .app-icon img { width: 48px; height: 48px; }
+#cue-form:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+#cue-form p,
+#cue-status {
+  margin: 4px 0;
+}
+
+#cue-status:empty {
+  display: none;
+}
+
+#cue-form label:not([hidden]) {
+  display: block;
+}
+
+#cue-form input[type="text"],
+#cue-form select {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 3px;
+  padding: 5px;
+  font: inherit;
+}
+
+.cue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

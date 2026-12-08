@@ -181,3 +181,43 @@ body.in-browser #motion-demo {
   cursor: pointer;
   box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
 }
+.head-notice,
+#cue-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-family: "Yu Gothic UI", Meiryo, sans-serif;
+  box-shadow: 0 3px 10px rgb(45 25 62 / 24%);
+}
+
+.head-notice {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid #fff1ba;
+  border-radius: 50%;
+  background: #ffdb71;
+  color: #342310;
+  font-size: 23px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.head-notice:hover {
+  background: #ffe69c;
+}
+
+#cue-card {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(280px, calc(100% - 16px));
+  padding: 12px 16px;
+  pointer-events: none;
+  border: 1px solid #d9bb72;
+  border-radius: 9px;
+  background: #fffae7;
+  color: #342310;
+  font-size: 17px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

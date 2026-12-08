@@ -614,7 +614,7 @@ export class Actor {
     this.emotion = emotion;
   }
 
-  update(dt: number) {
+  update(dt: number, cue = 0) {
     this.time += dt;
     const before = this.x;
     this.updateSpin(dt);
@@ -674,6 +674,7 @@ export class Actor {
       tap,
       typing,
       scroll,
+      cue,
       look:
         c && (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest"))
           ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }

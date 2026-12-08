@@ -7,6 +7,7 @@ import { CHARACTERS, DEFAULT_CHARACTER, findCharacter, GENERIC_FAREWELL_LINES, G
 import { createPlaceholderBody } from "./characters/placeholder";
 import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
+import { CueView } from "./cue-view";
 import type { BodyCommand } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
 import { Shadow } from "./shadow";
@@ -33,11 +34,14 @@ const shadow = new Shadow(stage);
 const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
+const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLElement>("#cue-card")!);
+if (backend.name === "tauri") await cue.connect().catch(console.error);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let opening: Animation | undefined;
 let quitting = false;
 
 async function fadeOut() {
+  cue.stop();
   await canvas.animate([{ opacity: 1 }, { opacity: 0 }], {
     duration: reducedMotion.matches ? 0 : 300,
     easing: "ease-in",
@@ -341,15 +345,16 @@ let last = performance.now();
 function frame(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
-  nemu.update(dt);
+  nemu.update(dt, cue.pose(now));
   stage.follow(nemu.x, nemu.topY, nemu.bottomY);
   stage.cut(nemu.footing);
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight);
   bubble.place(nemu.x, nemu.headY - 12);
   keyboard.place(nemu.x, nemu.handY);
+  cue.place(nemu.x, nemu.headY, nemu.handY);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
-  clickThrough.update(!quitting && opening?.playState === "finished");
+  clickThrough.update(!quitting && opening?.playState === "finished", cue.mark);
   if (import.meta.env.DEV) renderStatus(now);
   requestAnimationFrame(frame);
 }

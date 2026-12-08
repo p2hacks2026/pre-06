@@ -3,6 +3,7 @@
 // ほかのアプリを操作しているときは、アプリの名前とタイトルだけを出す。「代わりにやる」で AI を止め、使う人が続きをする。
 // ブラウザで開いたとき（npm run dev の /preview.html）は、ダミーの画面を出す。
 
+import "./fonts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 

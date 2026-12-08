@@ -102,6 +102,12 @@ const CROUCH_HOLD = 1.5;
 const TAP_OUT = 0.14;
 const TAP_HOLD = 0.08;
 const TAP_BACK = 0.22;
+const POINT_TURN = 0.34;
+const POINT_REACH = 0.27;
+const POINT_FINGER = 0.12;
+const POINT_CONTACT = POINT_TURN + POINT_REACH + POINT_FINGER;
+const POINT_WITHDRAW = 0.24;
+const POINT_FACE = 0.32;
 /** パネルを出してから、はじめに押すまで（秒） */
 const PANEL_READY = 0.5;
 /** スクロール：シャッターを1回動かす時間（秒）と、長さを指定しなかったときの長さ（秒） */
@@ -204,15 +210,16 @@ export class Actor {
   private held = 0;
   /** しゃがむ。t はしゃがみ始めてからの時間、hold はしゃがんでいる長さ（秒） */
   private crouching: { t: number; hold: number; onDone?: (interrupted: boolean) => void } | null = null;
-  /** ポチ（クリック）。x・y があればそこへ手を向け、なければ体の前を押す */
+  /** ポチ。画面上の対象か、手もとに出しているパネルを押す */
   private tapping: {
     t: number;
-    x?: number;
-    y?: number;
+    target?: { x: number; y: number; side: 1 | -1 };
+    action?: { id?: number; released: boolean };
     touched: boolean;
     onTouch?: () => void;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
+  private tapSide: 1 | -1 = 1;
   /** スクロール。down が true なら下へ（手を下へなでる） */
   private scrolling: {
     t: number;
@@ -544,6 +551,26 @@ export class Actor {
     const press = () => {
       const rise = this.leapNeed(y);
       const style = rise < LEAP_MIN ? undefined : rise <= this.body.height / 2 ? "stretch" : "leap";
+      const above = (this.groundY - y) / PX_PER_METER;
+      const offset = !style && above >= (this.body.low?.hand ?? 0) ? this.body.pointTapOffset?.(above) : null;
+      if (offset != null) {
+        const preferred = x < this.x ? -1 : 1;
+        // 画面端で押す位置の片側に立てないなら、反対側に回る。
+        const desired = x - preferred * offset * PX_PER_METER;
+        const side = Math.abs(this.clampX(desired) - desired) < 4 ? preferred : preferred === 1 ? -1 : 1;
+        const to = x - side * offset * PX_PER_METER;
+        this.startMotion(onDone, () => {
+          const start = () => {
+            this.tapping = { t: 0, target: { x, y, side }, action: { id, released: false }, touched: false, onTouch, onDone };
+          };
+          if (Math.abs(this.clampX(to) - this.x) > 4) {
+            this.startWalk(to, (interrupted) => interrupted ? onDone(true) : start());
+          } else {
+            start();
+          }
+        });
+        return;
+      }
       this.pressAt(x, y, onTouch, onDone, style, id);
     };
     if (y > this.groundY && y < this.stage.floorY && this.stage.floorY - this.groundY >= 4) {
@@ -554,19 +581,32 @@ export class Actor {
     }
   }
 
-  /** pressAt で押したまま待っている手を戻し、着地する */
+  /** 実際のクリックが終わったら、押した手を戻す */
   release(id?: number) {
     if (this.press && this.press.id === id) this.press.released = true;
+    const tap = this.tapping?.action;
+    if (tap && tap.id === id) tap.released = true;
   }
 
   /**
-   * ポチ：すばやく手を出して押し、戻す（クリックしているように見せる。本当にはクリックしない）。
-   * x・y（CSS ピクセル）があればその向きへ手を出し、なければ体の前を押す。歩いて近づいたり、跳んだりはしない（それは pressAt）。
-   * 手がいちばん出たときに onTouch、戻ったら onDone(false) を呼ぶ。終わる前に次の tap が来たら、前は onDone(true)
+   * ポチの見本。場所の指定がなければ、押す側を交互に変える。指先が届いたら onTouch を呼ぶ。
    */
   tap(x?: number, y?: number, onTouch?: () => void, onDone?: (interrupted: boolean) => void) {
     this.startMotion(onDone, () => {
-      this.tapping = { t: 0, x, y, touched: false, onTouch, onDone };
+      const side: 1 | -1 = x === undefined ? this.tapSide : x < this.x ? -1 : 1;
+      const target = x !== undefined && y !== undefined
+        ? { x, y, side }
+        : { x: this.x + side * this.body.height * PX_PER_METER * 0.29,
+            y: this.groundY - this.body.height * PX_PER_METER * 0.65, side };
+      this.tapSide = target.side === 1 ? -1 : 1;
+      this.tapping = { t: 0, target, touched: false, onTouch, onDone };
+    });
+  }
+
+  /** パネルや物理キーのために、今の位置で手前を短く押す。 */
+  tapInFront(onTouch?: () => void, onDone?: (interrupted: boolean) => void) {
+    this.startMotion(onDone, () => {
+      this.tapping = { t: 0, touched: false, onTouch, onDone };
     });
   }
 
@@ -938,6 +978,11 @@ export class Actor {
     this.root.position.set(feet.x, feet.y + offsetY, 0);
     this.root.rotation.y = this.spin;
     body.settle(m, this.root.position.x - lastX, this.root.position.y - lastY, offsetY);
+    const pointing = this.tapping;
+    if (pointing?.target && !pointing.touched && pointing.t >= POINT_CONTACT) {
+      pointing.touched = true;
+      pointing.onTouch?.();
+    }
   }
 
   /**
@@ -1604,6 +1649,27 @@ export class Actor {
     const p = this.tapping;
     if (!p) return null;
     p.t += dt;
+    if (p.target) {
+      // 必ず指さしが完成したフレームを描いてから通知し、実クリックは release まで待つ。
+      if (!p.touched || (p.action && !p.action.released)) p.t = Math.min(p.t, POINT_CONTACT);
+      const withdraw = p.t - POINT_CONTACT - TAP_HOLD;
+      if (withdraw >= POINT_WITHDRAW + POINT_FACE) {
+        this.tapping = null;
+        p.onDone?.(false);
+        return null;
+      }
+      const arm = 1 - smooth(withdraw / POINT_WITHDRAW);
+      return {
+        k: smooth((p.t - POINT_TURN) / POINT_REACH) * arm,
+        point: {
+          dx: (p.target.x - this.x) / PX_PER_METER,
+          above: (this.groundY - p.target.y) / PX_PER_METER,
+          side: p.target.side,
+          turn: smooth(p.t / POINT_TURN) * (1 - smooth((withdraw - POINT_WITHDRAW) / POINT_FACE)),
+          finger: smooth((p.t - POINT_TURN - POINT_REACH) / POINT_FINGER) * arm,
+        },
+      };
+    }
     let k: number; // 手が出ている度合い
     if (p.t < TAP_OUT) {
       k = 1 - (1 - p.t / TAP_OUT) ** 2;
@@ -1622,11 +1688,7 @@ export class Actor {
         return null;
       }
     }
-    if (p.x === undefined || p.y === undefined) return { k };
-    return {
-      k,
-      target: { dx: (p.x - this.x) / PX_PER_METER, above: (this.groundY - p.y) / PX_PER_METER },
-    };
+    return { k };
   }
 
   /**
@@ -1640,7 +1702,7 @@ export class Actor {
     this.panelNext -= dt;
     if (this.panelNext > 0) return;
     this.panelNext = Math.random() < 0.35 ? 0.04 : 0.35 + Math.random() * 0.8;
-    this.tap(undefined, undefined, () => this.onPanelPoke?.());
+    this.tapInFront(() => this.onPanelPoke?.());
   }
 
   /** タイピングを進める。1文字打つたびに onKey を呼ぶ */

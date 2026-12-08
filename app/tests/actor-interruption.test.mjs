@@ -40,6 +40,51 @@ function advanceUntil(actor, predicate, message) {
   assert.ok(predicate(), message);
 }
 
+for (const side of [-1, 1]) {
+  test(`standing press uses the index finger on screen side ${side} and waits for the click`, () => {
+    const body = createPlaceholderBody();
+    const actor = makeActor(body);
+    const x = actor.x + side * 96;
+    const y = actor.groundY - 1.0 * PX_PER_METER;
+    const notifications = [];
+    const arm = side === 1 ? "right" : "left";
+    const { head, [`${arm}IndexProximal`]: index, [`${arm}MiddleProximal`]: middle } = body.rig.bones;
+    actor.pressForAction(x, y, () => {
+      const tip = actor.fingertip;
+      assert.ok(tip && Math.hypot(tip.x - x, tip.y - y) < 3, `expected the fingertip at ${x}, ${y}; got ${JSON.stringify(tip)}`);
+      assert.ok(Math.cos(body.object.rotation.y) < -0.95);
+      assert.equal(Math.sign(body.object.rotation.y), side);
+      assert.equal(body.tappingHand, arm);
+      assert.ok(Math.abs(head.rotation.x) > 0.1);
+      assert.ok(Math.abs(index.rotation.z) < 0.05);
+      assert.ok(Math.abs(middle.rotation.z) > 0.6);
+      notifications.push("touch");
+    }, (interrupted) => notifications.push(interrupted), 239);
+    advanceUntil(actor, () => notifications.length > 0, "the finger should touch the target");
+    actor.release(238);
+    advance(actor, 90);
+    assert.deepEqual(notifications, ["touch"]);
+    assert.ok(Math.cos(body.object.rotation.y) < -0.95);
+    actor.release(239);
+    advanceUntil(actor, () => notifications.length === 2, "the actor should finish after release");
+    assert.equal(notifications[1], false);
+    assert.ok(Math.abs(body.yaw) < 0.05);
+    assert.ok(Math.cos(body.object.rotation.y) > 0.98);
+    assert.ok(Math.abs(middle.rotation.z) < 0.05);
+  });
+}
+
+test("interrupting the turn for a tap does not send a contact", () => {
+  const actor = makeActor(createPlaceholderBody());
+  const notifications = [];
+  actor.tap(actor.x - 75, actor.groundY - PX_PER_METER, () => notifications.push("touch"),
+    (interrupted) => notifications.push(interrupted));
+  advance(actor, 12);
+  actor.crouch(0.1);
+  advance(actor, 90);
+  assert.deepEqual(notifications, [true]);
+});
+
 function lowPress(how, onTouch, onDone, id) {
   const body = createPlaceholderBody();
   const actor = makeActor(body);

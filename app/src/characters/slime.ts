@@ -203,8 +203,8 @@ class SlimeBody implements CharacterBody {
     let front = 0;
     const t = m.tap;
     if (t && !p) {
-      if (t.target) {
-        const angle = Math.atan2(t.target.above - HEIGHT * 0.5, t.target.dx);
+      if (t.point) {
+        const angle = Math.atan2(t.point.above - HEIGHT * 0.5, t.point.dx);
         lean -= Math.cos(angle) * 0.4 * t.k;
         sy *= 1 + 0.15 * t.k * Math.max(0, Math.sin(angle));
       } else {
@@ -277,7 +277,9 @@ class SlimeBody implements CharacterBody {
     this.facingScreen += ((s ? s.k : 0) - this.facingScreen) * Math.min(1, dt * 6);
     const still = 1 - w;
     const turn = p ? 0 : this.walkDir * WALK_TURN * w + (FRONT_TURN * this.front + Math.PI * this.facingScreen) * still;
-    this.yaw += (turn - this.yaw) * Math.min(1, dt * 10);
+    this.yaw = t?.point
+      ? Math.PI * t.point.side * t.point.turn
+      : this.yaw + (turn - this.yaw) * Math.min(1, dt * 10);
     this.object.rotation.set(0, this.yaw, 0);
 
     // 体積を保つように、縦に伸びたら横は細く

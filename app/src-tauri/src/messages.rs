@@ -60,6 +60,8 @@ pub enum BodyCommand {
         x: Option<f64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         y: Option<f64>,
+        /// キーボード操作など、体の前で短く押す見せ方
+        front: bool,
     },
     /// `text` をキーボードで打っているように手を動かす（本当には打たない）。手もとに打った文字が出る。
     /// `x` があれば、先にその真下まで歩く。打ち終わったら `Done` を返す

@@ -77,7 +77,9 @@ impl Performer {
     ) -> Result<(), String> {
         let (x, y) = self.to_css(at)?;
         let cursor = if adaptive { crate::screen::hide_current_cursor() } else { None };
-        self.walk_to(x, y)?;
+        if !adaptive {
+            self.walk_to(x, y)?;
+        }
         let press = next_id();
         send_to_body(&self.app, BodyCommand::PressAt { id: Some(press), x, y, style: None, adaptive });
         let touched = self.wait(Duration::from_secs(10), |e| match e {
@@ -238,7 +240,7 @@ pub fn deliver(event: &BodyEvent) -> bool {
 
 /// その場で体の前をポチと押す動きをする（キーを押すときなど。終わるのは待たない）
 pub fn tap(app: &AppHandle) {
-    send_to_body(app, BodyCommand::Tap { id: None, x: None, y: None });
+    send_to_body(app, BodyCommand::Tap { id: None, x: None, y: None, front: true });
 }
 
 pub fn say(app: &AppHandle, text: &str, emotion: Emotion) {

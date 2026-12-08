@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { HumanoidBody } from "./humanoid";
 import { idleFace } from "./idle-pose";
-import type { BoneName } from "./motion";
+import { FINGER_CHAINS, type BoneName } from "./motion";
 
 /** 仮の体の大きさ（メートル） */
 const THIGH = 0.31;
@@ -78,7 +78,25 @@ export function createPlaceholderBody(): HumanoidBody {
     const upper = joint(spine, sign * SHOULDER_X, SHOULDER_UP, `${side}UpperArm`);
     limb(upper, UPPER_ARM, 0.06, sign > 0 ? "+x" : "-x");
     const lower = joint(upper, sign * UPPER_ARM, 0, `${side}LowerArm`);
-    limb(lower, LOWER_ARM, 0.055, sign > 0 ? "+x" : "-x", skin);
+    const dir = sign > 0 ? "+x" : "-x";
+    limb(lower, LOWER_ARM, 0.055, dir, skin);
+    const hand = joint(lower, sign * LOWER_ARM, 0, `${side}Hand`);
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), skin);
+    palm.position.x = sign * 0.027;
+    palm.scale.set(0.042, 0.019, 0.034);
+    hand.add(palm);
+    FINGER_CHAINS.forEach((chain, finger) => {
+      const thumb = finger === 0;
+      const lengths = thumb ? [0.026, 0.018, 0.015] : [0.026, 0.020, 0.016];
+      let parent = hand;
+      chain.forEach((name, index) => {
+        const base = index === 0;
+        const bone = joint(parent, sign * (base ? (thumb ? 0.025 : 0.059) : lengths[index - 1]), 0, `${side}${name}`);
+        if (base) bone.position.z = 0.037 - finger * 0.014;
+        limb(bone, lengths[index], 0.007, dir, skin);
+        parent = bone;
+      });
+    });
 
     const thigh = joint(hips, sign * 0.12, 0, `${side}UpperLeg`);
     limb(thigh, THIGH, 0.09, "-y");

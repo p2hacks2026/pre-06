@@ -30,7 +30,7 @@ export type BodyCommand =
    * 歩いて近づいたり跳んだりはしない（それは pressAt）。
    * 手がいちばん出たときに touched、戻ったら done を返す
    */
-  | { type: "tap"; id?: number; x?: number; y?: number }
+  | { type: "tap"; id?: number; x?: number; y?: number; front?: boolean }
   /**
    * text をキーボードで打っているように手を動かす（本当には打たない）。手もとに、打った文字が1文字ずつ出る。
    * x があれば、先にその真下まで歩く（検索欄の下へ行って打つ）。y はまだ使っていない。打ち終わったら done を返す

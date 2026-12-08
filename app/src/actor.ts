@@ -36,9 +36,11 @@ import {
   POINT_TURN,
   POINT_WINDUP,
   POINT_WITHDRAW,
-  TAP_BACK,
+  POKE,
+  POKE_AGAIN,
+  POKE_COCK,
+  POKE_OVERSHOOT,
   TAP_HOLD,
-  TAP_OUT,
   TRANSITION_TIME,
   TYPE_READY,
 } from "./actor/timing";
@@ -303,7 +305,7 @@ export class Actor extends FollowActor {
     });
   }
 
-  /** パネルや物理キーのために、今の位置で体の前を短く押す */
+  /** パネルや物理キーのために、今の位置で体の横を人差し指でつつく（構えていなければ、先に腕を構える） */
   tapInFront(onTouch?: () => void, onDone?: (interrupted: boolean) => void) {
     this.startMotion(onDone, () => {
       this.tapping = { t: 0, touched: false, onTouch, onDone };
@@ -612,6 +614,7 @@ export class Actor extends FollowActor {
     const scroll = this.updateScroll(dt);
     this.updatePanel(dt);
     const tap = this.updateTap(dt);
+    const poke = this.updatePoke(dt);
     const typing = this.updateTyping(dt);
     let hop = 0;
     if (this.hopT >= 0) {
@@ -680,6 +683,7 @@ export class Actor extends FollowActor {
       leap,
       low,
       tap,
+      poke,
       typing,
       scroll,
       look:
@@ -842,30 +846,115 @@ export class Actor extends FollowActor {
         },
       };
     }
-    let k: number; // 手が出ている度合い
-    if (p.t < TAP_OUT) {
-      k = 1 - (1 - p.t / TAP_OUT) ** 2;
-    } else if (p.t < TAP_OUT + TAP_HOLD) {
-      k = 1;
+    return this.updatePokeTap(dt, p);
+  }
+
+  /**
+   * 体の横を人差し指でつつく（ani_クリック のうち、押す場所を決めないもの）。構えるのを待ってから、
+   * ためる → 突く → 触れる（onTouch）→ はね返る → 落ち着く の順に進める。終わったら onDone(false)。
+   * 腕の構え（pokeReady）は updatePoke が上げ下げするので、ここでは null を返す
+   */
+  private updatePokeTap(dt: number, p: NonNullable<typeof this.tapping>): Motion["tap"] {
+    if (this.pokeReady < 0.98) {
+      // 構えができるまで待つ（時計を進めない）
+      p.t = 0;
+      return null;
+    }
+    if (p.t <= dt) this.startPoke(); // 構えができて最初のフレーム
+    const a = this.pokeQuick ? POKE.quick : 1;
+    const T = { cock: POKE.cock * a, strike: POKE.strike, contact: POKE.contact, recoil: POKE.recoil, settle: POKE.settle };
+    let t = p.t;
+    const cock = POKE_COCK * (this.pokeQuick ? 0.5 : 1);
+    if (t < T.cock) {
+      // ためる：指を少し引き、次につつく場所へ弧を描いて動く
+      const u = t / T.cock;
+      this.pokePush = -cock * smooth(u);
+      this.pokeAimAt(smooth(u) * 0.8);
+    } else if ((t -= T.cock) < T.strike) {
+      // 突く：だんだん速く（届く直前がいちばん速い）
+      const u = t / T.strike;
+      this.pokePush = -cock + (1 + cock) * u * u;
+      this.pokeAimAt(0.8 + 0.2 * u);
+    } else if ((t -= T.strike) < T.contact) {
+      // 触れて止まる。指先が少したわむ
+      this.pokePush = 1;
+      this.pokeAimAt(1);
+      this.pokeBend = Math.sin(Math.PI * (t / T.contact));
       if (!p.touched) {
         p.touched = true;
         p.onTouch?.();
       }
+    } else if ((t -= T.contact) < T.recoil) {
+      // はね返る：構えより少し手前まで、すっと戻る（だんだん遅く）
+      const u = t / T.recoil;
+      this.pokeBend = 0;
+      this.pokePush = 1 - (1 + POKE_OVERSHOOT) * (1 - (1 - u) ** 2);
+    } else if ((t -= T.recoil) < T.settle) {
+      this.pokePush = -POKE_OVERSHOOT * (1 - smooth(t / T.settle));
     } else {
-      const b = Math.min(1, (p.t - TAP_OUT - TAP_HOLD) / TAP_BACK);
-      k = 1 - b * b;
-      if (b >= 1) {
-        this.tapping = null;
-        p.onDone?.(false);
-        return null;
-      }
+      this.pokePush = 0;
+      this.pokeBend = 0;
+      this.pokeEnded = 0;
+      this.tapping = null;
+      p.onDone?.(false);
     }
-    return { k };
+    return null;
+  }
+
+  /** つつく場所を決める。続けてつつくなら、前と同じあたり */
+  private startPoke() {
+    this.pokeQuick = this.pokeEnded < POKE_AGAIN;
+    this.pokeFrom = { ...this.pokeAim };
+    const spread = this.pokeQuick ? 0.25 : 1;
+    const base = this.pokeQuick ? this.pokeAim : { x: 0, y: 0, z: 0 };
+    this.pokeTo = {
+      x: base.x * (1 - spread) + (Math.random() - 0.5) * 0.03 * spread,
+      y: base.y * (1 - spread) + (Math.random() - 0.5) * 0.15 * spread,
+      z: base.z * (1 - spread) + (Math.random() - 0.5) * 0.1 * spread,
+    };
+  }
+
+  /** つつく場所を、前の場所から次の場所へ u（0〜1）だけ動かす。途中は少し上へふくらませる（弧） */
+  private pokeAimAt(u: number) {
+    const f = this.pokeFrom;
+    const to = this.pokeTo;
+    const k = smooth(clamp(u, 0, 1));
+    const travel = Math.hypot(to.y - f.y, to.z - f.z);
+    this.pokeAim = {
+      x: f.x + (to.x - f.x) * k,
+      y: f.y + (to.y - f.y) * k + Math.sin(Math.PI * k) * Math.min(0.03, travel * 0.5),
+      z: f.z + (to.z - f.z) * k,
+    };
   }
 
   /**
-   * パネルを出す・しまう。出しているあいだは、ほかのことをしていなければ、ときどき指で押す（2回続けて押すこともある）。
-   * 押すのは、体の前を押す ani_クリック（tap）と同じ動き
+   * つつく腕の構えを上げ下げし、体に渡す形を作る。パネルを出しているあいだと、つついているあいだは構える。
+   * 構えは、ゆっくり上げてゆっくり下ろす。手は、つついていないあいだも少しだけ浮き沈みさせる（止まって見えないように）
+   */
+  private updatePoke(dt: number): Motion["poke"] {
+    const poking = this.tapping !== null && !this.tapping.target;
+    const want = poking || (this.panelOn && this.panelShown > 0.3) ? 1 : 0;
+    if (want > 0 && this.pokeReady === 0) {
+      // 構え始め：画面のまん中の側の手でつつく（パネルが画面の外に出ないように）
+      this.pokeSide = this.x < this.stage.width / 2 ? 1 : -1;
+      this.pokeAim = { x: 0, y: 0, z: 0 };
+    }
+    this.pokeReady = clamp(this.pokeReady + (want ? 1 : -1) * dt / POKE.ready, 0, 1);
+    this.pokeEnded += dt;
+    if (this.pokeReady <= 0) return null;
+    const hover = poking ? 0 : 0.006 * Math.sin(this.time * 2.3);
+    return {
+      ready: smooth(this.pokeReady),
+      push: this.pokePush,
+      bend: this.pokeBend,
+      aim: { x: this.pokeAim.x, y: this.pokeAim.y + hover, z: this.pokeAim.z },
+      side: this.pokeSide,
+    };
+  }
+
+  /**
+   * パネルを出す・しまう。出しているあいだは、ほかのことをしていなければ、ときどき指でつつく（2回続けてつつくこともある）。
+   * つつくのは、体の横を人差し指でつつく ani_クリック（tapInFront）と同じ動き
    */
   private updatePanel(dt: number) {
     const want = this.panelOn && !this.walk && !this.press && !this.drag && !this.scrolling ? 1 : 0;

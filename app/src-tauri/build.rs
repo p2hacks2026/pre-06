@@ -30,6 +30,11 @@ fn main() {
             "set_background",
             "ai_takeover",
             "open_nemu_folder",
+            "tasks_list",
+            "task_again",
+            "task_mine",
+            "task_close",
+            "task_stop",
         ]),
     ))
     .expect("tauri-build に失敗した");

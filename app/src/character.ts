@@ -189,12 +189,16 @@ export interface CharacterBody {
   readonly drop: number;
   readonly rise: number;
   readonly top: number;
+  /** ポーズが直接変えるオブジェクト。割り込み時に表示中の形を保存するために使う */
+  readonly poseObjects?: readonly THREE.Object3D[];
+  /** 割り込まれた動きの足運びなどを、次のポーズの計算に持ち越さない */
+  resetMotion?(): void;
   /** この体が見せられる待機の動き。入っていない動きは、アプリが選ばない */
   readonly idleActs: readonly IdleAct[];
   /** いまの動きに合わせて形（ポーズ）を決める */
   pose(m: Motion): void;
   /** 足もとの位置に置いたあとに呼ぶ。表情、服やゆれもの。dx・dy はこのフレームで体が動いた量（メートル） */
-  settle(m: Motion, dx: number, dy: number): void;
+  settle(m: Motion, dx: number, dy: number, offsetY: number): void;
   /** アプリに入れた直後に1回呼ぶ（ゆれものを、いまの位置で止めておく） */
   reset?(): void;
   /** ポチの波紋を出す場所（人型なら右手の指先。3D の位置）。なければ null */

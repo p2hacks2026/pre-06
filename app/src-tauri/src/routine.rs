@@ -22,7 +22,8 @@ use chrono::{Datelike, Local, NaiveDate, NaiveTime, Timelike};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-use crate::chat::{self, Brain};
+use crate::chat;
+use crate::cli::Brain;
 use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
 
 /// 時刻になったかを見る間隔

@@ -302,7 +302,7 @@ fn use_pc(task: &str) -> String {
     let Some(app) = APP.get() else {
         return "PC を操作できない".into();
     };
-    let brain = if CODEX.load(Ordering::Relaxed) { crate::ai::Brain::Codex } else { crate::ai::Brain::Claude };
+    let brain = if CODEX.load(Ordering::Relaxed) { crate::cli::Brain::Codex } else { crate::cli::Brain::Claude };
     if crate::ai::start(app, brain, task, true) {
         "任せた。いま NEMU. が操作している。終わったら NEMU. が「！」で使う人に知らせるので、ここでは待たずに、やりはじめたことだけをひとことで答える。".into()
     } else {

@@ -239,10 +239,10 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
             "ai-claude" => {
-                crate::ai::start(app, crate::ai::Brain::Claude, crate::ai::TASK, false);
+                crate::ai::start(app, crate::cli::Brain::Claude, crate::ai::TASK, false);
             }
             "ai-codex" => {
-                crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK, false);
+                crate::ai::start(app, crate::cli::Brain::Codex, crate::ai::TASK, false);
             }
             "ai-stop" => crate::ai::stop(),
             "ai-background" => {

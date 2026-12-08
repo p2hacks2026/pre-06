@@ -58,10 +58,10 @@ export function setupMotionDemo(
     { key: "p", label: "クリック", command: () => ({ type: "tap" }) },
     // 裏操作モードのパネル（#187）。もう一度押すとしまう
     { key: "o", label: "パネル", command: () => ({ type: "panel", on: (panelOn = !panelOn) }) },
-    // 画面のまん中の、いま立っているところから手が届かない高さを、跳んで押す（トレイのメニューと同じ見本）
+    // 画面のまん中の、いま立っているところから手が届かない高さを、跳んで押す（タスクトレイのメニューと同じ見本）
     { key: "u", label: "背伸びジャンプで押す", command: () => ({ type: "pressSample", style: "stretch" }) },
     { key: "l", label: "大ジャンプで押す", command: () => ({ type: "pressSample", style: "leap" }) },
-    // いま立っているところの横の、低いところを押す（トレイのメニューと同じ見本）
+    // いま立っているところの横の、低いところを押す（タスクトレイのメニューと同じ見本）
     { key: "z", label: "しゃがんで押す", command: () => ({ type: "pressLowSample", how: "squat" }) },
     { key: "x", label: "腹ばいで押す", command: () => ({ type: "pressLowSample", how: "prone" }) },
     { key: "v", label: "飛び降りて押す", command: () => ({ type: "pressLowSample", how: "drop" }) },

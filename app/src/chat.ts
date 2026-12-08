@@ -158,13 +158,23 @@ function showBrains() {
   }
 }
 
+/** 頭脳ごとの、取りにいっている途中のモデルの候補（返ってくる前に同じ頭脳をまた選んでも、CLI を重ねて起動しない。#195） */
+const loading = new Map<string, Promise<ModelInfo[] | string>>();
+
 /** いまの頭脳のモデルの候補。まだ取っていなければ CLI に聞く（初めては数秒かかる） */
 async function modelsOf(brain: string): Promise<ModelInfo[] | string> {
   const known = models.get(brain);
   if (known) return known;
-  const list = desktop
-    ? await invoke<ModelInfo[]>("chat_models", { brain }).catch((error) => String(error))
-    : await mockModels(brain);
+  let pending = loading.get(brain);
+  if (!pending) {
+    pending = (
+      desktop
+        ? invoke<ModelInfo[]>("chat_models", { brain }).catch((error) => String(error))
+        : mockModels(brain)
+    ).finally(() => loading.delete(brain));
+    loading.set(brain, pending);
+  }
+  const list = await pending;
   // 失敗も覚えておき、理由をメニューに出す（メニューを開き直すと、もう一度聞く）
   models.set(brain, list);
   return list;

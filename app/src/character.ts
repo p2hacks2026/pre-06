@@ -67,6 +67,16 @@ export interface Motion {
   } | null;
   /** タイピング：手を出している度合い、いま打った手（0 か 1）、最後にキーを打ってからの時間 */
   typing: { k: number; hand: number; sinceKey: number } | null;
+  /**
+   * ani_ポケットにしまう（pocket）。t は始めてからの時間（秒。時間割は characters/pocket-pose.ts）。
+   * from は閉じたものがあった場所（真ん中が足もとの真ん中からどれだけ右・上か）と大きさ（メートル）。なければ頭の上の少し横。
+   * 紙ときらきらは体ではなく pocket-view.ts が画面に重ねて描くので、体は骨の動きだけを作る。title は紙のタブに書く名前
+   */
+  pocket: {
+    t: number;
+    title: string;
+    from: { dx: number; above: number; width: number; height: number } | null;
+  } | null;
   /** スクロール：構えている度合いと、手の高さ（0 = ひざの前、1 = 頭の上） */
   scroll: { k: number; high: number } | null;
   /**
@@ -269,6 +279,8 @@ export interface CharacterBody {
   reset?(): void;
   /** ani_クリック の波紋を出す場所（人型なら右手の指先。3D の位置）。なければ null */
   typingTip?(side: "left" | "right"): THREE.Vector3 | null;
+  /** ani_ポケットにしまう で、しまうものが飛びこむ腰のポーチの口（ワールド座標）。なければ体の真ん中より少し下へ飛ばす */
+  pouchSpot?(): THREE.Vector3 | null;
   fingertip(): THREE.Vector3 | null;
   /** 体を替えるときに呼ぶ。GPU のメモリを返す */
   dispose(): void;

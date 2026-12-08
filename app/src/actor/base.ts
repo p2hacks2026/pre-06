@@ -88,6 +88,16 @@ export class ActorBase {
     onKey?: (typed: string) => void;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
+  /**
+   * ani_ポケットにしまう（pocket）：閉じたタブ・ウィンドウを、ぽんっと小さくして腰のポーチにしまう。
+   * from は閉じたものがあった場所と大きさ（ウィンドウの左上からの CSS ピクセル。x・y は真ん中）。なければ頭の上の少し横に出る
+   */
+  protected pocketing: {
+    t: number;
+    from: { x: number; y: number; width: number; height: number } | null;
+    title: string;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
   /** 体の前の透明なパネルを出しているか（裏操作モード、#187）。shown は見えている度合い、next は次に押すまでの秒 */
   protected panelOn = false;
   protected panelShown = 0;
@@ -203,7 +213,8 @@ export class ActorBase {
     }
     this.patClock.stop();
     const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.crouching?.onDone ??
-      this.scrolling?.onDone ?? this.tapping?.onDone ?? this.typing?.onDone;
+      this.scrolling?.onDone ?? this.tapping?.onDone ?? this.typing?.onDone ??
+      this.pocketing?.onDone;
     this.walk = null;
     this.press = null;
     this.jumping = null;
@@ -211,6 +222,7 @@ export class ActorBase {
     this.scrolling = null;
     this.tapping = null;
     this.typing = null;
+    this.pocketing = null;
     this.dodge = null;
     this.gaze = null;
     this.chase = { phase: "idle", v: 0, t: 0 };
@@ -253,6 +265,7 @@ export class ActorBase {
       (this.walk !== null && !this.walk.dodge) ||
       this.press !== null ||
       this.typing !== null ||
+      this.pocketing !== null ||
       this.scrolling !== null ||
       this.tapping !== null ||
       this.jumping !== null ||

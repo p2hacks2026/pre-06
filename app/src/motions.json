@@ -11,6 +11,7 @@
   {"id": "motion-squat-press", "group": "motion", "label": "しゃがんで押す", "symbol": "⤓", "ani": "ani_しゃがんで押す"},
   {"id": "motion-prone-press", "group": "motion", "label": "腹ばいで押す", "symbol": "⇲", "ani": "ani_腹ばいで押す"},
   {"id": "motion-drop-press", "group": "motion", "label": "飛び降りて押す", "symbol": "⇓", "ani": "ani_飛び降りて押す"},
+  {"id": "motion-pocket", "group": "motion", "label": "ポケットにしまう", "symbol": "✦", "ani": "ani_ポケットにしまう"},
   {"id": "motion-scroll", "group": "motion", "label": "スクロール", "symbol": "↕", "ani": "ani_スクロール"},
   {"id": "motion-type", "group": "motion", "label": "タイピング", "symbol": "⌨", "ani": "ani_タイピング"},
   {"id": "motion-panel", "group": "motion", "label": "透明なパネルを押す（もう一度でしまう）", "symbol": "▭"},

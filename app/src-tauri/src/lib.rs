@@ -18,6 +18,7 @@ mod mcp;
 mod memory;
 mod messages;
 mod perform;
+mod pocket;
 mod policy;
 mod preview;
 mod routine;

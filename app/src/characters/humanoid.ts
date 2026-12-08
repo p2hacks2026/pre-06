@@ -4,6 +4,7 @@ import type { CharacterBody, IdleAct, Low, LowReach, Motion } from "../character
 import { LeapFeet } from "./leap-feet";
 import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
+import { posePocket } from "./pocket-pose";
 import { clamp, PX_PER_METER } from "../stage";
 import {
   TYPING_FINGERS,
@@ -112,6 +113,8 @@ const ARM_DOWN = 1.2;
  * 手首の骨がない体は、指先の真ん中から PHONE_UP_TIP だけ上に置く
  */
 const PHONE_SHOW = 0.75;
+/** ani_ポケットにしまう：右の脚のつけ根から見た、腰のポーチの口の場所（メートル。体の右は -x） */
+const POUCH_AT = new THREE.Vector3(-0.07, 0.02, 0.1);
 const PHONE_TILT = 0.7;
 const PHONE_UP = 0.072;
 const PHONE_FRONT = 0.045;
@@ -466,6 +469,7 @@ export class HumanoidBody implements CharacterBody {
     this.slide += crouchSlide;
     const screen = Math.max(this.poseScroll(m), back);
     const tap = m.tap?.point;
+    this.rise += posePocket(this.pose_, m);
     const front = Math.max(this.poseTap(m), this.poseTyping(m));
     // 待機の動き（ほかの動きをしていないときだけ来る）
     const idle = poseIdle(pose, this.rig, m, ARM_DOWN);
@@ -631,6 +635,14 @@ export class HumanoidBody implements CharacterBody {
   typingTip(side: "left" | "right") {
     const tip = this.rig.bones[`${side}MiddleDistal`];
     return tip?.getWorldPosition(new THREE.Vector3()) ?? this.fingertip(side);
+  }
+
+  pouchSpot(): THREE.Vector3 | null {
+    const leg = this.rig.bones.rightUpperLeg;
+    if (!leg) return null;
+    this.object.updateWorldMatrix(true, false);
+    const at = this.object.worldToLocal(leg.getWorldPosition(new THREE.Vector3())).add(POUCH_AT);
+    return this.object.localToWorld(at);
   }
 
   dispose() {

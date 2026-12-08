@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -33,6 +33,8 @@ type Outgoing = (Value, Sender<Result<Value, String>>);
 
 /// いまのつながり（何番目のつながりかと、頼みを渡す口）
 static LINK: Mutex<Option<(u64, Sender<Outgoing>)>> = Mutex::new(None);
+/** 拡張から、頼んでいないのに届く知らせ（タブを閉じたなど）を受け取る */
+static ON_NOTICE: OnceLock<Box<dyn Fn(&Value) + Send + Sync>> = OnceLock::new();
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static STARTED: AtomicBool = AtomicBool::new(false);
@@ -41,6 +43,12 @@ static GUIDED: AtomicBool = AtomicBool::new(false);
 
 /// 拡張を待ちはじめる（起動のときに1回）
 pub fn start(app: tauri::AppHandle) {
+    let closed_app = app.clone();
+    let _ = ON_NOTICE.set(Box::new(move |notice| {
+        if notice["type"].as_str() == Some("closed") {
+            crate::pocket::closed(&closed_app, notice);
+        }
+    }));
     listen(move || {
         if GUIDED.swap(false, Ordering::Relaxed) {
             crate::perform::say(&app, "ふだんの Chrome とつながったよ", crate::messages::Emotion::Happy);
@@ -143,7 +151,12 @@ fn serve(stream: TcpStream, on_connect: &(dyn Fn() + Send + Sync)) {
         match socket.read() {
             Ok(Message::Text(text)) => {
                 let Ok(answer) = serde_json::from_str::<Value>(text.as_str()) else { continue };
-                let Some(id) = answer["id"].as_u64() else { continue };
+                let Some(id) = answer["id"].as_u64() else {
+                    if let Some(on_notice) = ON_NOTICE.get() {
+                        on_notice(&answer);
+                    }
+                    continue;
+                };
                 if let Some(reply) = waiting.remove(&id) {
                     let result = if answer["ok"].as_bool() == Some(true) {
                         Ok(answer["result"].clone())

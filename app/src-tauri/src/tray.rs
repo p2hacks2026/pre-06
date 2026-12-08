@@ -423,6 +423,17 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 y: None,
             },
         ),
+        "motion-pocket" => send_to_body(
+            app,
+            BodyCommand::Pocket {
+                id: None,
+                x: None,
+                y: None,
+                width: None,
+                height: None,
+                title: Some("明日の天気".into()),
+            },
+        ),
         "motion-panel" => {
             let on = !PANEL.fetch_xor(true, Ordering::Relaxed);
             send_to_body(app, BodyCommand::Panel { on });

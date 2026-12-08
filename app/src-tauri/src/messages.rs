@@ -80,6 +80,23 @@ pub enum BodyCommand {
     Panel { on: bool },
     /// デバッグ用の「クリックを試す」：`on` が true のあいだ、画面のどこでもクリックを受け取り、押された点を `BodyEvent::Picked` で返す（右クリックで `PickCancelled`）。1回受け取ったら、体が自分でやめる
     PickPoint { on: bool },
+    /// ani_ポケットにしまう：閉じたタブ・ウィンドウを、その場でぽんっと小さくして、腰のポーチへ飛ばしてしまう。
+    /// `x`・`y`・`width`・`height` は閉じたものがあった場所（真ん中）と大きさ（NEMU. のウィンドウの左上からの CSS ピクセル）。
+    /// 省くと、頭の上の少し横に出る。`title` は紙のタブに書く名前。ポーチをたたいて立ち直ったら `Done` を返す
+    Pocket {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        width: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        height: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    },
     /// `seconds` 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする
     Scroll {
         #[serde(skip_serializing_if = "Option::is_none")]

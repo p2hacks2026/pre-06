@@ -19,6 +19,8 @@ fn main() {
             "chat_forget",
             "memory_list",
             "memory_forget",
+            "memory_dreaming",
+            "set_memory_dreaming",
             "routine_list",
             "routine_save",
             "routine_try",

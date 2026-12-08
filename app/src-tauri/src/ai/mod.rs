@@ -75,7 +75,7 @@ pub fn stop() {
 }
 
 /// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。
-/// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory.rs`）、結果は「！」で知らせる。false なら（タスクトレイから）すぐ吹き出しで言う
+/// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory/`）、結果は「！」で知らせる。false なら（タスクトレイから）すぐ吹き出しで言う
 pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
     start_as(app, brain, task, task, notify)
 }

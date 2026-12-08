@@ -53,6 +53,8 @@ pub fn run() {
             chat::chat_forget,
             chat::memory_list,
             chat::memory_forget,
+            memory::memory_dreaming,
+            memory::set_memory_dreaming,
             routine::routine_list,
             routine::routine_save,
             routine::routine_try,
@@ -83,6 +85,8 @@ pub fn run() {
             window.show()?;
             cursor::watch(window);
             folder::init(app.handle());
+            // 前の形の記憶を引っ越して、Dreaming（毎日 3 時に日記から長期記憶へ）の時計を立てる
+            memory::init(app.handle());
             // ふだんの Chrome に入れた NEMU. の拡張を待つ（`extension.rs`）
             extension::start(app.handle().clone());
             tray::setup(app)?;

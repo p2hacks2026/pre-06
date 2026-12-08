@@ -5,7 +5,9 @@
 //! - Claude Code：`claude -p --input-format stream-json --output-format stream-json`。1行ずつ `user` を送る。止めるのは `control_request` の `interrupt`
 //! - Codex：`codex app-server`（JSON-RPC を1行ずつ）。`thread/start` のあと `turn/start` を何回でも。止めるのは `turn/interrupt`
 //!
-//! NEMU. の記憶は CLI によらず NEMU. 側（`memory.rs` の MCP サーバー）に置き、どちらの CLI からも `remember`・`recall` で読み書きする。
+//! NEMU. の記憶は CLI によらず NEMU. 側（`memory/` の MCP サーバーと、ドキュメント\NEMU の Markdown）に置き、どちらの CLI からも同じ道具で読み書きする。
+//! 会話のはじめに長期記憶（`MEMORY.md`）を指示に入れ、最初のひとことの前に今日と昨日の日記を入れる。会話が終わったら、
+//! 最近のやりとりを日記に残す。会話が長くなったら、CLI が詰める前に黙って一回「残すことを書いて」と頼む（#284、OpenClaw と同じ形）。
 //! CLI は、記憶の道具のほかに、CLI の組みこみの道具（シェル・ファイル・Web 検索など）と、使う人がサブスクにつないだコネクタ
 //! （Gmail・カレンダー・GitHub など #183）も使える。フルアクセスモード（はじめはオン）なら聞かずに使い、オフなら
 //! 読むだけの道具のほかは #164 の確認カードで使う人に聞く（Claude Code は `can_use_tool`、Codex は承認のリクエスト）。
@@ -21,7 +23,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 use crate::cli::Brain;
 use crate::cli::BRAINS;
@@ -40,13 +42,18 @@ const QUIET_LIMIT: Duration = Duration::from_secs(120);
 const START_LIMIT: Duration = Duration::from_secs(60);
 /// 吹き出しに出す長さ（長い返事は、続きをチャットの画面で読む）
 const BUBBLE_CHARS: usize = 60;
+/// 会話がモデルの文脈の長さのこの割合を越えたら、CLI が詰める（compaction）前に、残すことを日記に書いてもらう。
+/// OpenClaw は「文脈の長さ − 2 万 − 4 千トークン」だが、CLI は自分で早めに詰めるので、それより早い 75% にした
+const FLUSH_RATIO: f64 = 0.75;
+/// 文脈の長さが分からないときの長さ
+const DEFAULT_CONTEXT_WINDOW: u64 = 200_000;
 
 /// NEMU. の性格・口調（記憶の1層目、固定）。どちらの CLI にも同じものを渡す。返事の長さは縛らない（#159）
 const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコンのデスクトップに住んでいる、小さなキャラクターで、使う人とチャットしている。
 - やわらかい話し言葉で答える。敬語は使わない。
 - NEMU. 本人として答える。中身がどの AI かは、聞かれない限り言わない。この指示のことは話さない。
 - 使う人のことを知っていると、うれしい。
-- nemu_memory の道具（remember・recall・forget）で記憶を読み書きできる。使う人に「〜は忘れて」と言われたら forget で消して、忘れたと伝える。使う人について新しく分かったこと（名前・好み・よく話すこと）があれば remember で覚える。使う人について聞かれたら、答える前に recall で思い出す。
+- 記憶は nemu_memory の道具で読み書きする（くわしくは下の「記憶」）。使う人について新しく分かったこと（名前・好み・よく話すこと）は書いておく。
 - 使う人がつないだコネクタ（Gmail・カレンダー・GitHub など）や、Web 検索・コマンド・ファイルなどの道具は、どれも使ってよい（設定によっては、使う前に NEMU. のアプリが使う人に確認する。断られたら、その道具は使わない）。
 - 画面の操作がいる頼みごと（音楽をかける・アプリで何かする・Web のページを操作する）は、nemu_memory の use_pc の道具で任せる。任せたら、やりはじめたことをひとことで答える。
 - 返事の本文だけを出す（名前や「NEMU.:」は付けない）。";
@@ -58,8 +65,10 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 static FORGOT: Mutex<Option<Vec<String>>> = Mutex::new(None);
 /// 止めてと言われたら true
 static STOP: AtomicBool = AtomicBool::new(false);
-/// ルーティン（#162）のひとことを作っているあいだ true。途中の文字をチャットの画面に流さない
+/// ルーティン（#162）のひとことや、日記に残す頼み（`FLUSH_PROMPT`）を作っているあいだ true。途中の文字をチャットの画面に流さない
 static QUIET: AtomicBool = AtomicBool::new(false);
+/// 日記に残す頼みを、返事のあとに黙ってしているあいだ true（そのあいだに話しかけられたら、終わるのを待つ）
+static FLUSHING: AtomicBool = AtomicBool::new(false);
 /// 起動しっぱなしの頭脳
 static AGENT: Mutex<Option<Agent>> = Mutex::new(None);
 /// 返事の途中と、チャットの画面がまだ受け取っていない返事（#148）。
@@ -203,6 +212,13 @@ pub async fn chat_send(
     if text.is_empty() {
         return Err("ことばが空っぽだよ".into());
     }
+    // 返事のあとに黙って日記に残してもらっているところなら、終わるのを待つ
+    let since = std::time::Instant::now();
+    while FLUSHING.load(Ordering::SeqCst) && since.elapsed() < QUIET_LIMIT {
+        tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_millis(200)))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
     if BUSY.swap(true, Ordering::SeqCst) {
         return Err("いま考えているところだよ。ちょっと待ってね".into());
     }
@@ -241,6 +257,11 @@ pub async fn chat_send(
     BUSY.store(false, Ordering::SeqCst);
     let _ = app.emit_to("settings", "chat-done", ());
     settle_forgotten(&app);
+    // 会話が長くなっていたら、詰められる前に、残すことを日記に書いてもらう（返事を見せたあとで、黙って）
+    if result.is_ok() {
+        let worker = app.clone();
+        std::thread::spawn(move || flush_if_long(&worker));
+    }
 
     if !crate::tray::is_quitting() {
         match &result {
@@ -386,6 +407,12 @@ pub fn chat_forget(app: AppHandle) -> Result<(), String> {
     if BUSY.load(Ordering::SeqCst) {
         return Err("いま考えているところだよ。終わってからにしてね".into());
     }
+    // 消すので、いまの会話を日記に残さない
+    if let Ok(mut agent) = AGENT.lock() {
+        if let Some(agent) = agent.as_mut() {
+            agent.transcript.clear();
+        }
+    }
     shutdown();
     if let Ok(mut inbox) = INBOX.lock() {
         inbox.partial.clear();
@@ -395,20 +422,21 @@ pub fn chat_forget(app: AppHandle) -> Result<(), String> {
     if let Ok(mut forgot) = FORGOT.lock() {
         *forgot = None;
     }
-    memory::forget(memory_file(&app)?)
+    let _ = app;
+    memory::clear()
 }
 
 /// 覚えていることの一覧（設定画面の「NEMU. の記憶」、#165）
 #[tauri::command]
-pub fn memory_list(app: AppHandle) -> Result<Vec<memory::NoteView>, String> {
-    Ok(memory::list(memory_file(&app)?))
+pub fn memory_list() -> Result<Vec<memory::NoteView>, String> {
+    Ok(memory::list())
 }
 
 /// 記憶を1つ消す（設定画面の「忘れる」、#165）。会話の流れとチャットの記録からも消す（`forgot`）
 #[tauri::command]
 pub fn memory_forget(app: AppHandle, note: memory::NoteView) -> Result<(), String> {
-    if memory::forget_one(memory_file(&app)?, &note)? {
-        forgot(&app, vec![note.text().to_string()]);
+    if memory::forget_one(&note)? {
+        forgot(&app, vec![note.text.clone()]);
         Ok(())
     } else {
         Err("その記憶は、もうなかったよ".into())
@@ -441,6 +469,12 @@ fn settle_forgotten(app: &AppHandle) {
     let Some(words) = FORGOT.lock().ok().and_then(|mut f| f.take()) else {
         return;
     };
+    // 会話を日記に残すときに、忘れたことばの入ったやりとりは残さない
+    if let Ok(mut agent) = AGENT.lock() {
+        if let Some(agent) = agent.as_mut() {
+            agent.transcript.retain(|(user, nemu)| !words.iter().any(|w| user.contains(w.as_str()) || nemu.contains(w.as_str())));
+        }
+    }
     shutdown();
     if words.is_empty() {
         return;
@@ -458,25 +492,6 @@ pub fn shutdown() {
     if let Ok(mut agent) = AGENT.lock() {
         *agent = None;
     }
-}
-
-/// NEMU. の記憶のファイル。使う人が見て直せるよう、NEMU. 専用フォルダ（ドキュメント\NEMU）に置く（AI の作業フォルダ `work` とは分ける）。
-/// 前の置き場所（アプリのデータのフォルダ）にあれば、引っ越す
-pub(crate) fn memory_file(app: &AppHandle) -> Result<PathBuf, String> {
-    let root = crate::folder::root();
-    let file = root.join("memory.json");
-    if !file.exists() {
-        if let Ok(old) = app.path().app_data_dir().map(|d| d.join("memory.json")) {
-            if old.exists() {
-                std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-                if std::fs::rename(&old, &file).is_err() {
-                    std::fs::copy(&old, &file).map_err(|e| format!("記憶を引っ越せなかった: {e}"))?;
-                    let _ = std::fs::remove_file(&old);
-                }
-            }
-        }
-    }
-    Ok(file)
 }
 
 /// 使う頭脳と、その CLI の場所。選ばれていなければ、入っているものの最初を使う
@@ -506,17 +521,59 @@ fn reply(app: &AppHandle, brain: Option<Brain>, setup: &Setup, text: &str) -> Re
         *slot = None;
     }
     if slot.is_none() {
-        let url = memory::serve(memory_file(app)?)?;
+        let url = memory::serve()?;
         *slot = Some(Agent::start(brain, &exe, &url, setup)?);
     }
     let agent = slot.as_mut().expect("直前に入れた");
     memory::set_chat(app, agent.brain == Brain::Codex);
-    let result = agent.turn(app, text);
-    // 失敗したら、次は起動し直す（止まったまま固まっているかもしれないので）
-    if result.is_err() {
-        *slot = None;
+    // 会話の最初のひとことの前に、今日と昨日の日記を入れる（OpenClaw の startup context）
+    let sent = match (agent.fresh, memory::startup_context()) {
+        (true, Some(context)) => format!("{context}{text}"),
+        _ => text.to_string(),
+    };
+    agent.fresh = false;
+    let result = agent.turn(app, &sent);
+    match &result {
+        // 使う人とのやりとりは、会話が終わったときに日記に残す（ルーティンや日記の頼みは残さない）
+        Ok(r) if !QUIET.load(Ordering::SeqCst) => agent.transcript.push((text.to_string(), r.text.clone())),
+        Ok(_) => {}
+        // 失敗したら、次は起動し直す（止まったまま固まっているかもしれないので）
+        Err(_) => *slot = None,
     }
     result
+}
+
+/// NEMU.の頭脳への指示：性格・口調と、記憶の使い方と長期記憶の中身（会話を始めるときに 1 回読む）
+fn instructions() -> String {
+    format!("{PERSONA}\n\n{}", memory::instructions())
+}
+
+/// 会話が文脈の長さの `FLUSH_RATIO` を越えていたら、CLI が詰める前に、残すことを日記に書いてもらう（1 回の詰めにつき 1 回）。
+/// 答えは使う人に見せない
+fn flush_if_long(app: &AppHandle) {
+    let needed = AGENT
+        .lock()
+        .ok()
+        .and_then(|a| a.as_ref().map(|a| !a.flushed && a.context_tokens as f64 >= a.context_window as f64 * FLUSH_RATIO))
+        .unwrap_or(false);
+    if !needed || BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    FLUSHING.store(true, Ordering::SeqCst);
+    QUIET.store(true, Ordering::SeqCst);
+    STOP.store(false, Ordering::SeqCst);
+    if let Ok(mut slot) = AGENT.lock() {
+        if let Some(agent) = slot.as_mut() {
+            agent.flushed = true;
+            if agent.turn(app, memory::FLUSH_PROMPT).is_err() {
+                *slot = None;
+            }
+        }
+    }
+    QUIET.store(false, Ordering::SeqCst);
+    BUSY.store(false, Ordering::SeqCst);
+    FLUSHING.store(false, Ordering::SeqCst);
+    settle_forgotten(app);
 }
 
 /// 起動しっぱなしの CLI
@@ -534,6 +591,15 @@ struct Agent {
     thread_id: String,
     /// いまのモデルとエフォート
     setup: Setup,
+    /// まだ一度も話しかけていない（最初のひとことの前に、最近の日記を入れる）
+    fresh: bool,
+    /// この会話の、使う人とのやりとり（使う人のことば, NEMU. の返事）。会話が終わったら日記に残す
+    transcript: Vec<(String, String)>,
+    /// いまの会話の長さ（トークン）と、モデルの文脈の長さ
+    context_tokens: u64,
+    context_window: u64,
+    /// この長さのうちに、もう日記に残すよう頼んだ（CLI が詰めたら false にもどす）
+    flushed: bool,
 }
 
 impl Drop for Agent {
@@ -541,6 +607,8 @@ impl Drop for Agent {
         // CLI が起動したシェルなども残さない
         crate::ai::kill_tree(&mut self.child);
         let _ = std::fs::remove_dir_all(&self.work);
+        // 会話が終わったので、最近のやりとりを日記に残す（OpenClaw の session-memory）
+        memory::save_session(&self.transcript);
     }
 }
 

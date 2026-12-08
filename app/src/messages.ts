@@ -2,6 +2,8 @@
 // 形を変えるときは、src-tauri/src/messages.rs と backend-mock.ts も一緒に変える。
 // 決めた理由は docs/decisions/005-body-messages.md。
 
+import type { IdleAct } from "./character";
+
 /** 気持ち。VRM の表情の名前と同じ */
 export type Emotion = "neutral" | "happy" | "angry" | "sad" | "relaxed" | "surprised";
 
@@ -23,7 +25,7 @@ export type BodyCommand =
   /** seconds 秒（省くと 1.5 秒）しゃがんで、立ち上がる。立ったら done を返す */
   | { type: "crouch"; id?: number; seconds?: number }
   /**
-   * ポチ：すばやく手を出して押し、戻す（クリックしているように見せるだけで、本当にはクリックしない）。
+   * ani_クリック：すばやく手を出して押し、戻す（クリックしているように見せるだけで、本当にはクリックしない）。
    * x・y があればその向きへ手を出し、なければ体の前を押す。手がいちばん出たとき、押した場所（なければ指先）に波紋が出る。
    * 歩いて近づいたり跳んだりはしない（それは pressAt）。
    * 手がいちばん出たときに touched、戻ったら done を返す
@@ -50,7 +52,7 @@ export type BodyCommand =
    * 手が届いたら { type: "touched", id } を返し、release が来るまで押したまま待つ（5 秒たったら自分で戻る）。
    * 戻って着地したら done を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
    */
-  | { type: "pressAt"; id?: number; x: number; y: number; style?: PressStyle }
+  | { type: "pressAt"; id?: number; x: number; y: number; style?: PressStyle; adaptive?: boolean }
   /**
    * 見本：跳んで押す動きを見せる（押すふりだけ）。押す場所は、画面のまん中の、NEMU. がいま立っているところから手が届かない高さ。
    * 床からではなく足もとから測るので、高いところに立っているときは、押す場所が画面の上の外になることがある
@@ -78,6 +80,11 @@ export type BodyCommand =
   | { type: "setCharacter"; character: string }
   /** 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ */
   | { type: "setShadow"; on: boolean }
+  /**
+   * 確かめるため：待機の動き（何も指示がないあいだの動き）を今すぐ見せる。
+   * act を省くと、待ち時間を次の段階まで飛ばす（小さなゆれ → あくび・のび → スマホ → 居眠り）
+   */
+  | { type: "idle"; act?: IdleAct }
   /** 終了のセリフを出してから姿を消す */
   | { type: "quit" };
 

@@ -1,4 +1,4 @@
-// Windows のリリースビルドで、黒いコンソール窓を出さない
+// Windows のリリースビルドで、黒いコンソールのウィンドウを出さない
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {

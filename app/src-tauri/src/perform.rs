@@ -1,10 +1,10 @@
 //! 操作を体で演じる：押す場所の真下まで歩く → 手を伸ばして（届かなければジャンプして）押す。打つ、スクロールする。
 //! 定型のデモ（`demo.rs`）と、AI が使うNEMU.の手のパーツ（`hand.rs`）が使う。演じるのは、いちどに1つだけ。
-//! 押す前に使う人の承認は取らない（こうのすけ 12/7「いちいち聞かなくていい」）。止めたいときは NEMU. をクリックする（`ai.rs`）。
+//! 押す前に使う人の承認は取らない（こうのすけ 12/7「いちいち聞かなくていい」）。止めたいときは NEMU. をクリックする（`ai/`）。
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -17,7 +17,7 @@ static INBOX: Mutex<Option<Sender<BodyEvent>>> = Mutex::new(None);
 /// 演じるときに体に送る指示の id（ほかの指示と重ならないよう、大きな数から）
 static NEXT_ID: AtomicU32 = AtomicU32::new(1000);
 
-/// スクロールの動きを始めてから、後ろを向ききって手をかけるまで（`actor.ts` の SCROLL_TURN_TIME 0.35 秒と、腕を上げる時間）
+/// スクロールの動きを始めてから、後ろを向ききって手をかけるまで（`actor/timing.ts` の SCROLL_TURN_TIME 0.35 秒と、腕を上げる時間）
 const SCROLL_GRAB: Duration = Duration::from_millis(450);
 
 /// 画面の物理ピクセルの点（UI Automation とマウスの座標）
@@ -72,17 +72,25 @@ impl Performer {
     pub fn press(
         &self,
         at: Point,
+        adaptive: bool,
         click: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
         let (x, y) = self.to_css(at)?;
+        let cursor = if adaptive { crate::screen::hide_current_cursor() } else { None };
         self.walk_to(x, y)?;
         let press = next_id();
-        send_to_body(&self.app, BodyCommand::PressAt { id: Some(press), x, y, style: None });
-        self.wait(Duration::from_secs(10), |e| match e {
-            BodyEvent::Touched { id } if *id == press => Some(()),
+        send_to_body(&self.app, BodyCommand::PressAt { id: Some(press), x, y, style: None, adaptive });
+        let touched = self.wait(Duration::from_secs(10), |e| match e {
+            BodyEvent::Touched { id } if *id == press => Some(true),
+            BodyEvent::Done { id, .. } if *id == press => Some(false),
             _ => None,
         })?;
+        if !touched {
+            return Err("押す動きがクリックの前に止まった".into());
+        }
+        drop(cursor);
         let clicked = click();
+        let _cursor = if adaptive { crate::screen::hide_current_cursor() } else { None };
         send_to_body(&self.app, BodyCommand::Release { id: press });
         // 押せなかったときも、着地してから伝える
         self.wait(Duration::from_secs(10), |e| match e {
@@ -96,11 +104,14 @@ impl Performer {
     pub fn type_text(
         &self,
         text: &str,
-        at: Point,
+        at: Option<Point>,
         typing: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
-        let (x, y) = self.to_css(at)?;
-        self.walk_to(x, y)?;
+        let _cursor = crate::screen::hide_current_cursor();
+        if let Some(at) = at {
+            let (x, y) = self.to_css(at)?;
+            self.walk_to(x, y)?;
+        }
         let id = next_id();
         send_to_body(
             &self.app,
@@ -135,7 +146,15 @@ impl Performer {
                 seconds: Some(1.2),
             },
         );
-        std::thread::sleep(SCROLL_GRAB);
+        if self
+            .wait_until(SCROLL_GRAB, |e| match e {
+                BodyEvent::Done { id: done, interrupted: true } if *done == id => Some(()),
+                _ => None,
+            })?
+            .is_some()
+        {
+            return Err("スクロールする前に止められた".into());
+        }
         let scrolled = scrolling();
         self.wait(Duration::from_secs(10), |e| match e {
             BodyEvent::Done { id: done, .. } if *done == id => Some(()),
@@ -176,17 +195,27 @@ impl Performer {
     fn wait<T>(
         &self,
         timeout: Duration,
-        mut pick: impl FnMut(&BodyEvent) -> Option<T>,
+        pick: impl FnMut(&BodyEvent) -> Option<T>,
     ) -> Result<T, String> {
+        self.wait_until(timeout, pick)?
+            .ok_or_else(|| "体から返事がこなかった".to_string())
+    }
+
+    fn wait_until<T>(
+        &self,
+        timeout: Duration,
+        mut pick: impl FnMut(&BodyEvent) -> Option<T>,
+    ) -> Result<Option<T>, String> {
         let until = Instant::now() + timeout;
         loop {
             let left = until.saturating_duration_since(Instant::now());
-            let event = self
-                .rx
-                .recv_timeout(left)
-                .map_err(|_| "体から返事がこなかった".to_string())?;
+            let event = match self.rx.recv_timeout(left) {
+                Ok(event) => event,
+                Err(RecvTimeoutError::Timeout) => return Ok(None),
+                Err(RecvTimeoutError::Disconnected) => return Err("体から返事がこなかった".into()),
+            };
             if let Some(value) = pick(&event) {
-                return Ok(value);
+                return Ok(Some(value));
             }
         }
     }
@@ -207,7 +236,7 @@ pub fn deliver(event: &BodyEvent) -> bool {
     }
 }
 
-/// その場で体の前をポチと押す動きをする（キーを押すときなど。終わるのは待たない）
+/// その場で体の前を押す、ani_クリック の動きをする（キーを押すときなど。終わるのは待たない）
 pub fn tap(app: &AppHandle) {
     send_to_body(app, BodyCommand::Tap { id: None, x: None, y: None });
 }

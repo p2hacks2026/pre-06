@@ -1,5 +1,5 @@
 # PR ごとに、NEMU. の Windows 用インストーラーを作る。レビューする人は、Rust を入れずに PR を試せる。
-# - app/ が変わる PR と、main への push で動く（フロントエンドの型チェックと Rust のビルドも、この中で通る）
+# - app/ が変わる PR と、main への push で動く（フロントエンドの型チェック、Rust のビルド・テスト・clippy も、この中で通る）
 # - できたインストーラーは、Releases のプレリリースに置く（PR は pr-<番号>、main は main-latest）。
 #   ログインなしで、zip にせずダウンロードできる。URL は push しても変わらない。PR が閉じたら消す
 # - PR のときは、NEMU（Discord）の PR のスレッドにダウンロードのリンクを書く（スレッドが無ければ書かない）
@@ -36,7 +36,7 @@ jobs:
     name: Windows のインストーラー
     if: github.event.action != 'closed'
     runs-on: windows-latest # Rust と C++ ビルドツールは、最初から入っている
-    timeout-minutes: 30
+    timeout-minutes: 45 # テストと clippy の分、のばした
     defaults:
       run:
         working-directory: app
@@ -80,6 +80,14 @@ jobs:
             echo "::error::app/public/models/nemu.vrm が VRM ではない（Git LFS から取れていない）"
             exit 1
           fi
+      # Rust のテストと clippy。インストーラーを作ったあとに回す（dist ができていないと tauri::generate_context! が通らない）
+      # テストの偽の CLI は chat/models.rs の tests::fake_cli（Claude Code・Codex を入れなくても、話し方を確かめられる）
+      - name: Rust のテスト
+        working-directory: app/src-tauri
+        run: cargo test --locked
+      - name: Rust の clippy
+        working-directory: app/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
       - id: upload
         uses: actions/upload-artifact@v7
         with:

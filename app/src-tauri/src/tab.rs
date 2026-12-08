@@ -6,7 +6,7 @@
 //! 入れて送ると、その URL を開くか検索する（専用の Chrome のアドレスバーと同じ使い方）。
 //! 画面の座標（`Point`）は、ページの CSS ピクセルを Chrome のウィンドウの位置から見積もったもの（NEMU. が歩いていく先に使う）。
 
-// Windows のほかでは `screen.rs` が使わないので、使われない警告を出さない
+// Windows のほかでは `screen/` が使わないので、使われない警告を出さない
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use serde_json::{json, Value};
@@ -17,8 +17,6 @@ use crate::screen::{BaseKey, ClickKind, Done, Item, KeySpec};
 
 const READ_PAGE: &str = include_str!("../scripts/read-page.js");
 
-/// AI に見せる画像の長いほうの辺の最大（`screen.rs` の SHOT_MAX と同じ）
-const SHOT_MAX: f64 = 1280.0;
 
 /// ページの見え方（最後に読んだとき）
 #[derive(Debug, Clone, Copy)]
@@ -283,14 +281,14 @@ impl Tab {
         Ok(Done::Quietly)
     }
 
-    /// ページの画像（JPEG）と、その幅・高さ（長いほうの辺が SHOT_MAX まで）
+    /// ページの画像（JPEG）と、その幅・高さ（長いほうの辺が `screen::SHOT_MAX` まで）
     pub fn see(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
         use base64::Engine;
         // 撮る前にページの見え方を読み直す（see の座標を押すときに使う）
         self.read()?;
         let mut cdp = self.cdp();
         let view = cdp.viewport("")?;
-        let scale = (SHOT_MAX / (view.width.max(view.height) * view.ratio)).min(1.0);
+        let scale = (f64::from(crate::screen::SHOT_MAX) / (view.width.max(view.height) * view.ratio)).min(1.0);
         let data = cdp.screenshot("", scale)?;
         let jpeg = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;
         let (width, height) = jpeg_size(&jpeg).ok_or("画面を撮れなかった（画像が読めない）")?;

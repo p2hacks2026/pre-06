@@ -1,13 +1,16 @@
-# 用語集（docs/glossary.md）を変える PR で、「定義済み」「使わない」の行に出どころがあるかを確かめる（#82、旧 #78）。
-# AI は使わず、変更前と変更後の文字を比べるだけ。中身は tools/glossary-check/check.py。
+# すべての PR で、用語辞書（docs/glossary.md）に従っているかを確かめる（#82、旧 #78）。AI は使わず、文字を比べるだけ。中身は tools/glossary-check/。
+# - チェックそのもののテスト
+# - 用語辞書を変える PR：「定義済み」「使わない」の行に出どころがあるか、人が決めた行を消していないか
+# - PR のタイトル・本文と、リポジトリのファイル：「定義済み」にない動きの名前（ani_）と、「使わない」の表記
+#   （ファイルは、その PR で足した行だけで落とす。用語辞書を変える PR では、リポジトリ全体で落とす）
+# - 動きとコードの対応（docs/motions.md）が、用語辞書・コード・メニューの表示に合っているか
+# Issue は glossary-issue.yml が見る。
 
-name: 用語集のチェック
+name: 用語辞書のチェック
 
 on:
   pull_request:
-    paths:
-      - docs/glossary.md
-      - tools/glossary-check/**
+    types: [opened, edited, synchronize, reopened]
 
 permissions:
   contents: read
@@ -20,9 +23,37 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: 変更前と変更後を比べる
+      # チェックアウトされるのは「main の先頭に、この PR を合わせたコミット」。その 1 つ目の親（main の先頭）と比べると、
+      # この PR で変わるところだけが出る（PR を作ったあとで main に入った、ほかの PR の変更を混ぜない）
+      - name: 比べる元のコミットを決める
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git rev-parse --quiet --verify "HEAD^2" > /dev/null; then
+            base="$(git rev-parse "HEAD^1")"
+          else
+            base="$EVENT_BASE"
+          fi
+          echo "比べる元：$base"
+          echo "BASE_SHA=$base" >> "$GITHUB_ENV"
+      - name: チェックそのもののテスト
+        run: python3 -m unittest discover -s tools/glossary-check -p "test_*.py"
+      - name: 用語辞書の変更前と変更後を比べる
+        if: always()
         run: |
           git show "$BASE_SHA:docs/glossary.md" > "$RUNNER_TEMP/glossary-before.md" 2>/dev/null || rm -f "$RUNNER_TEMP/glossary-before.md"
           python3 tools/glossary-check/check.py "$RUNNER_TEMP/glossary-before.md" docs/glossary.md
+      - name: PR のタイトルと本文の、動きの名前と「使わない」の表記を見る
+        if: always()
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s\n\n%s' "$PR_TITLE" "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          python3 tools/glossary-check/terms.py docs/glossary.md --label "PR のタイトル・本文" "$RUNNER_TEMP/pr-body.md"
+      - name: リポジトリのファイルの、動きの名前と「使わない」の表記を見る
+        if: always()
+        run: python3 tools/glossary-check/repo.py docs/glossary.md --base "$BASE_SHA"
+      - name: 動きとコードの対応（docs/motions.md）が、用語辞書・コード・メニューの表示に合っているかを見る
+        if: always()
+        run: python3 tools/glossary-check/code_map.py docs/glossary.md docs/motions.md app

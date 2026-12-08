@@ -1,5 +1,5 @@
 // NEMU. とのチャットの画面（#139）。右クリックで開くウィンドウ（settings.html）の最初の画面。
-// 返事を作るのはバックエンドの src-tauri/src/chat.rs（#138・#142）。返事は少しずつ届き（chat-delta）、途中で止められる。
+// 返事を作るのはバックエンドの src-tauri/src/chat/（#138・#142）。返事は少しずつ届き（chat-delta）、途中で止められる。
 // ブラウザで開いたとき（npm run dev）は chat-mock.ts が返事をする。
 // やりとりは localStorage に残し、次に開いたときも続きから見られる（頭脳の CLI は起動しっぱなしで、会話を覚えている）。
 // 返事の途中で画面を閉じても、バックエンドは返事を作り続ける。開いたときに chat_status で途中と届いた返事を受け取る（#148）。
@@ -9,10 +9,11 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { mockBrains, mockModels, mockReply, mockStop } from "./chat-mock";
 import { renderMarkdown } from "./markdown";
+import { setupTasks } from "./tasks";
 
-/** 頭脳にできる AI の CLI（chat.rs の Brain と同じ） */
+/** 頭脳にできる AI の CLI（chat/ の Brain と同じ） */
 export type BrainInfo = { id: string; label: string; installed: boolean };
-/** 頭脳のモデルの候補（chat.rs の ModelInfo と同じ） */
+/** 頭脳のモデルの候補（chat/ の ModelInfo と同じ） */
 export type ModelInfo = {
   id: string;
   label: string;
@@ -22,10 +23,10 @@ export type ModelInfo = {
   isDefault: boolean;
 };
 type Turn = { from: "user" | "nemu"; text: string; failed?: boolean; stopped?: boolean };
-/** chat.rs の Answer と同じ */
+/** chat/ の Answer と同じ */
 type Answer = { text: string; stopped: boolean; failed: boolean };
-/** chat.rs の ChatStatus と同じ */
-type ChatStatus = { busy: boolean; partial: string; done: Answer[] };
+/** chat/ の ChatStatus と同じ */
+type ChatStatus = { busy: boolean; partial: string; done: Answer[]; forgot: string[] };
 
 const HISTORY_KEY = "nemu.chat.history";
 const BRAIN_KEY = "nemu.chat.brain";
@@ -362,8 +363,10 @@ async function send(text: string) {
 async function collect() {
   const status = await invoke<ChatStatus>("chat_status").catch((error) => {
     console.error(error);
-    return { busy: false, partial: "", done: [] } as ChatStatus;
+    return { busy: false, partial: "", done: [], forgot: [] } as ChatStatus;
   });
+  // 忘れたこと（閉じているあいだに忘れた分も）を先に記録から消す（外部監査⑬）
+  if (status.forgot.length > 0) forgetTurns(status.forgot);
   for (const answer of status.done) {
     history.push({ from: "nemu", text: answer.text, stopped: answer.stopped, failed: answer.failed });
   }
@@ -380,22 +383,33 @@ function onDelta(all: string) {
   render();
 }
 
+/** いまカードに出している確認の番号 */
+let confirmId: number | null = null;
+
 /** 取り消せない操作の前の確認（#164）。待っている質問があれば、カードを出す */
 async function showConfirm() {
-  const question = desktop ? await invoke<string | null>("ai_confirm_status").catch(() => null) : mockQuestion;
-  confirmCard.hidden = !question;
-  confirmText.textContent = question ?? "";
-  if (question) document.querySelector<HTMLButtonElement>("#confirm-ok")!.focus();
+  const pending = desktop
+    ? await invoke<{ id: number; question: string } | null>("ai_confirm_status").catch(() => null)
+    : mockQuestion ? { id: 0, question: mockQuestion } : null;
+  confirmCard.hidden = !pending;
+  confirmText.textContent = pending?.question ?? "";
+  // 答えは、いまカードに出している確認の番号に返す（同時に別の確認が来ても取り違えない）
+  confirmId = pending?.id ?? null;
+  if (pending) document.querySelector<HTMLButtonElement>("#confirm-ok")!.focus();
 }
 
 async function answerConfirm(ok: boolean) {
   const question = confirmText.textContent;
+  const id = confirmId;
   confirmCard.hidden = true;
+  confirmId = null;
   history.push({ from: "user", text: ok ? `OK（${question}）` : `やめて（${question}）` });
   save();
   render();
   if (desktop) {
-    await invoke("ai_confirm", { ok }).catch(console.error);
+    if (id !== null) await invoke("ai_confirm", { id, ok }).catch(console.error);
+    // ほかにも待っている確認があれば、次のカードを出す
+    await showConfirm();
   } else {
     mockQuestion = null;
     history.push({ from: "nemu", text: ok ? "（ブラウザのダミー）押したよ！" : "（ブラウザのダミー）押さずにやめたよ" });
@@ -455,6 +469,22 @@ input.addEventListener("keydown", (event) => {
   }
 });
 
+/**
+ * NEMU. が忘れたこと（chat/ の forgot。chat_status の forgot で届く）を、チャットの記録からも消す（外部監査⑬）。
+ * そのことばをふくむやりとりを消し、忘れたことと、会話の流れを新しくしたことを 1 行残す
+ */
+function forgetTurns(words: string[]) {
+  const before = history.length;
+  history = history.filter((turn) => !words.some((word) => turn.text.includes(word)));
+  const gone = before - history.length;
+  history.push({
+    from: "nemu",
+    text: `（忘れたよ。${gone > 0 ? `チャットの記録から ${gone} 件消して、` : ""}話の流れも新しくしたよ）`,
+  });
+  save();
+  render();
+}
+
 /** チャットの記録と NEMU. の記憶を消す（設定画面のボタン）。消せなかったらエラーを投げる */
 export async function clearChat() {
   if (desktop) await invoke("chat_forget");
@@ -469,6 +499,7 @@ export async function setupChat() {
     await listen("chat-done", () => void collect());
     await listen("ai-confirm", () => void showConfirm());
     await showConfirm();
+    await setupTasks();
     // 閉じているあいだに届いた返事と、考えている途中なら、その続き
     await collect();
   } else {

@@ -11,7 +11,7 @@
 - CLI は最初に話しかけたときに起動し、そのまま起動しっぱなしにして、同じ会話に続けて話しかける。Claude Code は `claude -p --input-format stream-json --output-format stream-json`、Codex は `codex app-server`（`thread/start` → `turn/start`）。
 - 返事は少しずつチャットの画面に流し（Claude は `--include-partial-messages`、Codex は `item/agentMessage/delta`）、途中で止められる（Claude は `control_request` の `interrupt`、Codex は `turn/interrupt`）。
 - NEMU. の性格・口調は固定の文（`chat.rs` の `PERSONA`）で渡す。Claude は `--append-system-prompt-file`、Codex は `developerInstructions`。
-- NEMU. の記憶は CLI によらず NEMU. 側に置く。NEMU. の中に `127.0.0.1` の HTTP の MCP サーバー（`memory.rs`、道具は `remember`・`recall`）を立て、どちらの CLI からも聞かれずに使えるようにつなぐ。中身はアプリのデータのフォルダの `memory.json`。頭脳を替えても、NEMU. は同じことを覚えている。
+- NEMU. の記憶は CLI によらず NEMU. 側に置く。NEMU. の中に `127.0.0.1` の HTTP の MCP サーバー（`memory.rs`、道具は `remember`・`recall`）を立て、どちらの CLI からも聞かれずに使えるようにつなぐ。中身はアプリのデータのフォルダの `memory.json`。頭脳を替えても、NEMU. は同じことを覚えている。（2026-12-09：記憶の形は [019](019-memory-openclaw.md) で OpenClaw と同じ Markdown の形に変えた。道具も `memory_search` などに変わった）
 - ~~CLI には記憶の道具のほかは使わせず（シェル・ファイルなし）、空のフォルダで動かす。おしゃべりだけ。~~ 変更：2026-12-08、こうのすけ「中以上の足かせは全部外していい」。CLI の組みこみの道具（シェル・ファイル・Web 検索など）と、使う人のコネクタ（#183）も使える。フルアクセスモード（はじめはオン）なら聞かずに使い、オフなら読むだけの道具のほかは確認カード（#164）で聞く。PERSONA の「コマンドやファイルは使わない」も消した。
 
 ## 理由
@@ -30,4 +30,4 @@
 
 - NEMU. を終了すると、起動しっぱなしの CLI も止める。CLI が 2 分のあいだ何も出さなければ（固まったとみなして）止める。全体の長さでは切らない（2026-12-08 に変更。こうのすけの指示）。
 - 「チャットの記録と NEMU. の記憶を消す」で、記憶と CLI の会話を新しくする。
-- AI に任せる（#14、`ai.rs`）とは別に動く。~~チャットから PC の操作を頼めるようにするかは、まだ決めていない。~~ 変更：チャットの頭脳が、操作のいる頼みごとだと判断したら `use_pc`（`memory.rs` の MCP の道具）で AI に任せる（#164・#187）。
+- AI に任せる（#14、`ai.rs`）とは別に動く。~~チャットから PC の操作を頼めるようにするかは、まだ決めていない。~~ 変更：チャットの頭脳が、操作のいる頼みごとだと判断したら `use_pc`（`memory/` の MCP の道具）で AI に任せる（#164・#187）。

@@ -77,7 +77,27 @@ impl Agent {
                         emit_delta(app, "\n");
                     }
                 }
+                // 会話の長さ（日記に残す頼みを出すかを決める。`chat::flush_if_long`）
+                Some("assistant") => {
+                    let usage = &j["message"]["usage"];
+                    let tokens: u64 = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"]
+                        .iter()
+                        .filter_map(|k| usage[*k].as_u64())
+                        .sum();
+                    if tokens > 0 {
+                        self.context_tokens = tokens;
+                    }
+                }
+                // Claude Code が会話を詰めた。次に長くなったら、また日記に残してもらう
+                Some("system") if j["subtype"] == "compact_boundary" => self.flushed = false,
                 Some("result") => {
+                    if let Some(window) = j["modelUsage"]
+                        .as_object()
+                        .and_then(|m| m.values().filter_map(|v| v["contextWindow"].as_u64()).max())
+                        .filter(|w| *w > 0)
+                    {
+                        self.context_window = window;
+                    }
                     let ok = j["subtype"] == "success";
                     let result = j["result"].as_str().unwrap_or("").trim().to_string();
                     // 止めたときの結果は error_during_execution。本当のエラーと見分ける

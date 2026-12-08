@@ -39,7 +39,7 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 ## NEMU. とチャットする（#138・#139）
 
 デスクトップ上の NEMU. を右クリックすると、NEMU. とのチャットの画面が開く。開いているときに NEMU. をクリック（右クリックでも）すると閉じる。話しかけると、NEMU. の返事がチャットの画面と NEMU. の吹き出しに出る。Enter で送り、Shift＋Enter で改行。
-返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが ■ のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory.rs`）。どれを使うかは、右上の設定マーク（⚙）→「NEMU. の頭脳」で選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
+返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが ■ のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory/`。下の「NEMU. の記憶」）。どれを使うかは、右上の設定マーク（⚙）→「NEMU. の頭脳」で選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
 `npm run dev`（ブラウザ）で http://localhost:1420/settings.html を開くと、ダミーの返事（`src/chat-mock.ts`）で画面を試せる。「エラー」を含めて送ると、失敗したときの見え方になる。
 
 ## NEMU. 専用フォルダ（ドキュメント\NEMU）
@@ -50,7 +50,7 @@ AI が作業する場所・ダウンロード・記録・記憶を、使う人�
 - `downloads`：専用の Chrome のダウンロード先
 - `logs`：AI に任せたときの記録 `nemu-ai-<時刻>.log`（画面の一覧も入る）と、CLI に渡す設定ファイル
 - `tasks.json`：AI に任せた作業（最新 30 件）と、読んでいない「！」の知らせ（下の「任せた作業を続ける」）
-- `memory.json`：NEMU. の記憶。前の場所（アプリのデータのフォルダ）にあれば、最初の起動で引っ越す。手で直して JSON が壊れたときは、上書きせずに `memory-broken-<時刻>.json` に残して、空から始める
+- `MEMORY.md`・`memory/`・`DREAMS.md`：NEMU. の記憶（下の「NEMU. の記憶」）。前の形の `memory.json` があれば、最初の起動で引っ越して `memory-old.json` に名前を変えて残す
 
 ドキュメントが OneDrive で同期されている PC では、このフォルダもクラウドに上がる。ルーティンの一覧と AI の設定は、これまでどおりアプリのデータのフォルダ（`%APPDATA%\dev.oyasumidopatec.nemu`）。
 
@@ -68,10 +68,27 @@ AI に任せた作業は `tasks.json` に残る（`src-tauri/src/tasks.rs`）。
 - 作業中に NEMU. が終わる（落ちる・終了する）と、次の起動で頭に「！」が出る。クリックすると「続ける？」の確認カードが出て、OK なら続きから任せる。聞かずには続けない（送信や購入が済んでいたら二重になるため。こうのすけ 12/8 の選択）
 - 「！」は順番待ちで、読まないうちに終了しても次の起動でまた出る。クリックごとに古いものから 1 件話す。読んでいない「！」が 3 件たまったら、ルーティンは足さない
 
+## NEMU. の記憶（#284、OpenClaw と同じ形）
+
+記憶は OpenClaw の Memory と同じ形で、ドキュメント\NEMU の Markdown に置く（`src-tauri/src/memory/`。決めた理由は [`docs/decisions/019-memory-openclaw.md`](../docs/decisions/019-memory-openclaw.md)）。
+
+| ファイル | 中身 | いつ読むか |
+| --- | --- | --- |
+| `MEMORY.md` | 長期記憶。使う人の好み・決めたこと・ずっと覚えておくことの要約 | 会話のはじめに毎回、NEMU.の頭脳への指示に入れる（2 万文字まで） |
+| `memory/YYYY-MM-DD.md` | 日記（短期記憶）。その日あったことの生のメモ（`- 23:15 …`） | 今日と昨日の分を、会話の最初のひとことの前に入れる。古い日は `memory_search` で探す |
+| `memory/YYYY-MM-DD-HHMM.md` | 会話が終わったとき（頭脳の切り替え・会話を新しくする・アプリを閉じる）の最近のやりとり 15 個 | 日記と同じ |
+| `DREAMS.md` | Dreaming が何をしたかの記録と夢日記。使う人が読むためのもので、NEMU. はここから覚えない | 読まない |
+| `memory/.dreams/` | 思い出した記録（どの日記の行が何回・どの言葉で出てきたか）と Dreaming の設定 | Dreaming |
+
+- 道具（`memory/mod.rs` の MCP サーバー）：`memory_search`（キーワード検索。日本語は 2 文字ずつで引く）・`memory_get`・`memory_write`（`daily` か `long_term` に 1 行足す）・`memory_edit`・`forget`・`use_pc`
+- 会話がモデルの文脈の長さの 75% を越えたら、CLI が詰める前に、返事のあとで黙って「残すことを日記に書いて」と頼む（`chat/` の `flush_if_long`。答えは出さない）
+- Dreaming（`memory/dreaming.rs`）：毎日 3 時（その時間に PC が寝ていたら、3 時を過ぎて最初に起きているとき）に、浅い眠り（今日と昨日の日記を数える）→ REM（よく出る話題に点を足す）→ 深い眠り（点数が 0.8 以上・3 回以上・3 つ以上の違う言葉か日に思い出された行だけを `MEMORY.md` に足す）。点数の式と閾値は OpenClaw と同じ。設定画面の「NEMU. の記憶」でオフにできる
+- 確かめるテスト：`cargo test memory`（Dreaming で何度も思い出された行だけが移ること、忘れた行は移さないこと、`memory.json` の引っ越しなど）
+
 ## NEMU. の記憶を見る・忘れさせる（#165）
 
-設定画面（⚙）の「NEMU. の記憶」に、NEMU. がチャットで覚えたこと（使う人のこと・最近の出来事）が出る。「忘れる」で1つずつ消せる。チャットで「〜は忘れて」と言うと、頭脳が記憶の道具 `forget` で消す。
-どちらで忘れても、記憶のファイルだけでなく、頭脳の CLI の会話の流れ（CLI を止めて、次に話しかけたら新しい会話で始める）、チャットの記録（そのことばをふくむやりとり）、ルーティンが前に知らせたこと、任せた作業の記録とまだ読んでいない「！」（`tasks.json`。記憶に当てはまるものがなくても、そのことばをふくむ作業を消す。いま操作している作業は、終わったところで記録ごと消し、答えも残さない）からも消す（`chat/` の `forgot`。外部監査⑬）。考えている途中なら、返事が終わってから消す。チャットの画面を閉じていても、次に開いたときに記録から消える（`chat_status` の `forgot`）。チャットで忘れさせて当てはまる記憶がなかったときは、会話の流れを新しくするだけで、記録は消さない。
+設定画面（⚙）の「NEMU. の記憶」に、NEMU. がチャットで覚えたこと（長期記憶と日記の「- 」で始まる行）が出る。「忘れる」で1つずつ消せる。チャットで「〜は忘れて」と言うと、頭脳が記憶の道具 `forget` で消す。
+どちらで忘れても、記憶のファイル（`MEMORY.md`・日記・`DREAMS.md`・思い出した記録）だけでなく、頭脳の CLI の会話の流れ（CLI を止めて、次に話しかけたら新しい会話で始める）、チャットの記録（そのことばをふくむやりとり）、ルーティンが前に知らせたこと、任せた作業の記録とまだ読んでいない「！」（`tasks.json`。記憶に当てはまるものがなくても、そのことばをふくむ作業を消す。いま操作している作業は、終わったところで記録ごと消し、答えも残さない）からも消す（`chat/` の `forgot`。外部監査⑬）。考えている途中なら、返事が終わってから消す。チャットの画面を閉じていても、次に開いたときに記録から消える（`chat_status` の `forgot`）。チャットで忘れさせて当てはまる記憶がなかったときは、会話の流れを新しくするだけで、記録は消さない。
 ブラウザ（`npm run dev`）では、ダミーの記憶で画面を試せる。
 
 ## いま何をしているかを見せる（#163）
@@ -87,7 +104,7 @@ AI に任せた作業は `tasks.json` に残る（`src-tauri/src/tasks.rs`）。
 
 ## チャットから AI に任せる・取り消せない操作の前に確認する（#164）
 
-チャットで PC の操作がいる頼みごと（「MusicBee で曲をかけて」など）をすると、チャットの頭脳が自分で判断して、PC の操作を任せる（道具 `use_pc`、`memory.rs`。#187 で 🖐 のボタンをやめた）。終わったら NEMU. の頭に「！」が出て、クリックすると結果を話し、チャットにも残る。
+チャットで PC の操作がいる頼みごと（「MusicBee で曲をかけて」など）をすると、チャットの頭脳が自分で判断して、PC の操作を任せる（道具 `use_pc`、`memory/`。#187 で 🖐 のボタンをやめた）。終わったら NEMU. の頭に「！」が出て、クリックすると結果を話し、チャットにも残る。
 設定画面の「AI に任せる」→「全部任せる（フルアクセスモード）」は、はじめはオン（聞かずに進む。こうのすけ 12/7「いちいちユーザーに聞かなくていい」）。オフにすると、送信・購入・削除・投稿のような取り消せない操作の前は、NEMU. が「？」になって「押していい？」と聞き、チャットのウィンドウに OK／やめる のカードが出る。OK が出るまで押さない（3 分たつか、NEMU. をクリックしたら、やめる）。取り消せないかは、AI の申告（道具の `irreversible`）と、押す先の名前（`confirm.rs` のことば）で見る。
 ブラウザ（`npm run dev`）では、「送って」などをふくむことばを送ると、確認のカードの見た目を試せる。
 
@@ -180,7 +197,7 @@ $env:NEMU_WINDOW = "small"; npm run app
 
 ## AI に任せる（#14・#164・#187）
 
-PC の操作がいる頼みごとは、チャットで頼めばよい（チャットの頭脳が `use_pc` で任せる。`memory.rs`）。決まった頼みごとを試すだけなら、タスクトレイの NEMU. のアイコン →「AI に任せる」→「Claude Code：…」か「Codex：…」。どちらも、選んだ AI の CLI（`claude` か `codex`）を自分のアカウントでログインしておく（`claude` を一度起動してログイン、`codex login`）。Web を見るときは Chrome も要る。
+PC の操作がいる頼みごとは、チャットで頼めばよい（チャットの頭脳が `use_pc` で任せる。`memory/`）。決まった頼みごとを試すだけなら、タスクトレイの NEMU. のアイコン →「AI に任せる」→「Claude Code：…」か「Codex：…」。どちらも、選んだ AI の CLI（`claude` か `codex`）を自分のアカウントでログインしておく（`claude` を一度起動してログイン、`codex login`）。Web を見るときは Chrome も要る。
 
 1. NEMU. が AI（`claude -p` か `codex exec`）を起動し、NEMU.の手のパーツ（MCP サーバー、`hand.rs`）につなぐ
 2. AI はウィンドウの一覧（`list_windows`）から操作するアプリを選び、画面を読む（`read_screen` は UI Automation の一覧、`see` はそのウィンドウだけの画像）。Web なら 0 番の NEMU. 専用の Chrome を選ぶ（選んだときに別のプロフィールで開く）。一覧にないアプリは `open_app` で開く
@@ -286,8 +303,8 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |
 | `src-tauri/src/chat/` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる。`mod.rs` に画面から呼ぶコマンドと記録、`agent.rs` に CLI の起動とやりとり、`claude.rs`・`codex.rs` にそれぞれとの 1 回の返事、`models.rs` にモデルの候補（偽の CLI のテストもここ） |
 | `src-tauri/src/cli.rs` | AI の CLI（Claude Code・Codex）の名前と探し方。チャットと「AI に任せる」で同じものを使う |
-| `src-tauri/src/mcp.rs` | `hand.rs` と `memory.rs` の MCP サーバーを立てる共通の部分（rmcp＋axum、`127.0.0.1` と毎回ちがう URL） |
-| `src-tauri/src/memory.rs` | NEMU. の記憶。CLI によらない記憶を、MCP サーバー（`remember`・`recall`・`forget`・`use_pc`）として出す |
+| `src-tauri/src/mcp.rs` | `hand.rs` と `memory/` の MCP サーバーを立てる共通の部分（rmcp＋axum、`127.0.0.1` と毎回ちがう URL） |
+| `src-tauri/src/memory/` | NEMU. の記憶（OpenClaw と同じ形）。MCP サーバー（`memory_search`・`memory_get`・`memory_write`・`memory_edit`・`forget`・`use_pc`）、ファイル（`files.rs`）、検索（`search.rs`）、思い出した記録（`recall.rs`）、Dreaming（`dreaming.rs`） |
 | `src-tauri/src/routine.rs` | ルーティン。時刻やきっかけで頭脳に話題を考えさせ、「！」を出す。クリックされたら話す |
 | `src-tauri/src/tray.rs` | タスクトレイのアイコン、AI に任せる、ルーティンを試す、デモの開始、動きを1つずつ出す、キャラを替える、影をつける、終了 |
 

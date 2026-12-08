@@ -273,7 +273,17 @@ export class Actor extends FollowActor {
     };
     if (y > this.groundY && y < this.stage.floorY && this.stage.floorY - this.groundY >= 4) {
       const landing = Math.min(this.stage.floorY, y + this.body.height * PX_PER_METER * 0.45);
-      this.moveTo(x, landing, (interrupted) => interrupted ? onDone(true) : press());
+      // 下りたところから、もう一度歩き直さないように、押すときに立つ場所の上から跳び下りる
+      const fromLanding = (landing - y) / PX_PER_METER;
+      // press() と同じ選び方を、下りたあとの高さで先に決める
+      const tap = fromLanding < (this.body.low?.hand ?? 0) ? null : this.body.pointTapOffset?.(fromLanding);
+      const rise = this.leapNeed(y) + (landing - this.groundY) / PX_PER_METER;
+      const style = rise <= this.body.height / 2 ? "stretch" : "leap";
+      const jump = tap == null && !!this.body.pointTapOffset && fromLanding > this.body.height / 2;
+      const standX = tap != null
+        ? x - (x < this.x ? -1 : 1) * tap * PX_PER_METER
+        : this.pressStandX(x, jump || rise >= LEAP_MIN ? style : undefined);
+      this.moveTo(standX, landing, (interrupted) => interrupted ? onDone(true) : press());
     } else {
       press();
     }
@@ -588,6 +598,11 @@ export class Actor extends FollowActor {
       w.t += dt;
       const k = Math.min(w.t / w.time, 1);
       this.x = w.from + (w.to - w.from) * (k * k * (3 - 2 * k)); // 動き始めと止まる前をゆっくりに
+      if (w.near && w.time - w.t <= w.near.lead) {
+        const near = w.near;
+        w.near = undefined;
+        near.start();
+      }
       if (k >= 1) {
         this.walk = null;
         w.onArrive?.(false);

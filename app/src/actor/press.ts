@@ -32,6 +32,7 @@ import {
   PRESS_HOLD_MAX,
   PRESS_HOLD_MIN,
   PRESS_LAND,
+  PRESS_LEAD,
   PRESS_RISE,
   SAMPLE_ABOVE,
   SAMPLE_DROP_BELOW,
@@ -69,10 +70,24 @@ export class PressActor extends ActorBase {
     this.gaze = style ? { x, y } : null;
     // 押す部分（人型なら左腕。画面の右の肩）が押す場所の真下に来るところまで歩く。
     // 後ろを向いて跳んで押すときは、斜めに伸ばした指先が押す場所に来るところまで
-    const offset = style ? (this.body.leapOffset ?? this.body.pressOffset) : this.body.pressOffset;
-    const to = x - offset * PX_PER_METER;
+    const to = this.pressStandX(x, style);
     if (Math.abs(this.clampX(to) - this.x) > 4) {
-      this.startWalk(to, (interrupted) => (interrupted ? onDone?.(true) : start()));
+      // 立ち止まってから押しはじめると、つなぎ目で一度止まって見える。着く少し前から手を出しはじめる
+      // （手が届く onTouch は着いたあと：PRESS_RISE・LEAP_TURN より短く重ねる）
+      let started = false;
+      this.startWalk(to, (interrupted) => {
+        if (interrupted) onDone?.(true);
+        else if (!started) start();
+      });
+      if (this.walk) {
+        this.walk.near = {
+          lead: PRESS_LEAD,
+          start: () => {
+            started = true;
+            start();
+          },
+        };
+      }
     } else {
       start();
     }
@@ -187,6 +202,12 @@ export class PressActor extends ActorBase {
     this.reach = 0;
     p.onDone?.(false);
     return null;
+  }
+
+  /** 押す部分（人型なら左腕）が押す場所 x に来るように立つ場所（CSS ピクセル）。跳んで押すときは、斜めに伸ばした指先が来るところ */
+  protected pressStandX(x: number, style?: PressStyle): number {
+    const offset = style ? (this.body.leapOffset ?? this.body.pressOffset) : this.body.pressOffset;
+    return x - offset * PX_PER_METER;
   }
 
   /** 腕をまっすぐ上へ伸ばしたまま、y（CSS ピクセル）に指先が届くために、いま立っているところから跳ぶ高さ（メートル。マイナスなら跳ばなくても届く） */

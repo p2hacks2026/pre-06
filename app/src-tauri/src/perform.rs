@@ -68,7 +68,7 @@ impl Performer {
         }
     }
 
-    /// `at` の真下まで歩き、手を伸ばして押す。手が届いたら `click` で本当に押し、着地するまで待つ
+    /// `at` へ歩いていって手を伸ばして押す（歩くのも押す動きの一部）。手が届いたら `click` で本当に押し、着地するまで待つ
     pub fn press(
         &self,
         at: Point,
@@ -82,7 +82,7 @@ impl Performer {
         }
         let press = next_id();
         send_to_body(&self.app, BodyCommand::PressAt { id: Some(press), x, y, style: None, adaptive });
-        let touched = self.wait(Duration::from_secs(10), |e| match e {
+        let touched = self.wait(Duration::from_secs(30), |e| match e {
             BodyEvent::Touched { id } if *id == press => Some(true),
             BodyEvent::Done { id, .. } if *id == press => Some(false),
             _ => None,

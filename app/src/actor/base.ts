@@ -24,6 +24,8 @@ export class ActorBase {
     onArrive?: (interrupted: boolean) => void;
     /** よけるための歩き（ほかの指示の歩きではない） */
     dodge?: boolean;
+    /** 着く lead 秒前に一度だけ呼ぶ（歩きの終わりに、次の動きを重ねて始めるため） */
+    near?: { lead: number; start: () => void };
   } | null = null;
   /** ほかのアプリで何かをドラッグしている（NEMU. の外で押したボタンを押したまま） */
   protected outsideDrag = false;

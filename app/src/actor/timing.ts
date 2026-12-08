@@ -13,6 +13,8 @@ export const HOP_HEIGHT = 0.18;
 export const TRANSITION_TIME = 0.12;
 /** 押すときの、手を伸ばす（ジャンプする）時間と着地する時間（秒）。#85 のモックと同じ */
 export const PRESS_RISE = 0.58;
+/** 押す場所へ歩いて着く何秒前から、押す動きを重ねて始めるか（PRESS_RISE・LEAP_TURN より短く、手が届くのは着いたあとにする） */
+export const PRESS_LEAD = 0.35;
 export const PRESS_LAND = 0.49;
 /**
  * 後ろを向いてジャンプで押す（pressAt の style）。人の動きに合わせた時間（秒）と高さ（メートル）。

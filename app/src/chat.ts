@@ -157,10 +157,10 @@ function showBrains() {
   }
 }
 
-/** いまの頭脳のモデルの候補。まだ取っていなければ CLI に聞く（初めては数秒かかる） */
 /** 頭脳ごとの、取りにいっている途中のモデルの候補（返ってくる前に同じ頭脳をまた選んでも、CLI を重ねて起動しない。#195） */
 const loading = new Map<string, Promise<ModelInfo[] | string>>();
 
+/** いまの頭脳のモデルの候補。まだ取っていなければ CLI に聞く（初めては数秒かかる） */
 async function modelsOf(brain: string): Promise<ModelInfo[] | string> {
   const known = models.get(brain);
   if (known) return known;

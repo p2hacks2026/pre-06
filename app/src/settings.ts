@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
+import { setupMemoryView } from "./memory-view";
 import { setupGlass } from "./glass";
 import { setupRoutines } from "./routine";
 
@@ -208,6 +209,7 @@ async function showAppIcons() {
 void showAppIcons();
 void setupChat();
 void setupRoutines(status, chosenBrainId);
+void setupMemoryView(status);
 showActions(document.querySelector<HTMLElement>("#motions")!, motions);
 showActions(document.querySelector<HTMLElement>("#pointer-actions")!, pointerActions);
 if (desktop) {

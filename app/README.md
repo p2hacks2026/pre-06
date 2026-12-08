@@ -42,6 +42,11 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが ■ のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory.rs`）。どれを使うかは、右上の設定マーク（⚙）→「NEMU. の頭脳」で選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
 `npm run dev`（ブラウザ）で http://localhost:1420/settings.html を開くと、ダミーの返事（`src/chat-mock.ts`）で画面を試せる。「エラー」を含めて送ると、失敗したときの見え方になる。
 
+## NEMU. の記憶を見る・忘れさせる（#165）
+
+設定画面（⚙）の「NEMU. の記憶」に、NEMU. がチャットで覚えたこと（使う人のこと・最近の出来事）が出る。「忘れる」で1つずつ消せる。チャットで「〜は忘れて」と言うと、頭脳が記憶の道具 `forget` で消す。
+ブラウザ（`npm run dev`）では、ダミーの記憶で画面を試せる。
+
 ## いま何をしているかを見せる（#163）
 
 チャットの返事を考えているとき・AI に任せて作業しているときなどに、NEMU. の頭の上に印が出て、体ぜんたいがゆれる（考え中「…」・作業中「⚙」・確認待ち「？」・できた「✓」・困った「💦」）。NEMU. にカーソルを重ねると、印の右にひとことが出る。できた・困ったは、しばらくすると消える。歩く・押すなどの動きのあいだは、ゆれを止める。
@@ -195,6 +200,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src/bubble.ts` | 吹き出しと、頭の上の「！」 |
 | `settings.html`・`src/settings.ts` | 右クリックで開くウィンドウ。チャットの画面と設定の画面 |
 | `src/chat.ts`・`src/chat-mock.ts` | チャットの画面。ブラウザのときはダミーの返事 |
+| `src/memory-view.ts` | 設定画面の「NEMU. の記憶」（#165） |
 | `src/routine.ts` | 設定画面の「ルーティン」。ブラウザのときは localStorage に残す |
 | `src/click-through.ts` | マウスが NEMU. の上にあるときだけ、クリックを受け取る |
 | `src/messages.ts` | 体とバックエンドのあいだのメッセージの形 |
@@ -215,7 +221,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |
 | `src-tauri/src/chat.rs` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる |
-| `src-tauri/src/memory.rs` | NEMU. の記憶。CLI によらない記憶を、MCP サーバー（`remember`・`recall`）として出す |
+| `src-tauri/src/memory.rs` | NEMU. の記憶。CLI によらない記憶を、MCP サーバー（`remember`・`recall`・`forget`）として出す |
 | `src-tauri/src/routine.rs` | ルーティン。時刻やきっかけで頭脳に話題を考えさせ、「！」を出す。クリックされたら話す |
 | `src-tauri/src/tray.rs` | タスクトレイのアイコン、AI に任せる、ルーティンを試す、デモの開始、動きを1つずつ出す、キャラを替える、影をつける、終了 |
 

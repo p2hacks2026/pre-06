@@ -41,6 +41,8 @@ pub fn run() {
             chat::chat_status,
             chat::chat_stop,
             chat::chat_forget,
+            chat::memory_list,
+            chat::memory_forget,
             routine::routine_list,
             routine::routine_save,
             routine::routine_try,

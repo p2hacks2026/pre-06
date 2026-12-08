@@ -16,6 +16,8 @@
     "allow-chat-status",
     "allow-chat-stop",
     "allow-chat-forget",
+    "allow-memory-list",
+    "allow-memory-forget",
     "allow-routine-list",
     "allow-routine-save",
     "allow-routine-try",

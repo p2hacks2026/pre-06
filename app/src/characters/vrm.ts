@@ -42,7 +42,7 @@ const HALF_CLOSED = "sleepy";
 
 const EMOTIONS = ["happy", "angry", "sad", "relaxed", "surprised"] as const;
 /** 待機の動きと撫でられたときに使う、NEMU. のモデルに足してある表情（ほかの VRM になければ、何もしない） */
-const EXTRA_EXPRESSIONS = ["yawn", "drowsy", "squeeze", "pout", "laugh", "teary", "cat"] as const;
+const EXTRA_EXPRESSIONS = ["yawn", "drowsy", "squeeze", "laugh", "teary", "cat"] as const;
 /** ほおを赤くする表情の名前（NEMU. のモデルに足してある。ほかの表情に重ねられる） */
 const BLUSH = "blush";
 /** 目を閉じる表情。NEMU. のモデルでは、上へ広くぼかしたほおの赤み（別の板）を自分で出すので、BLUSH を重ねない（重ねると赤みが濃くなる） */

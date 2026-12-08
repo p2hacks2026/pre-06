@@ -506,7 +506,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
 }
 
 /**
- * 待機の動きのときの顔。expression は NEMU. のモデルに足してある表情の名前（yawn・sleepy・drowsy・squeeze・pout・laugh）か
+ * 待機の動きのときの顔。expression は NEMU. のモデルに足してある表情の名前（yawn・sleepy・drowsy・squeeze・laugh）か
  * VRM の決まった表情（surprised）。closed は目を閉じている度合い（0〜1）。しゃべって表情を変えているあいだは何もしない
  */
 export function idleFace(m: Motion): { expression: string | null; closed: number } {
@@ -523,8 +523,6 @@ export function idleFace(m: Motion): { expression: string | null; closed: number
       return k > 0.32 && k < 0.74 ? { expression: "squeeze", closed: 1 } : none;
     case "neck":
       return k > 0.1 && k < 0.9 ? { expression: "sleepy", closed: 0.5 } : none;
-    case "toeTap":
-      return k > 0.1 && k < 0.9 ? { expression: "pout", closed: 0 } : none;
     case "phone":
       // SNS を見て、ふっと笑う
       return k > 0.55 && k < 0.63 ? { expression: "laugh", closed: 0 } : none;

@@ -1,4 +1,4 @@
-import { clamp, PX_PER_METER } from "../stage";
+import { clamp, PX_PER_METER, SIZE } from "../stage";
 import {
   CHASE_ACCEL,
   CHASE_CREEP,
@@ -145,7 +145,7 @@ export class FollowActor extends PressActor {
     const c = this.cursor;
     if (!this.outsideDrag || !c || this.busy) return;
     const near =
-      Math.abs(c.x - this.x) < DODGE_NEAR && c.y > this.headY - DODGE_ABOVE && c.y < this.groundY + 20;
+      Math.abs(c.x - this.x) < DODGE_NEAR && c.y > this.headY - DODGE_ABOVE && c.y < this.groundY + 20 * SIZE;
     if (!near) return;
     // カーソルと反対の横へ。場所が足りなければ、カーソルの向こう側へ
     const side = c.x > this.x ? -1 : 1;
@@ -164,7 +164,7 @@ export class FollowActor extends PressActor {
     const ch = this.chase;
     const dist = Math.abs(cx - this.x);
     // 立ち止まる場所より十分遠くへカーソルが離れたら、もう一度大きく近づく
-    const far = dist > CHASE_PAUSE + 60;
+    const far = dist > CHASE_PAUSE + 60 * SIZE;
     switch (ch.phase) {
       case "idle":
         if (dist > CHASE_START) ch.phase = far ? "approach" : "creep";

@@ -20,7 +20,7 @@ import type { BodyCommand, SampleMotion } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
 import { Panel } from "./panel";
 import { Shadow } from "./shadow";
-import { PX_PER_METER, Stage } from "./stage";
+import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 
 declare global {
   interface Window {
@@ -120,6 +120,17 @@ function useShadow(on: boolean) {
   localStorage.setItem(SHADOW_KEY, on ? "on" : "off");
   void backend.send({ type: "shadow", on });
 }
+
+// ---- NEMU. の大きさ（%）。設定画面のスライダーが同じ localStorage を書きかえるので、storage のイベントで合わせる ----
+const SIZE_KEY = "nemu.size";
+function useSize(value: string | null) {
+  const percent = Number(value);
+  stage.setSize(value !== null && Number.isFinite(percent) ? percent : SIZE_DEFAULT);
+}
+useSize(localStorage.getItem(SIZE_KEY));
+window.addEventListener("storage", (event) => {
+  if (event.key === SIZE_KEY) useSize(event.newValue);
+});
 
 // ---- バックエンドからの指示 ----
 function handle(command: BodyCommand) {
@@ -531,8 +542,8 @@ function placeZzz() {
   const show = idle?.act === "doze" && idle.t > 2.5 && idle.w > 0.5 && !quitting;
   if (zzz.hidden === show) zzz.hidden = !show;
   if (!show) return;
-  zzz.style.left = `${nemu.x + 40}px`;
-  zzz.style.top = `${nemu.headY - 10}px`;
+  zzz.style.left = `${nemu.x + 40 * SIZE}px`;
+  zzz.style.top = `${nemu.headY - 10 * SIZE}px`;
 }
 
 // ---- 登場：起動したとき、床の下から出てくる。見本（sample の enter・exit）でもう一度出すときも ----

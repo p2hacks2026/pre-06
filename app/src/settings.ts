@@ -2,6 +2,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
+import { setupManualAi } from "./manual-ai";
 import { setupMemoryView } from "./memory-view";
 import { setupGlass } from "./glass";
 import MOTION_LIST from "./motions.json";
@@ -248,6 +249,7 @@ void showAppIcons();
 void setupChat();
 void setupRoutines(status, chosenBrainId, debugStatus);
 void setupMemoryView(status);
+setupManualAi();
 for (const [selector, group] of MOTION_PANELS) {
   showActions(document.querySelector<HTMLElement>(selector)!, MOTIONS.filter((m) => m.group === group));
 }

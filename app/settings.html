@@ -166,6 +166,26 @@
         <ul id="routine-tries" class="routines"></ul>
       </section>
 
+      <section class="panel manual-ai" data-ui="manual-ai" aria-labelledby="manual-ai-title">
+        <div class="panel-heading">
+          <h2 id="manual-ai-title">AI の代わりに操作する</h2>
+          <p>AI の CLI を起動せずに、AI に任せたときの道具を自分で呼びます。NEMU. は AI に任せたときと同じように動きます（裏操作モードもそのまま効きます）。返事の行を押すと、その番号を押します。画像を押すと、そこを押します（click_at）。</p>
+        </div>
+        <div class="manual-row">
+          <button id="manual-start" class="action" type="button">始める</button>
+          <button id="manual-stop" class="action" type="button">終える</button>
+        </div>
+        <div id="manual-tools" class="manual-tools" role="group" aria-label="道具"></div>
+        <label class="manual-label" for="manual-args">引数（AI が送るのと同じ JSON）</label>
+        <textarea id="manual-args" class="manual-args" rows="3" spellcheck="false"></textarea>
+        <div class="manual-row">
+          <button id="manual-send" class="action" type="button">送る</button>
+          <span id="manual-state" class="manual-state" role="status"></span>
+        </div>
+        <img id="manual-image" class="manual-image" alt="see で撮った画像（押すと、そこを押す）" hidden />
+        <ol id="manual-answer" class="manual-answer" aria-label="返事"></ol>
+      </section>
+
       <section class="panel" data-ui="motion-label" aria-labelledby="motion-label-title">
         <h2 id="motion-label-title" class="panel-title">動きの名前</h2>
         <label class="toggle">

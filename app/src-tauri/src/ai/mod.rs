@@ -192,26 +192,8 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
             return Err("AI がしばらく何もしなくなったので、やめた".into());
         }
         match inbox.recv_timeout(Duration::from_millis(200)) {
-            Ok((job, reply)) => {
-                let started = Instant::now();
-                let (name, result) = act(performer, &mut screen, job);
-                log.write(
-                    name,
-                    &format!(
-                        "{} ms {}",
-                        started.elapsed().as_millis(),
-                        match &result {
-                            Ok(text) => first_line(&hand::without_image(text)),
-                            Err(e) => format!("error: {e}"),
-                        }
-                    ),
-                );
-                if let Ok(text) = &result {
-                    // 画像（see の JPEG）はログに残さない。AI に返した文だけ残す
-                    log.detail(&hand::without_image(text));
-                }
-                crate::tasks::step(&format!("{name} {}", result.as_deref().map(|text| first_line(&hand::without_image(text))).unwrap_or_else(|e| format!("error: {e}"))));
-                let _ = reply.send(result);
+            Ok(request) => {
+                serve(performer, &mut screen, &mut log, request);
                 heard = Instant::now();
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -221,6 +203,112 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
             log.write("ai_finished", &format!("{status} {} s", since.elapsed().as_secs()));
             log.append_file("ai_stderr", &work.join("stderr.txt"));
             return answer(brain, task, &work, status.success());
+        }
+    }
+}
+
+/// 道具の呼び出し1つを行い、ログに残して、呼んだ側（AI か、手動のデバッグ画面）に返す
+fn serve(performer: &Performer, screen: &mut Screen, log: &mut Log, (job, reply): Request) {
+    let started = Instant::now();
+    let (name, result) = act(performer, screen, job);
+    log.write(
+        name,
+        &format!(
+            "{} ms {}",
+            started.elapsed().as_millis(),
+            match &result {
+                Ok(text) => first_line(&hand::without_image(text)),
+                Err(e) => format!("error: {e}"),
+            }
+        ),
+    );
+    if let Ok(text) = &result {
+        // 画像（see の JPEG）はログに残さない。AI に返した文だけ残す
+        log.detail(&hand::without_image(text));
+    }
+    crate::tasks::step(&format!("{name} {}", result.as_deref().map(|text| first_line(&hand::without_image(text))).unwrap_or_else(|e| format!("error: {e}"))));
+    let _ = reply.send(result);
+}
+
+/// デバッグ用：AI の CLI を起動せずに、AI の代わりに人がデバッグ用の画面から道具を呼ぶ（`hand::call`）。
+/// 道具は AI に任せたときと同じところ（`act`）で行い、NEMU. も同じように演じる。止めるまで（`stop`）続ける。
+/// ほかの操作を演じている途中なら Err
+pub fn start_manual(app: &AppHandle) -> Result<(), String> {
+    let Some(performer) = Performer::begin(app) else {
+        return Err("いまほかの操作をしているところ".into());
+    };
+    RUNNING.store(true, Ordering::Relaxed);
+    STOP.store(false, Ordering::Relaxed);
+    let doing = "AI の代わりに操作する（デバッグ）".to_string();
+    if let Ok(mut d) = DOING.lock() {
+        *d = doing.clone();
+    }
+    show_state(app, AgentState::Working, Some(&doing));
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let result = run_manual(&performer);
+        hand::disconnect();
+        RUNNING.store(false, Ordering::Relaxed);
+        show_state(&app, AgentState::Idle, None);
+        match result {
+            Ok(()) => performer.say("AI の代わりの操作を終えたよ", Emotion::Relaxed),
+            Err(e) => performer.say(&format!("うまくいかなかった…（{e}）"), Emotion::Sad),
+        }
+    });
+    Ok(())
+}
+
+/// デバッグ用の画面の「始める」
+#[tauri::command]
+pub fn ai_manual_start(app: AppHandle) -> Result<(), String> {
+    start_manual(&app)
+}
+
+/// デバッグ用の画面の「終える」（AI に任せているときも止める）
+#[tauri::command]
+pub fn ai_manual_stop() {
+    stop();
+}
+
+/// デバッグ用の画面から呼んだ道具の返事。`image` は `see` の画像（JPEG の base64）
+#[derive(serde::Serialize)]
+pub struct ManualAnswer {
+    text: String,
+    image: Option<String>,
+}
+
+/// デバッグ用の画面から、AI の代わりに道具 `name` を引数 `args`（AI が送るのと同じ JSON）で呼ぶ
+#[tauri::command]
+pub async fn ai_manual_call(name: String, args: serde_json::Value) -> Result<ManualAnswer, String> {
+    let (text, image) = hand::call(&name, args).await?;
+    Ok(ManualAnswer { text, image })
+}
+
+fn run_manual(performer: &Performer) -> Result<(), String> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    remove_old_logs();
+    let mut log = Log::create(&crate::folder::logs()?.join(format!("nemu-ai-{stamp}.log")))?;
+    log.write("task", "手動（AI の代わりに人が道具を呼ぶ）");
+    let mut screen = Screen::new()?;
+    let _preview = preview::start(performer.app(), None);
+    behind(performer);
+    let (jobs, inbox) = channel::<Request>();
+    hand::connect(jobs);
+    loop {
+        if STOP.load(Ordering::Relaxed) {
+            log.write("stopped", "");
+            if preview::taken_over() {
+                screen.hand_over();
+            }
+            return Ok(());
+        }
+        match inbox.recv_timeout(Duration::from_millis(200)) {
+            Ok(request) => serve(performer, &mut screen, &mut log, request),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Err("NEMU.の手のパーツがつながらなくなった".into()),
         }
     }
 }

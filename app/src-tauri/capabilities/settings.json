@@ -27,6 +27,7 @@
     "allow-set-full-access",
     "allow-set-blocked-apps",
     "allow-set-background",
+    "allow-open-nemu-folder",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-set-size"

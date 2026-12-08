@@ -81,6 +81,8 @@ export interface Motion {
   idle: IdleMotion | null;
   /** 使う人がマウスで頭を撫でている（`pat`）。撫でられていなければ null */
   pat: Pat | null;
+  /** 曲に合わせて揺れている（`groove`。#204）。揺れていなければ null */
+  groove: Groove | null;
   /**
    * 何もしないで立っている度合い（0〜1）。止まって少しすると 1 になり、ほかの動きが始まるとすぐ 0 に戻る。
    * 立って待っているあいだ、左右の足に交互に体重を乗せかえるのに使う
@@ -131,6 +133,25 @@ export interface IdleMotion {
  * 手が離れたあと：長く撫でられていたら more（もっと、と手を見上げる）、短ければ shy（照れる）
  */
 export type PatMood = "startled" | "smile" | "tickled" | "melty" | "sleepy" | "more" | "shy";
+
+/**
+ * 曲に合わせて揺れている様子（`groove`）。いつ・どのくらいかはアプリ（actor/groove.ts）が決め、度合いで渡す。
+ * 度合いは、乗り始めは少しずつ上がり、やめるときは少しずつ下がる
+ */
+export interface Groove {
+  /** 拍の数（体を揺らすテンポで。整数のところで拍ちょうど） */
+  beat: number;
+  /** 頭でうなずく・ひざでリズムを取る・左右に揺れる度合い（0〜1） */
+  nod: number;
+  bounce: number;
+  sway: number;
+  /** 曲の鳴り始めに「お？」と気づく度合い（0〜1。0.7 秒くらいで上がって下がる） */
+  notice: number;
+  /** 気持ちよさそうに目を細める度合い（0〜1） */
+  bliss: number;
+  /** 脚も使って揺れる度合い（0〜1）。座っているときは 0 にして、上半身だけで揺れる */
+  legs: number;
+}
 
 /** 頭を撫でられている様子（`pat`）。いつ・どのくらいかはアプリ（actor/pat.ts）が決め、度合いで渡す */
 export interface Pat {

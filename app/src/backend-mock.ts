@@ -42,6 +42,8 @@ export function connect(): Backend {
       window.addEventListener("pointerup", send);
       document.documentElement.addEventListener("pointerleave", () => handler(0, 0, false, false));
     },
+    // ブラウザでは曲を聞いているかが分からないので、何も届かない（「動きを見る」→「曲に合わせて揺れる」で見られる）
+    async onMusic() {},
     // ブラウザではクリックを下に通せないので、何もしない
     setClickThrough: async () => {},
   };

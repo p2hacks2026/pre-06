@@ -4,6 +4,7 @@ import type { CharacterBody, IdleAct, Low, LowReach, Motion } from "../character
 import { LeapFeet } from "./leap-feet";
 import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
+import { poseGroove } from "./groove-pose";
 import { clamp, PX_PER_METER } from "../stage";
 import {
   TYPING_FINGERS,
@@ -476,6 +477,10 @@ export class HumanoidBody implements CharacterBody {
     const pat = posePat(pose, this.rig, m);
     this.drop += pat.drop;
     this.rise += pat.rise;
+    // 曲に合わせて揺れる（ほかの動きをしていないときだけ来る）
+    const groove = poseGroove(pose, this.rig, m);
+    this.drop += groove.drop;
+    this.rise += groove.rise;
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
     // 後ろを向くのは、くるりと回るので、手を出すより少しゆっくり
     this.facingScreen = m.leap ? back : this.facingScreen + (screen - this.facingScreen) * Math.min(1, dt * 6);
@@ -519,7 +524,7 @@ export class HumanoidBody implements CharacterBody {
     if (idle.plant > 0) {
       this.drop += plantFeet(pose, this.rig, this.hipHalf, this.hipFront, planted, (pose.hips?.y ?? 0) * idle.plant);
     }
-    this.shift += idle.shift / Math.cos(planted) + pat.shift;
+    this.shift += idle.shift / Math.cos(planted) + pat.shift + groove.shift;
     this.applyLean();
     if (this.model.idleSway && !m.leap && !tap) {
       this.object.rotation.y +=

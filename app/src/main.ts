@@ -572,6 +572,8 @@ function playOpening() {
 let script: { t: number; time: number; step: (k: number) => void; end: () => void } | null = null;
 /** 撫でられる見本で、人のカーソルの代わりに動かしているカーソル。動かしているあいだは、本物のカーソルの場所を体に渡さない */
 let fakeCursor: { x: number; y: number } | null = null;
+/** 曲に合わせて揺れる見本の曲の番号。本物の曲（1 から増える）と重ならないよう、マイナスにする */
+let sampleSong = 0;
 
 function runScript(time: number, step: (k: number) => void, end: () => void) {
   stopScript();
@@ -642,6 +644,23 @@ function playSample(motion: SampleMotion) {
           if (nemu.spinning) nemu.endSpin();
           nemu.resetSpin();
         },
+      );
+      break;
+    }
+    case "groove": {
+      // 曲が流れているふり（118 BPM）：静かに始まる → サビで盛り上がる → 静かになる → また盛り上がる → 止まる。
+      // 乗ったり休んだりは毎回ちがう（actor/groove.ts が決める）
+      const time = 48;
+      const bpm = 118;
+      const song = --sampleSong;
+      runScript(
+        time,
+        (k) => {
+          const t = k * time;
+          const energy = t < 16 ? 0.95 : t < 30 ? 1.3 : t < 38 ? 0.7 : 1.25;
+          nemu.setMusic({ playing: true, song, bpm, phase: ((t * bpm) / 60) % 1, confidence: 0.5, energy });
+        },
+        () => nemu.setMusic({ playing: false, song, bpm: 0, phase: 0, confidence: 0, energy: 0 }),
       );
       break;
     }
@@ -761,6 +780,8 @@ await backend.onCursor((x, y, inside, button) => {
   if (!fakeCursor) nemu.setCursor(inside ? { x, y } : null);
   watchOutsideDrag(x, y, button);
 });
+// 使う人が曲を聞いていたら、それに合わせて揺れる（#204）
+await backend.onMusic((music) => nemu.setMusic(music));
 playOpening();
 requestAnimationFrame(frame);
 await backend.send({ type: "ready" });

@@ -15,6 +15,7 @@ import { Coat } from "./coat";
 import { HumanoidBody, type HumanoidModel } from "./humanoid";
 import { idleFace } from "./idle-pose";
 import { patFace } from "./pat-pose";
+import { grooveFace } from "./groove-pose";
 import { BONES, type BoneName, type Rig } from "./motion";
 import { PLACEHOLDER_HEIGHT } from "./placeholder";
 
@@ -200,7 +201,11 @@ function vrmModel(loaded: VRM): HumanoidModel {
     const idle = idleFace(m);
     // 撫でられているあいだは、その顔を先にする（しゃべっている表情よりも）
     const pat = patFace(m);
-    const wanted = pat ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback) : idle.expression;
+    // 曲に乗って目を細めているときは、その顔（しゃべっている・待機の表情があれば、そちらが先）
+    const groove = m.emotion === "neutral" && !idle.expression ? grooveFace(m) : null;
+    const wanted = pat
+      ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback)
+      : idle.expression ?? groove?.expression;
     const expression = wanted && em.getExpression(wanted) ? wanted : null;
     const emotion = pat ? "neutral" : m.emotion;
     for (const name of EMOTIONS) em.setValue(name, name === emotion || name === expression ? 1 : 0);
@@ -211,7 +216,7 @@ function vrmModel(loaded: VRM): HumanoidModel {
     const t = m.time - nextBlink; // まばたきを始めてからの時間
     const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
     if (t > BLINK_TIME) nextBlink = m.time + 2 + Math.random() * 3;
-    const closed = Math.max(blink, expression && expression !== MOUTH_ONLY ? 0 : pat ? 0 : idle.closed);
+    const closed = Math.max(blink, expression && expression !== MOUTH_ONLY ? 0 : pat ? 0 : Math.max(idle.closed, groove?.closed ?? 0));
     if (!flatFace) {
       em.setValue("blink", closed);
       em.setValue(HALF_CLOSED, expression === HALF_CLOSED ? 1 : 0);

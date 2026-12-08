@@ -1,0 +1,14 @@
+[package]
+name = "virtual-desktop-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# 外部監査の 差2「使う人と別の場所で操作」の実験（Windows だけ）。結果を見て、本体に入れるかを決める
+[target.'cfg(windows)'.dependencies]
+# Windows 11 の仮想デスクトップを作る・ウィンドウを移す（非公開の COM。24H2 26100.2605 以上）
+winvd = "0.0.49"
+# winvd が使う版の HWND を作るため
+windows058 = { package = "windows", version = "0.58", features = ["Win32_Foundation"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
+uiautomation = "0.25"

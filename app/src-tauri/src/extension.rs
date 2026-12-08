@@ -7,7 +7,7 @@
 //! つなぐのは最後につないできた 1 つ（Chrome のプロフィールを替えて入れたら、あとのほう）。
 //!
 //! 拡張のファイルはアプリに入れておき、NEMU. 専用フォルダの `chrome-extension` に書き出す。使う人は Chrome の拡張機能の画面で、
-//! デベロッパーモードをオンにして、そのフォルダを「パッケージ化されていない拡張機能を読み込む」で入れる（トレイの「ふだんの Chrome とつなぐ」）。
+//! デベロッパーモードをオンにして、そのフォルダを「パッケージ化されていない拡張機能を読み込む」で入れる（タスクトレイの「ふだんの Chrome とつなぐ」）。
 
 use std::collections::HashMap;
 use std::net::{TcpListener, TcpStream};
@@ -36,7 +36,7 @@ static LINK: Mutex<Option<(u64, Sender<Outgoing>)>> = Mutex::new(None);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static STARTED: AtomicBool = AtomicBool::new(false);
-/// トレイの「ふだんの Chrome とつなぐ」で入れ方を案内した（つながったら、NEMU. が知らせる）
+/// タスクトレイの「ふだんの Chrome とつなぐ」で入れ方を案内した（つながったら、NEMU. が知らせる）
 static GUIDED: AtomicBool = AtomicBool::new(false);
 
 /// 拡張を待ちはじめる（起動のときに1回）
@@ -191,7 +191,7 @@ pub fn write_files() -> Result<std::path::PathBuf, String> {
     Ok(dir)
 }
 
-/// トレイの「ふだんの Chrome とつなぐ」：拡張のフォルダをエクスプローラーで開き、ふだんの Chrome で拡張機能の画面を開く
+/// タスクトレイの「ふだんの Chrome とつなぐ」：拡張のフォルダをエクスプローラーで開き、ふだんの Chrome で拡張機能の画面を開く
 pub fn open_install(app: &tauri::AppHandle) {
     use crate::messages::Emotion;
     if connected() {

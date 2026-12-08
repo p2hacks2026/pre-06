@@ -132,7 +132,7 @@ impl Chrome {
         Ok(Self { pid: child.id(), profile })
     }
 
-    /// Chrome のプロセスの番号（`screen.rs` がウィンドウを探すのに使う）
+    /// Chrome のプロセスの番号（`screen/` がウィンドウを探すのに使う）
     pub fn pid(&self) -> u32 {
         self.pid
     }
@@ -205,7 +205,7 @@ fn find_chrome() -> Option<PathBuf> {
         .find(|path| path.exists())
 }
 
-/// 黒いコンソールの窓を出さずに動かす
+/// 黒いコンソールのウィンドウを出さずに動かす
 #[cfg_attr(not(windows), allow(unused_mut))]
 pub fn hidden(mut command: Command) -> Command {
     #[cfg(windows)]

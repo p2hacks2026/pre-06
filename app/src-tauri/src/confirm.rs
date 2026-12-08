@@ -8,6 +8,7 @@
 //!
 //! チャットの頭脳がコネクタ（Gmail・カレンダー・GitHub など #183）の道具を使うときも、ここで聞く。
 //! 名前が「読むだけ」の動詞（get・list・search など）で始まる道具は聞かずに使わせ、それ以外は聞く。
+//! 何を聞くかは、チャット・ルーティン・AI に任せる作業で共通の `policy.rs` が決める（このファイルは聞き方と設定）。
 //!
 //! 「全部任せる（フルアクセスモード）」がオンなら、聞かずに進む（はじめはオン。こうのすけ 12/7「いちいちユーザーに聞かなくていい」）。
 //! 「裏操作モード」（#187）がオンなら、本物のマウス・キーボードを使わずに裏で操作し、NEMU. はその場で透明なパネルを指で押す。
@@ -114,12 +115,6 @@ pub fn full_access(app: &AppHandle) -> bool {
     FULL_ACCESS.load(Ordering::Relaxed)
 }
 
-/// 確認が要るか（フルアクセスモードなら要らない）
-pub fn needed(app: &AppHandle, name: &str, declared: bool) -> bool {
-    load(app);
-    !FULL_ACCESS.load(Ordering::Relaxed) && (declared || looks_irreversible(name))
-}
-
 /// 使う人に聞いて、答えを待つ。OK なら true。`stopped` が true を返したら（AI を止めたら）false。
 /// 答えが出たら、NEMU. の状態を `after` にもどす
 pub fn ask(app: &AppHandle, question: &str, after: AgentState, stopped: impl Fn() -> bool) -> bool {
@@ -177,7 +172,7 @@ fn load(app: &AppHandle) {
     });
 }
 
-/// 裏操作モードか（設定のオンオフ。NEMU. が見えないときも裏で操作するのは `ai.rs`）
+/// 裏操作モードか（設定のオンオフ。NEMU. が見えないときも裏で操作するのは `ai/`）
 pub fn background(app: &AppHandle) -> bool {
     load(app);
     BACKGROUND.load(Ordering::Relaxed)

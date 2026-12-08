@@ -1,6 +1,6 @@
 //! タスクトレイのアイコン。
 //! NEMU. のウィンドウはタスクバーに出ないので、終わるときはここのメニューから終了する。
-//! AI に任せる（`ai.rs`）、操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
+//! AI に任せる（`ai/`）、操作のデモ（`demo.rs`）と、動きを1つずつ出すデモ（歩く・ジャンプ・しゃがむ）も、ここのメニューから始める。
 //! キャラの切り替えと、影をつける・消す、NEMU. を隠す、裏操作モード（#187）も、ここのメニューから。ルーティン（`routine.rs`）を時刻を待たずに試すのも。
 //! アイコンは設定の画面で選んだもの（`app_icon.rs`）。
 
@@ -24,12 +24,22 @@ static NEXT_SPOT: AtomicUsize = AtomicUsize::new(0);
 /// 「画面の中を移動する」で回る場所（画面の幅・高さに対する割合。高さが 1 より大きいのは床）
 const SPOTS: [(f64, f64); 4] = [(0.3, 0.45), (0.55, 0.25), (0.75, 0.6), (0.6, 2.0)];
 
-/// 「キャラを替える」に出すキャラ（id と名前）。id は `app/src/characters/index.ts` の一覧と同じにする
-const CHARACTERS: [(&str, &str); 3] = [
-    ("nemu", "NEMU."),
-    ("dummy", "仮の体"),
-    ("slime", "スライム"),
-];
+/// 「キャラを替える」に出すキャラの一覧。フロントエンド（`app/src/characters/index.ts`）と同じファイルを読む
+const CHARACTER_LIST: &str = include_str!("../../src/characters/list.json");
+
+#[derive(serde::Deserialize)]
+struct CharacterEntry {
+    id: String,
+    name: String,
+}
+
+/// キャラの id と名前
+fn character_list() -> Vec<CharacterEntry> {
+    serde_json::from_str(CHARACTER_LIST).unwrap_or_else(|e| {
+        eprintln!("キャラの一覧（app/src/characters/list.json）が読めない: {e}");
+        Vec::new()
+    })
+}
 
 /// メニューの「影をつける」。体が影をつけた・消したと知らせてきたら、チェックを合わせる
 struct ShadowItem(CheckMenuItem<Wry>);
@@ -128,14 +138,14 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         true,
         &[
             &MenuItem::with_id(app, "motion-walk", "歩く", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-jump", "ジャンプする", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-jump", "ジャンプ", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-move", "画面の中を移動する", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-crouch", "しゃがむ", true, None::<&str>)?,
-            &MenuItem::with_id(app, "motion-tap", "ポチ（クリック）", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-tap", "クリック", true, None::<&str>)?,
             &MenuItem::with_id(
                 app,
                 "motion-stretch",
-                "背伸びしてジャンプで押す",
+                "背伸びジャンプで押す",
                 true,
                 None::<&str>,
             )?,
@@ -150,14 +160,14 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(
                 app,
                 "motion-prone-press",
-                "腹ばいで手をのばして押す",
+                "腹ばいで押す",
                 true,
                 None::<&str>,
             )?,
             &MenuItem::with_id(
                 app,
                 "motion-drop-press",
-                "とびおりて落ちながら押す",
+                "飛び降りて押す",
                 true,
                 None::<&str>,
             )?,
@@ -184,7 +194,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(
                 app,
                 "follow-become",
-                "マウスカーソルになる",
+                "カーソルになる",
                 true,
                 None::<&str>,
             )?,
@@ -198,7 +208,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         ],
     )?;
     let characters = Submenu::with_id(app, "characters", "キャラを替える", true)?;
-    for (id, name) in CHARACTERS {
+    for CharacterEntry { id, name } in character_list() {
         characters.append(&MenuItem::with_id(
             app,
             format!("character-{id}"),
@@ -239,10 +249,10 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
             "ai-claude" => {
-                crate::ai::start(app, crate::ai::Brain::Claude, crate::ai::TASK, false);
+                crate::ai::start(app, crate::cli::Brain::Claude, crate::ai::TASK, false);
             }
             "ai-codex" => {
-                crate::ai::start(app, crate::ai::Brain::Codex, crate::ai::TASK, false);
+                crate::ai::start(app, crate::cli::Brain::Codex, crate::ai::TASK, false);
             }
             "ai-stop" => crate::ai::stop(),
             "ai-background" => {
@@ -297,12 +307,12 @@ pub fn show_shadow(app: &AppHandle, on: bool) {
 const IDLE_ACTS: [(&str, &str); 11] = [
     ("skip", "待ち時間を飛ばす（次の段階へ）"),
     ("look", "きょろきょろ"),
-    ("shift", "体重を乗せかえる"),
+    ("shift", "体重移動"),
     ("yawn", "あくび"),
     ("stretch", "のび"),
-    ("neck", "首を回す"),
-    ("toeTap", "つま先でトントン"),
-    ("scratch", "頭をかく"),
+    ("neck", "首回し"),
+    ("toeTap", "つま先トントン"),
+    ("scratch", "頭かき"),
     ("phone", "スマホ"),
     ("doze", "居眠り"),
     ("startle", "はっと気づく"),
@@ -460,4 +470,17 @@ fn walk(app: &AppHandle) {
             y: 0.0,
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// キャラの一覧（フロントエンドと同じファイル）が読めて、最初に出すキャラ（nemu）が入っている
+    #[test]
+    fn reads_character_list() {
+        let list = character_list();
+        assert!(list.iter().any(|c| c.id == "nemu"));
+        assert!(list.iter().all(|c| !c.id.is_empty() && !c.name.is_empty()));
+    }
 }

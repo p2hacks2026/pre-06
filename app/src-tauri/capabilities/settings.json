@@ -30,6 +30,11 @@
     "allow-set-blocked-apps",
     "allow-set-background",
     "allow-open-nemu-folder",
+    "allow-tasks-list",
+    "allow-task-again",
+    "allow-task-mine",
+    "allow-task-close",
+    "allow-task-stop",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-set-size"

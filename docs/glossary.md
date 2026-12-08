@@ -5,16 +5,34 @@
 人も AI も、Issue・PR・ドキュメントを書く前にこれを読み、ここにある言葉で書きます。
 
 - 「定義済み」と「使わない」は、人が「こう定義する」と言ったものだけを入れます。出どころの列に、誰が・いつ・どこで（リンク）決めたかを書きます。AI が自分で定義を決めることはありません。
-- 「定義済み」の意味を変えるときは、出どころの列に「変更：日付、誰が、前の定義」を残します。PR のチェック（`.github/workflows/glossary-check.yml`）が、出どころのない追加・変更を止めます。
+- 「定義済み」の意味を変えるときは、出どころの列に「変更：日付、誰が、前の定義」を残します。
+- 用語名を変えるときは、変える前の名前を「使わない」に入れ、「使う表記」に新しい名前を書きます。動きの名前（ani_）は必ず入れます。ふつうの言葉と見分けがつかない短い言葉（「体」など）は入れなくてかまいません。同じ PR で、リポジトリの中の古い名前も直します。
 - まだ意味がそろっていない言葉は「未定義」に、資料での使われ方だけを書きます。一覧は「用語」ラベルの Issue「【用語】未定義の言葉」でも追えます。
 - 同じ言葉が人によって別の意味で使われていたら、Issue のひな形「用語の食い違い」で Issue を立てます。
+- 「未定義」「使わない」の言葉そのものの話をするとき（「`ani_ポチ` を ani_クリック に変えた」など）は、その言葉を `` ` `` で囲みます。囲んだものは、下のチェックが「使った」と数えません。
 
 ### 動きの名前（ani_）の決まり
 
-- `ani_` は、コードの動き1つに当たる、単体のアニメーションだけに付けます。「定義済み」の ani_ の行には、コードでの名前（関数名や `style` など）を書きます。コードで1つの動きとして指せないものには付けません。
-- いくつかの動きを組み合わせたものは、新しい名前を作らず、ani_ の名前を並べて書きます（例：「下降」ではなく「ani_歩く → ani_ジャンプ（下へ）」）。組み合わせに名前が要るときは、人が決めます。
-- ここにない動きの名前は、AI が作りません。新しい名前が要るときは「未定義」に足して人に聞きます。人が決めるまで、Issue や PR の本文では使いません。
-- PR のチェックが、PR の本文と、変えた Markdown のファイルで足した行にある ani_ の名前を見て、「定義済み」にないものがあれば落とします。
+- `ani_` は、コードの動き1つに当たる、単体のアニメーションだけに付けます。コードで1つの動きとして指せないものには付けません。
+- 「定義済み」の ani_ の意味は人が決めます。その動きがコードのどこに当たるか、どうすれば見られるかは、用語辞書とは別の [`docs/motions.md`](motions.md)（動きとコードの対応）に書きます。こちらは意味ではないので、コードが変わったら AI が直します（人の記録は要りません）。ani_ を「定義済み」に足すときは、`docs/motions.md` にも行を足します。
+- アプリのメニュー（タスクトレイの「動きを見る」、設定画面の「NEMU. の動き」）に出す名前は、動きの名前から ani_ を取ったものと同じにします（ani_クリック なら「クリック」）。
+- いくつかの動きを組み合わせたものは、新しい名前を作らず、ani_ の名前を並べて書きます（例：「下降」ではなく「ani_歩く → ani_ジャンプ（下へ）」）。よく出る組み合わせの書き方は `docs/motions.md` の「今ある名前で書くもの」にあります。組み合わせに名前が要るときは、人が決めます。
+- ここにない動きの名前は、AI が作りません。コードに新しい動きを足したら、`docs/motions.md` の「名前のない動き」にコードでの名前で足し、名前の案を「未定義」に足して人に聞きます。人が決めるまで、Issue や PR ではコードでの名前（`walkTo` のような名前）で書きます。
+- 名前のすぐあとに、漢字やカタカナを続けて書きません（「ani_ジャンプ」のあとに「台」を続けると、別の名前に見えます）。「ani_ジャンプ の高さ」のように、空白か「の」を入れます。
+
+### 自動のチェック
+
+`tools/glossary-check/` が、文字を比べて確かめます（AI は使いません）。見るのは、「定義済み」にない動きの名前（ani_）と、「使わない」の表記です。`` ` `` で囲んだもの、` ``` ` のコード、`>` で始まる引用の行、URL は見ません。ただし、用語辞書のどこにもない動きの名前は、`` ` `` で囲んでも出します。
+
+| 見るもの | いつ | ずれがあると |
+| --- | --- | --- |
+| PR のタイトルと本文 | PR を作った・直した・push したとき | PR のチェックが落ちる |
+| リポジトリのファイル（ドキュメント・ひな形・コード） | PR を作った・push したとき | その PR で足した行にずれがあれば、チェックが落ちる。用語辞書を変える PR では、リポジトリ全体を見る |
+| Issue のタイトルと本文（「用語」ラベルの Issue は見ない） | Issue を作った・直したとき。用語辞書が `main` で変わったときは、開いている Issue を全部 | Issue にコメントが付く。直すと「直りました」に変わる |
+| 用語辞書そのもの | PR を作った・push したとき | 出どころのない追加・変更、「変更：」のない意味の変更、人が決めた行の削除、名前を変えたのに古い名前を「使わない」に入れていないものを止める |
+| 動きとコードの対応（`docs/motions.md`） | PR を作った・push したとき | 用語辞書・コード・メニューの表示と合っていなければ、チェックが落ちる |
+
+自動のチェックで見つけられないものもあります。「体」「土台」のように ani_ が付かない短い言葉の使い分けと、文の意味が定義に合っているかは、書く人とレビューする人が見ます。
 
 ## 定義済み
 
@@ -29,15 +47,17 @@
 | NEMU. | デスクトップに出るキャラクターと、それを出すアプリ全体の名前。体パーツ・手のパーツ・声などを全部含む。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」。変更：2026年12月8日 0:19 JST、タコ山田（`noriakiumei`）、[Issue #161 の記録](https://github.com/p2hacks2026/pre-06/issues/161#issuecomment-7486660998)。前の定義「体パーツ・手・声などを全部含む」の「手」を「手のパーツ」にした |
 | NEMU.の土台 | NEMU. を透明なウィンドウでデスクトップに出し、NEMU. の外のクリックを下のアプリに通す、アプリ本体の基礎部分。ほかの機能はこの上に作る。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」。用語名は「土台」から変更（「『土台』を『NEMU.の土台』に変更」） |
 | NEMU.の手のパーツ | AI の指示を受けて、実際にマウスやキーボードを操作する部分（いまは `chrome.rs` が Chrome を押す）。見た目の手の動きとは別。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」。用語名はタコ山田（`noriakiumei`）、2026年12月8日 0:11 JST、[Issue #161 の記録](https://github.com/p2hacks2026/pre-06/issues/161#issuecomment-7486441167)。「issue161で『手』を『NEMU.の手のパーツ』にする」 |
-| ani_ポチ | NEMU. がすばやく手を出してクリックしているように見せる動き。見せるだけで、本当にはクリックしない。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」。用語名はタコ山田（`noriakiumei`）、2026年12月8日 13:53 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「ポチ」を「ani_ポチ」に「変える」 |
+| NEMU.の頭脳 | チャットの返事を考える AI（Claude Code か Codex）。設定画面に「NEMU. の頭脳（AI の CLI）」という見出しがある。 | タコ山田（`noriakiumei`）、2026年12月8日 16:34 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509732506)。「「NEMU.の頭脳」と名前を変えて、定義内容はそれでいい。」（用語名は「頭脳」から変更） |
+| 仮の体 | NEMU. の3Dモデルを読めないときに出る、青い人型のキャラ。タスクトレイの「キャラを替える」でも選べる。 | タコ山田（`noriakiumei`）、2026年12月8日 16:34 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509732506)。「仮の体はそれで定義」 |
+| ani_クリック | NEMU. がすばやく手を出してクリックしているように見せる動き。見せるだけで、本当にはクリックしない。 | タコ山田（`noriakiumei`）、2026年12月7日 18:08 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7477187039)。「定義はそれで適用」。用語名はタコ山田（`noriakiumei`）、2026年12月8日 13:53 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「ポチ」を「ani_ポチ」に「変える」。用語名はタコ山田（`noriakiumei`）、2026年12月8日 16:17 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509378268)。「２定義のani_ポチをani_クリックに変更」 |
 | タスクトレイ | Windows の画面右下、時計の横に小さなアイコンが並ぶ場所（Windows での正式な名前は「通知領域」）。アイコンが隠れているときは「^」を押すと出てくる。NEMU. のアイコン（水色の丸）をクリックするとメニューが開き、動きを試す・デモを始める・NEMU. を終了する、などができる。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
 | アドレスバー | ブラウザ（Chrome など）のいちばん上にある、URL や検索する言葉を入れる入力欄。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
 | SmartScreen | インストーラーを開いたときに「Windows によって PC が保護されました」という青い警告を出す Windows の機能。「詳細情報」→「実行」で先に進める。くわしくは `docs/setup.md` の「PR のビルドを試す」。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
 | ani_歩く | NEMU. が画面の中を歩いて移動する動き。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
 | ani_ジャンプ | NEMU. がその場でジャンプする動き。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
-| ani_ | 単体のアニメーションの名前の頭に付ける（例：ani_歩く、ani_ポチ）。いくつかの動きを組み合わせたもの（歩いていって手を伸ばして押す、など）には付けない。 | タコ山田（`noriakiumei`）、2026年12月8日 15:32 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508346720)。「単体のアニメーションのものをani_とつける」 |
-| ani_背伸びジャンプ | 押す場所の高さに合わせて選ばれる押し方の1つ。立ったままでは手が届かない、少し高いところを押す。後ろを向き、つま先立ちを 2〜3 回くり返しても届かず、ジャンプして押す（コードでは `stretch`）。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」。変更：2026年12月8日 15:32 JST、タコ山田（`noriakiumei`）、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508346720)。前の定義の「ani_押す の押し方の1つ」を、ani_押す を消したので「押す場所の高さに合わせて選ばれる押し方の1つ」にした |
-| ani_大ジャンプ | 押す場所の高さに合わせて選ばれる押し方の1つ。ani_背伸びジャンプでも届かない高いところを押す。後ろを向き、最初から大きく跳んで押す（コードでは `leap`）。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」。変更：2026年12月8日 15:32 JST、タコ山田（`noriakiumei`）、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508346720)。前の定義の「ani_押す の押し方の1つ」を、ani_押す を消したので「押す場所の高さに合わせて選ばれる押し方の1つ」にした |
+| ani_ | 単体のアニメーションの名前の頭に付ける（例：ani_歩く、ani_クリック）。いくつかの動きを組み合わせたもの（歩いていって手を伸ばして押す、など）には付けない。 | タコ山田（`noriakiumei`）、2026年12月8日 15:32 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508346720)。「単体のアニメーションのものをani_とつける」。変更：2026年12月8日 16:17 JST、タコ山田（`noriakiumei`）、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509378268)。前の定義の例の「ani_ポチ」を、名前が変わったので「ani_クリック」にした |
+| ani_背伸びジャンプで押す | 押す場所の高さに合わせて選ばれる押し方の1つ。立ったままでは手が届かない、少し高いところを押す。後ろを向き、つま先立ちを 2〜3 回くり返しても届かず、ジャンプして押す（コードでは `stretch`）。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」。変更：2026年12月8日 15:32 JST、タコ山田（`noriakiumei`）、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508346720)。前の定義の「ani_押す の押し方の1つ」を、ani_押す を消したので「押す場所の高さに合わせて選ばれる押し方の1つ」にした。用語名はタコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」（「ani_背伸びジャンプ」から変更） |
+| ani_大ジャンプで押す | 押す場所の高さに合わせて選ばれる押し方の1つ。ani_背伸びジャンプで押すでも届かない高いところを押す。後ろを向き、最初から大きく跳んで押す（コードでは `leap`）。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」。変更：2026年12月8日 15:32 JST、タコ山田（`noriakiumei`）、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508346720)。前の定義の「ani_押す の押し方の1つ」を、ani_押す を消したので「押す場所の高さに合わせて選ばれる押し方の1つ」にした。用語名はタコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」（「ani_大ジャンプ」から変更）。変更：2026年12月8日 16:19 JST、タコ山田（`noriakiumei`）、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。前の定義の「ani_背伸びジャンプでも届かない」を、名前が変わったので「ani_背伸びジャンプで押すでも届かない」にした |
 | ani_しゃがんで押す | 押す場所の高さに合わせて選ばれる押し方の1つ。下ろした手より低いところを、しゃがんで押す。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」。変更：2026年12月8日 15:32 JST、タコ山田（`noriakiumei`）、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508346720)。前の定義の「ani_押す の押し方の1つ」を、ani_押す を消したので「押す場所の高さに合わせて選ばれる押し方の1つ」にした |
 | ani_腹ばいで押す | 押す場所の高さに合わせて選ばれる押し方の1つ。足もとより下のところを、腹ばいになって手を下へ伸ばして押す。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」。変更：2026年12月8日 15:32 JST、タコ山田（`noriakiumei`）、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508346720)。前の定義の「ani_押す の押し方の1つ」を、ani_押す を消したので「押す場所の高さに合わせて選ばれる押し方の1つ」にした |
 | ani_飛び降りて押す | 押す場所の高さに合わせて選ばれる押し方の1つ。ani_腹ばいで押すでも届かないとき、下へ降りながら押す。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」。変更：2026年12月8日 15:32 JST、タコ山田（`noriakiumei`）、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508346720)。前の定義の「ani_押す の押し方の1つ」を、ani_押す を消したので「押す場所の高さに合わせて選ばれる押し方の1つ」にした |
@@ -52,6 +72,19 @@
 | ani_はっと気づく | ani_スマホ・ani_居眠りの途中にカーソルが近づいたとき、はっと気づいて戻る動き。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
 | ani_つかまれる | 使う人がマウスで NEMU. をつかんで動かしているあいだの動き（コードでは `app/src/actor.ts` の `grab`・`dragTo`・`letGo`）。 | タコ山田（`noriakiumei`）、2026年12月8日 15:48 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508698830)。「ani_つかまれると一緒ならそれにして」 |
 | ani_スクロール | NEMU. が後ろを向き、シャッターを開け閉めするように全身でスクロールしているように見せる動き。下へは頭の上でつかんでしゃがみながら引き下ろし、上へはしゃがんでつかんで立ち上がりながら押し上げる（コードでは `app/src/actor.ts` の `scroll`）。 | タコ山田（`noriakiumei`）、2026年12月8日 15:49 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508734909)。「ani_スクロールを定義で追加して。」 |
+| ani_体重移動 | 立っているあいだ、左右の足に体重を乗せかえる動き。何もしないで立っていると小さく出て、指示がないあいだは、ときどき大きく出る。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_はねる | その場で小さくはねる動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_しゃがむ | しゃがんで、立ち上がる動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_立って押す | 押す場所の高さに合わせて選ばれる押し方の1つ。立ったまま、正面を向いて手を伸ばして押す。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_タイピング | キーボードを打つように手を動かす動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_カーソルになる | 浮かんで、指先をマウスカーソルにつけて動く動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_回される | 使う人が Ctrl を押しながらドラッグして、NEMU. を回しているあいだの動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_考え中 | 状態が「考え中」のあいだの動き。首をかしげるように、ゆっくり左右へゆれる。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_作業中 | 状態が「作業中」のあいだの動き。せかせかと小さくはねる。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_確認待ち | 状態が「確認待ち」のあいだの動き。のぞきこむように前へ傾く。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_困った | 状態が「困った」のあいだの動き。しょんぼり後ろへ傾いて、小さくふるえる。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_登場 | 起動のとき、下からせり上がって出てくる動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_退場 | 終了のとき、セリフのあとに消える動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
 
 ## 未定義
 
@@ -59,8 +92,6 @@
 
 | 用語 | 資料での使われ方 | 出どころ |
 | --- | --- | --- |
-| ani_立ち待ち | PR #184 で、立っているあいだ左右の足に交互に体重を乗せかえる動きの名前として使われている（AI がつけた名前。ani_体重移動と同じ動きかどうか未確認）。 | [PR #184](https://github.com/p2hacks2026/pre-06/pull/184)、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554) |
-| ani_体重移動 | PR #184 で、指示がないあいだにすぐ出る、体重を左右に移す動きの名前として使われている（AI がつけた名前。ani_立ち待ちと同じ動きかどうか未確認）。 | [PR #184](https://github.com/p2hacks2026/pre-06/pull/184)、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554) |
 
 ## 使わない
 
@@ -71,6 +102,12 @@
 | 用語集 | 用語辞書 | タコ山田（`noriakiumei`）、2026年12月8日 15:41 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508555825)。「あと追加で「用語集」を「用語辞書」に変更」 |
 | チェック項目 | 完了条件 | タコ山田（`noriakiumei`）、2026年12月6日、[判断記録]。 |
 | 窓 | ウィンドウ | タコ山田（`noriakiumei`）、2026年12月6日の[判断記録]。 |
+| ani_ポチ | ani_クリック | タコ山田（`noriakiumei`）、2026年12月8日 16:17 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509378268)。「２定義のani_ポチをani_クリックに変更」 |
+| ポチ | ani_クリック | タコ山田（`noriakiumei`）、2026年12月8日 13:53 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「ポチ」を「ani_ポチ」に「変える」。そのあと 16:17 JST に ani_クリック に変更、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509378268) |
+| ani_背伸びジャンプ | ani_背伸びジャンプで押す | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_大ジャンプ | ani_大ジャンプで押す | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_立ち待ち | ani_体重移動 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」（ani_体重移動 にまとめる） |
+| ani_押す | 組み合わせの動きなので、ani_ の名前を並べて書く（例：ani_歩く → ani_立って押す） | タコ山田（`noriakiumei`）、2026年12月8日 15:31 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508327417)。「ani_押すは消す」。同 15:32 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508346720)。「単体のアニメーションのものをani_とつける」 |
 
 [判断記録]: https://docs.google.com/document/d/1bnnhLwjlG_re54MVZk0j093aK-yA4YNUR9-HyB6TRrI/edit
 [要件定義]: https://docs.google.com/document/d/17MalGHdkl5Nn8qTqXPV_VHhoMOEcNsTKEPI5Ym7mb1A/edit

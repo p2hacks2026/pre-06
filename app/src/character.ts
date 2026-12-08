@@ -41,7 +41,7 @@ export interface Motion {
   leap: Leap | null;
   /** 低いところを押す（pressAt で、押す場所が手を下ろした高さより低いとき）。していなければ null */
   low: Low | null;
-  /** ポチ：手を出している度合いと、押す場所（足もとの真ん中から右・上。なければ体の前） */
+  /** ani_クリック：手を出している度合いと、押す場所（足もとの真ん中から右・上。なければ体の前） */
   tap: { k: number; target?: { dx: number; above: number } } | null;
   /** タイピング：手を出している度合い、いま打った手（0 か 1）、最後にキーを打ってからの時間 */
   typing: { k: number; hand: number; sinceKey: number } | null;
@@ -204,7 +204,7 @@ export interface CharacterBody {
   settle(m: Motion, dx: number, dy: number, offsetY: number): void;
   /** アプリに入れた直後に1回呼ぶ（ゆれものを、いまの位置で止めておく） */
   reset?(): void;
-  /** ポチの波紋を出す場所（人型なら右手の指先。3D の位置）。なければ null */
+  /** ani_クリック の波紋を出す場所（人型なら右手の指先。3D の位置）。なければ null */
   fingertip(): THREE.Vector3 | null;
   /** カンペを持つ右手首の位置（アプリ側の体の入れ物から見た座標） */
   cueWrist?(): THREE.Vector3 | null;

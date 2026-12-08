@@ -81,7 +81,7 @@ jobs:
             exit 1
           fi
       # Rust のテストと clippy。インストーラーを作ったあとに回す（dist ができていないと tauri::generate_context! が通らない）
-      # テストの偽の CLI は chat.rs の tests::fake_cli（Claude Code・Codex を入れなくても、話し方を確かめられる）
+      # テストの偽の CLI は chat/models.rs の tests::fake_cli（Claude Code・Codex を入れなくても、話し方を確かめられる）
       - name: Rust のテスト
         working-directory: app/src-tauri
         run: cargo test --locked

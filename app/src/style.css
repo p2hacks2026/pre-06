@@ -295,7 +295,7 @@ body.in-browser {
   animation: ripple 0.35s ease-out forwards;
 }
 
-/* 押した場所に出る波紋（ポチ）。left・top が押した場所 */
+/* 押した場所に出る波紋（ani_クリック など）。left・top が押した場所 */
 .ripple {
   position: absolute;
   width: 44px;

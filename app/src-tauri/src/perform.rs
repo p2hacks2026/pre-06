@@ -1,6 +1,6 @@
 //! 操作を体で演じる：押す場所の真下まで歩く → 手を伸ばして（届かなければジャンプして）押す。打つ、スクロールする。
 //! 定型のデモ（`demo.rs`）と、AI が使うNEMU.の手のパーツ（`hand.rs`）が使う。演じるのは、いちどに1つだけ。
-//! 押す前に使う人の承認は取らない（こうのすけ 12/7「いちいち聞かなくていい」）。止めたいときは NEMU. をクリックする（`ai.rs`）。
+//! 押す前に使う人の承認は取らない（こうのすけ 12/7「いちいち聞かなくていい」）。止めたいときは NEMU. をクリックする（`ai/`）。
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -17,7 +17,7 @@ static INBOX: Mutex<Option<Sender<BodyEvent>>> = Mutex::new(None);
 /// 演じるときに体に送る指示の id（ほかの指示と重ならないよう、大きな数から）
 static NEXT_ID: AtomicU32 = AtomicU32::new(1000);
 
-/// スクロールの動きを始めてから、後ろを向ききって手をかけるまで（`actor.ts` の SCROLL_TURN_TIME 0.35 秒と、腕を上げる時間）
+/// スクロールの動きを始めてから、後ろを向ききって手をかけるまで（`actor/timing.ts` の SCROLL_TURN_TIME 0.35 秒と、腕を上げる時間）
 const SCROLL_GRAB: Duration = Duration::from_millis(450);
 
 /// 画面の物理ピクセルの点（UI Automation とマウスの座標）
@@ -236,7 +236,7 @@ pub fn deliver(event: &BodyEvent) -> bool {
     }
 }
 
-/// その場で体の前をポチと押す動きをする（キーを押すときなど。終わるのは待たない）
+/// その場で体の前を押す、ani_クリック の動きをする（キーを押すときなど。終わるのは待たない）
 pub fn tap(app: &AppHandle) {
     send_to_body(app, BodyCommand::Tap { id: None, x: None, y: None });
 }

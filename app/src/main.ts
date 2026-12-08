@@ -68,7 +68,7 @@ async function syncStage() {
 window.addEventListener("resize", () => void syncStage());
 await syncStage();
 
-// ---- 押した場所に出る波紋（ポチ）。クリックは通すので、操作のじゃまはしない ----
+// ---- 押した場所に出る波紋（ani_クリック など）。クリックは通すので、操作のじゃまはしない ----
 function ripple(x: number, y: number) {
   const el = document.createElement("div");
   el.className = "ripple";

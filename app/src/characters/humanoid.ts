@@ -34,8 +34,7 @@ const CROUCH_TURN = 0.6;
 const HANDS_TURN = 0.55;
 /** スクロールのとき、画面を見るために後ろを向く角度（ラジアン。π で真後ろ）。両手を左右そろえて見せるため、真後ろ */
 const SCROLL_TURN = Math.PI;
-/** その場で向きを変えるとき、1 歩で回る角度（ラジアン）。真後ろ（π）へは 3 歩で回る */
-const TURN_STEP = Math.PI / 3;
+
 /** ジャンプで押すとき、かがんでから跳ぶまで曲げておくひじの角度（ラジアン）。跳んでから頂点に近づくほど伸ばす */
 const ELBOW_BENT = 1.3;
 /**
@@ -233,6 +232,7 @@ export class HumanoidBody implements CharacterBody {
   private handsFront = 0;
   /** スクロールで後ろを向いている度合い（0〜1） */
   private facingScreen = 0;
+  private scrollSway = 1;
   /** 体の向き（ラジアン。0 が正面、プラスで画面の右を向く） */
   private yaw = 0;
   /** 目を向ける向き（-1〜1。x は画面の右、y は上がプラス）。見るものがなければ 0 */
@@ -508,13 +508,12 @@ export class HumanoidBody implements CharacterBody {
     // 足踏みは、後ろを向く・向き直るときと、しゃがむ前に向きを変える・立ってから向き直るとき。
     // 手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ。しゃがんでいるあいだは足を上げない
     // ani_クリックで横を向くときの足の位置は、アニメーションの進みに合わせて解く
-    const about = tap ? 0 : this.facingScreen > 0.005 ? 1 : m.crouchTurn > 0.005 ? 1 - m.crouch : 0;
-    if (m.leap || tap) {
-      this.turnWeight = this.turnPhase = 0; // ジャンプと ani_クリックの足踏みは段階の進みに合わせる
+    const scrollFeet = !m.leap && !tap && (!!m.scroll || this.facingScreen > 0.0001);
+    if (m.leap || tap || scrollFeet) {
+      this.turnWeight = this.turnPhase = 0;
     } else {
-      // しゃがむ前の向き替えは小さいので、左右 1 歩ずつ踏んで回る
-      const step = this.facingScreen > 0.005 ? TURN_STEP : CROUCH_TURN / 2;
-      this.stepTurn(dt, this.yaw - yawBefore, about * (1 - this.walkWeight) * (1 - m.floating) * (1 - m.held), step);
+      const about = m.crouchTurn > 0.005 ? 1 - m.crouch : 0;
+      this.stepTurn(dt, this.yaw - yawBefore, about * (1 - this.walkWeight) * (1 - m.floating) * (1 - m.held), CROUCH_TURN / 2);
     }
     if (tap) {
       const want = Math.atan2(tap.dx, -0.16) - this.yaw - m.spin;
@@ -538,9 +537,11 @@ export class HumanoidBody implements CharacterBody {
     }
     this.shift += idle.shift / Math.cos(planted) + pat.shift;
     this.applyLean();
+    // 支持足を固定した向き直りから、待機中の体の揺れにゆっくり戻す。
+    this.scrollSway = scrollFeet ? 0 : Math.min(1, this.scrollSway + dt * 3);
     if (this.model.idleSway && !m.leap && !tap) {
       this.object.rotation.y +=
-        Math.sin(m.time * 0.7) *
+        Math.sin(m.time * 0.7) * this.scrollSway *
         0.15 *
         (1 - this.walkWeight) *
         (1 - this.reachK) *
@@ -551,6 +552,7 @@ export class HumanoidBody implements CharacterBody {
     if (this.object.parent) {
       const up = m.lift + this.rise - this.drop;
       if (m.leap) this.drop += this.leapFeet.apply(this.object.parent, m.leap, up, this.leapFootPitch);
+      if (scrollFeet) this.drop += this.leapFeet.applyScroll(this.object.parent, this.yaw, up);
       if (tap) this.drop += this.leapFeet.applyClick(this.object.parent, tap.side, tap.turn, up, this.tapPitch);
     }
     this.reachLow(m);

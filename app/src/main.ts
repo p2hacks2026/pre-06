@@ -177,8 +177,8 @@ function handle(command: BodyCommand) {
         ripple(command.x, command.y);
         if (command.id != null) void backend.send({ type: "touched", id: command.id });
       };
-      if (command.adaptive) nemu.pressForAction(command.x, command.y, touched, done);
-      else nemu.pressAt(command.x, command.y, touched, done, command.style);
+      if (command.adaptive) nemu.pressForAction(command.x, command.y, touched, done, command.id);
+      else nemu.pressAt(command.x, command.y, touched, done, command.style, command.id);
       break;
     }
     case "pressSample": {
@@ -206,7 +206,7 @@ function handle(command: BodyCommand) {
       break;
     }
     case "release":
-      nemu.release();
+      nemu.release(command.id);
       break;
     case "say":
       // 前のセリフの終わりの処理（表情を戻す）が先に走るので、表情は show のあとで変える

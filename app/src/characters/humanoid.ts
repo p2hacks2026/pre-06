@@ -6,6 +6,7 @@ import {
   addRotation,
   applyPose,
   bendLegs,
+  BONES,
   type BoneName,
   plantFeet,
   type Pose,
@@ -144,6 +145,7 @@ export class HumanoidBody implements CharacterBody {
   readonly pressOffset: number;
   readonly pointer: { x: number; y: number };
   readonly handHeight: number;
+  readonly poseObjects: readonly THREE.Object3D[];
   readonly idleActs: readonly IdleAct[] = HUMANOID_IDLE_ACTS;
   drop = 0;
   rise = 0;
@@ -200,6 +202,7 @@ export class HumanoidBody implements CharacterBody {
   constructor(private readonly model: HumanoidModel) {
     this.object.add(model.object);
     this.rig = model.rig;
+    this.poseObjects = [this.object, ...BONES.flatMap((name) => this.rig.bones[name] ?? [])];
     this.height = model.height;
     this.shoulder = model.shoulder;
     this.armLength = model.armLength;
@@ -352,6 +355,11 @@ export class HumanoidBody implements CharacterBody {
   }
 
   /** ポーズを組み立てる：腕を下ろした形に、歩く・しゃがむ・ジャンプ・押す動きを重ねる */
+  resetMotion() {
+    this.walkWeight = this.turnWeight = 0;
+    this.handsFront = this.facingScreen = 0;
+  }
+
   pose(m: Motion) {
     const pose = this.pose_;
     const dt = m.dt;
@@ -418,7 +426,6 @@ export class HumanoidBody implements CharacterBody {
       this.drop += plantFeet(pose, this.rig, this.hipHalf, this.hipFront, planted, (pose.hips?.y ?? 0) * idle.plant);
     }
     this.shift += idle.shift / Math.cos(planted);
-    this.object.rotation.y = this.yaw;
     this.applyLean();
     if (this.model.idleSway) {
       this.object.rotation.y +=
@@ -436,10 +443,9 @@ export class HumanoidBody implements CharacterBody {
     this.top = Math.max(this.height, hand, this.leapHand);
   }
 
-  settle(m: Motion, dx: number, dy: number) {
+  settle(m: Motion, dx: number, dy: number, offsetY: number) {
     this.placePhone();
-    // 足場の高さ：アプリは、体を足もとから lift だけ上げ、drop だけ下げて置く
-    this.model.settle?.(m, dx, dy, -(m.lift + this.rise + m.hop - this.drop));
+    this.model.settle?.(m, dx, dy, -offsetY);
   }
 
   reset() {
@@ -494,8 +500,8 @@ export class HumanoidBody implements CharacterBody {
    */
   private applyLean() {
     const o = this.object;
-    o.rotation.order = "ZYX";
-    o.rotation.z = -this.lean;
+    // クォータニオンで補間するとオイラー角の表現も変わるため、全軸を毎フレーム設定する。
+    o.rotation.set(0, this.yaw, -this.lean, "ZYX");
     const { x, y } = this.leanPivot;
     const c = Math.cos(this.lean);
     const sn = Math.sin(this.lean);

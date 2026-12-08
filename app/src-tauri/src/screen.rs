@@ -262,17 +262,8 @@ const MEDIA_EXTENSIONS: [&str; 16] = [
     "mp3", "flac", "m4a", "aac", "wav", "ogg", "opus", "wma", "alac", "ape", "aiff", "mp4", "m4v", "mkv", "webm", "mov",
 ];
 
-/// 開かせない種類のファイル（プログラム・スクリプト・ショートカット）
-const PROGRAM_EXTENSIONS: [&str; 14] =
-    ["exe", "bat", "cmd", "com", "ps1", "vbs", "js", "jse", "wsf", "msi", "lnk", "scr", "reg", "hta"];
-
 fn extension(path: &std::path::Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
-}
-
-/// プログラム・スクリプトなど、開くと何かが動いてしまうファイルか
-pub fn is_program(path: &std::path::Path) -> bool {
-    PROGRAM_EXTENSIONS.contains(&extension(path).as_str())
 }
 
 /// `roots` の下から、名前（root からの道のり）に `query` の言葉がぜんぶ入っているファイル・フォルダを探す（大文字小文字は区別しない）。
@@ -1900,8 +1891,6 @@ mod tests {
         assert!(super::find_files(&roots, "ない名前", 5).is_empty());
         // フォルダを渡すと、中の音楽のファイルを名前の順に（画像は入れない）
         assert_eq!(super::media_files(&[root.join("Macico")]), vec![album.join("01 a.mp3"), album.join("02 b.flac")]);
-        assert!(super::is_program(std::path::Path::new("a.EXE")));
-        assert!(!super::is_program(&album.join("01 a.mp3")));
         std::fs::remove_dir_all(&root).unwrap();
     }
 

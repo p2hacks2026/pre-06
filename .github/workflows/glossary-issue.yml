@@ -1,0 +1,48 @@
+# Issue のタイトルと本文が用語辞書（docs/glossary.md）に従っているかを見る。
+# 見ることは PR のチェックと同じ（tools/glossary-check/ani_names.py：「定義済み」にない ani_ の名前と、「使わない」の表記）。
+# Issue は落とせないので、ずれがあれば Issue にコメントする。コメントは1件だけにして、直したら同じコメントを「直った」に書き換える。
+# 「用語」ラベルの Issue（言葉の意味を決めるための Issue）は見ない。
+
+name: Issue の用語辞書チェック
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    if: ${{ !contains(github.event.issue.labels.*.name, '用語') && github.event.issue.pull_request == null }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            docs/glossary.md
+            tools/glossary-check
+      - name: タイトルと本文を見て、コメントする
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          TITLE: ${{ github.event.issue.title }}
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          printf '%s\n%s' "$TITLE" "$BODY" > "$RUNNER_TEMP/issue.md"
+          python3 tools/glossary-check/issue_comment.py docs/glossary.md "$RUNNER_TEMP/issue.md" "$GITHUB_SERVER_URL/$REPO" > "$RUNNER_TEMP/comment.md"
+          MARK='<!-- glossary-check -->'
+          ID=$(gh api "repos/$REPO/issues/$NUMBER/comments?per_page=100" --jq "[.[] | select(.body | startswith(\"$MARK\"))][0].id // empty")
+          if [ -s "$RUNNER_TEMP/comment.md" ]; then
+            if [ -n "$ID" ]; then
+              gh api -X PATCH "repos/$REPO/issues/comments/$ID" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+            else
+              gh api -X POST "repos/$REPO/issues/$NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+            fi
+          elif [ -n "$ID" ]; then
+            printf '%s\n用語辞書のチェック：直りました。\n' "$MARK" > "$RUNNER_TEMP/ok.md"
+            gh api -X PATCH "repos/$REPO/issues/comments/$ID" -F body=@"$RUNNER_TEMP/ok.md" > /dev/null
+          fi

@@ -1,4 +1,4 @@
-"""用語集（docs/glossary.md）を変える PR を確かめる。
+"""用語辞書（docs/glossary.md）を変える PR を確かめる。
 
 「定義済み」「使わない」に足したり変えたりした行に出どころ（リンク）がなければ落とす。
 「定義済み」の意味を変えた行は、出どころの列に「変更：」（前の定義）がなければ落とす。
@@ -79,7 +79,7 @@ def main():
         print(f"::error file=docs/glossary.md::{e}")
     if errors:
         sys.exit(1)
-    print("用語集のチェック：問題なし")
+    print("用語辞書のチェック：問題なし")
 
 
 if __name__ == "__main__":

@@ -1,13 +1,11 @@
-# 用語集（docs/glossary.md）を変える PR で、「定義済み」「使わない」の行に出どころがあるかを確かめる（#82、旧 #78）。
+# 用語辞書（docs/glossary.md）を変える PR で「定義済み」「使わない」の行に出どころがあるかを確かめ、すべての PR で ani_ の名前が用語辞書にあるかを確かめる（#82、旧 #78）。
 # AI は使わず、変更前と変更後の文字を比べるだけ。中身は tools/glossary-check/check.py。
 
-name: 用語集のチェック
+name: 用語辞書のチェック
 
 on:
   pull_request:
-    paths:
-      - docs/glossary.md
-      - tools/glossary-check/**
+    types: [opened, edited, synchronize, reopened]
 
 permissions:
   contents: read
@@ -21,8 +19,17 @@ jobs:
         with:
           fetch-depth: 0
       - name: 変更前と変更後を比べる
+        if: github.event.action != 'edited'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           git show "$BASE_SHA:docs/glossary.md" > "$RUNNER_TEMP/glossary-before.md" 2>/dev/null || rm -f "$RUNNER_TEMP/glossary-before.md"
           python3 tools/glossary-check/check.py "$RUNNER_TEMP/glossary-before.md" docs/glossary.md
+      - name: ani_ の名前が用語辞書にあるかを見る（PR の本文と、変えた Markdown で足した行）
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          git diff -U0 "$BASE_SHA" HEAD -- '*.md' ':!docs/glossary.md' | grep '^+' | grep -v '^+++' > "$RUNNER_TEMP/added-lines.md" || true
+          python3 tools/glossary-check/ani_names.py docs/glossary.md "$RUNNER_TEMP/pr-body.md" "$RUNNER_TEMP/added-lines.md"

@@ -11,6 +11,9 @@ import type { Emotion } from "./messages";
  * 長さはメートル、時間は秒。進み具合（k）は 0〜1。動いていないものは null か 0。
  * キャラが持たない動作は、受け取って何もしなければ省略になる。そのキャラなりの代わりの動きで見せてもよい。
  */
+/** キーを打った手が、はねて戻るまでの時間（秒） */
+export const KEY_BOUNCE = 0.1;
+
 export interface Motion {
   /** 前のフレームからの時間と、動き始めてからの時間 */
   dt: number;
@@ -202,6 +205,7 @@ export interface CharacterBody {
   /** アプリに入れた直後に1回呼ぶ（ゆれものを、いまの位置で止めておく） */
   reset?(): void;
   /** ani_クリック の波紋を出す場所（人型なら右手の指先。3D の位置）。なければ null */
+  typingTip?(side: "left" | "right"): THREE.Vector3 | null;
   fingertip(): THREE.Vector3 | null;
   /** 体を替えるときに呼ぶ。GPU のメモリを返す */
   dispose(): void;

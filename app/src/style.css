@@ -307,6 +307,15 @@ body.in-browser {
   animation: ripple 0.45s ease-out forwards;
 }
 
+.typing-ripple {
+  box-sizing: border-box;
+  width: 66px;
+  height: 18px;
+  margin: -9px 0 0 -33px;
+  border: 2px solid #447edb;
+  animation-duration: 0.36s;
+}
+
 @keyframes ripple {
   from {
     transform: scale(0.3);

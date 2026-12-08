@@ -5,6 +5,7 @@
 //!   - 道具（CLI の組みこみの道具・コネクタの道具）は、NEMU. の道具と読むだけの道具（名前が get・list・search などで始まるもの、Read・WebSearch など）は許し、それ以外は聞く
 //!   - 画面のものを押す・送るは、AI が取り消せないと申告したものと、名前に「送信」「購入」などが入るものだけ聞く
 //!   - コマンドの実行・作業フォルダの外のファイルの書きかえは聞く
+//!   - 頭脳やコネクタからの問い合わせ（広い権限・フォーム・道具の前の質問）は聞く
 //!
 //! 聞くときは `confirm::ask` の確認カードを出す。触らせないアプリは、ここではなく画面の側（`blocked.rs`・`screen.rs`）で断る。
 
@@ -23,6 +24,8 @@ pub enum Action<'a> {
     Command(&'a str),
     /// ファイルを書きかえる
     WriteFiles,
+    /// 頭脳やコネクタからの問い合わせ（広い権限・フォーム・道具の前の質問）。中身は聞くときの文
+    Request(&'a str),
 }
 
 /// 判定
@@ -66,6 +69,7 @@ pub fn decide(full: bool, action: &Action) -> Decision {
         }
         Action::Command(command) => Decision::Ask(format!("コマンド「{}」を実行していい？", clip(command, 80))),
         Action::WriteFiles => Decision::Ask("ファイルを書きかえていい？".into()),
+        Action::Request(question) => Decision::Ask(question.to_string()),
     }
 }
 
@@ -101,6 +105,7 @@ mod tests {
             Action::Press { target: "送信", declared: true, question: "押していい？" },
             Action::Command("rm -rf build"),
             Action::WriteFiles,
+            Action::Request("広い権限を使っていい？"),
         ] {
             assert_eq!(decide(true, &action), Decision::Allow);
         }
@@ -114,6 +119,11 @@ mod tests {
         let Decision::Ask(question) = tool("mcp__gmail__send_message") else { panic!("聞いていない") };
         assert!(question.starts_with("gmail の「send_message」"));
         assert!(matches!(tool("Bash"), Decision::Ask(_)));
+    }
+
+    #[test]
+    fn asks_requests_as_they_are() {
+        assert_eq!(decide(false, &Action::Request("広い権限を使っていい？")), Decision::Ask("広い権限を使っていい？".into()));
     }
 
     #[test]

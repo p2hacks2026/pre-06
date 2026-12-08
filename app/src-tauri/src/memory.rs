@@ -23,7 +23,7 @@ use tauri::AppHandle;
 /// 最近の出来事を残す数
 const RECENT_MAX: usize = 20;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 struct Data {
     #[serde(default)]
     user: Vec<Note>,
@@ -31,7 +31,7 @@ struct Data {
     recent: Vec<Note>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct Note {
     text: String,
     /// 覚えた時刻（UNIX 秒）
@@ -49,11 +49,7 @@ impl Memory {
     fn load(file: PathBuf) -> Self {
         let data = match std::fs::read_to_string(&file) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                let stamp = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                let broken = file.with_file_name(format!("memory-broken-{stamp}.json"));
+                let broken = file.with_file_name(format!("memory-broken-{}.json", now()));
                 eprintln!("記憶のファイルが読めないので {} に残した: {e}", broken.display());
                 let _ = std::fs::rename(&file, &broken);
                 Data::default()
@@ -63,46 +59,62 @@ impl Memory {
         Self { file, data }
     }
 
-    fn save(&self) {
+    /// ファイルに書く。途中で落ちても前の記憶が壊れないよう、一時ファイルに書いてから置きかえる
+    fn save(&self) -> Result<(), String> {
         if let Some(dir) = self.file.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            std::fs::create_dir_all(dir).map_err(|e| format!("記憶のフォルダを作れなかった: {e}"))?;
         }
-        if let Ok(text) = serde_json::to_string_pretty(&self.data) {
-            let _ = std::fs::write(&self.file, text);
-        }
+        let text = serde_json::to_string_pretty(&self.data).map_err(|e| e.to_string())?;
+        let temp = self.file.with_extension("json.tmp");
+        std::fs::write(&temp, text).map_err(|e| format!("記憶を書けなかった: {e}"))?;
+        std::fs::rename(&temp, &self.file).map_err(|e| format!("記憶を書けなかった: {e}"))
     }
 
-    fn remember(&mut self, recent: bool, text: String) {
+    /// `change` で記憶を変えて保存する。保存できなければ、変える前にもどして Err
+    fn change<T>(&mut self, change: impl FnOnce(&mut Data) -> T) -> Result<T, String> {
+        let before = self.data.clone();
+        let result = change(&mut self.data);
+        if let Err(e) = self.save() {
+            self.data = before;
+            return Err(e);
+        }
+        Ok(result)
+    }
+
+    fn remember(&mut self, recent: bool, text: String) -> Result<(), String> {
         let at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        if recent {
-            self.data.recent.push(Note { text, at });
-            let over = self.data.recent.len().saturating_sub(RECENT_MAX);
-            self.data.recent.drain(..over);
-        } else {
-            self.data.user.push(Note { text, at });
-        }
-        self.save();
+        self.change(|data| {
+            if recent {
+                data.recent.push(Note { text, at });
+                let over = data.recent.len().saturating_sub(RECENT_MAX);
+                data.recent.drain(..over);
+            } else {
+                data.user.push(Note { text, at });
+            }
+        })
     }
 
     /// `query` をふくむ記憶を消して、消したものを返す（MCP の forget）
-    fn forget_matching(&mut self, query: &str) -> Vec<String> {
-        let mut gone = Vec::new();
-        for list in [&mut self.data.user, &mut self.data.recent] {
-            list.retain(|n| {
-                let hit = n.text.contains(query);
-                if hit {
-                    gone.push(n.text.clone());
-                }
-                !hit
-            });
+    fn forget_matching(&mut self, query: &str) -> Result<Vec<String>, String> {
+        if ![&self.data.user, &self.data.recent].iter().any(|list| list.iter().any(|n| n.text.contains(query))) {
+            return Ok(Vec::new());
         }
-        if !gone.is_empty() {
-            self.save();
-        }
-        gone
+        self.change(|data| {
+            let mut gone = Vec::new();
+            for list in [&mut data.user, &mut data.recent] {
+                list.retain(|n| {
+                    let hit = n.text.contains(query);
+                    if hit {
+                        gone.push(n.text.clone());
+                    }
+                    !hit
+                });
+            }
+            gone
+        })
     }
 
     fn recall(&self, query: &str) -> String {
@@ -274,8 +286,10 @@ fn call(name: &str, args: &Value) -> String {
                 return "覚えることが空っぽ".into();
             }
             let recent = args.get("layer").and_then(Value::as_str) == Some("recent");
-            memory.remember(recent, text.to_string());
-            "覚えた".into()
+            match memory.remember(recent, text.to_string()) {
+                Ok(()) => "覚えた".into(),
+                Err(e) => format!("覚えられなかった（{e}）"),
+            }
         }
         "recall" => memory.recall(args.get("query").and_then(Value::as_str).unwrap_or("")),
         "forget" => {
@@ -283,7 +297,10 @@ fn call(name: &str, args: &Value) -> String {
             if query.is_empty() {
                 return "消すものの言葉が空っぽ（全部は消さない）".into();
             }
-            let gone = memory.forget_matching(query);
+            let gone = match memory.forget_matching(query) {
+                Ok(gone) => gone,
+                Err(e) => return format!("忘れられなかった。記憶はそのまま（{e}）"),
+            };
             if gone.is_empty() {
                 format!("「{query}」をふくむ記憶はなかった")
             } else {
@@ -384,34 +401,47 @@ pub fn list(file: PathBuf) -> Vec<NoteView> {
     all
 }
 
-/// 記憶を1つ消す（設定画面の「忘れる」）。同じ層・同じ時刻・同じ文のものを消す。消したら true
-pub fn forget_one(file: PathBuf, note: &NoteView) -> bool {
+/// 記憶を1つ消す（設定画面の「忘れる」）。同じ層・同じ時刻・同じ文のものを消す。
+/// 消して保存できたら Ok(true)、もうなければ Ok(false)、保存できなければ Err（記憶はそのまま）
+pub fn forget_one(file: PathBuf, note: &NoteView) -> Result<bool, String> {
     let Ok(mut memory) = shared(file).lock() else {
-        return false;
+        return Err("記憶を読めない".into());
     };
-    let list = if note.layer == "recent" {
-        &mut memory.data.recent
-    } else {
-        &mut memory.data.user
+    let recent = note.layer == "recent";
+    let found = {
+        let list = if recent { &memory.data.recent } else { &memory.data.user };
+        list.iter().position(|n| n.at == note.at && n.text == note.text)
     };
-    let Some(i) = list.iter().position(|n| n.at == note.at && n.text == note.text) else {
-        return false;
-    };
-    list.remove(i);
-    memory.save();
-    true
+    let Some(i) = found else { return Ok(false) };
+    memory.change(|data| {
+        if recent {
+            data.recent.remove(i);
+        } else {
+            data.user.remove(i);
+        }
+        true
+    })
 }
 
 /// 記憶を全部消す（設定画面の「チャットの記録を消す」）
-pub fn forget(file: PathBuf) {
+pub fn forget(file: PathBuf) -> Result<(), String> {
     if let Some(memory) = MEMORY.get() {
         if let Ok(mut memory) = memory.lock() {
-            memory.data = Data::default();
-            memory.save();
-            return;
+            return memory.change(|data| *data = Data::default());
         }
     }
-    let _ = std::fs::remove_file(file);
+    match std::fs::remove_file(file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("記憶を消せなかった: {e}")),
+        _ => Ok(()),
+    }
+}
+
+/// いまの時刻（UNIX 秒）
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -422,10 +452,10 @@ mod tests {
     fn forgets_only_matching_notes() {
         let file = std::env::temp_dir().join(format!("nemu-memory-test-{}.json", std::process::id()));
         let mut memory = Memory::load(file.clone());
-        memory.remember(false, "名前はこうのすけ".into());
-        memory.remember(false, "プリンが好き".into());
-        memory.remember(true, "プリンを買いに行った".into());
-        let gone = memory.forget_matching("プリン");
+        memory.remember(false, "名前はこうのすけ".into()).unwrap();
+        memory.remember(false, "プリンが好き".into()).unwrap();
+        memory.remember(true, "プリンを買いに行った".into()).unwrap();
+        let gone = memory.forget_matching("プリン").unwrap();
         assert_eq!(gone.len(), 2);
         assert_eq!(memory.data.user.len(), 1);
         assert!(memory.data.recent.is_empty());
@@ -435,6 +465,25 @@ mod tests {
         let _ = std::fs::remove_file(file);
     }
 
+    /// 保存できなかったら、忘れたことにしない（記憶はそのまま）
+    #[test]
+    fn keeps_notes_when_saving_fails() {
+        let dir = std::env::temp_dir().join(format!("nemu-memory-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("memory.json");
+        let mut memory = Memory::load(file.clone());
+        memory.remember(false, "プリンが好き".into()).unwrap();
+        // 一時ファイルの場所をフォルダにして、書けなくする
+        std::fs::create_dir_all(file.with_extension("json.tmp")).unwrap();
+        assert!(memory.forget_matching("プリン").is_err());
+        assert_eq!(memory.data.user.len(), 1);
+        assert!(memory.remember(true, "新しいこと".into()).is_err());
+        assert!(memory.data.recent.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 読めないファイルは空で上書きせず、名前を変えて残す
     #[test]
     fn keeps_a_broken_file_instead_of_overwriting_it() {
         let dir = std::env::temp_dir().join(format!("nemu-memory-broken-{}", std::process::id()));
@@ -443,7 +492,7 @@ mod tests {
         std::fs::write(&file, "{ \"user\": [ { \"text\": \"手で直しそこねた\" ").unwrap();
         let mut memory = Memory::load(file.clone());
         assert!(memory.data.user.is_empty());
-        memory.remember(false, "新しく覚えた".into());
+        memory.remember(false, "新しく覚えた".into()).unwrap();
         let broken: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .flatten()

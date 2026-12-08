@@ -509,6 +509,35 @@ h2 { font-size: 17px; font-weight: 650; }
 }
 .confirm-ok:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
 
+/* AI に任せた作業の一覧（tasks.ts） */
+.tasks { display: grid; gap: 6px; margin: 8px 12px 0; padding: 0; list-style: none; }
+.tasks[hidden] { display: none; }
+.task {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 6%);
+}
+.task-head { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.task-state { flex: none; font-size: 12px; font-weight: 700; color: var(--muted, #a9a3b8); }
+.task-working .task-state { color: #8fd18f; }
+.task-interrupted .task-state, .task-trouble .task-state { color: #f2b94a; }
+.task-ask { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-buttons { display: flex; align-items: center; gap: 12px; }
+.task-primary {
+  padding: 4px 12px;
+  color: #3a2410;
+  font-weight: 700;
+  border: none;
+  border-radius: 10px;
+  background: #f2b94a;
+  cursor: pointer;
+}
+.task-primary:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+.task-error { margin: 0; color: #f2b94a; font-size: 12px; }
+
 /* 触らせないアプリ（#187） */
 .blocked-apps { display: grid; gap: 4px; margin-top: 10px; }
 .nemu-folder { display: grid; gap: 6px; justify-items: start; margin: 12px 0 0; }

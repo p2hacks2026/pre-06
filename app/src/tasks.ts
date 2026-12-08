@@ -1,0 +1,91 @@
+// AI に任せた作業の一覧（外部監査の 差1・⑫）。チャットの画面の上に、終わっていない作業と、止める・続ける・AI に戻す・自分でやるのボタンを出す。
+// 作業はバックエンドの src-tauri/src/tasks.rs が NEMU. 専用フォルダの tasks.json に残すので、NEMU. を終了しても消えない。
+
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+/** tasks.rs の TaskState と同じ */
+type TaskState = "working" | "done" | "trouble" | "stopped" | "takenOver" | "interrupted";
+/** tasks.rs の Task と同じ */
+type Task = { id: number; ask: string; brain: string; state: TaskState; lastStep: string; result: string };
+
+const LABEL: Record<TaskState, string> = {
+  working: "作業中",
+  done: "できた",
+  trouble: "うまくいかなかった",
+  stopped: "止めた",
+  takenOver: "引き取った",
+  interrupted: "途中で終わった",
+};
+
+const desktop = isTauri();
+const box = document.querySelector<HTMLElement>("#tasks")!;
+
+function button(text: string, onClick: () => Promise<unknown>, primary = false): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = primary ? "task-primary" : "text-button";
+  b.textContent = text;
+  b.addEventListener("click", () => {
+    b.disabled = true;
+    onClick()
+      .catch((error) => alertLine(String(error)))
+      .finally(() => void showTasks());
+  });
+  return b;
+}
+
+/** うまくいかなかったことを、一覧の下に 1 行出す */
+function alertLine(text: string) {
+  const p = document.createElement("p");
+  p.className = "task-error";
+  p.textContent = text;
+  box.append(p);
+}
+
+function row(task: Task): HTMLElement {
+  const li = document.createElement("li");
+  li.className = `task task-${task.state}`;
+  const head = document.createElement("div");
+  head.className = "task-head";
+  const state = document.createElement("span");
+  state.className = "task-state";
+  state.textContent = LABEL[task.state];
+  const ask = document.createElement("span");
+  ask.className = "task-ask";
+  ask.textContent = task.ask;
+  ask.title = task.result || task.lastStep;
+  head.append(state, ask);
+  const buttons = document.createElement("div");
+  buttons.className = "task-buttons";
+  const again = (label: string) => button(label, () => invoke("task_again", { id: task.id }), true);
+  const close = () => button("閉じる", () => invoke("task_close", { id: task.id }));
+  switch (task.state) {
+    case "working":
+      buttons.append(button("止める", () => invoke("task_stop")));
+      break;
+    case "interrupted":
+      buttons.append(again("続ける"), button("自分でやる", () => invoke("task_mine", { id: task.id })));
+      break;
+    case "done":
+      buttons.append(close());
+      break;
+    default:
+      buttons.append(again("AI に戻す"), close());
+  }
+  li.append(head, buttons);
+  return li;
+}
+
+/** 作業の一覧を出し直す（閉じていないものだけ。なければ隠す） */
+export async function showTasks() {
+  const tasks = desktop ? await invoke<Task[]>("tasks_list").catch(() => []) : [];
+  box.replaceChildren(...tasks.map(row));
+  box.hidden = tasks.length === 0;
+}
+
+export async function setupTasks() {
+  if (!desktop) return;
+  await listen("tasks-changed", () => void showTasks());
+  await showTasks();
+}

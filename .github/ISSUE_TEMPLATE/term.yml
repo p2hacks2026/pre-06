@@ -1,5 +1,5 @@
 name: 用語の食い違い
-description: 同じ言葉が人によって別の意味で使われているときに書く。意味は人が決め、決まったら用語集（docs/glossary.md）に出どころ付きで記録する
+description: 同じ言葉が人によって別の意味で使われているときに書く。意味は人が決め、決まったら用語辞書（docs/glossary.md）に出どころ付きで記録する
 title: "【用語】◯◯ の意味が食い違っている"
 labels: ["用語"]
 body:
@@ -31,5 +31,5 @@ body:
   - type: textarea
     id: glossary
     attributes:
-      label: 用語集での今の扱い
+      label: 用語辞書での今の扱い
       description: 定義済み・未定義・使わない・載っていない のどれか。定義済みなら、今の定義を書く

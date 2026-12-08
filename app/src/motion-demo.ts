@@ -1,4 +1,4 @@
-import type { CharacterDef } from "./character";
+import type { CharacterDef, IdleAct } from "./character";
 import type { AgentState, BodyCommand } from "./messages";
 import type { Stage } from "./stage";
 
@@ -6,6 +6,7 @@ import type { Stage } from "./stage";
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
  * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、P：ポチ、U：背伸びしてジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：とびおりて押す、S：スクロール、T：タイピング、O：透明なパネルを押す、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する、K：状態を順に出す）で、バックエンドと同じ指示を体に送る。
  * 影は H のキーかボタンでつける・消す。
+ * 待機の動きは、I のキーかボタンで待ち時間を次の段階まで飛ばす。動きごとのボタンで、その動きを今すぐ見せる。
  * キャラは、数字のキー（1：NEMU.、2：仮の体、3：スライム。並びは characters/index.ts の一覧）かボタンで替える。
  * Tauri のアプリでは、ウィンドウがキーもクリックも受け取らないので、タスクトレイのメニュー「動きを見る」から出す（src-tauri/src/tray.rs）
  */
@@ -81,6 +82,7 @@ export function setupMotionDemo(
       command: () => ({ type: "followCursor", mode: (follow = follow === "become" ? "off" : "become") }),
     },
     { key: "t", label: "タイピング", command: () => ({ type: "typeText", text: words[word++ % words.length] }) },
+    { key: "i", label: "待機を進める", command: () => ({ type: "idle" }) },
     { key: "h", label: "影", command: () => ({ type: "setShadow", on: !shadowOn() }) },
     // 状態（#163）：押すたびに 考え中 → 作業中 → 確認待ち → できた → 困った → なし の順に
     {
@@ -101,8 +103,29 @@ export function setupMotionDemo(
     button.addEventListener("click", () => send(m.command()));
     el.append(button);
   }
+  // 待機の動きを1つずつ見せる
+  for (const [act, label] of IDLE_LABELS) {
+    const button = document.createElement("button");
+    button.textContent = `待機：${label}`;
+    button.addEventListener("click", () => send({ type: "idle", act }));
+    el.append(button);
+  }
   window.addEventListener("keydown", (e) => {
     const m = motions.find((m) => m.key === e.key.toLowerCase());
     if (m && !e.repeat) send(m.command());
   });
 }
+
+/** 待機の動きの、ボタンに出す名前 */
+const IDLE_LABELS: [IdleAct, string][] = [
+  ["look", "きょろきょろ"],
+  ["shift", "体重移動"],
+  ["yawn", "あくび"],
+  ["stretch", "のび"],
+  ["neck", "首を回す"],
+  ["toeTap", "トントン"],
+  ["scratch", "頭をかく"],
+  ["phone", "スマホ"],
+  ["doze", "居眠り"],
+  ["startle", "はっと気づく"],
+];

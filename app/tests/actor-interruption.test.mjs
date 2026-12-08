@@ -166,3 +166,13 @@ test("an identified low press responds only to its own release", () => {
   advance(actor, 100);
   assert.deepEqual(done, [false]);
 });
+
+test("an explicit motion replaces the idle pose on its first frame", () => {
+  const actor = makeActor(createPlaceholderBody());
+  actor.playIdle("doze");
+  advance(actor, 90);
+  assert.equal(actor.idleMotion?.act, "doze");
+  actor.jump();
+  advance(actor, 1);
+  assert.equal(actor.idleMotion, null);
+});

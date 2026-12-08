@@ -116,6 +116,8 @@ function useShadow(on: boolean) {
 // ---- バックエンドからの指示 ----
 function handle(command: BodyCommand) {
   if (quitting) return;
+  // 指示が来たら、待機の動きはすぐやめる（影を変える・待機を見るは、動きの指示ではないので除く）
+  if (command.type !== "setShadow" && command.type !== "idle") nemu.wake();
   const id = "id" in command ? command.id : undefined;
   const done = (interrupted: boolean) => {
     if (id != null) void backend.send({ type: "done", id, interrupted });
@@ -213,10 +215,14 @@ function handle(command: BodyCommand) {
     case "say":
       // 前のセリフの終わりの処理（表情を戻す）が先に走るので、表情は show のあとで変える
       bubble.show(command.text, (interrupted) => {
-        if (!interrupted) nemu.setEmotion("neutral");
+        if (!interrupted) {
+          nemu.setEmotion("neutral");
+          nemu.talking = false;
+        }
         done(interrupted);
       });
       nemu.setEmotion(command.emotion ?? "neutral");
+      nemu.talking = true;
       break;
     case "status":
       stateMark.set(command.state, command.text);
@@ -241,6 +247,9 @@ function handle(command: BodyCommand) {
       break;
     case "setShadow":
       useShadow(command.on);
+      break;
+    case "idle":
+      nemu.playIdle(command.act);
       break;
     case "quit": {
       // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
@@ -367,6 +376,17 @@ function renderStatus(now: number) {
   statusEl.style.top = `${left < 8 ? 8 : stage.floorY - 70}px`;
 }
 
+// ---- 居眠りの「Zzz」。頭の右上に出す ----
+const zzz = document.querySelector<HTMLDivElement>("#zzz")!;
+function placeZzz() {
+  const idle = nemu.idleMotion;
+  const show = idle?.act === "doze" && idle.t > 2.5 && idle.w > 0.5 && !quitting;
+  if (zzz.hidden === show) zzz.hidden = !show;
+  if (!show) return;
+  zzz.style.left = `${nemu.x + 40}px`;
+  zzz.style.top = `${nemu.headY - 10}px`;
+}
+
 // ---- 毎フレーム ----
 let last = performance.now();
 function frame(now: number) {
@@ -381,6 +401,7 @@ function frame(now: number) {
   // 「！」が出ているときは、状態の印をその右にずらす
   stateMark.place(nemu.x + (notice.shown ? 52 : 0), nemu.headY - 12, bubble.shown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
+  placeZzz();
   panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。

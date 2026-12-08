@@ -1,7 +1,8 @@
 import * as THREE from "three";
-import type { CharacterBody, Motion } from "../character";
+import type { CharacterBody, IdleAct, Motion } from "../character";
 import type { Emotion } from "../messages";
 import { clamp, PX_PER_METER } from "../stage";
+import { dozeSit, idleFace, idleWeight, keys } from "./idle-pose";
 
 // スライム：人型の骨も手足もないキャラの例。three.js の簡単な形だけでできている。
 // 同じ Motion を受け取り、手足を使う動きは、体を伸ばす・つぶす・傾ける・跳ねるで見せる。
@@ -12,6 +13,8 @@ import { clamp, PX_PER_METER } from "../stage";
 // - スクロール → 後ろを向いて、手の高さに合わせて伸び縮みする
 // - つかまれる → 下に垂れて伸びる。カーソルになる → 左上へ伸びて、体の左上の端をカーソルにつける
 // - 表情 → 目と口の形、体の色
+// - 待機の動き → きょろきょろは目を左右に寄せる、体重移動は左右に傾く、あくび・のびは縦に伸びる、
+//   居眠りはぺたんとつぶれて目を閉じる。手がいる動き（スマホ・頭をかくなど）はしない
 
 /** 背の高さと、いちばん太いところの半径（メートル） */
 const HEIGHT = 0.62;
@@ -49,6 +52,7 @@ class SlimeBody implements CharacterBody {
   readonly pointer = { x: -RADIUS * 0.75, y: HEIGHT * 0.95 };
   readonly handHeight = HEIGHT * 0.08;
   readonly drop = 0;
+  readonly idleActs: readonly IdleAct[] = ["look", "shift", "yawn", "stretch", "doze", "startle"];
   rise = 0;
   top = HEIGHT;
 
@@ -72,6 +76,8 @@ class SlimeBody implements CharacterBody {
   private wobbleV = 0;
   private lastVx = 0;
   private nextBlink = 2;
+  /** あくびで口を開けている度合い（0〜1） */
+  private yawn = 0;
   private readonly color = new THREE.Color(COLORS.neutral);
 
   constructor() {
@@ -222,6 +228,51 @@ class SlimeBody implements CharacterBody {
       sy *= 1 + (h - 0.5) * 0.5 * turned;
     }
 
+    // 待機の動き
+    const idle = m.idle;
+    const ia = idleWeight(m);
+    let glance = 0;
+    let yawn = 0;
+    if (idle && ia > 0) {
+      const k = idle.t / idle.time;
+      const hold = (a: number, b: number) =>
+        keys(k, [
+          [0, 0],
+          [a, 1],
+          [b, 1],
+          [1, 0],
+        ]) * ia;
+      switch (idle.act) {
+        case "look":
+          glance = keys(k, [
+            [0.05, 0],
+            [0.18, 1],
+            [0.38, 1],
+            [0.52, -1],
+            [0.78, -1],
+            [0.92, 0],
+          ]) * idle.side * ia;
+          break;
+        case "shift":
+          lean += 0.1 * idle.side * hold(0.25, 0.75);
+          break;
+        case "yawn":
+          yawn = hold(0.22, 0.72);
+          sy *= 1 + 0.12 * yawn;
+          break;
+        case "stretch":
+          sy *= 1 + 0.22 * hold(0.3, 0.75) + 0.04 * Math.sin(idle.t * 5) * hold(0.4, 0.7);
+          break;
+        case "doze":
+          sy *= 1 - (0.06 + 0.16 * dozeSit(idle.t)) * ia + Math.sin(idle.t * 1.4) * 0.03 * ia;
+          lean += 0.08 * Math.sin(idle.t * 0.7) * ia;
+          break;
+        case "startle":
+          sy *= 1 + 0.15 * Math.sin(Math.min(1, k / 0.5) * Math.PI) * idle.w;
+          break;
+      }
+    }
+
     this.front += (front - this.front) * Math.min(1, dt * 8);
     this.facingScreen += ((s ? s.k : 0) - this.facingScreen) * Math.min(1, dt * 6);
     const still = 1 - w;
@@ -243,9 +294,10 @@ class SlimeBody implements CharacterBody {
       this.face.position.x = dx * 0.06;
       this.face.position.y = dy * 0.04;
     } else {
-      this.face.position.x *= 1 - Math.min(1, dt * 6);
+      this.face.position.x += (glance * 0.06 - this.face.position.x) * Math.min(1, dt * 6);
       this.face.position.y *= 1 - Math.min(1, dt * 6);
     }
+    this.yawn = yawn;
   }
 
   settle(m: Motion, dx: number) {
@@ -281,7 +333,7 @@ class SlimeBody implements CharacterBody {
   private updateFace(m: Motion) {
     const e = m.emotion;
     const t = m.time - this.nextBlink;
-    const blink = t > 0 && t < BLINK_TIME;
+    const blink = (t > 0 && t < BLINK_TIME) || idleFace(m).closed > 0.6;
     if (t > BLINK_TIME) this.nextBlink = m.time + 2 + Math.random() * 3;
 
     // 笑う・ゆるむときは、目を「^」と「‿」に
@@ -304,7 +356,7 @@ class SlimeBody implements CharacterBody {
       relaxed: [1.3, 0.5],
       surprised: [1.1, 1.6],
     };
-    this.mouth.scale.set(mouth[e][0], mouth[e][1], 0.4);
+    this.mouth.scale.set(mouth[e][0] + this.yawn * 0.4, mouth[e][1] + this.yawn * 1.8, 0.4);
     this.color.lerp(new THREE.Color(COLORS[e]), Math.min(1, m.dt * 6));
     this.material.color.copy(this.color);
   }

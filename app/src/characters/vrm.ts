@@ -7,6 +7,7 @@ import {
   VRMSpringBoneCollider,
   VRMSpringBoneColliderShapeCapsule,
   VRMSpringBoneColliderShapePlane,
+  type VRMSpringBoneJoint,
   VRMUtils,
 } from "@pixiv/three-vrm";
 import type { Motion } from "../character";
@@ -15,6 +16,7 @@ import { Coat } from "./coat";
 import { HumanoidBody, type HumanoidModel } from "./humanoid";
 import { idleFace } from "./idle-pose";
 import { patFace } from "./pat-pose";
+import { seatDepthOf } from "./sit-pose";
 import { BONES, type BoneName, type Rig } from "./motion";
 import { PLACEHOLDER_HEIGHT } from "./placeholder";
 
@@ -22,9 +24,22 @@ import { PLACEHOLDER_HEIGHT } from "./placeholder";
 // モデルに入っていれば、コートの形（coat.ts）、2D の顔のまばたき、髪や服のゆれ（spring bone）も動かす。
 
 /** 横に移動したとき、髪や服のゆれに伝える割合。1 だと、歩いているあいだコートのすそが真後ろへ流れたままになる */
-/** 腰かけているとき、すその足場をどれだけ下げるか（メートル。脚より下まで） */
-const SEAT_FLOOR_DOWN = 2;
 const SWAY = 0.25;
+/** 腰かけているとき、すその足場をどれだけ下げるか（メートル。脚より下まで。代わりに、ふちの角ですそを受けとめる） */
+const SEAT_FLOOR_DOWN = 2;
+/**
+ * 腰かけたふちの角の丸み（メートル）。すそは、ふちの上の面にのり、前の角を回って前の面に垂れる。
+ * 角を丸くしておくと、すそが角で折れずに、布のようになめらかにかかる
+ */
+const SEAT_EDGE_RADIUS = 0.12;
+/** ふちの角の丸みが大きくなる速さ（大きいほど速い。8 で 0.3 秒ほど） */
+const SEAT_EDGE_GROW = 8;
+/**
+ * 腰かけているあいだの、すそ（腰から下がるゆれ）の性質。立っているときは形を保つ硬めの布だが、
+ * 座ると太ももが前へ出て、すそを横へ押し広げて羽のように見える。座っているあいだは、重く（gravity）やわらかく（stiffness の倍率）、
+ * 揺れが早く収まる（drag）布にして、太ももの上にかかって下へ垂れるようにする
+ */
+const SEAT_CLOTH = { gravity: 1.5, stiffness: 0.15, drag: 0.8 };
 /** ゆれに伝える速さの上限（メートル/秒。横、縦）。つかんで急に動かしたときに、髪や服が暴れないようにする */
 const SWAY_MAX_X = 1;
 const SWAY_MAX_Y = 2;
@@ -158,11 +173,30 @@ function vrmModel(loaded: VRM): HumanoidModel {
     for (let o: THREE.Object3D | null = bone; o; o = o.parent) if (o === top) return true;
     return false;
   };
+  /**
+   * 腰かけたふちの角。画面の横いっぱいの太い棒を、上がふちの高さ、前が前の面（太ももの中ほど）にそろえて置く。
+   * すそのゆれを、ふちの上の面にのせ、前の角を回して前の面へ垂らす。腰かけていないあいだは、太さを 0 にしておく
+   */
+  const edgeShape = new VRMSpringBoneColliderShapeCapsule({
+    offset: new THREE.Vector3(-3, 0, 0),
+    tail: new THREE.Vector3(3, 0, 0),
+    radius: 0,
+  });
+  const seatEdge = new VRMSpringBoneCollider(edgeShape);
+  loaded.scene.add(seatEdge);
+  /** すそのゆれと、もとの性質 */
+  const hem: { joint: VRMSpringBoneJoint; gravity: number; stiffness: number; drag: number }[] = [];
   for (const joint of loaded.springBoneManager?.joints ?? []) {
     if (under(joint.bone, hipsBone) && !under(joint.bone, spineBone)) {
-      joint.colliderGroups = [...joint.colliderGroups, { colliders: [floor], name: "floor" }];
+      joint.colliderGroups = [...joint.colliderGroups, { colliders: [floor, seatEdge], name: "floor" }];
+      const s = joint.settings;
+      hem.push({ joint, gravity: s.gravityPower, stiffness: s.stiffness, drag: s.dragForce });
     }
   }
+  const edgeAt = new THREE.Vector3();
+  /** ふちの角の丸みの度合い（0〜1） */
+  let seatEdgeK = 0;
+  const sceneScale = new THREE.Vector3();
   const floorAt = new THREE.Vector3();
   const upright = new THREE.Quaternion();
   /**
@@ -256,11 +290,33 @@ function vrmModel(loaded: VRM): HumanoidModel {
       scene.updateWorldMatrix(true, false);
       // ふちに腰かけているときは、足場（ふち）の向こうまで下がらないので、すそはふちの前へ垂らす（足場を下げる）。
       // 足場があると、すそがふちの上に広がって、正面から見ると羽のように横へ出る
-      const seat = m.sit ? m.sit.k * (1 - m.sit.tuck) * SEAT_FLOOR_DOWN : 0;
+      // 代わりに、ふちの角（seatEdge）ですそを受けとめる
+      const seat = m.sit ? SEAT_FLOOR_DOWN : 0;
       floorAt.set(0, floorY + FLOOR_ABOVE - seat, 0);
       scene.parent?.localToWorld(floorAt);
       floor.position.copy(scene.worldToLocal(floorAt));
       floor.quaternion.copy(scene.getWorldQuaternion(upright).invert());
+      // ふちの角：腰かけるあいだに丸みを少しずつ大きくする（上の面と前の面の場所は変えない）。
+      // ふちの中に入っていたすそが、急に押し出されて跳ねないように
+      seatEdgeK += ((m.sit ? 1 : 0) - seatEdgeK) * Math.min(1, dt * SEAT_EDGE_GROW);
+      if (!m.sit && seatEdgeK < 0.01) seatEdgeK = 0;
+      edgeShape.radius = SEAT_EDGE_RADIUS * seatEdgeK;
+      for (const h of hem) {
+        const s = h.joint.settings;
+        s.gravityPower = h.gravity + (Math.max(h.gravity, SEAT_CLOTH.gravity) - h.gravity) * seatEdgeK;
+        s.stiffness = h.stiffness * (1 + (SEAT_CLOTH.stiffness - 1) * seatEdgeK);
+        s.dragForce = h.drag + (Math.max(h.drag, SEAT_CLOTH.drag) - h.drag) * seatEdgeK;
+      }
+      if (seatEdgeK > 0) {
+        const r = edgeShape.radius;
+        const s = scene.getWorldScale(sceneScale).x;
+        edgeAt.set(0, floorY + FLOOR_ABOVE, 0);
+        scene.parent?.localToWorld(edgeAt);
+        edgeAt.y -= r * s;
+        edgeAt.z += (seatDepthOf(rig) - r) * s;
+        seatEdge.position.copy(scene.worldToLocal(edgeAt));
+        seatEdge.quaternion.copy(upright);
+      }
       // 撫でる手を、カーソルの場所に置く（足もとは、アプリが体を置く入れ物から floorY の高さ）。棒は画面の奥行きの向きに保つ
       const at = m.pat?.hand;
       const holder = scene.parent?.parent;

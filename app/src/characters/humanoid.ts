@@ -4,7 +4,7 @@ import type { CharacterBody, IdleAct, Low, LowReach, Motion } from "../character
 import { LeapFeet } from "./leap-feet";
 import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
-import { poseSit, SEAT_PAD, SIT_YAW, swingBody } from "./sit-pose";
+import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, swingBody } from "./sit-pose";
 import { clamp, PX_PER_METER } from "../stage";
 import {
   TYPING_FINGERS,
@@ -305,8 +305,7 @@ export class HumanoidBody implements CharacterBody {
     const legRoot = this.rig.bones.leftUpperLeg?.getWorldPosition(new THREE.Vector3()).y ?? this.hipsY;
     this.seatHeight = legRoot - SEAT_PAD;
     this.seatHang = this.rig.shin + this.rig.thigh * 0.15 + soleOf(this.rig).ankle;
-    // 太ももはふちの上でほぼ水平に前へ出て、画面のまん中のほうへ斜めに向く（SIT_YAW）。その中ほど
-    this.seatDepth = this.rig.thigh * 0.5 * Math.cos(SIT_YAW);
+    this.seatDepth = seatDepthOf(this.rig);
   }
 
   /** スマホを作る。両手のあいだに置く（placePhone） */

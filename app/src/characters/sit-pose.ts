@@ -16,6 +16,14 @@ const SEAT = { thigh: 1.42, knee: 1.5, foot: 0.4 };
 export const SIT_YAW = 0.42;
 /** お尻の下の厚み（メートル）。脚のつけ根の骨からこれだけ下が、ふちにのる */
 export const SEAT_PAD = 0.07;
+
+/**
+ * 腰かけたとき、ふちの前の面（ウィンドウ・タスクバーの手前の面）が、腰の真ん中からどれだけ手前にあるか（メートル）。
+ * 太ももはふちの上でほぼ水平に前へ出て、画面のまん中のほうへ斜めに向く（SIT_YAW）。その中ほどまでが台にのる
+ */
+export function seatDepthOf(rig: Rig): number {
+  return rig.thigh * 0.5 * Math.cos(SIT_YAW);
+}
 /** 座る・立つ途中の、しゃがんで足をふちの上にのせた形（actor の しゃがむ と同じ深さ） */
 const TUCK = { thigh: 2.1, shin: 0.55 };
 /** 腰かけて、ふちに手をつく：腕を後ろへ引く角度、体から開く角度（マイナスで開く）、ひじ、手首を上へ反らす角度 */

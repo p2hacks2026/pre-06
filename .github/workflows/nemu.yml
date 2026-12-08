@@ -1,15 +1,15 @@
-# Issue と PR の動きを、レビュー依頼ボット NEMU（noriakiumei/OyasumiDopaTec._2026P2HACKS の tools/review-bot）に渡して、
+# Issue と PR の動きを、NEMU.ボット（レビュー依頼のボット。noriakiumei/OyasumiDopaTec._2026P2HACKS の tools/review-bot）に渡して、
 # Discord の「領域:◯◯」ラベルごとのスレッドに1行ずつ書いてもらう（12/8 から。前は Issue ごとにスレッドを立てていた）。
 # - Issue ができた・担当が付いた・閉じた・開き直された → sync_issue（領域はラベルから。無ければ「その他」）
 # - 開いている Issue に領域ラベルが付いた → 新しい領域のスレッドに書く（作ったときのラベルは opened で書くので、作って1分以内は書かない）
 # - PR ができた、Issue につながっていない PR がマージされた → link_pr（領域は PR のラベル、無ければ Closes #番号 の Issue のラベル）
 # - Issue に「分解」ラベルが付く → AI がサブタスクの案を作り（split_issue）、Issue にコメントしてラベルを外す
-# リポジトリのシークレット NEMU_URL（NEMU の URL、鍵入り）が要る。無ければ何もしない。
+# リポジトリのシークレット NEMU_URL（NEMU.ボットの URL、鍵入り）が要る。無ければ何もしない。
 # PR は pull_request で受ける（GitHub は公開リポジトリの pull_request_target を既定で止めるため。#82）。
 # フォークから出した PR にはシークレットが渡らないので、何もせず終わる。
 # PR のタイトルや本文は jq だけで扱い、シェルに通さない。PR のコードを取り出して動かす処理は足さないこと。
 
-name: NEMU（領域のスレッド）
+name: NEMU.ボット（領域のスレッド）
 
 on:
   issues:
@@ -33,7 +33,7 @@ jobs:
       NEMU_URL: ${{ secrets.NEMU_URL }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: NEMU を呼ぶ
+      - name: NEMU.ボットを呼ぶ
         shell: bash
         run: |
           set -euo pipefail

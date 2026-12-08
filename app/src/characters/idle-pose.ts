@@ -47,8 +47,6 @@ const YAWN_ARM: ArmShape = [-0.92, -0.17, 1.67, 0.3, 0.65, -0.2, 0.3, 0.18];
 const SCRATCH_ARM: ArmShape = [-0.17, -1.76, 0.3, 0.8, 0.24, 0.02, 0.14, -0.74];
 /** スマホ：両手を胸の前でそろえて、スマホの下半分を左右から持つ */
 export const PHONE_ARM: ArmShape = [0.6, -0.69, 1.51, 0.51, 0.84, 0.04, 0.72, -0.07];
-/** 居眠り：しゃがんで、両手をひざの上に置く */
-const KNEE_ARM: ArmShape = [-1.14, 0.62, 0.22, 0.59, 0.08, 0, 0, 0];
 /**
  * つま先トントン：手を腰のうしろで組むまでに通る形。外へ開く → 体のななめ後ろへ引く → 腰のうしろで左右に離して構える → 組む。
  * 手首と指先が体・コートの外を通るように、順に測って決めた
@@ -108,6 +106,21 @@ export function idleWeight(m: Motion): number {
 /** 居眠りでしゃがみこんでいる度合い（0〜1） */
 export function dozeSit(t: number): number {
   return smooth((t - DOZE_NOD) / DOZE_SIT);
+}
+
+/**
+ * 居眠りで、両手をひざの上に置いている度合い（0〜1）。はっと気づくときは、前の居眠りから戻るあいだだけ残す。
+ * 手の場所は、体（humanoid.ts の reachDoze）が、ひざの場所から決める
+ */
+export function dozeHands(m: Motion): number {
+  const i = m.idle;
+  if (!i) return 0;
+  if (i.act === "doze") return dozeSit(i.t) * idleWeight(m);
+  if (i.act === "startle" && i.prev?.act === "doze") {
+    const fade = 1 - smooth(i.t / i.time / 0.4);
+    return dozeSit(i.prev.t) * idleWeight({ ...m, idle: { ...i.prev, w: i.prev.w * fade } });
+  }
+  return 0;
 }
 
 /**
@@ -459,12 +472,9 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number): Idle
       // ひざを曲げているあいだは、かかとを浮かさない（両足とも、足の裏を床につけておく）。しゃがんだら、体重は真ん中に戻す
       weight.loose *= 1 - a;
       weight.on *= 1 - sit;
-      // 両手をひざの上に置く。先に腕を前へ出してから、内へ寄せる（前腕が体の横にめり込まないように）
-      const knee = KNEE_ARM.map((v, n) => (n === 1 ? v * sit * sit : v)) as unknown as ArmShape;
-      for (const side of ["right", "left"] as const) {
-        armTo(side, knee, sit);
-        around(side, sit);
-      }
+      // 両手は、ひざの上に置く（体が、ひざの場所から腕の角度を決める：dozeHands）。体重の乗せかえで腕を振らない
+      hang.left *= 1 - sit;
+      hang.right *= 1 - sit;
       // 寝息
       const breath = Math.sin(i.t * 1.4) * 0.03 * sit;
       // 背中を丸めて、ひざの上にかぶさる（腕が短いので、こうしないと手がひざに届かない）

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, IdleAct, Low, LowReach, Motion } from "../character";
 import { LeapFeet } from "./leap-feet";
-import { HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
+import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
 import { clamp, PX_PER_METER } from "../stage";
 import {
@@ -128,6 +128,8 @@ const SQUAT = { thigh: 2.1, shin: 0.6, spine: 0.5, chest: 0.4, head: -0.5 };
 const CROUCH = { thigh: 2.15, shin: 0.62, spine: 0.35, chest: 0.3, head: -0.5 };
 /** しゃがむとき、手を下ろす場所：ひざより前へ（front）、下へ（down）ずらす長さ（メートル） */
 const CROUCH_HANDS = { front: 0.2, down: -0.05 };
+/** 居眠りでしゃがむとき、手を置く場所：ひざより前へ（front）、上へ（up）ずらす長さと、内へ（in）寄せる長さ（メートル） */
+const DOZE_HANDS = { front: 0.1, up: 0.03, in: 0.02 };
 /** しゃがんで押すとき、押す場所のほうを向く角度（ラジアン。π/2 で真横）。顔とひざが見えるよう、真横の手前で止める */
 const SQUAT_YAW = 1.0;
 /** 押す場所が高めのときは、浅くしゃがむ：この高さ（メートル）より上で浅くしはじめ、手を下ろした高さでいちばん浅い（SQUAT_SHALLOW 倍） */
@@ -538,6 +540,7 @@ export class HumanoidBody implements CharacterBody {
     }
     this.reachLow(m);
     this.reachCrouch(m);
+    this.reachDoze(m);
     this.reachTap(m);
 
     const hand = this.reachK > 0 ? this.shoulder + this.armLength * this.reachK : 0;
@@ -1116,6 +1119,22 @@ export class HumanoidBody implements CharacterBody {
       hand.y -= CROUCH_HANDS.down;
       const out = new THREE.Vector3(front.z, 0, -front.x).multiplyScalar(side === "left" ? 1 : -1); // 体の、その腕の側
       this.reachArm(side, hand, out.add(new THREE.Vector3(0, 0.6, 0)).addScaledVector(front, -0.3), m.crouch, up);
+    }
+  }
+
+  /** 居眠りでしゃがむときの腕：両手を、ひざの上にのせる（ひじは外へ少し張る）。骨にポーズを当てたあとに呼ぶ */
+  private reachDoze(m: Motion) {
+    const k = dozeHands(m);
+    if (k <= 0) return;
+    const { up, at } = this.boneFinder(m);
+    const front = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)); // 体の正面
+    for (const side of ["left", "right"] as const) {
+      const knee = at(`${side}LowerLeg`);
+      if (!knee) continue;
+      const out = new THREE.Vector3(front.z, 0, -front.x).multiplyScalar(side === "left" ? 1 : -1); // 体の、その腕の側
+      const hand = knee.addScaledVector(front, DOZE_HANDS.front).addScaledVector(out, -DOZE_HANDS.in);
+      hand.y += DOZE_HANDS.up;
+      this.reachArm(side, hand, out.add(new THREE.Vector3(0, 0.6, 0)).addScaledVector(front, -0.3), k, up);
     }
   }
 

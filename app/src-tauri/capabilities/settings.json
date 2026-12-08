@@ -11,6 +11,7 @@
     "allow-app-icon",
     "allow-set-app-icon",
     "allow-chat-brains",
+    "allow-chat-models",
     "allow-chat-send",
     "allow-chat-status",
     "allow-chat-stop",

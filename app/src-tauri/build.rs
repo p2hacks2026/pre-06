@@ -12,6 +12,7 @@ fn main() {
             "app_icon",
             "set_app_icon",
             "chat_brains",
+            "chat_models",
             "chat_send",
             "chat_status",
             "chat_stop",

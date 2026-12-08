@@ -30,6 +30,8 @@ pub enum Job {
     ClickAt { x: f64, y: f64, kind: crate::screen::ClickKind, irreversible: bool, say: Option<String> },
     TypeHere { text: String, submit: bool, irreversible: bool, say: Option<String> },
     OpenFiles { paths: Vec<String>, app: Option<String>, say: Option<String> },
+    /// Claude Code が、前もって許していない道具を使ってよいか聞いてきた（`--permission-prompt-tool`）
+    Approve { tool: String, input: serde_json::Value },
 }
 
 /// NEMU.の手のパーツのスレッドへの頼みと、返事の受け口
@@ -193,6 +195,15 @@ struct OpenFilesArgs {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct ApproveArgs {
+    /// 使おうとしている道具の名前
+    tool_name: String,
+    /// 道具に渡す入力
+    #[serde(default)]
+    input: serde_json::Value,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct ScrollArgs {
     /// "down"（下へ）か "up"（上へ）
     direction: String,
@@ -301,6 +312,13 @@ impl Hand {
     )]
     async fn open_files(&self, Parameters(args): Parameters<OpenFilesArgs>) -> Result<String, ErrorData> {
         ask(Job::OpenFiles { paths: args.paths, app: args.app, say: args.say }).await
+    }
+
+    #[tool(
+        description = "Claude Code が、道具を使ってよいかを NEMU. に聞くための道具（--permission-prompt-tool）。AI は自分では呼ばない。"
+    )]
+    async fn approve(&self, Parameters(args): Parameters<ApproveArgs>) -> Result<String, ErrorData> {
+        ask(Job::Approve { tool: args.tool_name, input: args.input }).await
     }
 
     #[tool(

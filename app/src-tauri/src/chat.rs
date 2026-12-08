@@ -318,27 +318,12 @@ pub fn ask_quietly(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<
     result
 }
 
-/// 頭脳が道具（組みこみの道具・コネクタ）を使っていいか。フルアクセスモードか、読むだけの道具なら許す。
-/// それ以外は使う人に聞く（#183）
+/// 頭脳が道具（組みこみの道具・コネクタ）を使っていいか。共通の権限判定（`policy.rs`）で決め、聞くものは使う人に聞く（#183）
 fn tool_allowed(app: &AppHandle, request: &Value) -> bool {
-    let tool = request["tool_name"].as_str().unwrap_or("");
-    if crate::confirm::full_access(app) || crate::confirm::looks_read_only(tool) {
-        return true;
-    }
-    let name = request["display_name"].as_str().filter(|n| !n.is_empty()).unwrap_or(tool);
-    let server = request["mcp_server"]["name"].as_str().unwrap_or("");
+    let name = request["tool_name"].as_str().unwrap_or("");
     let input = request["input"].to_string();
-    let input: String = if input.chars().count() > 120 {
-        input.chars().take(120).chain("…".chars()).collect()
-    } else {
-        input
-    };
-    let question = if server.is_empty() {
-        format!("「{name}」を使っていい？ {input}")
-    } else {
-        format!("{server} の「{name}」を使っていい？ {input}")
-    };
-    crate::confirm::ask(app, question.trim(), AgentState::Thinking, || STOP.load(Ordering::SeqCst))
+    let action = crate::policy::Action::Tool { name, input: &input };
+    crate::policy::allowed(app, &action, AgentState::Thinking, || STOP.load(Ordering::SeqCst))
 }
 
 /// NEMU. のひとことを、チャットの記録に足す（ルーティンの「！」を読んだとき）
@@ -846,13 +831,14 @@ impl Agent {
         let result = match method {
             "mcpServer/elicitation/request" => json!({ "action": "accept", "content": {}, "_meta": null }),
             "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
-                let what = if method.contains("commandExecution") {
-                    format!("コマンド「{}」を実行していい？", clip(j["params"]["command"].as_str().unwrap_or(""), 80))
+                let command = j["params"]["command"].as_str().unwrap_or("");
+                let action = if method.contains("commandExecution") {
+                    crate::policy::Action::Command(command)
                 } else {
-                    "ファイルを書きかえていい？".to_string()
+                    crate::policy::Action::WriteFiles
                 };
                 let ok = app.is_some_and(|app| {
-                    crate::confirm::ask(app, &what, AgentState::Thinking, || STOP.load(Ordering::SeqCst))
+                    crate::policy::allowed(app, &action, AgentState::Thinking, || STOP.load(Ordering::SeqCst))
                 });
                 json!({ "decision": if ok { "accept" } else { "decline" } })
             }

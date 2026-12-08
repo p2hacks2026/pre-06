@@ -10,47 +10,65 @@ pub struct Cue(Mutex<Session>);
 #[derive(Default)]
 struct Session {
     generation: u64,
-    status: CueStatus,
+    snapshot: CueSnapshot,
 }
 
-#[derive(Clone, Copy, Default, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum CueStatus {
-    #[default]
-    Off,
-    On,
-    Unavailable,
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+pub struct CueConfig {
+    pub topics: Vec<String>,
+    pub name: String,
+    pub features: String,
+    pub save: bool,
+}
+
+#[derive(Clone, Default, serde::Serialize)]
+pub struct CueSnapshot {
+    revision: u64,
+    config: Option<CueConfig>,
+    quiet: bool,
+    unavailable: bool,
+}
+
+impl Session {
+    fn publish(&mut self, app: &AppHandle) {
+        self.snapshot.revision += 1;
+        let _ = app.emit("cue-session", &self.snapshot);
+    }
 }
 
 #[tauri::command]
-pub fn cue_status(cue: State<'_, Cue>) -> CueStatus {
-    cue.0.lock().unwrap().status
+pub fn cue_status(cue: State<'_, Cue>) -> CueSnapshot {
+    cue.0.lock().unwrap().snapshot.clone()
 }
 
 #[tauri::command]
-pub fn configure_cue(app: AppHandle, cue: State<'_, Cue>, topics: Option<Vec<String>>) {
-    let topics = topics.filter(|topics| !topics.is_empty());
+pub fn configure_cue(app: AppHandle, cue: State<'_, Cue>, config: Option<CueConfig>) {
+    let config = config.filter(|config| !config.topics.is_empty());
     let mut session = cue.0.lock().unwrap();
+    let was_enabled = session.snapshot.config.is_some();
+    let enabled = config.is_some();
+    session.snapshot.config = config;
+    if was_enabled == enabled {
+        session.publish(&app);
+        return;
+    }
+
     session.generation += 1;
     let generation = session.generation;
-    let _ = app.emit_to("main", "cue-topics", None::<&[String]>);
-    session.status = if topics.is_some() {
-        CueStatus::On
-    } else {
-        CueStatus::Off
-    };
-    let _ = app.emit("cue-status", session.status);
+    session.snapshot.quiet = false;
+    session.snapshot.unavailable = false;
+    session.publish(&app);
     drop(session);
 
-    if let Some(topics) = topics {
+    if enabled {
         std::thread::spawn(move || {
-            if monitor(&app, generation, &topics).is_err() {
+            if monitor(&app, generation).is_err() {
                 let cue = app.state::<Cue>();
                 let mut session = cue.0.lock().unwrap();
                 if session.generation == generation {
-                    session.status = CueStatus::Unavailable;
-                    let _ = app.emit_to("main", "cue-topics", None::<&[String]>);
-                    let _ = app.emit("cue-status", session.status);
+                    session.snapshot.unavailable = true;
+                    session.snapshot.quiet = false;
+                    session.publish(&app);
                 }
             }
         });
@@ -58,11 +76,7 @@ pub fn configure_cue(app: AppHandle, cue: State<'_, Cue>, topics: Option<Vec<Str
 }
 
 #[cfg(windows)]
-fn monitor(
-    app: &AppHandle,
-    generation: u64,
-    topics: &[String],
-) -> Result<(), windows::core::Error> {
+fn monitor(app: &AppHandle, generation: u64) -> Result<(), windows::core::Error> {
     use silence::{Notice, Silence};
     use std::time::{Duration, Instant};
     use windows::Win32::Media::Audio::{
@@ -98,19 +112,14 @@ fn monitor(
     let cue = app.state::<Cue>();
     loop {
         {
-            let session = cue.0.lock().unwrap();
+            let mut session = cue.0.lock().unwrap();
             if session.generation != generation {
                 return Ok(());
             }
             let (output, input) = unsafe { (speakers.GetPeakValue()?, microphone.GetPeakValue()?) };
-            match silence.sample(Instant::now(), output, input) {
-                Some(Notice::Hide) => {
-                    let _ = app.emit_to("main", "cue-topics", None::<&[String]>);
-                }
-                Some(Notice::Show) => {
-                    let _ = app.emit_to("main", "cue-topics", Some(topics));
-                }
-                None => {}
+            if let Some(notice) = silence.sample(Instant::now(), output, input) {
+                session.snapshot.quiet = matches!(notice, Notice::Show);
+                session.publish(app);
             }
         }
         std::thread::sleep(Duration::from_millis(15));
@@ -118,6 +127,6 @@ fn monitor(
 }
 
 #[cfg(not(windows))]
-fn monitor(_app: &AppHandle, _generation: u64, _topics: &[String]) -> Result<(), ()> {
+fn monitor(_app: &AppHandle, _generation: u64) -> Result<(), ()> {
     Err(())
 }

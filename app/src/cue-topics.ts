@@ -110,3 +110,45 @@ export function shuffleTopics() {
   }
   return topics;
 }
+
+/** メモの内容をそのまま読み上げず、会話を続けやすい質問の形にする。 */
+export function makeCueTopics(features: string) {
+  const general = shuffleTopics();
+  const personal = new Set<string>();
+  for (const entry of features.split(/\r?\n/)) {
+    const note = entry.trim();
+    if (!note) continue;
+    if (/嫌い|苦手|アレルギー|食べられない|避けて|食べない/.test(note)) {
+      if (/食|料理|お店|アレルギー|トマト|パクチー|野菜|魚|肉|乳製品/.test(note)) {
+        personal.add("ご飯に行くなら、どんなお店だと選びやすい？");
+        personal.add("注文するときに避けたいものってある？");
+      } else {
+        personal.add("逆に、どんなものなら気軽に楽しめる？");
+      }
+    } else if (/開発|プログラミング|エンジニア|コーディング|コード/.test(note)) {
+      personal.add("最近、作っていて一番面白かったものは？");
+      personal.add("時間があったら次に何を作ってみたい？");
+    } else if (/音楽|ライブ|バンド|楽器|歌う/.test(note)) {
+      personal.add("一度は生で聴いてみたい曲や演奏はある？");
+    } else if (/旅行|旅|散歩|登山/.test(note)) {
+      personal.add("今まで出かけた中で、誰かにすすめたい場所は？");
+    } else if (/映画|ドラマ|アニメ|漫画|マンガ/.test(note)) {
+      personal.add("最近、人にすすめたくなった作品はある？");
+    } else if (/料理|カフェ|食べ歩き|お菓子/.test(note)) {
+      personal.add("一緒に行くなら、どんなお店に行ってみたい？");
+    } else {
+      const subject = note.replace(/^(?:趣味|好きなもの)\s*[:：]\s*/, "").replace(/(?:が好き(?:です)?|が趣味(?:です)?|が好きなこと)[。！!]?$/, "");
+      if (subject && Array.from(subject).length <= 18 && !/[。！？!?「」]|(?:した|している|住んで|働いて|という人)$/.test(subject)) {
+        personal.add(`${subject}は、何がきっかけで興味を持ったの？`);
+        personal.add(`${subject}の面白さを初めての人に伝えるなら？`);
+      } else {
+        personal.add("最近、もう少し時間をかけたいと思っていることは？");
+      }
+    }
+  }
+
+  // 相手に沿ったお題の合間に一般のお題も出す。
+  const topics: string[] = [];
+  for (const topic of personal) topics.push(topic, ...general.splice(0, 2));
+  return [...new Set([...topics, ...general])];
+}

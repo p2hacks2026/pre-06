@@ -55,15 +55,15 @@
       <section class="panel" aria-labelledby="cue-title">
         <h2 id="cue-title">通話のカンペ</h2>
         <button id="cue-toggle" class="text-button" type="button" disabled>カンペを有効にする</button>
+        <button id="cue-edit" class="text-button" type="button" hidden>相手の特徴を編集</button>
         <form id="cue-form" hidden>
           <p>簡単に相手のことを教えてね。</p>
           <label id="cue-saved-label" hidden>保存した相手 <select id="cue-saved"></select></label>
-          <label>呼び名 <input id="cue-name" type="text" maxlength="40" /></label>
-          <label>好きなものなど <input id="cue-interest" type="text" maxlength="100" /></label>
+          <label>呼び名（任意） <input id="cue-name" type="text" maxlength="40" /></label>
+          <label>特徴（趣味など）・任意 <textarea id="cue-features" rows="4" maxlength="1000" placeholder="開発が好き&#10;トマトが苦手"></textarea></label>
           <label><input id="cue-save" type="checkbox" /> 次回も使えるように保存する</label>
           <div class="cue-actions">
-            <button class="cue-start" type="submit">カンペを始める</button>
-            <button id="cue-skip" class="text-button" type="button">スキップして始める</button>
+            <button id="cue-start" class="cue-start" type="submit">カンペを始める</button>
           </div>
         </form>
         <p id="cue-status" role="status"></p>

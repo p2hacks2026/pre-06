@@ -262,13 +262,14 @@ canvas.addEventListener("pointermove", (e) => {
   if (nemu.spinning) nemu.spinTo(e.clientX);
   else if (nemu.holding) nemu.dragTo(e.clientX, e.clientY);
 });
-const release = () => {
+const release = (event: PointerEvent) => {
   if (nemu.spinning) {
     nemu.endSpin();
     return;
   }
   if (!nemu.holding) return;
   if (!nemu.letGo()) {
+    if (event.type === "pointerup" && cue.request()) return;
     nemu.hop();
     void backend.send({ type: "clicked" });
   }
@@ -347,13 +348,14 @@ let last = performance.now();
 function frame(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
-  nemu.update(dt, cue.pose(now));
+  const cuePose = cue.pose(now);
+  nemu.update(dt, cuePose);
   stage.follow(nemu.x, nemu.topY, nemu.bottomY);
   stage.cut(nemu.footing);
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight);
   bubble.place(nemu.x, nemu.headY - 12);
   keyboard.place(nemu.x, nemu.handY);
-  cue.place(nemu.x, nemu.headY, nemu.cueBounds);
+  cue.place(nemu.x, nemu.headY, nemu.cueBounds, cuePose);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
   clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card);
@@ -366,6 +368,7 @@ useShadow(localStorage.getItem(SHADOW_KEY) !== "off");
 await clickThrough.start();
 await backend.onCursor((x, y, inside, button) => {
   nemu.setCursor(inside ? { x, y } : null);
+  if (!quitting && backend.name === "tauri") cue.desktopPointer(x, y, inside, button);
   watchOutsideDrag(x, y, button);
 });
 const rise = Math.max(0, stage.floorY - nemu.topY) + 8;

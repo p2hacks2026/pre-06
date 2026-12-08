@@ -471,6 +471,7 @@ h2 { font-size: 17px; font-weight: 650; }
 }
 
 #cue-form input[type="text"],
+#cue-form textarea,
 #cue-form select {
   display: block;
   width: 100%;
@@ -479,6 +480,10 @@ h2 { font-size: 17px; font-weight: 650; }
   padding: 5px;
   font: inherit;
 }
+
+#cue-form textarea { resize: vertical; }
+
+#cue-edit { margin-left: 10px; }
 
 .cue-actions {
   display: flex;

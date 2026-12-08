@@ -193,7 +193,31 @@ body.in-browser #motion-demo {
   padding: 0;
   border: 0;
   background: transparent;
+  color: #302820;
+  font: 700 16px/1.3 "Yu Gothic UI", Meiryo, sans-serif;
   cursor: pointer;
+}
+
+#cue-card:not([hidden]) {
+  display: grid;
+  place-items: center;
+}
+
+#cue-card span {
+  box-sizing: border-box;
+  display: block;
+  max-width: 84%;
+  max-height: 84%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-break: strict;
+  text-align: center;
+  pointer-events: none;
+}
+
+#cue-card.vertical span {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
 }
 
 #cue-card:focus-visible,

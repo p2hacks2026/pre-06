@@ -153,6 +153,9 @@ function handle(command: BodyCommand) {
     case "moveTo":
       nemu.moveTo(command.x, command.y, done);
       break;
+    case "flyTo":
+      nemu.flyTo(command.x, command.y, done);
+      break;
     case "jump":
       nemu.jump(done);
       break;

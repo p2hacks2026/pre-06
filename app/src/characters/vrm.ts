@@ -382,6 +382,17 @@ function vrmModel(loaded: VRM): HumanoidModel {
       loaded.scene.updateWorldMatrix(true, true);
       loaded.update(dt);
     },
+    addCollider(parent, offset, tail) {
+      const shape = new VRMSpringBoneColliderShapeCapsule({ offset, tail, radius: 0 });
+      const collider = new VRMSpringBoneCollider(shape);
+      parent.add(collider);
+      for (const joint of loaded.springBoneManager?.joints ?? []) {
+        joint.colliderGroups = [...joint.colliderGroups, { colliders: [collider], name: "tool" }];
+      }
+      return (radius) => {
+        shape.radius = radius;
+      };
+    },
     reset() {
       loaded.scene.updateWorldMatrix(true, true);
       loaded.springBoneManager?.reset();

@@ -28,6 +28,9 @@ static WALK_LEFT: AtomicBool = AtomicBool::new(true);
 static NEXT_SPOT: AtomicUsize = AtomicUsize::new(0);
 /// 「画面の中を移動する」で回る場所（画面の幅・高さに対する割合。高さが 1 より大きいのは床）
 const SPOTS: [(f64, f64); 4] = [(0.3, 0.45), (0.55, 0.25), (0.75, 0.6), (0.6, 2.0)];
+/// 「ジェットパックで飛ぶ」で次に飛ぶ場所の番号と、回る場所（画面の幅・高さに対する割合。1 より下は床）。遠いところ・高いところを選ぶ
+static NEXT_FLY_SPOT: AtomicUsize = AtomicUsize::new(0);
+const FLY_SPOTS: [(f64, f64); 3] = [(0.2, 0.3), (0.8, 0.2), (0.5, 2.0)];
 
 /// 「キャラを替える」に出すキャラの一覧。フロントエンド（`app/src/characters/index.ts`）と同じファイルを読む
 const CHARACTER_LIST: &str = include_str!("../../src/characters/list.json");
@@ -359,6 +362,7 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
     match id {
         "motion-walk" => walk(app),
         "motion-move" => move_around(app),
+        "motion-fly" => fly_around(app),
         "motion-jump" => send_to_body(app, BodyCommand::Jump { id: None }),
         "motion-crouch" => send_to_body(
             app,
@@ -489,6 +493,22 @@ fn move_around(app: &AppHandle) {
     send_to_body(
         app,
         BodyCommand::MoveTo {
+            id: None,
+            x: width * fx,
+            y: height * fy,
+        },
+    );
+}
+
+/// 画面の上のほうの 2 か所と床を、ジェットパックで順に飛んで回る
+fn fly_around(app: &AppHandle) {
+    let Some((width, height)) = css_size(app) else {
+        return;
+    };
+    let (fx, fy) = FLY_SPOTS[NEXT_FLY_SPOT.fetch_add(1, Ordering::Relaxed) % FLY_SPOTS.len()];
+    send_to_body(
+        app,
+        BodyCommand::FlyTo {
             id: None,
             x: width * fx,
             y: height * fy,

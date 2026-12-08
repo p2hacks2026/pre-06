@@ -15,6 +15,8 @@
 /// 移したウィンドウ（ハンドルの数値）
 struct Moved {
     hwnd: isize,
+    /// そのウィンドウのプロセス（同じプロセスが出したダイアログなどを、使う人のウィンドウと思わないため）
+    pid: u32,
     /// 元の仮想デスクトップ（分からなければ、戻すときは使う人のいまの仮想デスクトップ）
     from: Option<[u8; 16]>,
 }
@@ -73,10 +75,11 @@ impl Away {
         }
         // 移したウィンドウが前のままだと、使う人が打ったキーが見えないアプリに入る。移すと Windows が使う人の別のアプリを
         // 前に出すこともあるので、どちらでも使う人のウィンドウを前に戻す
-        let (restored, note) = win::give_back_front(hwnd, self.user_front);
+        let (_, note) = win::give_back_front(hwnd, self.user_front);
         self.last_front = note;
-        if !restored && win::front_is(hwnd) {
-            // 戻せず、見えないウィンドウが前に残った。キーが見えないアプリに入らないよう、使う人の画面に戻して、移さずに裏で操作する
+        if win::front_is(hwnd) {
+            // 戻せず（戻す先がないときもふくむ）、見えないウィンドウが前に残った。キーが見えないアプリに入らないよう、
+            // 使う人の画面に戻して、移さずに裏で操作する
             if let Some(back) = from
                 .map(|id| winvd::get_desktop(windows058::core::GUID::from_u128(u128::from_le_bytes(id))))
                 .or_else(|| winvd::get_current_desktop().ok())
@@ -86,7 +89,7 @@ impl Away {
             self.last_front.push_str("、戻せないので移すのをやめた");
             return false;
         }
-        self.moved.push(Moved { hwnd, from });
+        self.moved.push(Moved { hwnd, pid: win::pid_of(hwnd), from });
         true
     }
 
@@ -100,8 +103,11 @@ impl Away {
     pub fn note_front(&mut self, except: isize) {
         #[cfg(windows)]
         {
+            // 移したウィンドウと同じプロセスのもの（AI が開いたアプリが出したダイアログなど）も、使う人のものと思わない
             let front = win::front_of_user();
-            if front != 0 && front != except && !self.moved.iter().any(|m| m.hwnd == front) {
+            let pid = win::pid_of(front);
+            let ours = self.moved.iter().any(|m| m.hwnd == front || m.pid == pid) || (except != 0 && win::pid_of(except) == pid);
+            if front != 0 && front != except && !ours {
                 self.user_front = front;
             }
         }
@@ -181,6 +187,15 @@ mod win {
         } else {
             hwnd.0 as isize
         }
+    }
+
+    /// `hwnd` のプロセス
+    pub fn pid_of(hwnd: isize) -> u32 {
+        let mut pid = 0u32;
+        if hwnd != 0 {
+            unsafe { GetWindowThreadProcessId(HWND(hwnd as _), Some(&mut pid)) };
+        }
+        pid
     }
 
     /// いま前にあるのが `hwnd` か
@@ -292,7 +307,7 @@ mod probe {
         };
         std::thread::sleep(Duration::from_millis(500));
 
-        screen.go_away(true);
+        // アプリでは、開いて移すまでが 1 回の操作なので、ここでは go_away を呼び直さない
         let switched = screen.switch(id, &[]);
         line(switched.is_ok(), "選んで「NEMU.」に移す", format!("{switched:?}"));
         let now = winvd::get_current_desktop().ok().and_then(|d| d.get_id().ok());

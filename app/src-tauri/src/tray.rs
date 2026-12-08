@@ -14,7 +14,8 @@ use tauri::{
 };
 
 use crate::messages::{
-    send_to_body, show_state, AgentState, BodyCommand, FollowMode, LowSample, PressStyle, ScrollDirection,
+    send_to_body, show_state, AgentState, BodyCommand, FollowMode, LowSample, PressStyle, SampleMotion,
+    ScrollDirection,
 };
 
 /// 「歩く」を選ぶたびに、左と右へ交互に歩く
@@ -143,6 +144,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(app, "motion-jump", "ジャンプ", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-move", "画面の中を移動する", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-crouch", "しゃがむ", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-hop", "はねる", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-tap", "クリック", true, None::<&str>)?,
             &MenuItem::with_id(
                 app,
@@ -152,6 +154,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                 None::<&str>,
             )?,
             &MenuItem::with_id(app, "motion-leap", "大ジャンプで押す", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-press", "立って押す", true, None::<&str>)?,
             &MenuItem::with_id(
                 app,
                 "motion-squat-press",
@@ -176,6 +179,10 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             &MenuItem::with_id(app, "motion-scroll", "スクロール", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-type", "タイピング", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-panel", "透明なパネルを押す（もう一度でしまう）", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-grab", "つかまれる", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-spin", "回される", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-enter", "登場", true, None::<&str>)?,
+            &MenuItem::with_id(app, "motion-exit", "退場（また出てくる）", true, None::<&str>)?,
             &MenuItem::with_id(app, "motion-say", "セリフを試す", true, None::<&str>)?,
             &MenuItem::with_id(app, "state-thinking", "状態：考え中", true, None::<&str>)?,
             &MenuItem::with_id(app, "state-working", "状態：作業中", true, None::<&str>)?,
@@ -403,6 +410,12 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
             let on = !PANEL.fetch_xor(true, Ordering::Relaxed);
             send_to_body(app, BodyCommand::Panel { on });
         }
+        "motion-hop" => sample(app, SampleMotion::Hop),
+        "motion-press" => sample(app, SampleMotion::Press),
+        "motion-grab" => sample(app, SampleMotion::Grab),
+        "motion-spin" => sample(app, SampleMotion::Spin),
+        "motion-enter" => sample(app, SampleMotion::Enter),
+        "motion-exit" => sample(app, SampleMotion::Exit),
         "motion-say" => send_to_body(app, BodyCommand::SaySample),
         id if id.starts_with("idle-") => {
             let act = &id["idle-".len()..];
@@ -425,6 +438,10 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+fn sample(app: &AppHandle, motion: SampleMotion) {
+    send_to_body(app, BodyCommand::Sample { motion });
 }
 
 fn follow(app: &AppHandle, mode: FollowMode) {

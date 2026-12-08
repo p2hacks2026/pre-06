@@ -36,7 +36,7 @@
 - 入れておけるのは1つ。別の PR のインストーラーを実行すると「既にインストールされています」と出るので、そのまま「次へ」を押す。前のものに上書きされる。
 - 終わるときは、タスクトレイの NEMU. のアイコン（水色の丸。「^」の中に隠れていることがある）をクリックして「NEMU. を終了」を選ぶ。消すときは、Windows の「設定」→「アプリ」→「インストールされているアプリ」で「NEMU」をアンインストールする。
 - 確かめることの一覧は [`app/README.md`](../app/README.md)。
-- `main` の最新版は、いつも https://github.com/p2hacks2026/pre-06/releases/download/main-latest/NEMU-main-setup.exe にある（`main` に push するたびに作り直す）。
+- `main` の最新版は、いつも https://github.com/p2hacks2026/pre-06/releases/download/main-latest/NEMU-main-setup.exe にある（`main` に `app/` かビルドの設定（`.github/workflows/app-build.yml`）が変わる push があるたびに作り直す。docs だけの push では変わらない）。
 - PR が閉じる（マージを含む）と、その PR のプレリリースは消える。PR にまた push すると、新しいものに置き換わる（Discord にもまた書く）。
 - フォークから出した PR は Releases に置けないので、「Checks」→「アプリのビルド」の「Artifacts」から zip をダウンロードする（GitHub へのログインが要る）。
 - 「スマート アプリ コントロール」がオンの PC では、署名のないアプリは止められ、「詳細情報」→「実行」でも進めない。オンかどうかは、「Windows セキュリティ」→「アプリとブラウザー コントロール」→「スマート アプリ コントロール」で見られる。オンのときは、別の PC で試す（オフにすると、その PC を守るしくみが 1 つ減る。オフにするかは、PC の持ち主が決める）。

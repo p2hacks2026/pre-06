@@ -4,6 +4,8 @@
 - 決めた人：未定（[#96](https://github.com/p2hacks2026/pre-06/issues/96) の PR のレビューで決める。案を出したのは AI）
 - もとにした資料：[#85](https://github.com/p2hacks2026/pre-06/issues/85) のモック v2（ドライブの「モック」の `NEMU-モック-v2.zip`）
 
+> 2026-12-08 追記：いまこのやり方で押すのは、タスクトレイの定型のデモ（`demo.rs`）だけ。AI に任せる作業は、[011](011-ai-hand-mcp.md) の NEMU.の手のパーツ（UI Automation のパターン・Chrome DevTools Protocol・画像の座標）で押す。
+
 ## 決めたこと
 
 - 押す場所（Chrome の「新しいタブ」ボタン、アドレスバー）は、押す前に Windows UI Automation で探し、画面の物理ピクセルの座標を取る。押す直前に、場所が変わっていないか・その点を受け取るのが Chrome かをもう一度確かめてから、マウスを動かして左クリックし、マウスを元の場所に戻す。

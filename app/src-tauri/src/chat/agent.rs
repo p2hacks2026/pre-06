@@ -1,0 +1,171 @@
+//! 起動しっぱなしの CLI（Claude Code・Codex）を起こす・止める・1行ずつやりとりする。返事の流れは `claude.rs`・`codex.rs`
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use tauri::AppHandle;
+
+use crate::chrome::hidden;
+use crate::cli::Brain;
+use super::{Agent, Reply, Setup, PERSONA};
+
+impl Agent {
+    pub(super) fn start(brain: Brain, exe: &Path, mcp_url: &str, setup: &Setup) -> Result<Self, String> {
+        let work = work_dir()?;
+        let mut command = hidden(Command::new(exe));
+        match brain {
+            Brain::Claude => {
+                let persona = work.join("persona.md");
+                std::fs::write(&persona, PERSONA).map_err(|e| e.to_string())?;
+                let mcp = work.join("mcp.json");
+                let config = json!({ "mcpServers": { "nemu_memory": { "type": "http", "url": mcp_url } } });
+                std::fs::write(&mcp, config.to_string()).map_err(|e| e.to_string())?;
+                command.args([
+                    "-p",
+                    "--input-format",
+                    "stream-json",
+                    "--output-format",
+                    "stream-json",
+                    "--verbose",
+                    "--include-partial-messages",
+                ]);
+                command.arg("--append-system-prompt-file").arg(&persona);
+                // 記憶の MCP を足す。使う人の MCP 設定と claude.ai のコネクタもそのまま読む（#183。--strict-mcp-config を付けない）
+                command.arg("--mcp-config").arg(&mcp);
+                // 記憶の道具は聞かずに使える。ほかの道具（組みこみの道具・コネクタ）は、使う前に
+                // stdin・stdout で NEMU. に聞いてくる（`tool_allowed`）
+                command.args([
+                    "--allowedTools",
+                    "mcp__nemu_memory__remember,mcp__nemu_memory__recall,mcp__nemu_memory__forget,mcp__nemu_memory__use_pc",
+                    "--permission-prompt-tool",
+                    "stdio",
+                ]);
+                if let Some(model) = &setup.model {
+                    command.arg("--model").arg(model);
+                }
+                if let Some(effort) = &setup.effort {
+                    command.arg("--effort").arg(effort);
+                }
+            }
+            Brain::Codex => {
+                command.arg("app-server");
+            }
+        }
+        let mut agent = Agent::spawn(brain, command, work)?;
+        agent.setup = setup.clone();
+        if brain == Brain::Codex {
+            agent.codex_start(mcp_url)?;
+        }
+        Ok(agent)
+    }
+
+    /// CLI を起動して、出力を1行ずつ読み始める
+    pub(super) fn spawn(brain: Brain, mut command: Command, work: PathBuf) -> Result<Self, String> {
+        let mut child = command
+            // 作業するのは NEMU. 専用フォルダ（`folder.rs`）。AI が作ったファイルはそこに残る
+            .current_dir(crate::folder::work()?)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("{} を起動できなかった: {e}", brain.label()))?;
+        let stdin = child.stdin.take().ok_or("CLI に書けない")?;
+        let stdout = child.stdout.take().ok_or("CLI の出力を読めない")?;
+        let (tx, lines) = channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                // JSON でない行（警告など）は捨てる
+                if let Ok(json) = serde_json::from_str::<Value>(line.trim()) {
+                    if tx.send(json).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+
+        Ok(Agent {
+            brain,
+            child,
+            stdin,
+            lines,
+            work,
+            next_id: 1,
+            thread_id: String::new(),
+            setup: Setup::default(),
+        })
+    }
+
+    /// 会話を続けたまま、モデルとエフォートを替える。
+    /// 既定に戻すとき（None にするとき）や CLI が断ったときはエラーにする（呼んだ側が起動し直す）
+    pub(super) fn change(&mut self, setup: &Setup) -> Result<(), String> {
+        let back_to_default = |now: &Option<String>, next: &Option<String>| now.is_some() && next.is_none();
+        if back_to_default(&self.setup.model, &setup.model) || back_to_default(&self.setup.effort, &setup.effort) {
+            return Err("既定に戻すので起動し直す".into());
+        }
+        if self.brain == Brain::Claude {
+            if self.setup.model != setup.model {
+                if let Some(model) = &setup.model {
+                    self.claude_control(json!({ "subtype": "set_model", "model": model }))?;
+                }
+            }
+            if self.setup.effort != setup.effort {
+                if let Some(effort) = &setup.effort {
+                    let settings = json!({ "effortLevel": effort });
+                    self.claude_control(json!({ "subtype": "apply_flag_settings", "settings": settings }))?;
+                }
+            }
+        }
+        // Codex のモデルとエフォートは turn/start ごとに渡す
+        self.setup = setup.clone();
+        Ok(())
+    }
+
+    pub(super) fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    pub(super) fn write(&mut self, json: &Value) -> Result<(), String> {
+        writeln!(self.stdin, "{json}")
+            .and_then(|_| self.stdin.flush())
+            .map_err(|_| format!("{} が止まっちゃった", self.brain.label()))
+    }
+
+    /// 1行待つ。CLI が終わっていたらエラー、時間切れなら None
+    pub(super) fn next(&self, wait: Duration) -> Result<Option<Value>, String> {
+        match self.lines.recv_timeout(wait) {
+            Ok(v) => Ok(Some(v)),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(RecvTimeoutError::Disconnected) => Err(format!(
+                "{} が途中で終わっちゃった。ログインし直してみてね",
+                self.brain.label()
+            )),
+        }
+    }
+
+    /// 1回話しかけて、返事が終わるまで待つ
+    pub(super) fn turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
+        match self.brain {
+            Brain::Claude => self.claude_turn(app, text),
+            Brain::Codex => self.codex_turn(app, text),
+        }
+    }
+}
+
+/// CLI に渡す設定ファイル（性格の文・MCP の設定）を置くフォルダ。NEMU. 専用フォルダの logs の下に作り、CLI を止めたら消す
+pub(super) fn work_dir() -> Result<PathBuf, String> {
+    static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let n = COUNT.fetch_add(1, Ordering::SeqCst);
+    let work = crate::folder::logs()?.join(format!("nemu-chat-{stamp}-{n}"));
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    Ok(work)
+}

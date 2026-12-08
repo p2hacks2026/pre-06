@@ -422,3 +422,58 @@ body.in-browser #motion-demo {
   white-space: nowrap;
   pointer-events: none;
 }
+
+/* 頭を撫でたときに出るハート（わしゃわしゃのときは星）。left・top が出る場所。クリックは通す */
+.pat-heart {
+  position: absolute;
+  width: var(--size, 18px);
+  height: var(--size, 18px);
+  margin: calc(var(--size, 18px) / -2) 0 0 calc(var(--size, 18px) / -2);
+  background: center / contain no-repeat;
+  filter: drop-shadow(0 1px 2px rgb(120 40 80 / 35%));
+  pointer-events: none;
+  animation: pat-heart 0.95s ease-out forwards;
+}
+
+.pat-heart.heart {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 20.6C5.2 15.6 2.6 12.2 2.6 8.7 2.6 6 4.7 4 7.2 4c1.9 0 3.6 1 4.8 2.9C13.200 5 14.900 4 16.800 4c2.500 0 4.600 2 4.600 4.700 0 3.500-2.600 6.900-9.400 11.900z' fill='%23ff6fa5' stroke='%23fff' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.pat-heart.spark {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.500c.8 5 2.500 6.700 7.500 7.500-5 .8-6.700 2.500-7.500 7.500-.8-5-2.500-6.700-7.500-7.500 5-.8 6.700-2.500 7.500-7.500z' transform='translate(0 2)' fill='%23ffd75e' stroke='%23fff' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+@keyframes pat-heart {
+  0% {
+    transform: translate(0, 0) scale(0.2) rotate(0deg);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(calc(var(--drift, 0px) * 0.2), -10px) scale(1.15) rotate(var(--turn, 0deg));
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--drift, 0px), -58px) scale(0.85) rotate(calc(var(--turn, 0deg) * -1));
+    opacity: 0;
+  }
+}
+
+/* カーソルが頭の上にあるあいだ、カーソルを手の形にする。撫でられる見本では、同じ絵の手（#pat-hand）を代わりに動かす */
+#stage.pat {
+  cursor: var(--pat-hand) 16 18, grab;
+}
+
+#pat-hand {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 32px;
+  height: 32px;
+  margin: -18px 0 0 -16px;
+  background: var(--pat-hand) center / contain no-repeat;
+  pointer-events: none;
+}
+
+:root {
+  --pat-hand: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg fill='%23fff' stroke='%234a3f63' stroke-width='1.6' stroke-linejoin='round'%3E%3Crect x='3.600' y='14.500' width='5' height='11' rx='2.500' transform='rotate(-38 6 20)'/%3E%3Crect x='8.200' y='6.500' width='4.800' height='14' rx='2.400'/%3E%3Crect x='12.900' y='3.800' width='4.800' height='16' rx='2.400'/%3E%3Crect x='17.600' y='4.800' width='4.800' height='15' rx='2.400'/%3E%3Crect x='22.300' y='8' width='4.400' height='12' rx='2.200'/%3E%3Crect x='8.200' y='14' width='18.500' height='14.500' rx='6.500'/%3E%3C/g%3E%3Crect x='9.200' y='14.600' width='16.500' height='6' fill='%23fff'/%3E%3C/svg%3E");
+}

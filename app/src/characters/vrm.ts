@@ -288,15 +288,14 @@ function vrmModel(loaded: VRM): HumanoidModel {
     const thinking = think && (em.getExpression(think.expression) ? think.expression : think.fallback);
     // 曲に乗って目を細めているときは、その顔（しゃべっている・考え中・待機の表情があれば、そちらが先）
     const groove = m.emotion === "neutral" && !thinking && !idle.expression ? grooveFace(m) : null;
-    const bump = m.headBump;
-    const grimace = bump && (bump.flinch > 0.45 ? "squeeze" : "teary");
-    const wanted = grimace && bump.pain > 0.32
-      ? (em.getExpression(grimace) ? grimace : "sad")
+    const inPain = (m.headBump?.pain ?? 0) > 0.32;
+    const wanted = inPain
+      ? (em.getExpression("teary") ? "teary" : "sad")
       : pat
       ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback)
       : thinking ?? idle.expression ?? groove?.expression;
     const expression = wanted && em.getExpression(wanted) ? wanted : null;
-    const emotion = pat || (bump && bump.pain > 0.32) ? "neutral" : m.emotion;
+    const emotion = pat || inPain ? "neutral" : m.emotion;
     for (const name of EMOTIONS) em.setValue(name, name === emotion || name === expression ? 1 : 0);
     for (const name of EXTRA_EXPRESSIONS) em.setValue(name, name === expression ? 1 : 0);
     const ownBlush = CLOSED_EYE_BLUSH.includes(expression ?? emotion);

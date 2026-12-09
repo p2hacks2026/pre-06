@@ -773,7 +773,7 @@ export class HumanoidBody implements CharacterBody {
   }
 
   settle(m: Motion, dx: number, dy: number, offsetY: number) {
-    this.poseHeadBump(m.headBump);
+    this.poseHeadBump(m.headBump, m.held);
     this.placePhone();
     this.cardTitle = m.pocket?.title ?? "";
     this.placeCard();
@@ -783,14 +783,15 @@ export class HumanoidBody implements CharacterBody {
   }
 
   /** 衝撃で首を曲げ、肩をすくめる。少し遅れて、曲げた頭の位置へ右手を持っていく */
-  private poseHeadBump(bump: Motion["headBump"]) {
+  private poseHeadBump(bump: Motion["headBump"], held: number) {
     if (!bump) return;
-    const { head, neck, leftShoulder, rightShoulder } = this.rig.bones;
+    const { head, neck, leftShoulder, rightShoulder, leftUpperArm } = this.rig.bones;
     neck?.rotateX(0.22 * bump.flinch);
     head?.rotateX((neck ? 0.12 : 0.34) * bump.flinch);
     head?.rotateZ(-0.14 * bump.flinch);
     leftShoulder?.rotateZ(0.22 * bump.flinch);
     rightShoulder?.rotateZ(-0.26 * bump.flinch);
+    leftUpperArm?.rotateZ(-0.95 * held * bump.hold);
     if (!head || bump.hold <= 0) return;
     const root = this.object.parent ?? this.object;
     const at = root.worldToLocal(head.getWorldPosition(new THREE.Vector3()));

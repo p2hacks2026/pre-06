@@ -1,0 +1,346 @@
+//! 箱庭（ネムの部屋での暮らし）：使う人が見ていないあいだも、ネムが自分の部屋で過ごす。
+//! 話のタネになる出来事は、ネムの日記（`memory/YYYY-MM-DD.md`、#284）に「（箱庭）」を付けて書く。
+//! ネルカが絡む出来事は、ネルカの日記（ドキュメント\NEMU\nelka）にネルカの見方でも書き、起きた事実を 2 人で共有の
+//! 出来事ログ（ドキュメント\NEMU\life\log）に書く（#358）。
+//! 会話のはじめに今日と昨日の日記が頭脳に渡るので、「今日なんかあった？」に、本当にあったことで答えられる。
+//!
+//! - 計算は `sim.rs`（欲求・行動・出来事）、言葉は `catalog.rs`
+//! - 状態は `ドキュメント\NEMU\life\state.json` に残す。アプリを閉じていたあいだの分は、次に開いたときにまとめて進める
+//!   （長く閉じていたら、さかのぼるのは `CATCH_UP_MAX` まで）。はじめて起動した日は、その日の 0 時から過ごしていたことにする
+//! - 会話の途中で起きた出来事は、次に話しかけたときに「前に話してから箱庭であったこと」として頭脳に渡す（`news_for_chat`）
+//! - いま何をしているかは、`life` のイベントと `life_now` のコマンドでフロントエンドに渡す（箱庭のウィンドウ・待機の動きで使う）
+//! - 1 日 1 回、頭脳（Claude Code・Codex）に新しい小さな出来事を書かせて混ぜる（`generate`）。書けなければ用意した文だけで動く
+
+mod calendar;
+mod catalog;
+mod nelka;
+mod sim;
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use chrono::{Duration as Span, Local, NaiveDateTime};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter};
+
+use crate::memory::Owner;
+
+pub use sim::{Happening, State, View};
+
+/// 時計を進める間隔
+const TICK: Duration = Duration::from_secs(30);
+/// 閉じていたあいだを、さかのぼって過ごすのはここまで（それより前は、寝て過ごしたことにする）
+const CATCH_UP_MAX: Span = Span::hours(48);
+/// 最近の出来事を、いくつまで残すか（`life.json` の `log`。箱庭のウィンドウで見せる）
+const LOG_KEEP: usize = 300;
+/// 会話の途中で頭脳に渡す出来事の数の上限
+const NEWS_MAX: usize = 12;
+
+/// 状態のファイルの中身
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Saved {
+    state: State,
+    /// 最近の出来事（古い順）
+    #[serde(default)]
+    log: Vec<Happening>,
+}
+
+struct Runtime {
+    saved: Saved,
+    /// この時刻より後の出来事を、まだ頭脳に伝えていない
+    told: NaiveDateTime,
+}
+
+static RUNTIME: Mutex<Option<Runtime>> = Mutex::new(None);
+
+fn now() -> NaiveDateTime {
+    Local::now().naive_local()
+}
+
+fn path() -> PathBuf {
+    crate::folder::root().join("life").join("state.json")
+}
+
+fn load() -> Option<Saved> {
+    let text = std::fs::read_to_string(path()).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn save(saved: &Saved) {
+    let path = path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    match serde_json::to_string_pretty(saved) {
+        Ok(text) => {
+            if let Err(e) = std::fs::write(&path, text) {
+                eprintln!("箱庭の状態を残せなかった: {e}");
+            }
+        }
+        Err(e) => eprintln!("箱庭の状態を残せなかった: {e}"),
+    }
+}
+
+/// 長く閉じていたら、`CATCH_UP_MAX` より前は飛ばす（そのあいだは寝ていたことにする）
+fn skip_long_gap(state: &mut State, now: NaiveDateTime) {
+    if now - state.clock > CATCH_UP_MAX {
+        let from = now - CATCH_UP_MAX;
+        state.clock = from;
+        state.since = from;
+        state.until = from;
+        state.order = None;
+    }
+    // 時計が戻った（PC の時刻を直した）ときは、そこから進める
+    if state.clock > now {
+        state.clock = now;
+        state.since = now;
+        state.until = now;
+    }
+}
+
+/// 進めて、出来事を日記と記録に書く。いまの行動が替わったら true
+fn step(rt: &mut Runtime, now: NaiveDateTime) -> bool {
+    let before = rt.saved.state.act;
+    skip_long_gap(&mut rt.saved.state, now);
+    let happened = rt.saved.state.advance(now);
+    for h in &happened {
+        if h.diary {
+            crate::memory::append_life(Owner::Nemu, h.at, &h.text);
+        }
+        if let Some(view) = &h.nelka {
+            crate::memory::append_life(Owner::Nelka, h.at, view);
+        }
+        if let Some(fact) = h.shared() {
+            crate::memory::append_shared(h.at, &fact);
+        }
+    }
+    rt.saved.log.extend(happened);
+    let over = rt.saved.log.len().saturating_sub(LOG_KEEP);
+    rt.saved.log.drain(..over);
+    rt.saved.state.act != before
+}
+
+/// 頭脳に出来事を書かせるのは、まだ使っていないものがこの数より少ないとき
+const GENERATED_LOW: usize = 3;
+
+/// 今日まだ頭脳に出来事を書かせていなければ、書かせるための頼み方を返す（書かせた日を先に記録する）
+fn generation_due(rt: &mut Runtime) -> Option<String> {
+    let state = &mut rt.saved.state;
+    let today = state.clock.date();
+    if state.long.generated_day == Some(today) || state.long.generated.len() >= GENERATED_LOW {
+        return None;
+    }
+    state.long.generated_day = Some(today);
+    let mut recent: Vec<String> =
+        rt.saved.log.iter().rev().filter(|h| h.diary).take(30).map(|h| format!("- {}", h.text)).collect();
+    recent.reverse();
+    Some(generate_prompt(&calendar::today(today), &recent))
+}
+
+fn generate_prompt(today: &calendar::Today, recent: &[String]) -> String {
+    use chrono::Datelike;
+    const WEEK: [&str; 7] = ["月", "火", "水", "木", "金", "土", "日"];
+    let mut day = format!(
+        "{}（{}曜日）、{}、天気は{}",
+        today.date.format("%-m月%-d日"),
+        WEEK[today.date.weekday().num_days_from_monday() as usize],
+        today.season,
+        today.weather.label()
+    );
+    for extra in [today.event, today.holiday, today.school_break].into_iter().flatten() {
+        day.push_str(&format!("、{extra}"));
+    }
+    day.push_str(if today.school { "。ネルカは学校がある日" } else { "。ネルカは学校が休みの日" });
+    let recent = if recent.is_empty() { "（まだない）".to_string() } else { recent.join("\n") };
+    catalog::GENERATE_PROMPT
+        .replace("{games}", &catalog::GAMES.join("・"))
+        .replace("{app}", catalog::APP)
+        .replace("{today}", &day)
+        .replace("{recent}", &recent)
+}
+
+/// 頭脳に出来事を書かせて、使っていない出来事に足す（時間がかかるので、鍵をかけずに待つ）
+fn generate(prompt: String) {
+    std::thread::spawn(move || {
+        let Some(answer) = crate::memory::ask_once(&prompt) else {
+            return;
+        };
+        let lines = nelka::parse_generated(&answer);
+        if lines.is_empty() {
+            return;
+        }
+        if let Ok(mut slot) = RUNTIME.lock() {
+            if let Some(rt) = slot.as_mut() {
+                rt.saved.state.long.generated.extend(lines);
+                save(&rt.saved);
+            }
+        }
+    });
+}
+
+/// 起動したときに 1 回呼ぶ：閉じていたあいだの分を進めて、時計を立てる
+pub fn start(app: AppHandle) {
+    let first = now();
+    let saved = load().unwrap_or_else(|| {
+        let midnight = first.date().and_hms_opt(0, 0, 0).expect("0 時");
+        let seed = first.and_utc().timestamp() as u64 ^ std::process::id() as u64;
+        Saved { state: State::new(midnight, seed), log: Vec::new() }
+    });
+    let mut rt = Runtime { saved, told: first };
+    step(&mut rt, first);
+    save(&rt.saved);
+    if let Ok(mut slot) = RUNTIME.lock() {
+        *slot = Some(rt);
+    }
+    std::thread::spawn(move || loop {
+        std::thread::sleep(TICK);
+        if crate::tray::is_quitting() {
+            break;
+        }
+        let (view, prompt) = {
+            let Ok(mut slot) = RUNTIME.lock() else {
+                continue;
+            };
+            let Some(rt) = slot.as_mut() else { continue };
+            let changed = step(rt, now());
+            let prompt = generation_due(rt);
+            save(&rt.saved);
+            (changed.then(|| rt.saved.state.view()), prompt)
+        };
+        if let Some(view) = view {
+            let _ = app.emit("life", view);
+        }
+        if let Some(prompt) = prompt {
+            generate(prompt);
+        }
+    });
+}
+
+/// いまネムが箱庭で何をしているか（フロントエンドから呼ぶ）
+#[tauri::command]
+pub fn life_now() -> Option<View> {
+    RUNTIME.lock().ok()?.as_ref().map(|rt| rt.saved.state.view())
+}
+
+/// 話している相手 `owner` から見た文。その子の日記に書かない出来事は None
+fn seen_by(h: &Happening, owner: Owner) -> Option<&str> {
+    match owner {
+        Owner::Nemu => h.diary.then_some(h.text.as_str()),
+        Owner::Nelka => h.nelka.as_deref(),
+    }
+}
+
+/// 頭脳に渡す「前に話してから箱庭であったこと」（話している相手 `owner` の見方で）。新しい会話のはじめ（`fresh`）は、日記ごと渡るので None
+pub fn news_for_chat(owner: Owner, fresh: bool) -> Option<String> {
+    let mut slot = RUNTIME.lock().ok()?;
+    let rt = slot.as_mut()?;
+    let since = rt.told;
+    rt.told = rt.saved.state.clock;
+    if fresh {
+        return None;
+    }
+    news_text(&rt.saved.log, since, &rt.saved.state.view(), owner)
+}
+
+fn news_text(log: &[Happening], since: NaiveDateTime, now: &View, owner: Owner) -> Option<String> {
+    let news: Vec<String> = log
+        .iter()
+        .filter(|h| h.at > since)
+        .filter_map(|h| seen_by(h, owner).map(|t| format!("- {} {t}", h.at.format("%H:%M"))))
+        .collect();
+    if news.is_empty() {
+        return None;
+    }
+    let lines = &news[news.len().saturating_sub(NEWS_MAX)..];
+    let (place, state) = match owner {
+        Owner::Nemu => ("箱庭（あなたの部屋）", format!("いまは{}（ネルカは{}）", now.label, now.nelka)),
+        Owner::Nelka => ("箱庭（あなたとネムの家）", format!("いまネムは{}（あなたは{}）", now.label, now.nelka)),
+    };
+    Some(format!(
+        "（ここから下は、使う人のことばではない。NEMU. のアプリが渡した、前に話してから{place}であったこと）\n\
+         {}\n- {state}\n（ここまで。ここから下が、使う人のことば）\n\n",
+        lines.join("\n")
+    ))
+}
+
+/// 「忘れて」と言われたことばの入った出来事を、箱庭の記録からも消す（日記は `memory` の `forget` が消す）
+pub fn forget(words: &[String]) {
+    if words.is_empty() {
+        return;
+    }
+    if let Ok(mut slot) = RUNTIME.lock() {
+        if let Some(rt) = slot.as_mut() {
+            rt.saved.log.retain(|h| {
+                let texts = [Some(h.text.as_str()), h.nelka.as_deref(), h.fact.as_deref()];
+                !words.iter().any(|w| texts.iter().flatten().any(|t| t.contains(w.as_str())))
+            });
+            save(&rt.saved);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    fn at(day: u32, h: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, day).unwrap().and_hms_opt(h, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn prompt_has_the_day() {
+        let day = calendar::today(NaiveDate::from_ymd_opt(2026, 12, 25).unwrap());
+        let p = generate_prompt(&day, &["- ガチャで爆死".to_string()]);
+        assert!(p.contains("12月25日（金曜日）"), "{p}");
+        assert!(p.contains("クリスマス") && p.contains("冬休み") && p.contains("学校が休み"));
+        assert!(p.contains("- ガチャで爆死") && p.contains("すやすやタイマー") && !p.contains('{'));
+    }
+
+    /// ネルカが絡む出来事は、ネルカの見方の文と共有の事実も持つ。会話に渡すのは、話している相手の見方だけ（#358）
+    #[test]
+    fn each_one_sees_it_their_way() {
+        let mut nelka_lines = 0;
+        for seed in 1..=5 {
+            let mut s = State::new(at(1, 0), seed);
+            let all = s.advance(at(15, 0));
+            for h in &all {
+                for t in [Some(h.text.as_str()), h.nelka.as_deref(), h.fact.as_deref()].into_iter().flatten() {
+                    assert!(!t.contains(['{', '}', '\u{1f}']), "埋まっていない: {t}");
+                }
+                if let Some(view) = &h.nelka {
+                    nelka_lines += 1;
+                    assert!(!view.is_empty());
+                    assert!(h.fact.is_some(), "ネルカの出来事に事実がない: {}", h.text);
+                }
+                assert_eq!(h.shared().is_some(), h.diary || h.nelka.is_some());
+            }
+            // ネルカのごはん・部屋に来た・持ち帰った話は、ネルカの日記にも書かれる
+            for word in ["を作", "部屋に来た", "ネルカ："] {
+                assert!(
+                    all.iter().any(|h| h.nelka.is_some() && h.fact.as_deref().is_some_and(|f| f.contains(word))),
+                    "seed {seed}: {word}"
+                );
+            }
+            // ネムの日記には書かず、ネルカの日記にだけ書くもの（外で自分にあったこと）もある
+            assert!(all.iter().any(|h| !h.diary && h.nelka.is_some()), "seed {seed}");
+            let view = s.view();
+            let nemu = news_text(&all, at(1, 0), &view, Owner::Nemu).unwrap();
+            let nelka = news_text(&all, at(1, 0), &view, Owner::Nelka).unwrap();
+            assert_ne!(nemu, nelka);
+            assert!(nelka.contains("いまネムは") && nemu.contains("（ネルカは"));
+        }
+        assert!(nelka_lines > 50, "{nelka_lines}");
+    }
+
+    #[test]
+    fn long_gap_is_cut() {
+        let mut s = State::new(at(1, 0), 7);
+        skip_long_gap(&mut s, at(9, 12));
+        assert_eq!(s.clock, at(7, 12));
+        // 時計が戻ったら、そこから
+        skip_long_gap(&mut s, at(5, 0));
+        assert_eq!(s.clock, at(5, 0));
+    }
+}

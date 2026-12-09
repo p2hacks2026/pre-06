@@ -56,10 +56,19 @@ export function pickHideSpot(
     ] as const) {
       const stand = edge + out * half * 1.6;
       if (stand < half || stand > stageWidth - half) continue;
-      // 外に立つところが、前にあるウィンドウの裏なら、そこからは入れない（もう隠れている）
+      // 外に立つところ・後ろに入ったところが、前にあるウィンドウに隠れるなら、そこは使わない（歩いて入るところも、のぞくところも見えない）。
+      // 前のウィンドウが床まで届いていなくても、体の真ん中の高さをおおっていれば隠れる
+      const waist = floorY - heightPx * 0.5;
+      const hidden = edge - out * half * 1.8;
       const blocked = windows
         .slice(0, i)
-        .some((f) => !f.taskbar && stand >= f.left && stand <= f.right && f.bottom >= floorY - FLOOR_GAP && f.top < floorY - heightPx * 0.5);
+        .some(
+          (f) =>
+            !f.taskbar &&
+            f.top < waist &&
+            f.bottom > waist &&
+            ((stand >= f.left && stand <= f.right) || (edge >= f.left && edge <= f.right) || (hidden >= f.left && hidden <= f.right)),
+        );
       if (blocked) continue;
       const far = Math.abs(stand - x);
       if (!best || far < best.far) best = { window: w, edge, out, far };

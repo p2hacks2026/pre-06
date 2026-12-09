@@ -1,7 +1,7 @@
 import "./fonts";
 import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
-import { SPIN_PER_PX } from "./actor/timing";
+import { JUMP_AIR, JUMP_CROUCH, JUMP_LAND, SPIN_PER_PX } from "./actor/timing";
 import { connectBackend } from "./backend";
 import { StateMark } from "./agent-state";
 import { Bubble, Notice, Typed } from "./bubble";
@@ -571,7 +571,7 @@ window.addEventListener("storage", (event) => {
 let exiting = false;
 function placeMotionLabel() {
   const names = motionLabelOn ? nemu.motionNames : [];
-  if (opening?.playState === "running") names.unshift("ani_登場");
+  if (opening && opening.playState !== "finished") names.unshift("ani_登場");
   if (exiting || quitting) names.unshift("ani_退場");
   const show = motionLabelOn && names.length > 0;
   if (motionLabel.hidden === show) motionLabel.hidden = !show;
@@ -601,16 +601,25 @@ function playOpening() {
   opening?.cancel();
   const rise = Math.max(0, stage.floorY - nemu.topY) + 8;
   viewport.classList.add("opening");
+  const duration = JUMP_CROUCH + JUMP_AIR + JUMP_LAND;
+  // 踏み切るまでは床の下に隠し、頂点までに表示位置を体の座標に戻す。
   const animation = canvas.animate(
     [
-      { translate: `0 ${rise}px`, easing: "ease-out" },
-      { translate: "0 -18px", offset: 0.72, easing: "ease-in" },
+      { translate: `0 ${rise}px` },
+      { translate: `0 ${rise}px`, offset: JUMP_CROUCH / duration, easing: "ease-out" },
+      { translate: "0 0", offset: (JUMP_CROUCH + JUMP_AIR / 2) / duration },
       { translate: "0 0" },
     ],
-    { duration: reducedMotion.matches ? 0 : 620 },
+    { duration: reducedMotion.matches ? 0 : duration * 1000 },
   );
-  animation.onfinish = () => viewport.classList.remove("opening");
+  animation.onfinish = () => {
+    if (opening === animation) viewport.classList.remove("opening");
+  };
   opening = animation;
+  if (!reducedMotion.matches) {
+    animation.pause();
+    nemu.jump(() => animation.finish(), "opening");
+  }
 }
 
 // ---- 見本（sample）：ふだんは決まった場面でしか出ない動きを、今すぐ見せる（設定の画面とタスクトレイの「動きを見る」から） ----
@@ -836,6 +845,10 @@ function frame(now: number) {
   last = now;
   stepScript(dt);
   pollLedges(dt);
+  // 描画が遅れた場合も、体と登場位置を同じ時間だけ進める。
+  if (opening?.playState === "paused") {
+    opening.currentTime = Number(opening.currentTime) + dt * 1000;
+  }
   const cuePose = cue.pose(now);
   nemu.update(dt, cuePose);
   if (nemu.typedThisFrame) {

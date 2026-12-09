@@ -48,6 +48,16 @@ h2 { font-size: 17px; font-weight: 650; }
   box-shadow: var(--raised);
 }
 
+/* 設定の欄のまとまり（#353）。見出しの下に、そのまとまりの欄を並べる */
+.settings-group { margin-bottom: 22px; }
+.settings-group-title {
+  margin: 0 4px 8px;
+  color: var(--violet);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
 .settings-category { margin: -14px; }
 
 .settings-category > summary {

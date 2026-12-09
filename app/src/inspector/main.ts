@@ -68,7 +68,8 @@ async function openInspector() {
   let selected = saved.joint && joints.has(saved.joint) ? saved.joint : "hips" as BoneName;
   const edits = new Map<number, Map<BoneName, Change>>();
   let base: Angles = [0, 0, 0];
-  let playing = false, tick = 0, previousTime = 0, fraction = 0;
+  let playing = false, tick = 0, fraction = 0;
+  let previousTime: number | undefined;
   restore(frame);
   const view = createView(scene, root, joints, select);
   const controls = axes.map((axis, index) => {
@@ -136,8 +137,10 @@ async function openInspector() {
     save(clip.id, frame, selected);
   }
   function advance(now: number) {
-    fraction += (now - previousTime) * FPS * Number(speed.value) / 1000;
+    // 最初の描画時刻はクリック時刻より早いことがある。描画時刻どうしの差だけを使う。
+    const elapsed = previousTime === undefined ? 0 : now - previousTime;
     previousTime = now;
+    fraction += elapsed * FPS * Number(speed.value) / 1000;
     const steps = Math.floor(fraction);
     fraction -= steps;
     if (steps) show(Math.min(last, frame + steps));
@@ -149,7 +152,7 @@ async function openInspector() {
     if (frame === last) show(0);
     playing = true;
     fraction = 0;
-    previousTime = performance.now();
+    previousTime = undefined;
     play.textContent = "一時停止";
     tick = requestAnimationFrame(advance);
   };

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { CharacterBody, IdleMotion } from "../character";
+import type { CharacterBody, ClimbStyle, IdleMotion } from "../character";
 import { IdleClock } from "../idle";
 import type { AgentState, Emotion, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, Stage } from "../stage";
@@ -47,6 +47,25 @@ export class ActorBase {
     air: number;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
+  /**
+   * よじ上る（climbTo）。t は上り始めてからの時間（秒。マイナスは壁のほうへ向きを変えているところ）、total は上りきるまでの時間、
+   * rise は上る高さ（メートル）、toY は上りきったあとの足もと（CSS ピクセル）
+   */
+  protected climbing: {
+    t: number;
+    style: ClimbStyle;
+    rise: number;
+    total: number;
+    toY: number;
+    /** 上る枠の左右の端（CSS ピクセル）。上りきったら standOn にする */
+    span: { left: number; right: number } | null;
+    onDone?: (interrupted: boolean) => void;
+  } | null = null;
+  /**
+   * よじ上って立っている枠の左右の端（CSS ピクセル）。この中なら、いまの高さのまま歩ける。
+   * 枠の外へ行くときは、先に床へ下りる（宙を歩かない）。ほかの動きで高さが変わったら null
+   */
+  standOn: { left: number; right: number } | null = null;
   /**
    * ジェットパックで飛ぶ（flyTo）。t は始めてからの時間（秒）。足もとの位置は (fromX, fromY) から (toX, toY) へ（CSS ピクセル）。
    * cruise は横へ飛ぶ時間（秒）、arc は飛ぶ道をふくらませる高さ（メートル）
@@ -267,11 +286,12 @@ export class ActorBase {
     }
     this.patClock.stop();
     this.thinkClock.stop();
-    const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.flying?.onDone ?? this.crouching?.onDone ??
+    const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.climbing?.onDone ?? this.flying?.onDone ?? this.crouching?.onDone ??
       this.scrolling?.onDone ?? this.tapping?.onDone ?? this.typing?.onDone ?? this.pocketing?.onDone;
     this.walk = null;
     this.press = null;
     this.jumping = null;
+    this.climbing = null;
     this.flying = null;
     this.crouching = null;
     this.scrolling = null;
@@ -350,6 +370,7 @@ export class ActorBase {
       this.scrolling !== null ||
       this.tapping !== null ||
       this.jumping !== null ||
+      this.climbing !== null ||
       this.flying !== null ||
       this.crouching !== null ||
       this.hopT >= 0

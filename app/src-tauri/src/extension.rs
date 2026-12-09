@@ -94,15 +94,25 @@ pub fn call(cmd: &str, mut args: Value) -> Result<Value, String> {
     if !args.is_object() {
         args = json!({});
     }
+    // どの命令で止まったかが、ログと AI の答えで分かるように（cdp は、中の命令の名前も出す）
+    let what = match args["method"].as_str() {
+        Some(method) => format!("{cmd}・{method}"),
+        None => cmd.to_string(),
+    };
     args["id"] = json!(id);
     args["cmd"] = json!(cmd);
     let (reply, answer) = channel();
     sender
         .send((args, reply))
         .map_err(|_| "ふだんの Chrome とのつながりが切れた".to_string())?;
-    answer
+    let result = answer
         .recv_timeout(ANSWER_LIMIT)
-        .map_err(|_| format!("ふだんの Chrome が答えなかった（{cmd}）"))?
+        .map_err(|_| format!("ふだんの Chrome が {} 秒答えなかった（{what}）", ANSWER_LIMIT.as_secs()))
+        .and_then(|r| r);
+    if let Err(e) = &result {
+        eprintln!("ふだんの Chrome（{what}）: {e}");
+    }
+    result
 }
 
 /// つないできた相手が NEMU. の拡張か（Origin を見る。Web のページは Origin を偽れない）

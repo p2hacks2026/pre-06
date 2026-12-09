@@ -155,7 +155,101 @@ async function cdp(tabId, method, params) {
     sized.add(tabId);
     await within(giveSize(tab), STEP_LIMIT, "後ろのタブの大きさ決め").catch(() => {});
   }
+  if (method === "Input.dispatchMouseEvent" && (await hidden(tabId))) {
+    return await within(mouseInPage(tabId, params), STEP_LIMIT, `「${method}」（後ろのタブ）`);
+  }
   return await within(chrome.debugger.sendCommand({ tabId }, method, params), STEP_LIMIT, `「${method}」`);
+}
+
+/** タブが見えていない（後ろのタブ・ほかのタブの裏）か */
+async function hidden(tabId) {
+  const { result } = await chrome.debugger.sendCommand({ tabId }, "Runtime.evaluate", {
+    expression: "document.visibilityState",
+    returnByValue: true,
+  });
+  return result && result.value === "hidden";
+}
+
+/**
+ * 見えていないタブには、Chrome がマウスの命令（Input.dispatchMouseEvent）を届けない（キーと文字は届く）。
+ * そのときは、ページの中で同じ場所のものに、押す・離す・クリック・ホイールの出来事を起こす
+ */
+async function mouseInPage(tabId, params) {
+  const { exceptionDetails } = await chrome.debugger.sendCommand({ tabId }, "Runtime.evaluate", {
+    expression: `(${pageMouse.toString()})(${JSON.stringify(params)})`,
+    returnByValue: true,
+  });
+  if (exceptionDetails) {
+    throw new Error(`後ろのタブで押せなかった：${exceptionDetails.text || ""}`);
+  }
+  return {};
+}
+
+/** ページの中で動かす（`mouseInPage`）。(x, y) は CSS ピクセル。同じオリジンの iframe の中まで探す */
+function pageMouse(p) {
+  let doc = document;
+  let x = p.x;
+  let y = p.y;
+  let el = doc.elementFromPoint(x, y);
+  while (el && el.tagName === "IFRAME") {
+    let inner;
+    try {
+      inner = el.contentDocument;
+    } catch {
+      break;
+    }
+    if (!inner) break;
+    const r = el.getBoundingClientRect();
+    x -= r.left + el.clientLeft;
+    y -= r.top + el.clientTop;
+    doc = inner;
+    el = doc.elementFromPoint(x, y);
+  }
+  if (!el) return false;
+  const view = doc.defaultView;
+  const button = { left: 0, middle: 1, right: 2 }[p.button] ?? 0;
+  const base = { bubbles: true, cancelable: true, composed: true, view, clientX: x, clientY: y, button, detail: p.clickCount || 1 };
+  const fire = (Kind, type, extra = {}) => el.dispatchEvent(new Kind(type, { ...base, ...extra }));
+  switch (p.type) {
+    case "mouseMoved":
+      fire(view.PointerEvent, "pointermove");
+      fire(view.MouseEvent, "mousemove");
+      fire(view.MouseEvent, "mouseover");
+      return true;
+    case "mousePressed": {
+      fire(view.PointerEvent, "pointerdown", { buttons: 1 << button });
+      if (fire(view.MouseEvent, "mousedown", { buttons: 1 << button })) {
+        const focusable = el.closest("input, textarea, select, button, a[href], [tabindex], [contenteditable='true'], [contenteditable='']");
+        if (focusable) focusable.focus();
+      }
+      return true;
+    }
+    case "mouseReleased":
+      fire(view.PointerEvent, "pointerup");
+      fire(view.MouseEvent, "mouseup");
+      if (button === 2) {
+        fire(view.MouseEvent, "contextmenu");
+      } else if (button === 0) {
+        // click() は、リンクを開く・チェックを入れるなど、本物のクリックと同じことをする
+        if ((p.clickCount || 1) === 1) el.click();
+        else fire(view.MouseEvent, "dblclick");
+      }
+      return true;
+    case "mouseWheel": {
+      if (!fire(view.WheelEvent, "wheel", { deltaX: p.deltaX || 0, deltaY: p.deltaY || 0 })) return true;
+      // ホイールで動く、いちばん近いスクロールできるもの（なければページ）を動かす
+      let box = el;
+      while (box && box !== doc.documentElement) {
+        const style = view.getComputedStyle(box);
+        if (/(auto|scroll)/.test(style.overflowY + style.overflowX) && box.scrollHeight > box.clientHeight) break;
+        box = box.parentElement;
+      }
+      (box && box !== doc.documentElement ? box : view).scrollBy(p.deltaX || 0, p.deltaY || 0);
+      return true;
+    }
+    default:
+      return false;
+  }
 }
 
 /** 大きさを決めたタブ（つなぐたびに 1 回だけ調べる） */

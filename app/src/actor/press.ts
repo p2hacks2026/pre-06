@@ -8,6 +8,7 @@ import {
   DROP_PASS_BELOW,
   DROP_PRESS_BACK,
   DROP_PRESS_OUT,
+  DROP_PRONE_SETTLE,
   DROP_READY,
   EDGE_BACK,
   EDGE_FLOP,
@@ -296,6 +297,7 @@ export class PressActor extends ActorBase {
       steps = [
         ["kneel", EDGE_KNEEL],
         ["flop", EDGE_FLOP],
+        ["dropSettle", DROP_PRONE_SETTLE],
         ["dropTap", DROP_PRESS_OUT],
         ["dropTapBack", DROP_PRESS_BACK],
         ["getup", EDGE_GETUP],
@@ -415,6 +417,9 @@ export class PressActor extends ActorBase {
         break;
       case "flop":
         low.prone = smooth(k);
+        break;
+      case "dropSettle":
+        // 腹ばいの姿勢で両手をつき、押す前に一拍おく
         break;
       case "dropTap":
         low.lean = low.reach = smooth(k);

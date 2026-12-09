@@ -26,6 +26,8 @@ export interface Ledge {
   kind?: string;
   /** ウィンドウの中の地面の名前（ツールバーの名前など。ないときは空） */
   name?: string;
+  /** ウィンドウの中の地面が入っているウィンドウ（画面の地図の DeskWindow の id） */
+  window?: number;
 }
 
 /** 床（タスクバーの上の端）の id */

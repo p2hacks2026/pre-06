@@ -23,7 +23,7 @@ import { Panel } from "./panel";
 import { pickClimbTarget } from "./climb-target";
 import { PocketView } from "./pocket-view";
 import type { Ledge } from "./actor/sit";
-import { setDesk } from "./desk";
+import { setDesk, type DeskWindow } from "./desk";
 import { GroundView } from "./ground-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
@@ -792,16 +792,49 @@ void backend.onDesk((map) => {
   deskQuiet = 0;
   setDesk(map.windows);
   edgeLedges = map.ledges;
-  useLedges();
-  // ウィンドウが動いた・閉じたら、中の地面も早めに読み直す。読み直すまでは落とさない
-  // （古い地面のまま落とすと、下にある途中の地面を素通りして床まで落ちる）
   const key = JSON.stringify(map.windows);
-  if (key === deskKey) return;
-  deskKey = key;
-  deskChanges++;
-  nemu.groundReady = false;
-  groundWait = Math.min(groundWait, GROUND_EVERY.changed);
+  if (key !== deskKey) {
+    deskKey = key;
+    // ウィンドウが動いた・閉じたら、中の地面もいっしょに動かし、早めに読み直す。読み直すまでは落とさない
+    // （古い地面のまま落とすと、下にある途中の地面を素通りして床まで落ちる）
+    moveGrounds(map.windows);
+    deskChanges++;
+    nemu.groundReady = false;
+    groundWait = Math.min(groundWait, GROUND_EVERY.changed);
+  }
+  useLedges();
 });
+/** 前に知らせが来たときの、ウィンドウの左上（id ごと） */
+let windowSpots = new Map<number, { left: number; top: number }>();
+/**
+ * ウィンドウが動いた分だけ、その中の地面もすぐ動かす（中の地面を読み直すのは少しあとなので、それまでのあいだ、
+ * 乗っている NEMU. が置いていかれないように）。なくなったウィンドウの地面は消す
+ */
+function moveGrounds(windows: readonly DeskWindow[]) {
+  const now = new Map(windows.map((w) => [w.id, { left: w.left, top: w.top }]));
+  if (groundLedges.length > 0) {
+    groundLedges = groundLedges.flatMap((g) => {
+      if (g.window === undefined) return [g];
+      const to = now.get(g.window);
+      const from = windowSpots.get(g.window);
+      if (!to) return [];
+      if (!from || (to.left === from.left && to.top === from.top)) return [g];
+      const dx = to.left - from.left;
+      const dy = to.top - from.top;
+      return [
+        {
+          ...g,
+          left: g.left + dx,
+          right: g.right + dx,
+          y: g.y + dy,
+          bottom: g.bottom === undefined ? undefined : g.bottom + dy,
+          open: g.open?.map(([a, b]) => [a + dx, b + dx] as const),
+        },
+      ];
+    });
+  }
+  windowSpots = now;
+}
 function pollLedges(dt: number) {
   deskQuiet += dt;
   ledgeWait -= dt;
@@ -856,11 +889,14 @@ function pollGrounds(dt: number) {
       .findGrounds()
       .then((grounds) => {
         if (!groundMode) return;
+        // 読んでいるあいだにウィンドウが動いていたら、読んだものは使わずに（枠と部品の位置が別の瞬間のものになる）、すぐ読み直す
+        if (asked !== deskChanges) {
+          groundWait = 0;
+          return;
+        }
         groundLedges = grounds;
         useLedges();
-        // 読んでいるあいだにウィンドウが動いていたら、すぐ読み直す
-        if (asked === deskChanges) nemu.groundReady = true;
-        else groundWait = 0;
+        nemu.groundReady = true;
       })
       .finally(() => (groundAsking = false));
   }

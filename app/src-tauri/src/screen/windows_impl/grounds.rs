@@ -220,6 +220,16 @@ fn merge(mut all: Vec<Ground>, scale: f64) -> Vec<Ground> {
             kept.push(g);
         }
     }
+    // 残ったものどうしで、ほぼ同じ高さのもっと広い地面にほとんど入っているもの（幅いっぱいの帯の上の短いメニューバーなど）を省く
+    let all = kept.clone();
+    kept.retain(|g| {
+        !all.iter().any(|k| {
+            k.window == g.window
+                && k.right - k.left > g.right - g.left
+                && f64::from((k.top - g.top).abs()) <= SAME * scale
+                && (k.right.min(g.right) - k.left.max(g.left)) * 2 >= g.right - g.left
+        })
+    });
     kept
 }
 
@@ -245,6 +255,9 @@ mod tests {
     fn a_wide_bar_next_to_a_short_named_band_is_kept() {
         let got = merge(vec![ground("menubar", 106, 87, 250), ground("bar", 132, 88, 1057)], 1.0);
         assert_eq!(got.len(), 2);
+        // 同じ高さなら、短いほうを省く
+        let got = merge(vec![ground("menubar", 130, 87, 250), ground("bar", 132, 88, 1057)], 1.0);
+        assert_eq!(got.iter().map(|g| g.kind).collect::<Vec<_>>(), vec!["bar"]);
     }
 
     #[test]
@@ -252,7 +265,7 @@ mod tests {
         // Windows 11 のメモ帳：短いメニューバーと同じ高さに幅いっぱいの帯、そのすぐ下に同じ幅のパネル
         let got = merge(vec![ground("panel", 449, 208, 1177), ground("menubar", 408, 208, 433), ground("bar", 408, 208, 1177)], 1.25);
         let kinds: Vec<_> = got.iter().map(|g| g.kind).collect();
-        assert_eq!(kinds, vec!["menubar", "bar"]);
+        assert_eq!(kinds, vec!["bar"]);
     }
 
     #[test]

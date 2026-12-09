@@ -397,6 +397,14 @@ export class Actor extends FollowActor {
     this.sitClock.stop();
     this.returnSeat = null;
     const notify = this.interruptMotion(true);
+    if (this.groundMode) {
+      // 地面認識モードでは、真下のいちばん近い地面へ落とす（keepGrounded が、地面を読み直してから落とす）。
+      // ここで床へ落とすと、途中にあるステータスバーなどを素通りする
+      this.standOn = null;
+      this.foot = null;
+      notify();
+      return;
+    }
     const from = this.groundY;
     const to = this.stage.floorY;
     if (to - from > 4) {

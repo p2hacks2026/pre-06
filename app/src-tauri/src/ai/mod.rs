@@ -32,7 +32,7 @@ use crate::hand::{self, Request};
 use crate::messages::{show_state, AgentState, Emotion};
 use crate::perform::{self, Performer};
 use crate::preview;
-use crate::tasks::TaskState;
+use crate::tasks::{Delivery, TaskState};
 use crate::screen::Screen;
 use crate::cli::{Brain, Setup};
 
@@ -105,6 +105,7 @@ pub enum Report {
     /// チャットの頭脳に返して、使う人への報告と頼みの続きを考えてもらう（`use_pc`、#373）。
     /// 数は頼んだときの会話の番号（`chat::conversation`）。チャットの記録を消して会話が替わっていたら、頭脳には返さない
     Chat(u64),
+    Session(u64),
 }
 
 /// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。結果の届け先は `report`
@@ -114,15 +115,20 @@ pub fn start(app: &AppHandle, brain: Brain, task: &str, report: Report) -> bool 
 
 /// `start` と同じ。作業の一覧（`tasks.rs`）には、AI に渡す `task` ではなく `title`（使う人が頼んだこと）を残す（続きを頼むとき）
 pub fn start_as(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title: &str, report: Report) -> bool {
+    start_work(app, brain, setup, task, title, report, None).is_some()
+}
+
+pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title: &str, report: Report, session: Option<crate::tasks::Session>) -> Option<u64> {
     let Some(performer) = Performer::begin(app) else {
         perform::say(app, "いま操作しているところだよ", Emotion::Relaxed);
-        return false;
+        return None;
     };
     RUNNING.store(true, Ordering::Relaxed);
     STOP.store(false, Ordering::Relaxed);
     // AI を起動するまでは、NEMU. が支度をしているので「作業中」
     ACTING.store(true, Ordering::Relaxed);
-    let task = task.to_string();
+    let mut seen = session.as_ref().map(|s| s.updates.len());
+    let task = session.as_ref().map_or_else(|| task.to_string(), |s| s.prompt(task, s.updates.len()));
     let app = app.clone();
     let doing = format!("AI に任せた作業：{title}");
     if let Ok(mut d) = DOING.lock() {
@@ -130,10 +136,24 @@ pub fn start_as(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title: 
     }
     show_state(&app, AgentState::Working, Some(&doing));
     // 頼みごとを残す（NEMU. が途中で終わっても、次の起動で続けられるように。`tasks.rs`）
-    let id = crate::tasks::begin(&app, title, brain, setup.clone());
+    let id = crate::tasks::begin(&app, title, brain, setup.clone(), session);
     std::thread::spawn(move || {
         // AI の答えの最後の「結果：できた／できなかった」を読む（#373。答えが返ってきても、頼みができたとはかぎらない）
-        let result = run(&performer, brain, &setup, &task).map(|answer| launch::outcome(&answer));
+        let mut prompt = task.clone();
+        let result = loop {
+            let pass = run(&performer, brain, &setup, &prompt, id, &mut seen);
+            let delivery = if pass.is_err() || STOP.load(Ordering::Relaxed) { Delivery::Aborted } else { Delivery::Finishing };
+            let pending = seen.as_mut().and_then(|n| crate::tasks::take_updates(id, n, delivery));
+            match (pass, pending) {
+                (Ok(previous), Some(_)) if !STOP.load(Ordering::Relaxed) => {
+                    // CLI が返答を作る間に届いた指示も、同じ作業として処理する。
+                    let Some(saved) = crate::tasks::get(id) else { break Err("作業の記録が見つからない".into()) };
+                    prompt = format!("{}\n直前の実行結果：{previous}\n済んだ操作は繰り返さず、現状を確かめて追加指示を反映する。", saved.session_prompt(seen.unwrap_or_default()));
+                }
+                (Err(error), Some(update)) => break Err(format!("{error}\n反映できなかった追加指示：{update}")),
+                (result, _) => break result.map(|answer| launch::outcome(&answer)),
+            }
+        };
         hand::disconnect();
         RUNNING.store(false, Ordering::Relaxed);
         let stopped = STOP.load(Ordering::Relaxed);
@@ -169,12 +189,22 @@ pub fn start_as(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title: 
             return;
         }
         // 使う人が止めた・引き取った作業は、その場で言うだけ（使う人がそばにいる）
-        let report = if stopped { Report::Bubble } else { report };
+        let report = if stopped && !matches!(report, Report::Session(_)) { Report::Bubble } else { report };
         match report {
             Report::Chat(conversation) => {
                 // チャットの頭脳が任せた作業：結果を頭脳に渡し、使う人への報告と頼みの続きを考えてもらう（#373）
                 drop(performer);
                 crate::chat::follow_up(&app, conversation, brain, setup, &task, outcome, &line);
+            }
+            Report::Session(origin) => {
+                let label = match state {
+                    TaskState::Done => "完了",
+                    TaskState::Trouble => "未完了",
+                    TaskState::Stopped | TaskState::TakenOver => "停止",
+                    _ => "完了を確認できず",
+                };
+                let line = format!("作業 #{id}（{label}）\n{line}");
+                crate::chat::report_session(&app, origin, &line);
             }
             Report::Notice => crate::tasks::notify(&app, &line),
             Report::Bubble => {
@@ -183,10 +213,10 @@ pub fn start_as(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title: 
             }
         }
     });
-    true
+    Some(id)
 }
 
-fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str) -> Result<String, String> {
+fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, seen: &mut Option<usize>) -> Result<String, String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -245,6 +275,24 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str) -> Result
         }
         match inbox.recv_timeout(Duration::from_millis(200)) {
             Ok((job, reply)) => {
+                // 承認の返事には CLI 専用の形式がある。画面操作は新しい指示を読んでから出し直してもらう。
+                if !matches!(job, hand::Job::Approve { .. }) {
+                    let previous = *seen;
+                    let updates = seen.as_mut().and_then(|n| crate::tasks::take_updates(id, n, Delivery::Checkpoint));
+                    if let hand::Job::Checkpoint { progress } = &job {
+                        crate::tasks::progress(performer.app(), progress);
+                        let message = updates.map_or_else(|| "追加指示なし".into(), |u| format!("使う人からの追加指示：{u}"));
+                        if reply.send(Ok(message)).is_err() { *seen = previous; }
+                        heard = Instant::now();
+                        continue;
+                    }
+                    if let Some(update) = updates {
+                        let message = format!("この操作は未実行。使う人からの追加指示を反映して続ける：{update}");
+                        if reply.send(Err(message)).is_err() { *seen = previous; }
+                        heard = Instant::now();
+                        continue;
+                    }
+                }
                 set_phase(performer.app(), true);
                 let started = Instant::now();
                 let (name, result) = act(performer, &mut screen, job);

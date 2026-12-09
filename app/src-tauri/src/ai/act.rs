@@ -18,6 +18,7 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
     // 全身で動くときは、本物のマウスで押せるように使う人の画面に戻す
     screen.go_away(behind);
     match job {
+        Job::Checkpoint { .. } => unreachable!("checkpoint is handled by the worker loop"),
         Job::Windows => ("list_windows", list_windows(performer, screen)),
         Job::ClickStart => (
             "click_start",

@@ -152,7 +152,15 @@ static URL: OnceLock<String> = OnceLock::new();
 /// `use_pc` で操作を任せるためのアプリ
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// use_pc は現在のターンと同じ頭脳・設定で作業を始める。
-static CHAT_SETUP: Mutex<Option<(Brain, Setup, u64)>> = Mutex::new(None);
+#[derive(Clone)]
+struct ChatContext {
+    brain: Brain,
+    setup: Setup,
+    conversation: u64,
+    request: Option<String>,
+}
+
+static CHAT_SETUP: Mutex<Option<ChatContext>> = Mutex::new(None);
 
 fn store(owner: Owner) -> Store {
     owner.store_in(&crate::folder::root())
@@ -190,9 +198,15 @@ pub fn init(app: &AppHandle) {
 }
 
 /// `use_pc` で使うアプリと、いまのチャットの頭脳を知らせる（返事を作る前に呼ぶ）
-pub fn set_chat(app: &AppHandle, brain: Brain, setup: Setup) {
+pub fn set_chat(app: &AppHandle, brain: Brain, setup: Setup, request: Option<&str>) {
     let _ = APP.set(app.clone());
-    *CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()) = Some((brain, setup, crate::chat::conversation()));
+    *CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()) = Some(ChatContext {
+        brain, setup, conversation: crate::chat::conversation(), request: request.map(str::to_string),
+    });
+}
+
+pub fn end_turn() {
+    *CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// 記憶の MCP サーバーを立てて（2回目からは立てたもの）、つなぐ URL を返す（立て方は `mcp.rs`）
@@ -326,6 +340,25 @@ fn clip(text: &str, max: usize) -> String {
 struct Tools;
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct StartTaskArgs {
+    /// 引き継ぐ条件。前の会話で決めたこと、成果物、保存先、完了の条件を具体的に書く。
+    brief: String,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum TaskAction { Status, Update, Stop }
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct ManageTaskArgs {
+    action: TaskAction,
+    /// 作業番号。status のみ、省略すると最近の一覧。
+    id: Option<u64>,
+    /// update のときの使う人からの追加指示。
+    instruction: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct UsePcArgs {
     /// 使う人が頼んだことのうち画面の操作がいる部分を、どのアプリでするかと一緒に書く（例：「MusicBee で曲をかける」）。使う人が言っていない曲名・アーティストなどは足さない
     task: String,
@@ -394,6 +427,16 @@ struct TellArgs {
 
 #[tool_router(server_handler)]
 impl Tools {
+    #[tool(description = "使う人からの複数工程の依頼全体を、専用の作業セッションに渡す。原文は自動で渡る。チャットは待たずに作業番号を伝えて返答する。")]
+    async fn start_task(&self, Parameters(args): Parameters<StartTaskArgs>) -> Result<String, ErrorData> {
+        blocking(move || start_task(&args.brief)).await
+    }
+
+    #[tool(description = "指定した作業の進捗(status)を確認する、追加指示(update)を送る、停止(stop)する。変更には作業番号が必要。")]
+    async fn manage_task(&self, Parameters(args): Parameters<ManageTaskArgs>) -> Result<String, ErrorData> {
+        blocking(move || manage_task(args).unwrap_or_else(|e| e)).await
+    }
+
     #[tool(
         description = "使う人のパソコンのアプリやブラウザを、実際に操作する。音楽をかける・アプリで何かする・Web のページを開いて操作する、のように画面の操作がいる頼みごとに使う（調べて答えるだけなら使わない）。終わるのは待たずに返る。終わったら、結果がこの会話に届く。"
     )]
@@ -568,7 +611,45 @@ fn forget_matching(query: &str) -> String {
     }
 }
 
-/// PC の操作を任せる（#187）。終わるのを待たずに返す。結果は終わったら NEMU. が「！」で知らせる
+fn start_task(brief: &str) -> String {
+    let context = CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(ChatContext { brain, setup, conversation, request: Some(ask) }) = context else {
+        return "使う人からの依頼を受けているときだけ作業を開始できる".into();
+    };
+    let Some(app) = APP.get() else { return "アプリを利用できない".into() };
+    let session = crate::tasks::Session { brief: brief.trim().into(), updates: Vec::new() };
+    match crate::ai::start_work(app, brain, setup, &ask, &ask, crate::ai::Report::Session(conversation), Some(session)) {
+        Some(id) => format!("作業 #{id} を開始した。番号を伝えて返答する。"),
+        None => "別の作業を実行中。新しい作業は開始していない。".into(),
+    }
+}
+
+fn manage_task(args: ManageTaskArgs) -> Result<String, String> {
+    if CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_none_or(|c| c.request.is_none()) {
+        return Err("使う人との会話中だけ作業を管理できる".into());
+    }
+    if matches!(args.action, TaskAction::Status) {
+        let tasks = match args.id {
+            Some(id) => vec![crate::tasks::get(id).ok_or("作業が見つからない")?],
+            None => crate::tasks::tasks_list(),
+        };
+        return Ok(tasks.iter().map(|t| format!("#{} {:?} {}\n{} {}", t.id, t.state, t.ask, t.last_step, t.result))
+            .collect::<Vec<_>>().join("\n"));
+    }
+    let id = args.id.ok_or("作業番号が必要")?;
+    match args.action {
+        TaskAction::Update => {
+            crate::tasks::revise(id, args.instruction.as_deref().unwrap_or(""))?;
+            Ok(format!("作業 #{id} の追加指示を受け付けた。次の区切りで反映する。"))
+        }
+        TaskAction::Stop => {
+            crate::tasks::task_stop(id)?;
+            Ok(format!("作業 #{id} の停止を要求した。"))
+        }
+        TaskAction::Status => unreachable!(),
+    }
+}
+
 fn use_pc(task: &str) -> String {
     if task.is_empty() {
         return "task が空っぽ".into();
@@ -576,7 +657,7 @@ fn use_pc(task: &str) -> String {
     let Some(app) = APP.get() else {
         return "PC を操作できない".into();
     };
-    let Some((brain, setup, conversation)) = CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+    let Some(ChatContext { brain, setup, conversation, .. }) = CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return "チャットの頭脳がまだ決まっていない".into();
     };
     let report = crate::ai::Report::Chat(conversation);

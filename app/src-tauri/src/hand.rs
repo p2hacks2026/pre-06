@@ -16,6 +16,7 @@ use tokio::sync::oneshot;
 
 /// NEMU.の手のパーツのスレッドにしてほしいこと
 pub enum Job {
+    Checkpoint { progress: String },
     Windows,
     ClickStart,
     Read { window: Option<usize> },
@@ -62,6 +63,12 @@ pub fn serve() -> Result<String, String> {
 /// AI から見た道具
 #[derive(Clone)]
 struct Hand;
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct CheckpointArgs {
+    /// どこまで終わったか、確認できた成果やファイルの場所を短く書く。
+    progress: String,
+}
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct ReadArgs {
@@ -181,6 +188,11 @@ struct ScrollArgs {
 
 #[tool_router(server_handler)]
 impl Hand {
+    #[tool(description = "進捗を作業一覧に保存し、使う人からの追加指示を受け取る。各工程の区切り、外部への変更前、完了前に使う。")]
+    async fn task_checkpoint(&self, Parameters(args): Parameters<CheckpointArgs>) -> Result<String, ErrorData> {
+        ask(Job::Checkpoint { progress: args.progress }).await
+    }
+
     #[tool(
         description = "パソコンに出ているウィンドウ（アプリ）の一覧（番号・アプリ・タイトル）を返す。最初に使い、頼みごとに合うウィンドウの番号を read_screen の window に入れる。0 番は NEMU. 専用の Chrome（Web を見る・操作するときだけ選ぶ。選ぶと開く）。NEMU. の拡張でつながっていれば、ふだんの Chrome（ログインしたまま）のタブと「新しいタブを開く」も出る。"
     )]

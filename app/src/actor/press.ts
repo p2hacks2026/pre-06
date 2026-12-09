@@ -19,6 +19,7 @@ import {
   LEAP_CROUCH,
   LEAP_GIVEUP,
   LEAP_LAND,
+  HOP_MIN,
   LEAP_MIN,
   LEAP_PUSH,
   LEAP_REACH,
@@ -46,11 +47,16 @@ import { ActorBase } from "./base";
 
 // Actor のうち、押す動き（ふつうに押す・後ろを向いて跳んで押す・低いところを押す）。
 export class PressActor extends ActorBase {
+  /** しゃがんで押す見本を出した回数（足もとと、足もとの少し下を、かわるがわる出す） */
+  private squatSamples = 0;
+
   protected startPress(
     x: number, y: number, onTouch?: () => void, onDone?: (interrupted: boolean) => void, style?: PressStyle, id?: number,
+    jump = false,
   ) {
     // 跳んで押す動きは、いま立っているところから手が届かない高さのときだけ。届く高さなら、ふつうに押す
-    if (style && this.leapNeed(y) < LEAP_MIN) style = undefined;
+    // （jump なら、少しだけ跳べば届く高さでも跳ぶ。クリックでは届かず、正面で腕を上げて押すと不自然なとき）
+    if (style && !jump && this.leapNeed(y) < LEAP_MIN) style = undefined;
     // 手を下ろした高さより低い場所は、しゃがむ・腹ばいになる・とびおりる（体がその動きを持っていれば）
     const reach = this.body.low;
     if (!style && reach && (this.groundY - y) / PX_PER_METER < reach.hand) {
@@ -124,7 +130,7 @@ export class PressActor extends ActorBase {
     const style = p.style!;
     p.t += dt;
     // いちばん高いところで、まっすぐ上へ伸ばした指先が、押す場所にちょうど届く高さだけ跳ぶ
-    const height = Math.max(LEAP_MIN, this.leapNeed(p.y));
+    const height = Math.max(HOP_MIN, this.leapNeed(p.y));
     const rise = Math.sqrt((2 * height) / GRAVITY); // 跳び上がってから、いちばん上までの時間
     // 時間割：後ろを向く → （背伸び）→ かがむ → 床をける → 跳ぶ（上がって落ちる）→ 着地 → 向き直る
     const plan: [Leap["phase"], number][] = [
@@ -217,8 +223,15 @@ export class PressActor extends ActorBase {
     const x = this.x + side * SAMPLE_LOW_AWAY;
     const [near, far] = reach?.edgeReach ?? [0.2, 0.3];
     if (how === "squat") {
+      // 足もとのボタンと、足もとの少し下（しゃがんで届くところ）を、かわるがわる押す
       const [min, hand] = reach ? [reach.squatMin, reach.hand] : [0.2, 0.7];
-      return { x, y: this.groundY - (min + 0.16 * (hand - min)) * PX_PER_METER };
+      this.squatSamples++;
+      const room = this.stage.height - this.groundY - 8;
+      if (min < 0 && this.squatSamples % 2 === 0 && room > 4) {
+        return { x, y: this.groundY + Math.min(-min * 0.7 * PX_PER_METER, room) };
+      }
+      const low = Math.max(0, min);
+      return { x, y: this.groundY - (low + 0.16 * (hand - low)) * PX_PER_METER };
     }
     if (how === "prone") {
       const room = this.stage.height - this.groundY - 8;

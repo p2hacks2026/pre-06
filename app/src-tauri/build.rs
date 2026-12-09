@@ -5,6 +5,8 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "body_event",
             "stage_info",
+            "find_frames",
+            "window_ledges",
             "toggle_settings",
             "play_motion",
             "set_shadow",
@@ -21,6 +23,8 @@ fn main() {
             "chat_forget",
             "memory_list",
             "memory_forget",
+            "memory_dreaming",
+            "set_memory_dreaming",
             "routine_list",
             "routine_save",
             "routine_try",

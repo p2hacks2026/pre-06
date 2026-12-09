@@ -1,15 +1,22 @@
-# Issue キャンバス（tools/issue-canvas/index.html）を GitHub Pages に置く。
-# 開く URL：https://p2hacks2026.github.io/pre-06/issue-canvas/
-# ページは開くたびに GitHub の Issue を読むので、Issue が増えても置き直さなくてよい。置き直すのはページを変えたときだけ。
+# Issue キャンバス（tools/issue-canvas/index.html）と NEMU. 図鑑（tools/nemu-zukan/）を GitHub Pages に置く。
+# 開く URL：https://p2hacks2026.github.io/pre-06/issue-canvas/ と https://p2hacks2026.github.io/pre-06/zukan/
+# どちらも開くたびに GitHub の Issue・PR を読むので、Issue が増えても置き直さなくてよい。
+# NEMU. 図鑑の動きは、ブラウザ版の NEMU.（app/ のフロントエンド。npm run dev と同じもの）を /pre-06/play/ に置いて演じさせるので、
+# app/ のフロントエンドが main で変わるたびに置き直す。
 # 使うには Settings → Pages の Source を「GitHub Actions」にする（管理者だけができる）。
 # 作るものが Web で Pages を使うことになったら、このワークフローにまとめる（Pages は1リポジトリに1つ）。
-name: Issue キャンバスを公開
+name: Issue キャンバスと NEMU. 図鑑を公開
 
 on:
   push:
     branches: [main]
     paths:
       - tools/issue-canvas/**
+      - tools/nemu-zukan/**
+      - app/src/**
+      - app/public/**
+      - app/index.html
+      - app/package-lock.json
       - .github/workflows/issue-canvas.yml
   workflow_dispatch:
 
@@ -25,14 +32,43 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}issue-canvas/
+      url: ${{ steps.deployment.outputs.page_url }}zukan/
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # NEMU. 図鑑で、動きが main に入った日を git log で調べる
+      # NEMU. のモデル（Git LFS）を取る。app-build.yml と同じく、キャッシュに残してモデルが変わったときだけ LFS から取る
+      - name: LFS のファイルの一覧を作る（キャッシュの名前に使う）
+        id: lfs
+        run: echo "key=$(git lfs ls-files --long | cut -d' ' -f1 | sort | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: .git/lfs
+          key: lfs-${{ steps.lfs.outputs.key }}
+      - name: モデルを取り出す
+        run: |
+          git lfs install --local
+          git lfs pull
+          git lfs ls-files --size
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: ブラウザ版の NEMU. を作る
+        working-directory: app
+        run: |
+          npm ci
+          npx vite build --base=/pre-06/play/ --outDir ../_site/play --emptyOutDir
       - name: ページを集める
-        run: mkdir -p _site/issue-canvas && cp tools/issue-canvas/index.html _site/issue-canvas/index.html
+        run: |
+          mkdir -p _site/issue-canvas _site/zukan
+          cp tools/issue-canvas/index.html _site/issue-canvas/index.html
+          cp tools/nemu-zukan/index.html _site/zukan/index.html
+          node tools/nemu-zukan/build.mjs _site/zukan/data.json
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

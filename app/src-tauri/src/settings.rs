@@ -27,7 +27,7 @@ pub fn close_settings(app: &AppHandle) -> bool {
     true
 }
 
-/// チャットのウィンドウを開く（開いていれば前に出す）。AI の確認（`confirm.rs`）からも呼ぶ
+/// チャットのウィンドウを開いて、ほかのアプリより前に出す（開いていれば前に出すだけ）。AI の確認（`confirm.rs`）からも呼ぶ
 pub async fn open_settings(app: AppHandle) -> Result<(), String> {
     if crate::tray::is_quitting() {
         return Ok(());
@@ -36,10 +36,9 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
     // ウィンドウの取得と作成を順番に行い、続けて右クリックされても1枚だけ開く。
     let _opening = OPENING.lock().map_err(|error| error.to_string())?;
     if let Some(window) = app.get_webview_window("settings") {
-        return window
-            .unminimize()
-            .and_then(|_| window.set_focus())
-            .map_err(|error| error.to_string());
+        window.unminimize().map_err(|error| error.to_string())?;
+        crate::front::bring_to_front(&app, &window);
+        return Ok(());
     }
 
     let window = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
@@ -60,10 +59,11 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
         .transparent(true)
         .shadow(false);
 
-    window
-        .build()
-        .map(|window| crate::app_icon::apply_to_window(&window))
-        .map_err(|error| error.to_string())
+    let window = window.build().map_err(|error| error.to_string())?;
+    crate::app_icon::apply_to_window(&window);
+    // NEMU. の体はフォーカスを取らないので、そのままだとほかのアプリのうしろに開く
+    crate::front::bring_to_front(&app, &window);
+    Ok(())
 }
 
 #[tauri::command]

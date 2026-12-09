@@ -20,6 +20,8 @@
     "allow-chat-forget",
     "allow-memory-list",
     "allow-memory-forget",
+    "allow-memory-dreaming",
+    "allow-set-memory-dreaming",
     "allow-routine-list",
     "allow-routine-save",
     "allow-routine-try",

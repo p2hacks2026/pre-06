@@ -22,6 +22,8 @@ import { shuffleTopics } from "./cue-topics";
 import type { BodyCommand, SampleMotion } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
 import { Panel } from "./panel";
+import { pickClimbTarget } from "./climb-target";
+import { PocketView } from "./pocket-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 
@@ -51,6 +53,7 @@ const stateMark = new StateMark(document.querySelector<HTMLDivElement>("#agent-s
 });
 const notice = new Notice(document.querySelector<HTMLDivElement>("#notice")!);
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
+const pocketView = new PocketView(document.body);
 const panel = new Panel(document.querySelector<HTMLDivElement>("#panel")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
 const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLButtonElement>("#cue-card")!);
@@ -157,8 +160,18 @@ function handle(command: BodyCommand) {
     case "moveTo":
       nemu.moveTo(command.x, command.y, done);
       break;
+    case "flyTo":
+      nemu.flyTo(command.x, command.y, done);
+      break;
     case "jump":
       nemu.jump(done);
+      break;
+    case "climb":
+      void backend.findFrames().then((frames) => {
+        const target = pickClimbTarget(nemu, frames, stage.width);
+        if (target) nemu.climbTo(target.x, target.top, done, target.span);
+        else done(true);
+      }, () => done(true));
       break;
     case "crouch":
       nemu.crouch(command.seconds, done);
@@ -199,6 +212,12 @@ function handle(command: BodyCommand) {
     case "scroll":
       nemu.scroll(command.direction !== "up", command.seconds, done);
       break;
+    case "pocket": {
+      const { x, y, width, height } = command;
+      const from = x != null && y != null ? { x, y, width: width ?? 0, height: height ?? 0 } : null;
+      nemu.pocket(from, command.title, done, command.style);
+      break;
+    }
     case "pressAt": {
       const touched = () => {
         ripple(command.x, command.y);
@@ -279,6 +298,9 @@ function handle(command: BodyCommand) {
       break;
     case "idle":
       nemu.playIdle(command.act);
+      break;
+    case "sit":
+      nemu.sit(command.on);
       break;
     case "quit": {
       // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
@@ -538,9 +560,10 @@ function placeMotionLabel() {
   if (!show) return;
   const text = names.join(" ＋ ");
   if (motionLabel.textContent !== text) motionLabel.textContent = text;
-  const below = nemu.groundY + 28 <= stage.height;
+  const below = nemu.feetY + 28 <= stage.height;
   motionLabel.style.left = `${below ? nemu.x : nemu.x + PX_PER_METER * 0.3}px`;
-  motionLabel.style.top = `${below ? nemu.groundY + 4 : nemu.groundY - 26}px`;
+  // 腰かけているときは、ふちの下へ下ろした足の下に出す
+  motionLabel.style.top = `${below ? nemu.feetY + 4 : nemu.groundY - 26}px`;
   motionLabel.style.transform = below ? "translateX(-50%)" : "none";
 }
 
@@ -580,6 +603,8 @@ function playOpening() {
 let script: { t: number; time: number; step: (k: number) => void; end: () => void } | null = null;
 /** 撫でられる見本で、人のカーソルの代わりに動かしているカーソル。動かしているあいだは、本物のカーソルの場所を体に渡さない */
 let fakeCursor: { x: number; y: number } | null = null;
+/** 曲に合わせて揺れる見本の曲の番号。本物の曲（1 から増える）と重ならないよう、マイナスにする */
+let sampleSong = 0;
 
 function runScript(time: number, step: (k: number) => void, end: () => void) {
   stopScript();
@@ -650,6 +675,25 @@ function playSample(motion: SampleMotion) {
           if (nemu.spinning) nemu.endSpin();
           nemu.resetSpin();
         },
+      );
+      break;
+    }
+    case "groove":
+    case "grooveSlow": {
+      // 曲が流れているふり。groove は 118 BPM：静かに始まる → サビで盛り上がる → 静かになる → また盛り上がる → 止まる。
+      // grooveSlow は 74 BPM のゆったりした曲。乗ったり休んだりは毎回ちがう（actor/groove.ts が決める）
+      const slow = motion === "grooveSlow";
+      const time = slow ? 40 : 48;
+      const bpm = slow ? 74 : 118;
+      const song = --sampleSong;
+      runScript(
+        time,
+        (k) => {
+          const t = k * time;
+          const energy = slow ? (t < 20 ? 0.95 : 1.1) : t < 16 ? 0.95 : t < 30 ? 1.3 : t < 38 ? 0.7 : 1.25;
+          nemu.setMusic({ playing: true, song, bpm, phase: ((t * bpm) / 60) % 1, confidence: 0.5, energy });
+        },
+        () => nemu.setMusic({ playing: false, song, bpm: 0, phase: 0, confidence: 0, energy: 0 }),
       );
       break;
     }
@@ -730,12 +774,28 @@ function playSample(motion: SampleMotion) {
   }
 }
 
+// ---- 腰かけられるウィンドウの上のふち（sit）。腰かけている・つかまれている・戻って座り直すのを待っているあいだはこまめに、ほかはときどき聞く ----
+const LEDGE_EVERY = { near: 0.25, far: 2 };
+let ledgeWait = 0;
+let ledgeAsking = false;
+function pollLedges(dt: number) {
+  ledgeWait -= dt;
+  if (ledgeWait > 0 || ledgeAsking) return;
+  ledgeWait = nemu.sitting || nemu.holding ? LEDGE_EVERY.near : LEDGE_EVERY.far;
+  ledgeAsking = true;
+  void backend
+    .ledges()
+    .then((ledges) => nemu.setLedges(ledges))
+    .finally(() => (ledgeAsking = false));
+}
+
 // ---- 毎フレーム ----
 let last = performance.now();
 function frame(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   stepScript(dt);
+  pollLedges(dt);
   const cuePose = cue.pose(now);
   nemu.update(dt, cuePose);
   if (nemu.typedThisFrame) {
@@ -746,7 +806,7 @@ function frame(now: number) {
   }
   stage.follow(nemu.x, nemu.topY, nemu.bottomY);
   stage.cut(nemu.footing);
-  shadow.update(nemu.x, nemu.groundY, nemu.liftHeight);
+  shadow.update(nemu.x, nemu.groundY, nemu.liftHeight, nemu.seatWindow, nemu.seatDepth, dt);
   bubble.place(nemu.x, nemu.headY - 12);
   const routineShown = notice.shown && !bubble.shown;
   const cueShown = !cue.mark.hidden;
@@ -755,6 +815,7 @@ function frame(now: number) {
   // 画面端で「考え中…」の印がカンペのボタンと重ならないよう、ボタンを優先する。
   stateMark.place(nemu.x + (routineShown ? 52 : 0), nemu.headY - 12, bubble.shown || cueShown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
+  pocketView.update(nemu);
   placeZzz();
   placeMotionLabel();
   showHandCursor();
@@ -776,6 +837,10 @@ await backend.onCursor((x, y, inside, button) => {
   if (!quitting && backend.name === "tauri") cue.desktopPointer(x, y, inside, button);
   watchOutsideDrag(x, y, button);
 });
+// 使う人が曲を聞いていたら、それに合わせて揺れる（#204）
+await backend.onMusic((music) => nemu.setMusic(music));
 playOpening();
 requestAnimationFrame(frame);
 await backend.send({ type: "ready" });
+// npm run dev のときだけ、コマ撮りの道具（ブラウザで動きを撮って比べる）から NEMU. を動かせるようにする
+if (import.meta.env.DEV) (window as unknown as { __actor: typeof nemu }).__actor = nemu;

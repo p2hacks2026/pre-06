@@ -63,8 +63,15 @@
       <section class="panel" data-ui="memory" aria-labelledby="memory-title">
         <div class="panel-heading">
           <h2 id="memory-title">NEMU. の記憶</h2>
-          <p>NEMU. がチャットで覚えたことです。この PC の中だけにあります。いらないものは「忘れる」で消せます。チャットで「〜は忘れて」と言っても消えます。</p>
+          <p>NEMU. がチャットで覚えたことです。この PC の中（ドキュメントの NEMU フォルダの MEMORY.md と memory フォルダ）だけにあります。長期記憶は会話のはじめに毎回読み、日記は今日と昨日の分を読みます。いらないものは「忘れる」で消せます。チャットで「〜は忘れて」と言っても消えます。</p>
         </div>
+        <label class="toggle">
+          <span class="toggle-text">
+            <span>寝ているあいだに整理する（Dreaming）</span>
+            <small id="dreaming-status">毎日 3 時（その時間に PC が寝ていたら、次に起きたとき）に、何度も思い出した日記の行を長期記憶に移します。何をしたかは DREAMS.md に書きます。</small>
+          </span>
+          <input id="dreaming" type="checkbox" role="switch" />
+        </label>
         <div id="memory-list" class="memory-list"></div>
       </section>
 
@@ -90,7 +97,7 @@
           <textarea id="blocked-apps" rows="2" spellcheck="false" placeholder="1Password.exe"></textarea>
         </label>
         <p class="nemu-folder">
-          <small>AI が作ったファイル（work）、ダウンロード（downloads）、AI に任せたときの記録（logs）、NEMU. の記憶（memory.json）は、ドキュメントの NEMU フォルダにまとめてあります。</small>
+          <small>AI が作ったファイル（work）、ダウンロード（downloads）、AI に任せたときの記録（logs）、NEMU. の記憶（MEMORY.md・memory・DREAMS.md）は、ドキュメントの NEMU フォルダにまとめてあります。</small>
           <button id="open-nemu-folder" class="text-button" type="button">NEMU. のフォルダを開く</button>
         </p>
       </section>

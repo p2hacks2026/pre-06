@@ -1,5 +1,6 @@
 import { clamp, PX_PER_METER, SIZE } from "../stage";
 import {
+  HELD_RELEASE,
   CHASE_ACCEL,
   CHASE_CREEP,
   CHASE_DECEL,
@@ -86,10 +87,14 @@ export class FollowActor extends PressActor {
   /** マウスカーソルを追いかける・カーソルになる。動く場所を決める（見せ方はキャラの体） */
   protected updateFollow(dt: number) {
     // つかまれているときは、ほかのことをしない
-    this.held += ((this.drag ? 1 : 0) - this.held) * Math.min(1, dt * 10);
+    // 離したときは、同じ速さでゆっくり下げる（腕のポーズ側でなめらかにするので、離した直後に腕がカクッと下がらない）
+    this.held = this.drag
+      ? this.held + (1 - this.held) * Math.min(1, dt * 10)
+      : Math.max(0, this.held - dt / HELD_RELEASE);
     if (this.drag) return;
     const c = this.cursor;
-    const become = this.follow === "become" && c !== null && !this.commandActive;
+    // 腰かけているあいだ（立ち上がる途中も）は、浮かばない・追いかけない
+    const become = this.follow === "become" && c !== null && !this.commandActive && !this.sitClock.active;
     this.floating += ((become ? 1 : 0) - this.floating) * Math.min(1, dt * 6);
     if (this.floating < 0.01) this.floating = 0;
 
@@ -107,7 +112,7 @@ export class FollowActor extends PressActor {
     this.floatLift += (0 - this.floatLift) * Math.min(1, dt * 4);
 
     // ドラッグしているあいだは、追いかけない（よけるほうを優先する）
-    if (this.follow === "chase" && c && !this.commandActive && !this.outsideDrag && !this.dodge) {
+    if (this.follow === "chase" && c && !this.commandActive && !this.outsideDrag && !this.dodge && !this.sitClock.active) {
       this.updateChase(c.x, dt);
     } else {
       this.chase = { phase: "idle", v: 0, t: 0 };
@@ -143,7 +148,8 @@ export class FollowActor extends PressActor {
       return;
     }
     const c = this.cursor;
-    if (!this.outsideDrag || !c || this.busy) return;
+    // 腰かけているときは、よけない（見るだけ）
+    if (!this.outsideDrag || !c || this.busy || this.sitClock.active) return;
     const near =
       Math.abs(c.x - this.x) < DODGE_NEAR && c.y > this.headY - DODGE_ABOVE && c.y < this.groundY + 20 * SIZE;
     if (!near) return;

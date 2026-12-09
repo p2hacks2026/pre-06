@@ -11,6 +11,12 @@ export const HOP_TIME = 0.45;
 export const HOP_HEIGHT = 0.18;
 /** 割り込み前の表示から次のポーズへ移る時間（秒） */
 export const TRANSITION_TIME = 0.12;
+/** 動きを途中で切り替えるとき、体の向きが半回転（π）変わるなら、ポーズを切り替える時間をこれだけ足す（秒） */
+export const TRANSITION_TURN = 0.3;
+/** 動きを途中で切り替えて、しゃがんだところから立つときに、腰を上げる速さ（メートル/秒） */
+export const TRANSITION_RISE = 1.2;
+// つかまれていたのを離してから、腕を下ろしきるまでの時間（秒）
+export const HELD_RELEASE = 0.45;
 /** 押すときの、手を伸ばす（ジャンプする）時間と着地する時間（秒）。#85 のモックと同じ */
 export const PRESS_RISE = 0.58;
 export const PRESS_LAND = 0.49;
@@ -29,6 +35,8 @@ export const LEAP_PUSH = { stretch: 0.12, leap: 0.16 }; // 曲げたひざを伸
 export const LEAP_LAND = { stretch: 0.6, leap: 0.75 }; // 着地して、ひざを大きめに曲げていって受けとめ、立つ
 /** 跳んで押すのは、これ以上跳ばないと届かない場所だけ。それより低い場所は、背伸びで届いてしまうので、ふつうに押す */
 export const LEAP_MIN = 0.15;
+/** 跳んで押すとき、いちばん低く跳ぶ高さ（メートル）。指先が押す場所を大きく越えないよう、跳ぶ高さは押す場所に合わせる */
+export const HOP_MIN = 0.05;
 /** 見本で押す場所の高さ：手を上げた高さより、これだけ上（背伸びは届きそうで届かない高さ、大ジャンプは 1 m 近く上） */
 export const SAMPLE_ABOVE = { stretch: 0.21, leap: 0.85 };
 /** 見本で低いところを押す場所：いま立っているところから横へこれだけ（CSS ピクセル） */
@@ -88,16 +96,44 @@ export const JUMP_CROUCH = 0.16;
 export const JUMP_AIR = 0.5;
 export const JUMP_LAND = 0.24;
 export const JUMP_HEIGHT = 0.45;
+
+// ---- ジェットパックで飛ぶ（flyTo）。時間は秒、高さはメートル ----
+/** ジェットパックを背負い、ひざを曲げて構え、火がつくまで */
+export const FLY_READY = 0.55;
+/** 床から浮き上がるまで */
+export const FLY_RISE = 0.5;
+/** 浮き上がって止まる高さ（足もとから） */
+export const FLY_HOVER = 0.32;
+/** 横へ飛ぶ速さ（メートル/秒）の目安。遠いほど長く飛ぶが、FLY_CRUISE_MIN〜FLY_CRUISE_MAX 秒におさめる */
+export const FLY_SPEED = 2.4;
+export const FLY_CRUISE_MIN = 1.0;
+export const FLY_CRUISE_MAX = 3.2;
+/** 飛ぶ道の、まっすぐ結んだ線よりふくらませる高さ（遠いほど高く。いちばん高くて FLY_ARC_MAX） */
+export const FLY_ARC = 0.18;
+export const FLY_ARC_MAX = 0.7;
+/** 着く場所の上で止まってから、火を弱めて下りるまで */
+export const FLY_DESCEND = 0.6;
+/** 足がついてから、ひざで受けとめて立ち、正面へ向き直るまで */
+export const FLY_LAND = 0.7;
 /** しゃがむ：下がる時間と立ち上がる時間（秒）、しゃがんでいる長さを指定しなかったときの長さ（秒） */
 export const CROUCH_DOWN = 1.35;
 export const CROUCH_UP = 1.5;
 /** しゃがむ：しゃがむ前に足踏みして向きを変える時間と、立ってから向き直る時間（秒） */
 export const CROUCH_TURN_TIME = 0.5;
 export const CROUCH_HOLD = 1.5;
-/** ani_クリック：手を出す時間、止める時間、戻す時間（秒） */
-export const TAP_OUT = 0.14;
+/** ani_クリック：指先を押す場所に止めておく時間（秒） */
 export const TAP_HOLD = 0.08;
-export const TAP_BACK = 0.22;
+/**
+ * 体の横を人差し指でつつく ani_クリック（透明なパネル・物理キー）の時間割（秒）。人が指でつんつんするときの順：
+ * 腕を構える（ready）→ 指を少し引いてためる（cock）→ すばやく突く（strike。だんだん速く）→ 触れて止まる（contact）→
+ * はね返って、構えより少し手前まで戻る（recoil）→ 構えに落ち着く（settle）。2回続けてつつく2回目は、ためを短くする（quick 倍）
+ */
+export const POKE = { ready: 0.22, cock: 0.11, strike: 0.075, contact: 0.06, recoil: 0.13, settle: 0.17, quick: 0.45 };
+/** つつく前に指を引く大きさと、はね返って行きすぎる大きさ（構えから触れるまでの長さに対する割合） */
+export const POKE_COCK = 0.35;
+export const POKE_OVERSHOOT = 0.14;
+/** 続けてつつくとみなす間（秒）。前につついてからこれより早く次をつつくなら、ためを短くして同じあたりをつつく */
+export const POKE_AGAIN = 0.15;
 /**
  * 対象を押すクリック（秒）：向き直る時間（POINT_TURN）、腕を動かし始める時刻（POINT_REACH）、指先が届く時刻（POINT_CONTACT）。
  * 腕は、向き直り終わる前から動かし始める
@@ -201,3 +237,16 @@ export function scalePixels(size: number) {
   DODGE_CLEAR = BASE_PIXELS.DODGE_CLEAR * size;
   DODGE_SPEED = BASE_PIXELS.DODGE_SPEED * size;
 }
+
+// ---- よじ上る（climbTo） ----
+/** 壁のほう（画面の奥）へ向きを変える時間と、上りきってから正面へ向き直る時間（秒） */
+export const CLIMB_TURN = 0.45;
+/**
+ * 上る高さ（背の高さとの比）で、よじ上る形を分けるさかい。これより低ければ step（片足をかけて上がる）、
+ * LEDGE までは ledge（立ったまま手をかけて上がる）、それより上は hang（跳んでぶら下がってから上がる）。
+ * CLIMB_MIN より低い段は ani_ジャンプ で跳び乗り、CLIMB_MAX より高いところへは上らない
+ */
+export const CLIMB_MIN = 0.12;
+export const CLIMB_STEP = 0.6;
+export const CLIMB_LEDGE = 1.2;
+export const CLIMB_MAX = 1.9;

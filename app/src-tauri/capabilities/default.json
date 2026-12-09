@@ -9,6 +9,8 @@
     "core:window:allow-set-ignore-cursor-events",
     "allow-body-event",
     "allow-stage-info",
+    "allow-find-frames",
+    "allow-window-ledges",
     "allow-toggle-settings",
     "allow-cue-status"
   ]

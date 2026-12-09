@@ -215,18 +215,19 @@ class SlimeBody implements CharacterBody {
       sy *= 1 - 0.25 * p.k * p.k;
       lean -= clamp(p.dx * 0.5, -0.3, 0.3) * p.k;
     }
-    // ani_クリック：押す場所へ傾いて伸びる。場所がなければ、その場でぺたんとつぶれる
+    // ani_クリック：押す場所へ傾いて伸びる。場所がなければ（体の横をつつく）、つつく側へ傾いて、触れるたびにぺたんとつぶれる
     let front = 0;
     const t = m.tap;
-    if (t && !p) {
-      if (t.point) {
-        const angle = Math.atan2(t.point.above - HEIGHT * 0.5, t.point.dx);
-        lean -= Math.cos(angle) * 0.4 * t.k;
-        sy *= 1 + 0.15 * t.k * Math.max(0, Math.sin(angle));
-      } else {
-        sy *= 1 - 0.2 * t.k;
-        front = 1;
-      }
+    if (t?.point && !p) {
+      const angle = Math.atan2(t.point.above - HEIGHT * 0.5, t.point.dx);
+      lean -= Math.cos(angle) * 0.4 * t.k;
+      sy *= 1 + 0.15 * t.k * Math.max(0, Math.sin(angle));
+    }
+    const poke = m.poke;
+    if (poke && !p && !t?.point) {
+      lean -= poke.side * 0.12 * poke.ready * (1 + Math.max(0, poke.push));
+      sy *= 1 - 0.2 * Math.max(0, poke.push) * poke.ready;
+      front = poke.ready;
     }
     // タイピング：キーを打つたびに、左右にぷるっとゆれる
     const ty = m.typing;
@@ -305,6 +306,17 @@ class SlimeBody implements CharacterBody {
       }
     }
 
+    // 考え中：タメで少しつぶれてから、手の側へ首をかしげるように傾き、少し背を低くして考えこむ。
+    // 指でとんとんする代わりに、小さくぷるっと伸びる。考えが抜けたら、ぴょこっと伸びる
+    const th = m.think;
+    let thinkEyes = { x: 0, y: 0, w: 0 };
+    if (th) {
+      const k = th.k;
+      sy *= 1 - 0.08 * th.ready - 0.04 * k + 0.03 * th.tap * k + 0.14 * th.release;
+      lean += 0.16 * th.side * th.tilt * k;
+      thinkEyes = { x: th.gaze.x, y: th.gaze.y, w: k * (1 - th.release) };
+    }
+
     this.front += (front - this.front) * Math.min(1, dt * 8);
     this.facingScreen += ((s ? s.k : 0) - this.facingScreen) * Math.min(1, dt * 6);
     const still = 1 - w;
@@ -325,11 +337,17 @@ class SlimeBody implements CharacterBody {
     if (c) {
       const dx = clamp((c.x - c.feetX) / PX_PER_METER, -1, 1);
       const dy = clamp((c.groundY - c.y) / PX_PER_METER - HEIGHT * 0.5, -1, 1);
-      this.face.position.x = dx * 0.06;
-      this.face.position.y = dy * 0.04;
+      // 少しずつ見るとき（近くのカーソルを見る・ちらっと見る）は、見る度合いだけカーソルへ寄せる。目のないキャラなので、顔ごと寄せる
+      const w = Math.max(c.weight ?? 1, c.eyes ?? 0);
+      this.face.position.x = (dx * w + glance * (1 - w)) * 0.06;
+      this.face.position.y = dy * 0.04 * w;
     } else {
-      this.face.position.x += (glance * 0.06 - this.face.position.x) * Math.min(1, dt * 6);
-      this.face.position.y *= 1 - Math.min(1, dt * 6);
+      // 考え中は、目を上のほう・横へ泳がせる（目のないキャラなので、顔ごと寄せる）
+      const tw = thinkEyes.w;
+      const wantX = glance * 0.06 * (1 - tw) + thinkEyes.x * 0.05 * tw;
+      const wantY = thinkEyes.y * 0.035 * tw;
+      this.face.position.x += (wantX - this.face.position.x) * Math.min(1, dt * 6);
+      this.face.position.y += (wantY - this.face.position.y) * Math.min(1, dt * 6);
     }
     this.yawn = yawn;
   }

@@ -41,6 +41,13 @@ class Leg {
     bend.addScaledVector(axis, -bend.dot(axis));
     // ほぼ直立なら、内またのひねりを保ったまま体の前へ曲げる。
     if (bend.lengthSq() < 0.0004) bend.addScaledVector(forward, 0.02).addScaledVector(axis, -0.02 * forward.dot(axis));
+    // ひざがつま先と反対（後ろ）へ向いていたら（歩いている途中の形から解き始めたときなど）、前へ折り返す。ひざは前にしか曲がらない
+    const toe = new THREE.Vector3(0, 0, 1).applyQuaternion(facing);
+    const front = toe.addScaledVector(axis, -toe.dot(axis));
+    if (front.lengthSq() > EPSILON && bend.dot(front) < 0) {
+      front.normalize();
+      bend.addScaledVector(front, -2 * bend.dot(front));
+    }
     const kneeTarget = hip.clone().addScaledVector(axis, along)
       .addScaledVector(bend.normalize(), Math.sqrt(Math.max(0, this.thigh ** 2 - along ** 2)));
     const upperPose = this.upper.quaternion.clone();
@@ -92,13 +99,13 @@ export class LeapFeet {
     return this.solve(root, yaw, offsetY, weight, (leg) => this.placeLeap(leg, leap, pitch));
   }
 
-  /** クリックの方向転換は、行きも戻りも一度に片足だけを置き直す。 */
-  applyClick(root: THREE.Object3D, side: 1 | -1, turn: number, offsetY: number): number {
+  /** クリックの方向転換は、行きも戻りも一度に片足だけを置き直す。pitch はつま先立ちで上げたかかとの角度 */
+  applyClick(root: THREE.Object3D, side: 1 | -1, turn: number, offsetY: number, pitch = 0): number {
     const angle = side * Math.PI / 2;
     const leading = side === 1 ? 0 : 1;
     return this.solve(root, angle * turn, offsetY, 1, (leg) => {
       const step = THREE.MathUtils.clamp(turn * 2 - (leg.index === leading ? 0 : 1), 0, 1);
-      this.place(leg, angle * THREE.MathUtils.smoothstep(step, 0, 1), CLICK_STEP_HEIGHT * Math.sin(Math.PI * step), 0);
+      this.place(leg, angle * THREE.MathUtils.smoothstep(step, 0, 1), CLICK_STEP_HEIGHT * Math.sin(Math.PI * step), pitch);
     });
   }
 

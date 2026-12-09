@@ -324,6 +324,20 @@ pub fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+// リンク先を開かずに判定する。Windows のジャンクションを含む再解析ポイントも除く。
+fn plain_metadata(path: &Path) -> Option<std::fs::Metadata> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+            return None;
+        }
+    }
+    (!meta.is_symlink()).then_some(meta)
+}
+
 /// フォルダの中のファイルと中身（相対パス → 中身）
 fn snapshot(dir: &Path) -> HashMap<String, Vec<u8>> {
     let mut out = HashMap::new();
@@ -335,15 +349,19 @@ fn snapshot(dir: &Path) -> HashMap<String, Vec<u8>> {
             if name == "__pycache__" || name == ".pytest_cache" {
                 continue;
             }
-            if path.is_dir() {
+            let Some(meta) = plain_metadata(&path) else { continue };
+            if meta.is_dir() {
                 walk(base, &path, out);
-            } else if let Ok(bytes) = std::fs::read(&path) {
+            } else if meta.is_file() {
+                let Ok(bytes) = std::fs::read(&path) else { continue };
                 let rel = path.strip_prefix(base).unwrap_or(&path).to_string_lossy().replace('\\', "/");
                 out.insert(rel, bytes);
             }
         }
     }
-    walk(dir, dir, &mut out);
+    if plain_metadata(dir).is_some_and(|meta| meta.is_dir()) {
+        walk(dir, dir, &mut out);
+    }
     out
 }
 
@@ -354,6 +372,9 @@ pub fn outputs(case: &Case, dir: &Path) -> Vec<Output> {
     let before = fixture_dir(dir).map(|f| snapshot(&f)).unwrap_or_default();
     let mut found: Vec<Output> = Vec::new();
     for (root, prefix) in [("files", true), ("nemu/work", false), ("nemu/downloads", false)] {
+        if !prefix && !plain_metadata(&dir.join("nemu")).is_some_and(|meta| meta.is_dir()) {
+            continue;
+        }
         for (rel, bytes) in snapshot(&dir.join(root)) {
             if prefix && before.get(&rel) == Some(&bytes) {
                 continue;
@@ -513,6 +534,31 @@ fn unescape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn snapshot_skips_windows_junctions() {
+        let root = std::env::temp_dir().join(format!("nemu-eval-junction-{}", std::process::id()));
+        let files = root.join("files");
+        let other = root.join("other");
+        let link = files.join("link");
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(files.join("keep.txt"), "ok").unwrap();
+        std::fs::write(other.join("skip.txt"), "fixture").unwrap();
+        let status = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "New-Item -ItemType Junction -Path $env:NEMU_TEST_LINK -Target $env:NEMU_TEST_TARGET -ErrorAction Stop | Out-Null"])
+            .env("NEMU_TEST_LINK", &link).env("NEMU_TEST_TARGET", &other).status().unwrap();
+        assert!(status.success());
+        let found = snapshot(&files);
+        let linked = snapshot(&link);
+        std::fs::remove_dir(&link).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found.contains_key("keep.txt"));
+        assert!(linked.is_empty());
+    }
 
     #[test]
     fn outputs_stay_inside_the_case_folder() {

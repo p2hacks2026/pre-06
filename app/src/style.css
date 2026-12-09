@@ -687,6 +687,15 @@ body.picking, body.picking canvas { cursor: crosshair; }
   z-index: 10;
 }
 
+/* NEMU.（#stage-viewport）より手前に出すもの。頭の近くに出るので、体の後ろに隠れないように */
+.speech-bubble,
+#notice,
+#zzz,
+#pat-hand,
+.pat-heart {
+  z-index: 11;
+}
+
 /* ブラウザだけ（backend-mock.ts）：NEMU. の外のクリックを、下のダミーのウィンドウに通す */
 body.click-through #stage {
   pointer-events: none;

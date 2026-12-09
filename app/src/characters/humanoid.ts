@@ -34,6 +34,8 @@ import {
 const STEP = 0.5;
 /** 歩くとき、進む向きへ体を回す角度（ラジアン。π/2 で真横） */
 const WALK_TURN = 1.1;
+// 体の向きを変える速さの上限（ラジアン/秒）。後ろ向きから正面へのような大きい向き替えは、半回転で約 0.6 秒かける
+const YAW_SPEED = 5.5;
 /** しゃがむとき、横を向く角度（ラジアン） */
 const CROUCH_TURN = 0.6;
 /** 体の前で手を動かすとき（場所のない ani_クリック、タイピング）、手が見えるよう横を向く角度（ラジアン） */
@@ -675,7 +677,7 @@ export class HumanoidBody implements CharacterBody {
     const yawBefore = this.yaw;
     this.yaw = tap
       ? tap.side * Math.PI / 2 * tap.turn
-      : m.leap ? SCROLL_TURN * back : this.yaw + (turn - this.yaw) * Math.min(1, dt * 10);
+      : m.leap ? SCROLL_TURN * back : this.yaw + THREE.MathUtils.clamp((turn - this.yaw) * Math.min(1, dt * 10), -YAW_SPEED * dt, YAW_SPEED * dt);
     // 足踏みは、後ろを向く・向き直るときと、しゃがむ前に向きを変える・立ってから向き直るとき。
     // 手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ。しゃがんでいるあいだは足を上げない
     // ani_クリックで横を向くときの足の位置は、アニメーションの進みに合わせて解く

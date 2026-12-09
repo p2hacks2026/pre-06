@@ -18,20 +18,28 @@ export class Bubble {
     this.timer = window.setTimeout(() => this.finish(false), ms);
   }
 
-  /** 頭の上に出す。画面の端では吹き出し全体が見える位置にずらす */
-  place(x: number, y: number) {
+  /** 頭の上に出す。上に収まらず横に clearance の余白を取れるときは、顔を隠さないよう横に出す */
+  place(x: number, y: number, clearance = 0) {
     if (this.el.hidden) return;
 
     const margin = 8;
     const width = this.el.offsetWidth;
     const height = this.el.offsetHeight;
-    const left = Math.max(margin, Math.min(x - width / 2, window.innerWidth - width - margin));
     const above = y - height;
     const below = above < margin;
+    const spaceLeft = x - margin;
+    const spaceRight = window.innerWidth - x - margin;
+    const side = below && clearance > 0 && Math.max(spaceLeft, spaceRight) >= width + clearance
+      ? (spaceRight > spaceLeft ? 1 : -1)
+      : 0;
+    const desiredLeft = side > 0 ? x + clearance : side < 0 ? x - clearance - width : x - width / 2;
+    const left = Math.max(margin, Math.min(desiredLeft, window.innerWidth - width - margin));
     const preferredTop = below ? y + 24 : above;
     const top = Math.max(margin, Math.min(preferredTop, window.innerHeight - height - margin));
     const tail = Math.max(14, Math.min(x - left, width - 14));
-    this.el.classList.toggle("below", below);
+    this.el.classList.toggle("below", below && side === 0);
+    this.el.classList.toggle("beside-left", side < 0);
+    this.el.classList.toggle("beside-right", side > 0);
     this.el.style.setProperty("--bubble-tail-x", `${tail}px`);
     this.el.style.transform = `translate(${left}px, ${top}px)`;
   }

@@ -70,7 +70,7 @@ export type BodyCommand =
   /**
    * (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。
    * 下ろした手より低いところは、しゃがんで押す。足もとより下は、腹ばいになって手を下へ伸ばし、
-   * それでも届かなければ、とびおりて落ちながら押す（このときは、触れたら touched を返し、release を待たずに着地して done を返す）。
+   * さらに低い場所は、腹ばいで一度押してからとびおりる（touched を返し、release を待たずに着地して done を返す）。
    * 手が届いたら { type: "touched", id } を返し、release が来るまで押したまま待つ（5 秒たったら自分で戻る）。
    * 戻って着地したら done を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
    */
@@ -136,14 +136,14 @@ export type BodyCommand =
 export type PressStyle = "stretch" | "leap";
 
 /** 見本（sample）で見せる動き */
-export type SampleMotion = "hop" | "press" | "grab" | "spin" | "enter" | "exit" | "pat" | "groove" | "grooveSlow";
+export type SampleMotion = "hop" | "press" | "grab" | "headBump" | "spin" | "enter" | "exit" | "pat" | "groove" | "grooveSlow";
 
 /** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
 export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";
 
 /**
  * 低いところを押す見本（pressLowSample）。"squat" は、しゃがんで指先で押す。"prone" は、腹ばいになって手を下へ伸ばして押す。
- * "drop" は、腹ばいでは届かないので、とびおりて落ちながら押す
+ * "drop" は、腹ばいで一度押してからとびおりる
  */
 export type LowSample = "squat" | "prone" | "drop";
 

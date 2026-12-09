@@ -19,7 +19,7 @@ export interface LowPress {
   /** 腹ばいで、届くまでにのりだす度合い（0〜1） */
   lean: number;
   /** とびおりるとき：跳ぶ前の足もと（CSS ピクセル）と着地する場所、落ちる高さ（メートル）、宙にいる時間（秒）、床からの高さの移り変わり */
-  /** とびおりるときに決める。toX は押すときにいる場所、pass は押すまでの時間（秒） */
+  /** とびおりるときに決める。toX は押した場所の横、pass はそこを通りすぎるまでの時間（秒） */
   fall?: { fromX: number; toX: number; pass: number; height: number; air: number; lift: (t: number) => number };
 }
 export type LowStep =
@@ -30,6 +30,10 @@ export type LowStep =
   | "up"
   | "kneel"
   | "flop"
+  | "dropLower"
+  | "dropSettle"
+  | "dropTap"
+  | "dropTapBack"
   | "reach"
   | "wave"
   | "lean"

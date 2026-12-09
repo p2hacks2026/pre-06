@@ -323,6 +323,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             }
             id => {
                 if let Some(character) = id.strip_prefix("character-") {
+                    // 話す相手の記憶も、そのキャラのものにする（#358）
+                    crate::memory::set_character(character);
                     send_to_body(
                         app,
                         BodyCommand::SetCharacter {
@@ -459,6 +461,7 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "motion-hop" => sample(app, SampleMotion::Hop),
         "motion-press" => sample(app, SampleMotion::Press),
         "motion-grab" => sample(app, SampleMotion::Grab),
+        "motion-head-bump" => sample(app, SampleMotion::HeadBump),
         "motion-spin" => sample(app, SampleMotion::Spin),
         "motion-pat" => sample(app, SampleMotion::Pat),
         "motion-groove" => sample(app, SampleMotion::Groove),

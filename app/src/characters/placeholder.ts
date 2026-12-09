@@ -128,7 +128,7 @@ export function createPlaceholderBody(): HumanoidBody {
       const t = m.time - nextBlink;
       const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0;
       if (t > BLINK_TIME) nextBlink = m.time + 2 + Math.random() * 3;
-      const closed = Math.max(blink, idleFace(m).closed, patFace(m)?.closed ?? 0);
+      const closed = Math.max(blink, idleFace(m).closed, patFace(m)?.closed ?? 0, (m.headBump?.pain ?? 0) * 0.85);
       for (const eye of eyes) eye.scale.y = Math.max(0.12, 1 - closed);
       // 目の向き：黒目だけの目なので、目ごと少し寄せる
       const follow = Math.min(1, m.dt * 16);

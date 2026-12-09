@@ -150,20 +150,27 @@ export class LeapFeet {
   }
 
   private placeLeap(leg: Leg, leap: Leap, pitch: number) {
-    const turning = leap.phase === "turn" || leap.phase === "turnBack";
-    let angle = this.to;
-    let lift = 0;
-    if (turning) {
-      // 交互に2歩ずつ置き直す。反対の足の位置と向きは、踏んでいるあいだ変えない。
-      const step = (leap.phase === "turnBack" ? 1 - leap.k : leap.k) * 4 - leg.index;
-      const first = THREE.MathUtils.clamp(step, 0, 1);
-      const second = THREE.MathUtils.clamp(step - 2, 0, 1);
-      angle = this.from + (this.to - this.from) * (THREE.MathUtils.smoothstep(first, 0, 1) + THREE.MathUtils.smoothstep(second, 0, 1)) / 2;
-      // 回る角度が小さければ、足も小さく上げる
-      lift = STEP_HEIGHT * Math.min(1, Math.abs(this.to - this.from) / Math.PI + 0.25) * (Math.sin(Math.PI * first) + Math.sin(Math.PI * second));
-      pitch = 0;
+    if (leap.phase === "turn" || leap.phase === "turnBack") {
+      this.placeTurn(leg, leap.phase === "turnBack" ? 1 - leap.k : leap.k, this.from, this.to);
+    } else {
+      this.place(leg, this.to, 0, pitch);
     }
-    this.place(leg, angle, lift, pitch);
+  }
+
+  /** スクロールで後ろを向く・向き直るときの足。from は向きを変える前の体の向き、to は後ろを向ききったときの向き（π か -π） */
+  applyScroll(root: THREE.Object3D, yaw: number, offsetY: number, from = 0, to = Math.PI): number {
+    const progress = Math.abs(to - from) > 1e-4 ? THREE.MathUtils.clamp((yaw - from) / (to - from), 0, 1) : 1;
+    return this.solve(root, yaw, offsetY, 1, leg => this.placeTurn(leg, progress, from, to));
+  }
+
+  // 向き替え（from から to まで）を左右交互の4歩に分け、床にある足の位置と向きを保つ。回る角度が小さければ、足も小さく上げる
+  private placeTurn(leg: Leg, progress: number, from: number, to: number) {
+    const step = progress * 4 - leg.index;
+    const first = THREE.MathUtils.clamp(step, 0, 1);
+    const second = THREE.MathUtils.clamp(step - 2, 0, 1);
+    const angle = from + (to - from) * (THREE.MathUtils.smoothstep(first, 0, 1) + THREE.MathUtils.smoothstep(second, 0, 1)) / 2;
+    const lift = STEP_HEIGHT * Math.min(1, Math.abs(to - from) / Math.PI + 0.25) * (Math.sin(Math.PI * first) + Math.sin(Math.PI * second));
+    this.place(leg, angle, lift, 0);
   }
 
   private place(leg: Leg, angle: number, lift: number, pitch: number) {

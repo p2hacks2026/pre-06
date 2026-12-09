@@ -4,11 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>NEMU.</title>
+    <link rel="stylesheet" href="/src/glass-theme.css" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <div id="stage-viewport"><canvas id="stage"></canvas></div>
-    <div id="bubble" hidden></div>
+    <div id="bubble" class="speech-bubble" hidden></div>
+    <button id="cue-mark" class="speech-bubble" type="button" aria-label="カンペを見る" hidden>！</button>
+    <button id="cue-card" type="button" title="次のお題" aria-label="次のお題" hidden><span></span></button>
     <div id="agent-state" hidden><span class="mark"></span><span class="label"></span></div>
     <div id="notice" hidden>！</div>
     <div id="typed" hidden></div>

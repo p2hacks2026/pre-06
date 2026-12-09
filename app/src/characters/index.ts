@@ -37,8 +37,9 @@ const BODIES: Record<string, Body> = {
       more: ["もう、おわり……？", "あ……もうちょっとだけ……", "……もっと。"],
       shy: ["えへへ……", "……わるくない、かも。", "な、なに？ ……えへへ。", "ん、もっと撫でてもいいよ？"],
     },
-    // public/models/nemu.vrm を読む。読めなければ（Git LFS から取っていないなど）仮の体
-    create: () => loadVrmBody("/models/nemu.vrm").catch(() => createPlaceholderBody()),
+    // public/models/nemu.vrm を読む。読めなければ（Git LFS から取っていないなど）仮の体。
+    // BASE_URL は、NEMU. 図鑑（GitHub Pages の /pre-06/play/）に置くときのため。アプリと npm run dev では "/"
+    create: () => loadVrmBody(`${import.meta.env.BASE_URL}models/nemu.vrm`).catch(() => createPlaceholderBody()),
   },
   dummy: {
     sampleLines: ["テスト中です。", "ここにいます。", "準備できました。"],

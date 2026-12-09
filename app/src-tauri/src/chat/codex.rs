@@ -8,7 +8,7 @@ use tauri::AppHandle;
 
 use crate::cli::Brain;
 use crate::messages::AgentState;
-use super::{choose_option, clip, elicitation_question, emit_delta, explain, Agent, Reply, PERSONA, QUIET_LIMIT, START_LIMIT, STOP};
+use super::{choose_option, clip, elicitation_question, emit_delta, explain, instructions, Agent, Reply, QUIET_LIMIT, START_LIMIT, STOP};
 
 impl Agent {
     // ---- Codex（app-server） ----
@@ -29,7 +29,7 @@ impl Agent {
             json!({
                 "cwd": cwd,
                 "model": self.setup.model,
-                "developerInstructions": PERSONA,
+                "developerInstructions": instructions(),
                 "ephemeral": true,
                 "config": {
                     "mcp_servers.nemu_memory.url": mcp_url,
@@ -202,6 +202,17 @@ impl Agent {
                 "item/completed" if p["item"]["type"] == "agentMessage" => {
                     answer = p["item"]["text"].as_str().map(str::to_string);
                 }
+                // 会話の長さ（日記に残す頼みを出すかを決める。`chat::flush_if_long`）
+                "thread/tokenUsage/updated" => {
+                    let usage = &p["tokenUsage"];
+                    let last = &usage["last"];
+                    self.context_tokens = last["inputTokens"].as_u64().unwrap_or(0) + last["outputTokens"].as_u64().unwrap_or(0);
+                    if let Some(window) = usage["modelContextWindow"].as_u64().filter(|w| *w > 0) {
+                        self.context_window = window;
+                    }
+                }
+                // Codex が会話を詰めた。次に長くなったら、また日記に残してもらう
+                "thread/compacted" => self.flushed = false,
                 "turn/completed" => {
                     let status = p["turn"]["status"].as_str().unwrap_or("");
                     if status == "interrupted" || (sent_interrupt && STOP.load(Ordering::SeqCst)) {

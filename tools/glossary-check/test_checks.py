@@ -366,7 +366,8 @@ class RegistryTest(unittest.TestCase):
     """動きの一覧（app/src/motions.json）と、UI から動かせるか・足もとの札に名前が出るかのチェック。本物のファイルの写しを変えて確かめる。"""
 
     FILES = ("src/motions.json", "src/messages.ts", "src/character.ts", "src/actor.ts", "src/actor/base.ts", "src/actor/press.ts",
-             "src/actor/follow.ts", "src/idle.ts", "src/main.ts", "src-tauri/src/tray.rs")
+             "src/actor/follow.ts", "src/actor/sit.ts", "src/actor/think.ts", "src/characters/think-pose.ts", "src/idle.ts", "src/characters/humanoid.ts",
+             "src/main.ts", "src-tauri/src/tray.rs")
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

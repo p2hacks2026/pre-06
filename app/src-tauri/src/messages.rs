@@ -39,6 +39,20 @@ pub enum BodyCommand {
         x: f64,
         y: f64,
     },
+    /// 画面に見えている枠のあるもの（アイコン・ボタン・ラベルなど）から近くて上れるものを選び、その上へよじ上る。
+    /// 枠は体が `find_frames` で探す。上りきって立ったら `Done` を返す（上れるものがなければ、途中で止めたときと同じ）
+    Climb {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+    },
+    /// ジェットパックで画面の中の (x, y) へ飛んでいく（歩かずに、遠いところ・高いところへそのまま行く）。
+    /// `y` は足もとの高さ。床より下なら床に下りる。着いて立ったら `Done` を返す
+    FlyTo {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        x: f64,
+        y: f64,
+    },
     /// その場でジャンプする。着地して立ったら `Done` を返す
     Jump {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -80,6 +94,26 @@ pub enum BodyCommand {
     Panel { on: bool },
     /// デバッグ用の「クリックを試す」：`on` が true のあいだ、画面のどこでもクリックを受け取り、押された点を `BodyEvent::Picked` で返す（右クリックで `PickCancelled`）。1回受け取ったら、体が自分でやめる
     PickPoint { on: bool },
+    /// ani_ポケットにしまう：閉じたタブ・ウィンドウを、その場でぽんっと小さくして、腰のポーチへ飛ばしてしまう。
+    /// `x`・`y`・`width`・`height` は閉じたものがあった場所（真ん中）と大きさ（NEMU. のウィンドウの左上からの CSS ピクセル）。
+    /// 省くと、頭の上の少し横に出る。`title` は紙のタブに書く名前。ポーチをたたいて立ち直ったら `Done` を返す
+    Pocket {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        width: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        height: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// 省くと ani_ポケットにしまう。`Fold` なら ani_たたんでしまう
+        #[serde(skip_serializing_if = "Option::is_none")]
+        style: Option<PocketStyle>,
+    },
     /// `seconds` 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする
     Scroll {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -143,6 +177,11 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         on: Option<bool>,
     },
+    /// いま立っているところ（床かウィンドウの上のふち）に腰かける・立ち上がる（`sit`）。`on` を省くと切り替える
+    Sit {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        on: Option<bool>,
+    },
     /// 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ
     SetShadow { on: bool },
     /// 確かめるため：待機の動き（何も指示がないあいだの動き）を今すぐ見せる。
@@ -155,15 +194,23 @@ pub enum BodyCommand {
     Quit,
 }
 
+/// ani_ポケットにしまう（`Pop`、ぽんっと小さくして飛ばす）と、ani_たたんでしまう（`Fold`、両手でたたんで入れる）
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PocketStyle {
+    Pop,
+    Fold,
+}
+
 /// NEMU. の状態（#163）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AgentState {
     /// 何もしていない
     Idle,
-    /// 考え中（チャットの返事を作っている）
+    /// 考え中（チャットの返事を作っている。AI に任せた作業で、AI が次の手を考えている）
     Thinking,
-    /// 作業中（AI に任せて操作している）
+    /// 作業中（AI に任せた作業で、道具を行っている）
     Working,
     /// 使う人の確認を待っている
     Waiting,
@@ -175,18 +222,19 @@ pub enum AgentState {
 
 /// 状態（#163）を体に見せる。
 /// 「できた」「困った」「何もしていない」にするとき、ほかのことがまだ続いていれば、そちらの状態を見せる（監査⑫）：
-/// AI に任せた作業の途中でチャットの返事が終わっても「できた」にせず「作業中」のまま、
-/// チャットの返事を考えている途中で任せた作業が終わったら「考え中」のまま（作業の結果は「！」や吹き出しで届く）
+/// AI に任せた作業の途中でチャットの返事が終わっても「できた」にせず、任せた作業のいまの状態（`ai::phase`。道具を行っているあいだは「作業中」、
+/// AI が次の手を考えているあいだは「考え中」）のまま、チャットの返事を考えている途中で任せた作業が終わったら「考え中」のまま（作業の結果は「！」や吹き出しで届く）
 pub fn show_state(app: &AppHandle, state: AgentState, text: Option<&str>) {
-    let (state, text) = settle(state, text.map(str::to_string), crate::ai::is_running(), crate::chat::is_busy());
+    let ai = crate::ai::is_running().then(crate::ai::phase);
+    let (state, text) = settle(state, text.map(str::to_string), ai, crate::chat::is_busy());
     send_to_body(app, BodyCommand::Status { state, text });
 }
 
-/// `show_state` で、ほかに続いていることがあれば、そちらの状態にかえる
-fn settle(state: AgentState, text: Option<String>, working: bool, thinking: bool) -> (AgentState, Option<String>) {
+/// `show_state` で、ほかに続いていることがあれば、そちらの状態にかえる。ai は、AI に任せた作業が続いていれば、そのいまの状態
+fn settle(state: AgentState, text: Option<String>, ai: Option<AgentState>, thinking: bool) -> (AgentState, Option<String>) {
     let finished = matches!(state, AgentState::Idle | AgentState::Done | AgentState::Trouble);
-    if finished && working {
-        (AgentState::Working, Some(crate::ai::doing()).filter(|d| !d.is_empty()))
+    if let Some(ai) = ai.filter(|_| finished) {
+        (ai, Some(crate::ai::doing()).filter(|d| !d.is_empty()))
     } else if finished && thinking {
         (AgentState::Thinking, Some("考えているところだよ".to_string()))
     } else {
@@ -208,6 +256,10 @@ pub enum SampleMotion {
     Spin,
     /// マウスカーソルで頭を撫でられる（ゆっくり → わしゃわしゃ → 長く撫でて、手が離れる）
     Pat,
+    /// 曲が流れているふりをして、曲に合わせて揺れる（鳴り始め → 乗ったり休んだり → 曲が止まる。#204）
+    Groove,
+    /// `Groove` のゆっくりの曲（74 BPM）。体を横にゆったり揺らす乗り方が多くなる
+    GrooveSlow,
     /// 起動したときの、下から出てくる動き
     Enter,
     /// 終了のセリフを出して消え、また出てくる（アプリは終わらない）
@@ -294,25 +346,28 @@ mod tests {
     /// 任せた作業の途中でチャットの返事が終わっても、「できた」にしない
     #[test]
     fn keeps_working_while_the_ai_works() {
-        let (state, _) = settle(AgentState::Done, Some("返事したよ".into()), true, false);
+        let (state, _) = settle(AgentState::Done, Some("返事したよ".into()), Some(AgentState::Working), false);
         assert_eq!(state, AgentState::Working);
-        let (state, _) = settle(AgentState::Idle, None, true, false);
+        let (state, _) = settle(AgentState::Idle, None, Some(AgentState::Working), false);
         assert_eq!(state, AgentState::Working);
+        // AI が次の手を考えているあいだなら、「考え中」に戻す
+        let (state, _) = settle(AgentState::Done, Some("返事したよ".into()), Some(AgentState::Thinking), false);
+        assert_eq!(state, AgentState::Thinking);
     }
 
     #[test]
     fn keeps_thinking_while_the_chat_thinks() {
-        let (state, _) = settle(AgentState::Done, Some("任された作業ができたよ".into()), false, true);
+        let (state, _) = settle(AgentState::Done, Some("任された作業ができたよ".into()), None, true);
         assert_eq!(state, AgentState::Thinking);
     }
 
     #[test]
     fn shows_the_state_when_nothing_else_runs() {
-        let (state, text) = settle(AgentState::Done, Some("返事したよ".into()), false, false);
+        let (state, text) = settle(AgentState::Done, Some("返事したよ".into()), None, false);
         assert_eq!(state, AgentState::Done);
         assert_eq!(text.as_deref(), Some("返事したよ"));
         // 確認を待つ・考え中は、ほかが続いていてもそのまま見せる
-        let (state, _) = settle(AgentState::Waiting, None, true, true);
+        let (state, _) = settle(AgentState::Waiting, None, Some(AgentState::Working), true);
         assert_eq!(state, AgentState::Waiting);
     }
 }

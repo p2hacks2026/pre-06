@@ -1,10 +1,13 @@
 import type { CharacterDef, IdleAct } from "./character";
 import type { AgentState, BodyCommand } from "./messages";
+import { toggleDummyWindows } from "./dummy-windows";
 import type { Stage } from "./stage";
 
 /**
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
- * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、N：はねる、P：クリック、A：立って押す、U：背伸びジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：飛び降りて押す、B：つかまれる、R：回される、D：撫でられる、E：登場、Q：退場、S：スクロール、T：タイピング、O：透明なパネルを押す、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する、K：状態を順に出す）で、バックエンドと同じ指示を体に送る。
+ * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、N：はねる、P：クリック、A：立って押す、U：背伸びジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：飛び降りて押す、B：つかまれる、R：回される、D：撫でられる、0：曲に合わせて揺れる、9：ゆっくりの曲で揺れる、E：登場、Q：退場、S：スクロール、T：タイピング、O：透明なパネルを押す、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する、9：ジェットパックで飛ぶ、K：状態を順に出す）で、バックエンドと同じ指示を体に送る。
+ * ふちに腰かける・立つは「,」のキーかボタン。ダミーのウィンドウ（腰かけるふち）は「/」のキーかボタンで出す・しまう。
+ * ani_ポケットにしまう は「.」、ani_たたんでしまう は「;」のキーかボタンで仮のウィンドウを出し、その × で閉じると見られる。
  * 影は H のキーかボタンでつける・消す。動きの名前の札は Y のキーかボタンで出す・消す。
  * 待機の動きは、I のキーかボタンで待ち時間を次の段階まで飛ばす。動きごとのボタンで、その動きを今すぐ見せる。
  * キャラは、数字のキー（1：NEMU.、2：仮の体、3：スライム。並びは characters/index.ts の一覧）かボタンで替える。
@@ -28,6 +31,13 @@ export function setupMotionDemo(
     [0.6, 2],
   ];
   let spot = 0;
+  /** 「ジェットパックで飛ぶ」で回る場所（画面の幅・高さに対する割合。1 より下は床）。遠いところ・高いところを選ぶ */
+  const flySpots = [
+    [0.2, 0.3],
+    [0.8, 0.2],
+    [0.5, 2],
+  ];
+  let flySpot = 0;
   /** マウスとのかかわり方。同じボタンをもう一度押すとやめる */
   let follow: "chase" | "become" | "off" = "off";
   const words = ["明日の天気", "NEMU.", "おいしいプリン 近く"];
@@ -53,7 +63,17 @@ export function setupMotionDemo(
         return { type: "moveTo", x: stage.width * fx, y: stage.height * fy };
       },
     },
+    {
+      key: "9",
+      label: "ジェットパックで飛ぶ",
+      // 画面の上のほうの2か所と床を順に飛んで回る
+      command: () => {
+        const [fx, fy] = flySpots[flySpot++ % flySpots.length];
+        return { type: "flyTo", x: stage.width * fx, y: stage.height * fy };
+      },
+    },
     { key: "j", label: "ジャンプ", command: () => ({ type: "jump" }) },
+    { key: "b", label: "よじ上る", command: () => ({ type: "climb" }) },
     { key: "c", label: "しゃがむ", command: () => ({ type: "crouch" }) },
     { key: "p", label: "クリック", command: () => ({ type: "tap" }) },
     // 裏操作モードのパネル（#187）。もう一度押すとしまう
@@ -73,6 +93,8 @@ export function setupMotionDemo(
     { key: "b", label: "つかまれる", command: () => ({ type: "sample", motion: "grab" }) },
     { key: "r", label: "回される", command: () => ({ type: "sample", motion: "spin" }) },
     { key: "d", label: "撫でられる", command: () => ({ type: "sample", motion: "pat" }) },
+    { key: "0", label: "曲に合わせて揺れる", command: () => ({ type: "sample", motion: "groove" }) },
+    { key: "9", label: "曲に合わせて揺れる（ゆっくり）", command: () => ({ type: "sample", motion: "grooveSlow" }) },
     { key: "e", label: "登場", command: () => ({ type: "sample", motion: "enter" }) },
     { key: "q", label: "退場", command: () => ({ type: "sample", motion: "exit" }) },
     {
@@ -101,6 +123,8 @@ export function setupMotionDemo(
       label: "状態",
       command: () => ({ type: "status", state: states[state++ % states.length] }),
     },
+    // ふちに腰かける・立つ（sit）。ダミーのウィンドウを出してから、NEMU. をつかんでふちの近くで離しても座る
+    { key: ",", label: "座る・立つ", command: () => ({ type: "sit" }) },
     ...characters.map((c, i) => ({
       key: String(i + 1),
       label: c.name,
@@ -114,6 +138,20 @@ export function setupMotionDemo(
     button.addEventListener("click", () => send(m.command()));
     el.append(button);
   }
+  // ani_ポケットにしまう：仮のウィンドウを出し、その × を押すと、NEMU. がしまう（Tauri のアプリでは、ふだんの Chrome を閉じると出る）
+  const pocket = document.createElement("button");
+  pocket.textContent = "ポケットにしまう（.）";
+  pocket.addEventListener("click", () => openFakeTab(send, nemuX, stage, "pop"));
+  el.append(pocket);
+  const fold = document.createElement("button");
+  fold.textContent = "たたんでしまう（;）";
+  fold.addEventListener("click", () => openFakeTab(send, nemuX, stage, "fold"));
+  el.append(fold);
+  // ダミーのウィンドウ（腰かけるふちを確かめる）。体への指示ではないので、ここで出し入れする
+  const dummy = document.createElement("button");
+  dummy.textContent = "ダミーのウィンドウ（/）";
+  dummy.addEventListener("click", () => toggleDummyWindows());
+  el.append(dummy);
   // 待機の動きを1つずつ見せる
   for (const [act, label] of IDLE_LABELS) {
     const button = document.createElement("button");
@@ -122,8 +160,49 @@ export function setupMotionDemo(
     el.append(button);
   }
   window.addEventListener("keydown", (e) => {
+    if (e.key === "/" && !e.repeat) toggleDummyWindows();
+    if (e.key === "." && !e.repeat) openFakeTab(send, nemuX, stage, "pop");
+    if (e.key === ";" && !e.repeat) openFakeTab(send, nemuX, stage, "fold");
     const m = motions.find((m) => m.key === e.key.toLowerCase());
     if (m && !e.repeat) send(m.command());
+  });
+}
+
+/** 仮のウィンドウの名前（出すたびに替える） */
+const FAKE_TITLES = ["明日の天気", "おいしいプリン 近く", "NEMU. のヘルプ"];
+let fakeTitle = 0;
+
+/**
+ * ani_ポケットにしまう（style が pop）・ani_たたんでしまう（fold）を試す仮のウィンドウを、NEMU. のいないほうの上に出す。
+ * × を押すと閉じて、NEMU. がしまう
+ */
+function openFakeTab(send: (command: BodyCommand) => void, nemuX: () => number, stage: Stage, style: "pop" | "fold") {
+  document.querySelector(".fake-tab")?.remove();
+  const title = FAKE_TITLES[fakeTitle++ % FAKE_TITLES.length];
+  const width = Math.min(460, stage.width * 0.4);
+  const height = width * 0.65;
+  const x = nemuX() > stage.width / 2 ? nemuX() - width * 1.1 : nemuX() + width * 1.1;
+  const y = Math.max(height / 2 + 20, stage.floorY - height * 1.4);
+  const win = document.createElement("div");
+  win.className = "fake-tab";
+  win.style.left = `${x - width / 2}px`;
+  win.style.top = `${y - height / 2}px`;
+  win.style.width = `${width}px`;
+  win.style.height = `${height}px`;
+  const bar = document.createElement("div");
+  bar.className = "fake-tab__bar";
+  const name = document.createElement("b");
+  name.textContent = title;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "×";
+  close.setAttribute("aria-label", "閉じる");
+  bar.append(name, close);
+  win.append(bar);
+  document.body.append(win);
+  close.addEventListener("click", () => {
+    win.remove();
+    send({ type: "pocket", x, y, width, height, title, style });
   });
 }
 
@@ -139,4 +218,5 @@ const IDLE_LABELS: [IdleAct, string][] = [
   ["phone", "スマホ"],
   ["doze", "居眠り"],
   ["startle", "はっと気づく"],
+  ["swing", "足ぶらぶら（座る）"],
 ];

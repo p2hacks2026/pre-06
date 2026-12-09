@@ -1,10 +1,12 @@
 //! アプリのアイコンを、設定の画面で A〜D から選べるようにする（#135）。
 //! 変わるのは、タスクトレイ、設定のウィンドウ（タイトルバーとタスクバーのボタン）、
 //! NEMU. を指すショートカット（デスクトップ・スタートメニュー・タスクバーのピン留め。`shortcut_icon.rs`）。
-//! インストーラーや exe そのもののアイコンはビルドで決まるので、いつも C（`icons/` の各サイズ）のまま。
+//! インストーラーや exe そのもののアイコンはビルドで決まるので、いつも既定の A（`icons/` の各サイズ）のまま。
 //! 選んだものは、アプリの設定フォルダの `app-icon.txt` に残し、次に起動したときも使う。
-//! A〜D のアイコンは仮のもので、あとでデザインを直す予定。直すときは `icons/choices/<id>.svg` を直し、
-//! 各サイズ（`icons/choices/<id>.png`・`<id>.ico`、`app/public/app-icons/<id>.png`、C なら `icons/` の各サイズ）を書き出し直す。
+//! A・B は 3D の NEMU.（`public/models/nemu.vrm`）を描いたシルエットから作った（#294）。元の絵は `icons/choices/source/<id>.png`
+//! （1024px）と、16〜32px 用に Zzz を外して頭を大きくした `<id>-small.png`。C・D の元は `icons/choices/<id>.svg`。
+//! 直すときは元の絵を直し、各サイズ（`icons/choices/<id>.png`（32px、small から）・`<id>.ico`（16〜32px は small、48px 以上は元の絵）、
+//! `app/public/app-icons/<id>.png`（96px）、既定の A なら `icons/` の各サイズ）を書き出し直す。
 //! インストーラーとアンインストーラーのアイコンも `icons/icon.ico`（`tauri.conf.json` の `bundle.windows.nsis`）。
 
 use std::fs;
@@ -13,10 +15,10 @@ use std::path::PathBuf;
 use tauri::{image::Image, AppHandle, Manager};
 
 /// 何も選んでいないときのアイコン
-pub const DEFAULT: &str = "c";
+pub const DEFAULT: &str = "a";
 
 /// 選べるアイコン（id、タスクトレイに出す 32px の絵、ショートカットとタスクバーに使う .ico）。
-/// 絵の元は `icons/choices/<id>.svg`。設定の画面に出す絵は `app/public/app-icons/<id>.png`、
+/// 絵の元はファイルの先頭に書いた。設定の画面に出す絵は `app/public/app-icons/<id>.png`、
 /// 名前は `app/src/settings.ts` の一覧にある
 struct Choice {
     id: &'static str,
@@ -47,7 +49,7 @@ const CHOICES: [Choice; 4] = [
     },
 ];
 
-/// id の選択肢。知らない id なら C
+/// id の選択肢。知らない id なら既定（A）
 fn choice(id: &str) -> &'static Choice {
     CHOICES
         .iter()
@@ -74,7 +76,7 @@ pub fn current(app: &AppHandle) -> String {
         .unwrap_or_else(|| DEFAULT.to_string())
 }
 
-/// id のアイコンの絵。知らない id なら C
+/// id のアイコンの絵。知らない id なら既定（A）
 pub fn image(id: &str) -> tauri::Result<Image<'static>> {
     Image::from_bytes(choice(id).png)
 }

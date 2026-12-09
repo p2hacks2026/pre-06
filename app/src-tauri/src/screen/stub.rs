@@ -1,10 +1,14 @@
-use super::{Done, Item, Point, Wheel, Window};
+use super::{Done, Frame, Item, Point, Wheel, Window};
 use crate::cdp::Cdp;
 
 const ONLY_WINDOWS: &str = "画面を読む・操作するのは Windows だけ";
 
 pub fn fullscreen_app_running() -> bool {
     false
+}
+
+pub fn find_frames(_own: u32, _blocked: &[String], _scale: f64) -> Result<Vec<Frame>, String> {
+    Ok(Vec::new())
 }
 
 pub fn click_anywhere(_at: Point) -> Result<(), String> {

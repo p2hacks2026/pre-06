@@ -1085,7 +1085,8 @@ export class Actor extends FollowActor {
     const watch = this.watch.update(
       dt,
       c,
-      { x: this.x, y: this.groundY - this.lift * PX_PER_METER - bodyHeight * 0.6 },
+      // 体の真ん中より少し上。腰かけている・しゃがんでいるあいだは、体が下がった分だけ下
+      { x: this.x, y: this.groundY - (this.lift - this.body.drop) * PX_PER_METER - bodyHeight * 0.6 },
       bodyHeight,
       watchOk,
     );

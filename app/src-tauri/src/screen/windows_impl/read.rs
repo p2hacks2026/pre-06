@@ -166,18 +166,37 @@ impl Screen {
         let (image, left, top) = capture(hwnd)?;
         let (w, h) = image.dimensions();
         let scale = (f64::from(crate::screen::SHOT_MAX) / f64::from(w.max(h))).min(1.0);
-        let image = if scale < 1.0 {
-            let (nw, nh) = ((f64::from(w) * scale).round() as u32, (f64::from(h) * scale).round() as u32);
-            image::imageops::resize(&image, nw.max(1), nh.max(1), image::imageops::FilterType::Triangle)
-        } else {
-            image
-        };
+        let image = shrink(image, scale);
         let mut jpeg = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 75)
             .encode_image(&image)
             .map_err(err)?;
         self.shot_frame = Some((left, top, scale));
-        Ok((jpeg, image.width(), image.height()))
+        let (w, h) = image.dimensions();
+        self.shot = Some(image);
+        Ok((jpeg, w, h))
+    }
+
+    /// 最後に `see` で撮った画像の座標（x, y）に、いまも同じものがあるか。ウィンドウが動いた・画面が変わったなら Err（押さない）。
+    /// Chrome のタブは、押すときにタブのほうで確かめるので見ない
+    pub fn check_shot(&self, x: f64, y: f64) -> Result<(), String> {
+        const CHANGED: &str = "押す前に画面が変わったので、押さなかった。see で見直して";
+        if self.tab.is_some() {
+            return Ok(());
+        }
+        let (Some((left, top, scale)), Some(before)) = (self.shot_frame, self.shot.as_ref()) else {
+            return Err(CHANGED.into());
+        };
+        let (now, now_left, now_top) = capture(self.hwnd()?)?;
+        if (now_left, now_top) != (left, top) {
+            return Err(CHANGED.into());
+        }
+        let now = shrink(now, scale);
+        if crate::screen::patch::same_around(before, &now, x, y) {
+            Ok(())
+        } else {
+            Err(CHANGED.into())
+        }
     }
 
     /// 最後に `see` で撮った画像の座標（x, y）が、画面のどこか
@@ -277,4 +296,14 @@ impl Screen {
             .and_then(|d| d.get_bounding_rectangle().ok())
             .filter(|r| r.get_width() > 0 && r.get_height() > 0)
     }
+}
+
+/// 画像を scale 倍に縮める（1 以上なら、そのまま）
+fn shrink(image: image::RgbImage, scale: f64) -> image::RgbImage {
+    if scale >= 1.0 {
+        return image;
+    }
+    let (w, h) = image.dimensions();
+    let (nw, nh) = ((f64::from(w) * scale).round() as u32, (f64::from(h) * scale).round() as u32);
+    image::imageops::resize(&image, nw.max(1), nh.max(1), image::imageops::FilterType::Triangle)
 }

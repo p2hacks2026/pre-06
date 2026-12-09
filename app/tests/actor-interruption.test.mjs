@@ -85,10 +85,15 @@ test("the head bump cups both hands around the head, holds the grip, and slowly 
   const body = createPlaceholderBody();
   const actor = makeActor(body);
   const { head, leftShoulder, rightShoulder } = body.rig.bones;
+  // 頭頂より上に髪があるモデルと同じ寸法にする。
+  body.model.crownOffset = new Vector3(0, body.crownToHead - 0.15, 0);
   const sides = ["left", "right"];
   const x = actor.x;
   const grip = actor.groundY - 100;
-  const crown = grip - actor.groundY + body.height * PX_PER_METER;
+  const hair = grip - actor.groundY + body.height * PX_PER_METER;
+  const crown = grip - actor.crownY;
+  let contacts = 0;
+  actor.onHeadBump = () => { contacts++; };
   const bumping = () => actor.motionNames.includes("ani_画面上端に頭をぶつける");
   const handsFromHead = () => sides.map((side) => body.rig.bones[`${side}Hand`]
     .getWorldPosition(new Vector3()).distanceTo(head.getWorldPosition(new Vector3())));
@@ -103,13 +108,15 @@ test("the head bump cups both hands around the head, holds the grip, and slowly 
   };
 
   actor.grab(x, grip);
-  actor.dragTo(x, crown + 25);
+  actor.dragTo(x, (hair + crown) / 2);
   advance(actor, 15);
   assert.equal(bumping(), false);
+  assert.equal(contacts, 0);
 
   actor.dragTo(x, crown - 20);
   advance(actor, 1);
   assert.equal(bumping(), true);
+  assert.equal(contacts, 1);
   assert.ok(head.rotation.x > 0.18);
   assert.ok(leftShoulder.rotation.z > 0.12);
   assert.ok(rightShoulder.rotation.z < -0.15);
@@ -129,12 +136,14 @@ test("the head bump cups both hands around the head, holds the grip, and slowly 
     advance(actor, 1);
   }
   assert.equal(bumping(), false);
+  assert.equal(contacts, 1);
   assert.ok(fingerBends().every((bend) => bend === 0));
   actor.dragTo(x, crown + 30);
   advance(actor, 1);
   actor.dragTo(x, crown - 20);
   advance(actor, 1);
   assert.equal(bumping(), true);
+  assert.equal(contacts, 2);
 });
 
 for (const side of [-1, 1]) {

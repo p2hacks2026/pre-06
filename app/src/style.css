@@ -75,6 +75,23 @@ body.in-browser {
   transform: translateX(-50%) rotate(225deg);
 }
 
+.speech-bubble.beside-left::after,
+.speech-bubble.beside-right::after {
+  top: 50%;
+  bottom: auto;
+}
+
+.speech-bubble.beside-left::after {
+  left: auto;
+  right: -5px;
+  transform: translateY(-50%) rotate(-45deg);
+}
+
+.speech-bubble.beside-right::after {
+  left: -5px;
+  transform: translateY(-50%) rotate(135deg);
+}
+
 /* 頭の上の、いま何をしているかの印（#163）。位置は agent-state.ts の StateMark が動かす。カーソルを重ねると右にひとことが出る */
 #agent-state {
   position: absolute;

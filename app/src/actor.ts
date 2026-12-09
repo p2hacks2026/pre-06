@@ -150,6 +150,8 @@ export class Actor extends FollowActor {
   private idleAfterSit: IdleAct | null = null;
   private headBumpTime: number | null = null;
   private headAtCeiling = false;
+  /** 頭頂が新しく画面上端に触れたコマで呼ぶ */
+  onHeadBump?: () => void;
 
   /** キャラの体を替える。前の体は捨てる。動きの途中でも、そのまま新しい体で続ける */
   setBody(body: CharacterBody) {
@@ -788,7 +790,8 @@ export class Actor extends FollowActor {
     const nx = this.clampX(x - d.offX);
     // 床（タスクバーの上の端）より下へは動かさない。どこまで下へ押しこんだか（wantY）は、腰かけるかどうかに使う
     d.wantY = y - d.offY;
-    const ny = clamp(d.wantY, this.body.height * PX_PER_METER, this.stage.floorY);
+    const crown = this.body.crownHeight ?? this.body.height;
+    const ny = clamp(d.wantY, crown * PX_PER_METER, this.stage.floorY);
     d.moved += Math.hypot(nx - this.x, ny - this.groundY);
     this.x = nx;
     this.ground = ny;
@@ -880,6 +883,12 @@ export class Actor extends FollowActor {
       y: this.groundY - (head.y - this.body.drop + this.lift) * PX_PER_METER,
       r: head.r * PX_PER_METER,
     };
+  }
+
+  /** 頭頂の画面上の高さ。アホ毛などモデルのいちばん上とは別に、衝突の見本で使う */
+  get crownY(): number {
+    const crown = this.body.crownHeight ?? this.body.height;
+    return this.groundY - (crown + this.lift - this.body.drop) * PX_PER_METER;
   }
 
   /** いまの待機の動き（居眠りの「Zzz」を出すのに使う） */
@@ -1177,7 +1186,7 @@ export class Actor extends FollowActor {
       }
       if (heightK === 1 && k === 1) this.transition = null;
     }
-    // いま描くポーズの頭の先で判定する。押すために伸ばした手や吹き出しは含めない。
+    // いま描くポーズの頭頂で判定する。
     const approachesCeiling = !!(this.drag || jump || climb || fly || hop);
     if (approachesCeiling || this.headAtCeiling) {
       const crown = body.crownHeight ?? body.height;
@@ -1186,7 +1195,10 @@ export class Actor extends FollowActor {
       const gap = wantedY - (offsetY + crown) * PX_PER_METER;
       if (gap > 12 * SIZE) this.headAtCeiling = false;
       if (approachesCeiling && gap <= 0) {
-        if (!this.headAtCeiling) this.headBumpTime = 0;
+        if (!this.headAtCeiling) {
+          this.headBumpTime = 0;
+          this.onHeadBump?.();
+        }
         this.headAtCeiling = true;
         offsetY = this.groundY / PX_PER_METER - crown;
       } else if (this.drag) {

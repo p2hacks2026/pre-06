@@ -221,6 +221,8 @@ export interface HumanoidModel {
   shoulderX: number;
   /** 撫でられる頭の場所（立っているとき）：真ん中の高さと半径（メートル）。省くと、背の高さからの目安 */
   head?: { y: number; r: number };
+  /** 髪や飾りを除いた頭頂の位置（頭の骨のローカル座標） */
+  crownOffset?: THREE.Vector3;
   /** 止まっているとき、ゆっくり左右に向きを変える（顔の表情がない仮の体を、生きているように見せる） */
   idleSway?: boolean;
   /**
@@ -779,6 +781,8 @@ export class HumanoidBody implements CharacterBody {
     const { head } = this.rig.bones;
     if (!head) return this.height;
     const root = this.object.parent ?? this.object;
+    const crown = this.model.crownOffset;
+    if (crown) return root.worldToLocal(head.localToWorld(crown.clone())).y;
     const headY = root.worldToLocal(head.getWorldPosition(new THREE.Vector3())).y;
     return headY + this.crownToHead;
   }

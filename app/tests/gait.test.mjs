@@ -101,6 +101,22 @@ test("walk: faces the way it walks and keeps that facing after stopping", () => 
   }
 });
 
+test("walk: keeps the walking direction after stopping, whatever the distance", () => {
+  // 着く直前に残りの距離が 0 になったり符号が変わったりしても、歩き出す前の向きへ戻らない
+  const s = stand();
+  try {
+    for (const move of [-350, 650, -123.4, 501.3, -777, 160.5, -200, 333.3]) {
+      const { done, yaws } = walk(s, s.actor.x + move, 1.5);
+      assert.equal(done, false);
+      const end = yaws[yaws.length - 1];
+      // 待機の動きで体を少しひねる分は見ない
+      assert.ok(Math.abs(end - Math.sign(move) * Math.PI / 2) < 0.5, `after walking ${move} px, turned to ${end.toFixed(2)} rad`);
+    }
+  } finally {
+    s.body.dispose();
+  }
+});
+
 test("walk: a short move nearby keeps the current facing", () => {
   const s = stand();
   try {

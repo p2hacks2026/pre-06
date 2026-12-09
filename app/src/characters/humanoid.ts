@@ -43,6 +43,8 @@ const STEP = 0.5;
  */
 /** 歩くとき、進む向きへ体を回す角度（ラジアン。π/2 で真横）。進む向きへまっすぐ向く */
 const WALK_TURN = Math.PI / 2;
+/** 行き先までの残りがこれより短ければ（CSS ピクセル）、着くところとみなす（残りの符号が変わっても、新しい行き先としない） */
+const WALK_SAME = 1;
 /**
  * 歩く距離（メートル）がこれより短ければ、いまの向きのまま足を運ぶ（横へ 1〜2 歩、後ろへ 1〜2 歩）。長ければ、進む向きへ向いて歩く。
  * 人は、すぐそばへ動くだけなら向きを変えない。中間の向き（斜め）で歩くことはしない
@@ -1234,7 +1236,10 @@ export class HumanoidBody implements CharacterBody {
     const hint = m.walk ?? null;
     if (hint) {
       const last = this.walkLeft;
-      if (last === null || Math.sign(last) !== Math.sign(hint.left) || Math.abs(hint.left) > Math.abs(last) + 4) {
+      // 着く直前は、残りの距離が 0 になったり、丸めの誤差で符号が変わったりする。それは新しい行き先としない
+      // （新しい行き先とすると、止まったあとに歩き出す前の向きへ戻ってしまう）
+      const arriving = last !== null && Math.abs(hint.left) < WALK_SAME;
+      if (last === null || (!arriving && (Math.sign(last) !== Math.sign(hint.left) || Math.abs(hint.left) > Math.abs(last) + 4))) {
         // 新しい行き先：近ければ向きを変えずに足を運び（横へ・後ろへ）、遠いか、もう進む向きを向いていれば、進む向きへ向いて歩く
         this.walkDir = Math.sign(hint.left) || this.walkDir;
         if (this.walkWeight === 0) this.walkFrom = this.restYaw;

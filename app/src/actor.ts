@@ -410,6 +410,8 @@ export class Actor extends FollowActor {
     const p = this.press;
     const low = p?.low;
     if (!p || !low) return null;
+    // 空中に置いた見本の足場は、ウィンドウのように体を隠すものではない
+    if (low.kind === "drop" && !this.standOn) return null;
     const step = low.steps[low.at]?.[0];
     if (step === "air" || step === "land") return null;
     if (low.kind === "squat" && p.y <= this.groundY) return { floor: this.groundY };
@@ -675,8 +677,9 @@ export class Actor extends FollowActor {
    * y は足もとの高さ（ウィンドウの上からの CSS ピクセル）。床より下なら床に下りる。着いて立ったら onDone(false)。
    * 着く前に次の moveTo・walkTo・jump が来たら、onDone(true)
    * headroom は、着いたところで頭が画面の上に出ないかを見る背の高さ（メートル。省くと背の高さ）
+   * finishOnLanding は、次の動きでひざを曲げる場合に、足が着いた時点で移動を終える
    */
-  moveTo(x: number, y: number, onDone?: (interrupted: boolean) => void, headroom = this.body.height) {
+  moveTo(x: number, y: number, onDone?: (interrupted: boolean) => void, headroom = this.body.height, finishOnLanding = false) {
     const leap = () => {
       this.standOn = null;
       const from = this.groundY;
@@ -687,9 +690,16 @@ export class Actor extends FollowActor {
         return;
       }
       const meters = Math.abs(to - from) / PX_PER_METER;
-      this.jumping = { t: 0, fromY: from, toY: to, air: JUMP_AIR + 0.2 * Math.sqrt(meters), onDone };
+      this.jumping = { t: 0, fromY: from, toY: to, air: JUMP_AIR + 0.2 * Math.sqrt(meters), finishOnLanding, onDone };
     };
-    this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : leap()));
+    if (finishOnLanding && this.clampX(x) === this.x) {
+      this.startMotion(onDone, () => {
+        this.atHome = false;
+        leap();
+      });
+    } else {
+      this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : leap()));
+    }
   }
 
   /**
@@ -1309,7 +1319,7 @@ export class Actor extends FollowActor {
       j.fromY = j.toY = undefined;
     }
     const k = Math.min(1, (j.t - JUMP_CROUCH - j.air) / JUMP_LAND);
-    if (k >= 1) {
+    if (j.finishOnLanding || k >= 1) {
       this.jumping = null;
       j.onDone?.(false);
       return null;
@@ -1517,9 +1527,9 @@ export class Actor extends FollowActor {
     const spread = this.pokeQuick ? 0.25 : 1;
     const base = this.pokeQuick ? this.pokeAim : { x: 0, y: 0, z: 0 };
     this.pokeTo = {
-      x: base.x * (1 - spread) + (Math.random() - 0.5) * 0.03 * spread,
-      y: base.y * (1 - spread) + (Math.random() - 0.5) * 0.15 * spread,
-      z: base.z * (1 - spread) + (Math.random() - 0.5) * 0.1 * spread,
+      x: base.x * (1 - spread) + (this.random() - 0.5) * 0.03 * spread,
+      y: base.y * (1 - spread) + (this.random() - 0.5) * 0.15 * spread,
+      z: base.z * (1 - spread) + (this.random() - 0.5) * 0.1 * spread,
     };
   }
 
@@ -1576,7 +1586,7 @@ export class Actor extends FollowActor {
     }
     this.panelNext -= dt;
     if (this.panelNext > 0) return;
-    this.panelNext = Math.random() < 0.35 ? 0.04 : 0.35 + Math.random() * 0.8;
+    this.panelNext = this.random() < 0.35 ? 0.04 : 0.35 + this.random() * 0.8;
     this.tapInFront(() => this.onPanelPoke?.());
   }
 
@@ -1590,7 +1600,7 @@ export class Actor extends FollowActor {
       p.shown++;
       p.hand = 1 - p.hand;
       p.lastKey = p.t;
-      p.next = p.t + KEY_INTERVAL * (0.7 + Math.random() * 0.6);
+      p.next = p.t + KEY_INTERVAL * (0.7 + this.random() * 0.6);
       p.onKey?.(chars.slice(0, p.shown).join(""));
     }
     // 打ち終わったら（最後の文字から1文字分たったら）、手を戻す

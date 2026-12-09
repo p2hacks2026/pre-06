@@ -1,19 +1,23 @@
 {
   "pages": [
+    {"id": "motion-inspector.html", "kind": "debug", "label": "モーション検証"},
     {"id": "index.html", "kind": "user", "label": "NEMU. のウィンドウ（デスクトップの上の NEMU.）"},
     {"id": "settings.html", "kind": "user", "label": "チャットと設定の画面（デバッグ用の画面もこの中）"},
     {"id": "preview.html", "kind": "user", "label": "作業中の画面"}
   ],
   "settings": [
-    {"id": "transparency", "kind": "user", "label": "背景の透明度"},
+    {"id": "transparency", "kind": "user", "label": "この画面の透明度"},
+    {"id": "size", "kind": "user", "label": "NEMU. の大きさ"},
+    {"id": "bubble", "kind": "user", "label": "吹き出し"},
     {"id": "brain", "kind": "user", "label": "NEMU. の頭脳（AI の CLI）"},
     {"id": "memory", "kind": "user", "label": "NEMU. の記憶"},
     {"id": "ai", "kind": "user", "label": "AI に任せる"},
     {"id": "routine", "kind": "user", "label": "ルーティン（NEMU. から話しかける）"},
-    {"id": "size", "kind": "user", "label": "NEMU. の大きさ"},
     {"id": "cue", "kind": "user", "label": "通話のカンペ"},
-    {"id": "look", "kind": "user", "label": "見た目"},
+    {"id": "look", "kind": "user", "label": "影とアイコン"},
+    {"id": "graphics", "kind": "user", "label": "グラフィック"},
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},
+    {"id": "motion-inspector", "kind": "debug", "label": "モーション検証"},
     {"id": "state-actions", "kind": "debug", "label": "状態ごとの動き"},
     {"id": "idle-actions", "kind": "debug", "label": "待機の動き"},
     {"id": "pointer", "kind": "debug", "label": "マウスとあそぶ"},

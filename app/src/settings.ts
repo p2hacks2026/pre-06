@@ -3,7 +3,9 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { setupCueSettings } from "./cue-settings";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
+import { BUBBLE_STYLE_KEY, BUBBLE_TRANSPARENCY_KEY, readBubbleAppearance } from "./bubble-appearance";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
+import { ANTIALIAS_KEY, readAntialias } from "./graphics";
 import { setupMemoryView } from "./memory-view";
 import { setupGlass } from "./glass";
 import MOTION_LIST from "./motions.json";
@@ -25,6 +27,7 @@ document.querySelector("#open-settings")!.addEventListener("click", () => showVi
 document.querySelector("#back-to-chat")!.addEventListener("click", () => showView("chat"));
 document.querySelector("#open-debug")!.addEventListener("click", () => showView("debug"));
 document.querySelector("#back-from-debug")!.addEventListener("click", () => showView("settings"));
+if (location.hash === "#debug") showView("debug");
 
 // ---- 欄を、UI の一覧（ui.json）の種別で、使う人向けの設定とデバッグ用の画面に分ける ----
 // 使う人向け（user）は設定の画面、デバッグ用（debug）はデバッグ用の画面。一覧にない欄は、使う人に見せないようにデバッグ用に置く。
@@ -35,7 +38,7 @@ for (const section of document.querySelectorAll<HTMLElement>("section[data-ui]")
   const kind = SETTINGS_KIND.get(section.dataset.ui ?? "");
   if (!kind) console.error(`設定画面の欄 ${section.dataset.ui} が app/src/ui.json にない`);
   const view = kind === "user" ? settingsView : debugView;
-  if (section.parentElement !== view) view.insertBefore(section, view.querySelector(".settings-footer"));
+  if (!view.contains(section)) view.insertBefore(section, view.querySelector(".settings-footer"));
 }
 document.querySelector("#clear-chat")!.addEventListener("click", async () => {
   try {
@@ -63,6 +66,35 @@ const status = document.querySelector<HTMLElement>("#motion-status")!;
 const debugStatus = document.querySelector<HTMLElement>("#debug-status")!;
 const desktop = isTauri();
 setupGlass(desktop && /Windows/.test(navigator.userAgent));
+
+// 吹き出しの見た目は、NEMU. のウィンドウが storage イベントを受け取って切り替える。
+const bubbleStyle = document.querySelector<HTMLSelectElement>("#bubble-style")!;
+const bubbleTransparency = document.querySelector<HTMLInputElement>("#bubble-transparency")!;
+const bubbleTransparencyValue = document.querySelector<HTMLOutputElement>("#bubble-transparency-value")!;
+
+function showBubbleAppearance() {
+  const { style, transparency } = readBubbleAppearance();
+  bubbleStyle.value = style;
+  bubbleTransparency.value = String(transparency);
+  bubbleTransparency.disabled = style !== "glass";
+  bubbleTransparencyValue.value = bubbleTransparency.value + "%";
+  bubbleTransparency.setAttribute("aria-valuetext", bubbleTransparencyValue.value);
+}
+
+showBubbleAppearance();
+window.addEventListener("storage", (event) => {
+  if (event.key === BUBBLE_STYLE_KEY || event.key === BUBBLE_TRANSPARENCY_KEY || event.key === null) {
+    showBubbleAppearance();
+  }
+});
+bubbleStyle.addEventListener("change", () => {
+  localStorage.setItem(BUBBLE_STYLE_KEY, bubbleStyle.value);
+  showBubbleAppearance();
+});
+bubbleTransparency.addEventListener("input", () => {
+  localStorage.setItem(BUBBLE_TRANSPARENCY_KEY, bubbleTransparency.value);
+  showBubbleAppearance();
+});
 
 function showActions(container: HTMLElement, actions: Motion[]) {
   // 知らせは、ボタンがある画面の下に出す
@@ -134,6 +166,15 @@ sizeSlider.addEventListener("input", () => {
   sizeValue.textContent = `${sizeSlider.value}%`;
   localStorage.setItem(SIZE_KEY, sizeSlider.value);
 });
+
+// ---- グラフィック（#346）：アンチエイリアス。NEMU. のウィンドウと同じ localStorage を書きかえ、NEMU. は次に起動したときに読む（graphics.ts） ----
+const antialiasSwitch = document.querySelector<HTMLInputElement>("#antialias")!;
+const showAntialias = () => (antialiasSwitch.checked = readAntialias());
+showAntialias();
+window.addEventListener("storage", (event) => {
+  if (event.key === ANTIALIAS_KEY || event.key === null) showAntialias();
+});
+antialiasSwitch.addEventListener("change", () => localStorage.setItem(ANTIALIAS_KEY, antialiasSwitch.checked ? "on" : "off"));
 
 // ---- 動きの名前の札（#241）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる ----
 const MOTION_LABEL_KEY = "nemu.motionLabel";

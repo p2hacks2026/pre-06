@@ -93,3 +93,35 @@ for (const style of ["stretch", "leap"]) {
     }
   });
 }
+
+for (const down of [true, false]) {
+  test(`scroll ${down ? "down" : "up"}: support foot stays planted through both turns and strokes`, () => {
+    const body = createPlaceholderBody();
+    const stage = {
+      width: 1200, height: 900, floorY: 850, scene: new Scene(), clipInside() {},
+      toWorld: (x, y) => new Vector3(x / PX_PER_METER, (900 - y) / PX_PER_METER, 0),
+    };
+    try {
+      const actor = new Actor(stage, body);
+      actor.update(1 / 60);
+      actor.scroll(down, 3);
+      const anchors = new Map();
+      let maxDrift = 0;
+      for (let frame = 0; frame < 230; frame++) {
+        actor.update(1 / 60);
+        const step = Math.min(3, Math.floor(Math.max(0, body.yaw) * 4 / Math.PI));
+        const side = step % 2 === 0 ? "right" : "left";
+        const foot = body.rig.bones[`${side}Foot`];
+        const point = foot.getWorldPosition(new Vector3());
+        const key = `${frame < 150 ? "out" : "back"}/${step}`;
+        const anchor = anchors.get(key) ?? point;
+        anchors.set(key, anchor);
+        maxDrift = Math.max(maxDrift, point.distanceTo(anchor));
+      }
+      assert.equal(anchors.size, 8);
+      assert.ok(maxDrift < 0.005, `support foot moved ${maxDrift * 100} cm`);
+    } finally {
+      body.dispose();
+    }
+  });
+}

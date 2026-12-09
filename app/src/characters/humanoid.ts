@@ -22,6 +22,7 @@ import {
   BONES,
   FINGER_CHAINS,
   type BoneName,
+  moveFoot,
   plantFeet,
   type Pose,
   type Rig,
@@ -62,8 +63,8 @@ const CROUCH_TURN = 0.6;
 const HANDS_TURN = 0.55;
 /** スクロールのとき、画面を見るために後ろを向く角度（ラジアン。π で真後ろ）。両手を左右そろえて見せるため、真後ろ */
 const SCROLL_TURN = Math.PI;
-/** その場で向きを変えるとき、1 歩で回る角度（ラジアン）。真後ろ（π）へは 3 歩で回る */
 const TURN_STEP = Math.PI / 3;
+
 /** ジャンプで押すとき、かがんでから跳ぶまで曲げておくひじの角度（ラジアン）。跳んでから頂点に近づくほど伸ばす */
 const ELBOW_BENT = 1.3;
 /**
@@ -225,6 +226,7 @@ const PRONE = {
   sway: 0.07,
   swaySpeed: 2,
 };
+const DROP_SQUAT_DEPTH = 0.68;
 
 /** 人型のモデル。VRM（vrm.ts）か仮の体（placeholder.ts）から作る */
 export interface HumanoidModel {
@@ -304,6 +306,7 @@ export class HumanoidBody implements CharacterBody {
   private handsFront = 0;
   /** スクロールで後ろを向いている度合い（0〜1） */
   private facingScreen = 0;
+  private scrollSway = 1;
   /** 体の向き（ラジアン。0 が正面、プラスで画面の右を向く） */
   private yaw = 0;
   private cueYaw = 0;
@@ -367,7 +370,7 @@ export class HumanoidBody implements CharacterBody {
   /** よじ上る形（Mixamo の動き） */
   private readonly climbs: ClimbPoser;
 
-  constructor(private readonly model: HumanoidModel) {
+  constructor(private readonly model: HumanoidModel, private readonly random = Math.random) {
     this.object.add(model.object);
     this.rig = model.rig;
     this.leapFeet = new LeapFeet(this.rig, this.object);
@@ -512,7 +515,7 @@ export class HumanoidBody implements CharacterBody {
       const f = this.flame;
       flame.visible = f > 0.02;
       flame.castShadow = false;
-      const jitter = 0.8 + 0.4 * Math.random();
+      const jitter = 0.8 + 0.4 * this.random();
       flame.scale.set(0.6 + 0.4 * f, Math.max(0.01, f * jitter * (i % 2 ? 1.1 : 1)), 0.6 + 0.4 * f);
     }
   }
@@ -741,12 +744,12 @@ export class HumanoidBody implements CharacterBody {
     const cueYaw = cueFacing(m.cue);
     const cueTurn = m.cue ? cueYaw - this.cueYaw : 0;
     this.cueYaw = cueYaw;
-    const about = m.cue ? 1 : m.climb ? (climb && climb.w > 0.01 ? 0 : 1) : tap ? 0 : this.facingScreen > 0.005 ? 1 : m.crouchTurn > 0.005 ? 1 - m.crouch : returning;
-    if (m.leap || tap) {
-      this.turnWeight = this.turnPhase = 0; // ジャンプと ani_クリックの足踏みは段階の進みに合わせる
+    const scrollFeet = !m.cue && !m.climb && !m.leap && !tap && (!!m.scroll || this.facingScreen > 0.0001);
+    if (m.leap || tap || scrollFeet) {
+      this.turnWeight = this.turnPhase = 0;
     } else {
-      // しゃがむ前の向き替えは小さいので、左右 1 歩ずつ踏んで回る
-      const step = m.cue || this.facingScreen > 0.005 ? TURN_STEP : CROUCH_TURN / 2;
+      const about = m.cue ? 1 : m.climb ? (climb && climb.w > 0.01 ? 0 : 1) : m.crouchTurn > 0.005 ? 1 - m.crouch : returning;
+      const step = m.cue ? TURN_STEP : CROUCH_TURN / 2;
       this.stepTurn(dt, this.yaw - yawBefore + cueTurn, about * (1 - this.walkWeight) * (1 - m.floating) * (1 - m.held), step);
     }
     // 待機：体の向きを変えても、足は床の元の場所に残す。腰は横へずらす（足を残してあるので、画面の横へそのまま動かす）
@@ -786,9 +789,11 @@ export class HumanoidBody implements CharacterBody {
     this.eyeX += (e.x - this.eyeX) * e.w;
     this.eyeY += (e.y - this.eyeY) * e.w;
     this.applyLean();
+    // 支持足を固定した向き直りから、待機中の体の揺れにゆっくり戻す。
+    this.scrollSway = scrollFeet ? 0 : Math.min(1, this.scrollSway + dt * 3);
     if (this.model.idleSway && !m.leap && !tap && !m.climb) {
       this.object.rotation.y +=
-        Math.sin(m.time * 0.7) *
+        Math.sin(m.time * 0.7) * this.scrollSway *
         0.15 *
         (1 - this.walkWeight) *
         (1 - this.reachK) *
@@ -800,8 +805,10 @@ export class HumanoidBody implements CharacterBody {
     if (this.object.parent) {
       const up = m.lift + this.rise - this.drop;
       if (m.leap) this.drop += this.leapFeet.apply(this.object.parent, m.leap, up, this.leapFootPitch);
+      if (scrollFeet) this.drop += this.leapFeet.applyScroll(this.object.parent, this.yaw, up);
       if (tap) this.drop += this.leapFeet.applyClick(this.object.parent, tap.side, tap.turn, up, this.tapPitch);
     }
+    this.tappingHand = null;
     this.reachLow(m);
     this.reachCrouch(m);
     this.reachDoze(m);
@@ -1535,11 +1542,11 @@ export class HumanoidBody implements CharacterBody {
   private lowShape(pose: Pose, l: Low, time: number): { drop: number; slide: number; yaw: number } {
     const rig = this.rig;
     const p = l.prone;
-    const depth = l.kind === "squat" ? this.squatDepth(l.above) : 1;
+    const depth = l.kind === "squat" ? this.squatDepth(l.above) : l.kind === "drop" ? DROP_SQUAT_DEPTH : 1;
     // 脚：しゃがむときはたたみ、腹ばいになるにつれて後ろへ伸ばす
     const squat = l.squat * depth;
     const fold = squat * (1 - p);
-    const legs = squatLegs(pose, rig, SQUAT.thigh * fold, SQUAT.shin * fold);
+    const legs = l.kind === "drop" ? null : squatLegs(pose, rig, SQUAT.thigh * fold, SQUAT.shin * fold);
     // 腹ばいにならなかったときの、しゃがんだ腰の下がり方（腹ばいへは、ここからなめらかに移る）
     const squatDrop =
       rig.thigh * (1 - Math.cos(SQUAT.thigh * squat)) + rig.shin * (1 - Math.cos(SQUAT.shin * squat));
@@ -1551,8 +1558,8 @@ export class HumanoidBody implements CharacterBody {
     addRotation(pose, "spine", SQUAT.spine * curl * fold + SQUAT_BOW.spine * bow, 0, 0);
     addRotation(pose, "chest", SQUAT.chest * curl * fold + SQUAT_BOW.chest * bow, 0, 0);
     addRotation(pose, "head", SQUAT.head * fold + SQUAT_BOW.head * bow, 0, 0);
-    let drop = legs.drop;
-    let slide = -legs.back - SQUAT_BOW.back * bow;
+    let drop = legs?.drop ?? squatDrop;
+    let slide = -(legs?.back ?? squatBack) - SQUAT_BOW.back * bow;
     if (p > 0) {
       // 腹ばい：腰の骨から体ごと前へ倒し、おなかを床につける。背中を少しそらし、ふちの下をのぞく。顔は使う人のほうへ少し向ける
       const lean = l.lean;
@@ -1560,16 +1567,30 @@ export class HumanoidBody implements CharacterBody {
       addRotation(pose, "spine", (PRONE.arch + PRONE.dip * 0.6 * lean) * p, 0, 0);
       addRotation(pose, "chest", (PRONE.arch + PRONE.dip * 0.4 * lean) * p, 0, 0);
       addRotation(pose, "head", (PRONE.head - 0.25 * lean) * p, -l.side * PRONE.face * p, 0);
-      // 足は、ひざから下を、ゆっくり、ほんの少しだけ交互に上げ下げする（ばたばたさせない）
-      const sway = Math.sin(time * PRONE.swaySpeed);
-      const amp = PRONE.sway * p * l.squat;
-      addRotation(pose, "leftLowerLeg", amp * (1 + sway), 0, 0);
-      addRotation(pose, "rightLowerLeg", amp * (1 - sway), 0, 0);
-      // 足の甲を床につける（つま先を伸ばす）
-      addRotation(pose, "leftFoot", 0.6 * p, 0, 0);
-      addRotation(pose, "rightFoot", 0.6 * p, 0, 0);
-      drop = squatDrop * (1 - p) + (this.hipsY - PRONE.belly) * p;
+      // とびおりる前は足を後ろに運んでから腰を下ろす
+      const down = l.kind === "drop" ? p * p : p;
+      drop = squatDrop * (1 - down) + (this.hipsY - PRONE.belly) * down;
       slide = -squatBack * (1 - p) + (-PRONE.back + PRONE.lean * lean) * p;
+      if (l.kind !== "drop") {
+        // 足の甲を床につけ、ひざから下をゆっくり交互に上げ下げする
+        const sway = Math.sin(time * PRONE.swaySpeed);
+        const amp = PRONE.sway * p * l.squat;
+        addRotation(pose, "leftLowerLeg", amp * (1 + sway), 0, 0);
+        addRotation(pose, "rightLowerLeg", amp * (1 - sway), 0, 0);
+        addRotation(pose, "leftFoot", 0.6 * p, 0, 0);
+        addRotation(pose, "rightFoot", 0.6 * p, 0, 0);
+      }
+    }
+    if (l.kind === "drop") {
+      // 腰の回転に引かれて足が床へ沈まないよう、先に足の行き先を決めてひざを曲げる
+      const hipPitch = (Math.PI / 2) * p;
+      const back = (rig.thigh + rig.shin) * p * (2 - p);
+      const forward = -slide - back;
+      const up = drop + this.tiptoeRise(hipPitch) + 0.025 * Math.sin(hipPitch);
+      for (const side of ["left", "right"] as const) {
+        moveFoot(pose, rig, side, forward, up, hipPitch);
+        addRotation(pose, `${side}UpperLeg`, -hipPitch, 0, 0);
+      }
     }
     // 届かない手の指先を、ぱたぱたさせる（押すほうの手首）
     if (l.flutter > 0) {
@@ -1585,7 +1606,7 @@ export class HumanoidBody implements CharacterBody {
    * 低いところを押す（Motion.low）：
    * - squat：押す場所のほうを向いて、ちょこんとしゃがむ。奥の腕でひざを抱え、手前の腕の指先で、つんと押す
    * - edge：しゃがんで両手をつき、足を後ろへ出して腹ばいになる。ふちから下をのぞいて、手前の腕を押す場所へ伸ばす
-   * - drop：ふちでかがんで、とびおりる。落ちながら正面を向き、押す場所のほうの腕を伸ばして、通りすぎるときにタッチする
+   * - drop：腹ばいで一度押してから、とびおりる
    * 体の向き（ラジアン）を返す。していなければ null
    */
   private poseLow(m: Motion): number | null {
@@ -1598,26 +1619,35 @@ export class HumanoidBody implements CharacterBody {
       // 宙に浮いているあいだと、着地
       const ease = (t: number) => t * t * (3 - 2 * t);
       if (d.phase === "air") {
-        // 少しひざをたたみ、両腕を上げてバランスをとる（押すほうの腕は、reachLow が押す場所へ向ける）。体は正面へ向き直る
+        // 少しひざをたたみ、両腕を上げてバランスをとる。体は正面へ向き直る
         const k = d.k;
-        bendLegs(pose, this.rig, 0.3 * Math.sin(Math.PI * Math.min(1, k * 1.6)) + 0.12);
+        const push = 1 - ease(Math.min(1, k / 0.2));
+        const shape = this.lowShape(pose, { ...l, squat: 0.5 * push }, m.time);
+        this.drop += shape.drop;
+        this.slide = shape.slide;
+        bendLegs(pose, this.rig, (0.3 * Math.sin(Math.PI * Math.min(1, k * 1.6)) + 0.12) * (1 - push));
         const up = ease(Math.min(1, k / 0.25));
-        addRotation(pose, "rightUpperArm", 0, 0, -1.9 * up);
-        addRotation(pose, "leftUpperArm", 0, 0, 1.9 * up);
+        addRotation(pose, "rightUpperArm", 0.6 * push, 0, -1.9 * up);
+        addRotation(pose, "leftUpperArm", 0.6 * push, 0, 1.9 * up);
         addRotation(pose, "spine", -0.08 * up, 0, 0);
         return l.side * (Math.PI / 2) * (1 - ease(Math.min(1, k / 0.4)));
       }
       // 着地：ひざを大きめに曲げて受けとめ（高いところから落ちたほど深く）、ゆっくり立つ。腕は下ろす
       const k = d.k;
       const depth = clamp(0.55 + 0.25 * d.fall, 0.6, 1);
-      const bend = depth * (k < 0.35 ? Math.sin((k / 0.35) * (Math.PI / 2)) : 1 - ease((k - 0.35) / 0.65));
-      this.drop += bendLegs(pose, this.rig, bend);
+      const impact = Math.sin(Math.min(1, k / 0.35) * (Math.PI / 2));
+      const bend = k < 0.35 ? 0.12 + (depth - 0.12) * impact : depth * (1 - ease((k - 0.35) / 0.65));
+      this.drop += bendLegs(pose, this.rig, bend) * impact;
       const arms = 1 - ease(Math.min(1, k / 0.5));
       addRotation(pose, "rightUpperArm", 0, 0, -1.9 * arms);
       addRotation(pose, "leftUpperArm", 0, 0, 1.9 * arms);
+      addRotation(pose, "spine", -0.08 * arms, 0, 0);
       return 0;
     }
     const shape = this.lowShape(pose, l, m.time);
+    if (l.kind === "drop" && l.reach > 0) {
+      this.posePointingFingers(l.side > 0 ? "right" : "left", l.reach, 0);
+    }
     if (d) {
       // ふちでかがむ：腕を後ろへ引いて、はずみをつける
       addRotation(pose, "rightUpperArm", 0.6 * d.k, 0, 0);
@@ -1684,7 +1714,7 @@ export class HumanoidBody implements CharacterBody {
    */
   private reachLow(m: Motion) {
     const l = m.low;
-    if (!l) return;
+    if (!l || (l.drop && l.drop.phase !== "crouch")) return;
     const { up, at } = this.boneFinder(m);
     const near = l.side > 0 ? "right" : "left";
     const far = l.side > 0 ? "left" : "right";
@@ -1695,13 +1725,6 @@ export class HumanoidBody implements CharacterBody {
     const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
     const target = v(l.dx, l.above, sNear.z + 0.03);
 
-    if (l.drop && l.drop.phase !== "crouch") {
-      // 落ちながら：押す場所のあるほうの腕を、そちらへ伸ばす（正面を向くと、画面の左は右腕）
-      const arm = l.dx < 0 ? "right" : "left";
-      const s = at(`${arm}UpperArm`);
-      if (s) this.reachArm(arm, v(l.dx, l.above, s.z + 0.02), v(0, -1, -0.4), l.reach, up);
-      return;
-    }
     if (l.kind === "squat") {
       const kNear = at(`${near}LowerLeg`);
       const fFar = at(`${far}Foot`);
@@ -1726,6 +1749,16 @@ export class HumanoidBody implements CharacterBody {
     const ahead = 0.22 * (1 - l.prone) + 0.06 * l.prone; // 肩より前に手をつく長さ
     const ground = (s: THREE.Vector3, z: number) => v(s.x, 0.03, s.z + z).addScaledVector(front, ahead);
     this.reachArm(far, ground(sFar, -0.03), v(0, 0.8, -0.3).addScaledVector(front, -0.6), w, up);
+    if (l.kind === "drop") {
+      const pole = v(0, 0.5, 0.8).addScaledVector(front, -0.6);
+      this.reachArm(near, ground(sNear, 0.04), pole, w, up);
+      if (l.reach > 0) {
+        this.tappingHand = near;
+        const direction = target.clone().sub(sNear).normalize();
+        this.aimIndex(near, target, direction, v(0, 0, 1), pole, 0.6, l.reach, up);
+      }
+      return;
+    }
     const hand = ground(sNear, 0.04).lerp(target, l.reach);
     this.reachArm(near, hand, v(0, 0.5, 0.5).addScaledVector(front, -0.6).multiplyScalar(1 - l.reach).add(v(0, 0, 0.3)), w, up);
   }
@@ -1831,7 +1864,7 @@ export class HumanoidBody implements CharacterBody {
     const leaned = shoulderAt({ kind: "edge", prone: 1, lean: 1 });
     const edgeAt = prone.x + 0.05;
     const down = (s: THREE.Vector3) => Math.sqrt(Math.max(0, r * r - (edgeAt - s.x) ** 2)) - s.y;
-    // 落ちながら押すとき：腕をほぼ横へ伸ばしきったところに押す場所が来るよう、押す場所からこれだけ横を落ちる
+    // 降りる途中で、押した場所の横を通りすぎる位置
     const dropSide = 0.85 * L;
     return {
       hand: this.shoulder - L,
@@ -1932,10 +1965,14 @@ export class HumanoidBody implements CharacterBody {
     const sign = arm === "left" ? 1 : -1;
     // 構えた腕の肩を少し上げ、突くときは肩ごと前へ出す
     addRotation(this.pose_, `${arm}Shoulder`, -0.05 * lean, -sign * 0.08 * lean, sign * (0.06 * k + 0.05 * lean));
+    this.posePointingFingers(arm, k, 0.35 * p.bend * k);
+  }
+
+  private posePointingFingers(arm: "left" | "right", weight: number, indexCurl: number) {
+    const sign = arm === "left" ? 1 : -1;
     FINGER_CHAINS.forEach((chain, finger) => {
-      const index = finger === 1;
       // 人差し指は伸ばし、触れたときだけ少し曲げる。ほかの指は軽くにぎる
-      const curl = index ? 0.35 * p.bend * k : k * (finger === 0 ? 0.8 : 1);
+      const curl = finger === 1 ? indexCurl : weight * (finger === 0 ? 0.8 : 1);
       chain.forEach((name, joint) => {
         const bend = finger === 0 ? [0.25, 0.65, 0.55][joint] : [0.95, 1.2, 0.72][joint];
         addRotation(this.pose_, `${arm}${name}`, 0, finger === 0 && joint === 0 ? sign * 0.45 * curl : 0,
@@ -2000,9 +2037,10 @@ export class HumanoidBody implements CharacterBody {
   private reachTap(m: Motion) {
     const tap = m.tap;
     const point = tap?.point;
-    this.tappingHand = point ? (point.side === 1 ? "left" : "right") : null;
-    const arm = this.tappingHand;
-    if (!point || !tap || !arm || tap.k <= 0) return;
+    if (!point || !tap) return;
+    const arm = point.side === 1 ? "left" : "right";
+    this.tappingHand = arm;
+    if (tap.k <= 0) return;
     const shoulder = this.rig.bones[`${arm}UpperArm`];
     if (!shoulder) return;
     const root = this.object.parent ?? this.object;

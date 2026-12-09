@@ -107,10 +107,7 @@ pub fn check_judge() -> Result<(), String> {
 
 /// NEMU. の返事が、作業を進める前に使う人の答えを待っているか（待っていたら eval が `if_asked` で答える）
 pub fn waiting_for_user(reply: &str) -> bool {
-    // 問いかけがどこにもなければ、待っていない（問いかけは最後とはかぎらない：質問を並べてから「〜だよ」で終わることもある）
-    if !reply.contains('？') && !reply.contains('?') {
-        return false;
-    }
+    // 「？」の有無では決めない。Codex は「課題文をそのまま送って。」と「？」なしで聞き返す（#359 の Windows の回）
     let prompt = format!(
         "下は、作業を頼まれたアシスタントの返事。この返事は、頼まれた作業（成果物）をまだ出しておらず、使う人に質問して、その答えを待っている返事か？\n\
          - 質問を並べて答えを待っている → YES\n\

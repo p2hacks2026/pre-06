@@ -36,6 +36,8 @@ import {
 const STEP = 0.5;
 /** 歩くとき、進む向きへ体を回す角度（ラジアン。π/2 で真横） */
 const WALK_TURN = 1.1;
+// 体の向きを変える速さの上限（ラジアン/秒）。後ろ向きから正面へのような大きい向き替えは、半回転で約 0.6 秒かける
+const YAW_SPEED = 5.5;
 /** しゃがむとき、横を向く角度（ラジアン） */
 const CROUCH_TURN = 0.6;
 /** 体の前で手を動かすとき（場所のない ani_クリック、タイピング）、手が見えるよう横を向く角度（ラジアン） */
@@ -85,6 +87,10 @@ const GIRL_WRIST = 0.25;
 const KNOCK = { twist: 0.3, knees: 0.07, shins: 0.11 };
 /** 床をけって足が離れるときの、腕を振り出した角度（ラジアン。0 が真下、π が真上） */
 const SWING_AT_TAKEOFF = 0.9;
+/** ani_ジャンプ：跳んでいる時間のうち、はじめに床をけってひざと腕を伸ばす割合 */
+const JUMP_PUSH = 0.18;
+/** ani_ジャンプ：着地の時間のうち、ひざで受けとめきるまでの割合 */
+const JUMP_CATCH = 0.3;
 /** 後ろを向いて押すとき、画面の中の押す場所を見る：目から画面までの距離（メートル） */
 const GAZE_DEPTH = 0.6;
 /** 目が向ききる角度（ラジアン）。頭はこれより大きく回るので、目のほうが先にカーソルへ向く */
@@ -685,7 +691,7 @@ export class HumanoidBody implements CharacterBody {
       ? Math.PI * m.climb.turn
       : tap
       ? tap.side * Math.PI / 2 * tap.turn
-      : m.leap ? SCROLL_TURN * back : this.yaw + (turn - this.yaw) * Math.min(1, dt * 10);
+      : m.leap ? SCROLL_TURN * back : this.yaw + THREE.MathUtils.clamp((turn - this.yaw) * Math.min(1, dt * 10), -YAW_SPEED * dt, YAW_SPEED * dt);
     // 足踏みは、後ろを向く・向き直るときと、しゃがむ前に向きを変える・立ってから向き直るとき。
     // 手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ。しゃがんでいるあいだは足を上げない
     // ani_クリックで横を向くときの足の位置は、アニメーションの進みに合わせて解く
@@ -985,7 +991,7 @@ export class HumanoidBody implements CharacterBody {
   /** つかまれているときのポーズ：両腕を上げ、足をぶらさげ、動かした向きと逆に体がゆれる */
   private poseHeld(m: Motion) {
     if (m.held < 0.01) return;
-    const k = m.held;
+    const k = THREE.MathUtils.smoothstep(m.held, 0, 1);
     addRotation(this.pose_, "rightUpperArm", 0, 0, -1.5 * k);
     addRotation(this.pose_, "leftUpperArm", 0, 0, 1.5 * k);
     bendLegs(this.pose_, this.rig, 0.3 * k); // 宙に浮いているので、腰は下げない
@@ -1000,22 +1006,31 @@ export class HumanoidBody implements CharacterBody {
     let bend: number;
     let arms = 0; // 腕を上げる度合い（0〜1）
     let grounded = true; // 足が床についているか（ついていれば、ひざを曲げた分だけ腰を下げる）
+    let ground = 0; // 跳びはじめに、まだ床をけっている度合い（腰を下げる分のうち、残す割合）
     if (j.phase === "crouch") {
       bend = 0.55 * j.k;
       addRotation(this.pose_, "rightUpperArm", 0.6 * j.k, 0, 0);
       addRotation(this.pose_, "leftUpperArm", 0.6 * j.k, 0, 0);
     } else if (j.phase === "air") {
-      bend = 0.35 * Math.sin(j.k * Math.PI);
+      // 跳びはじめは、かがんだ形からひざと腕を伸ばしながら床をける（1 フレームで形が変わらないように）
+      const push = 1 - THREE.MathUtils.smoothstep(j.k, 0, JUMP_PUSH);
+      bend = Math.max(0.55 * push, 0.35 * Math.sin(j.k * Math.PI));
       arms = Math.sin(j.k * Math.PI);
+      addRotation(this.pose_, "rightUpperArm", 0.6 * push, 0, 0);
+      addRotation(this.pose_, "leftUpperArm", 0.6 * push, 0, 0);
       grounded = false;
+      ground = push;
     } else {
-      bend = 0.5 * Math.sin((1 - j.k) * Math.PI * 0.5) * (1 - j.k * 0.2);
+      // 着地：伸びた足で床につき、すぐにひざで受けとめて、ゆっくり立つ
+      const c = JUMP_CATCH;
+      bend = 0.5 * (j.k < c ? Math.sin((j.k / c) * Math.PI * 0.5) : Math.cos(((j.k - c) / (1 - c)) * Math.PI * 0.5));
     }
     // 腕を上げて、ばんざいに近い形へ
     addRotation(this.pose_, "rightUpperArm", 0, 0, -2.2 * arms);
     addRotation(this.pose_, "leftUpperArm", 0, 0, 2.2 * arms);
     const drop = bendLegs(this.pose_, this.rig, bend);
     if (grounded) this.drop += drop;
+    else this.drop += drop * ground;
   }
 
   /**

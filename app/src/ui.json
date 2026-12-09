@@ -2,7 +2,7 @@
   "pages": [
     {"id": "motion-inspector.html", "kind": "debug", "label": "モーション検証"},
     {"id": "index.html", "kind": "user", "label": "NEMU. のウィンドウ（デスクトップの上の NEMU.）"},
-    {"id": "settings.html", "kind": "user", "label": "チャットと設定の画面（デバッグ用の画面もこの中）"},
+    {"id": "settings.html", "kind": "user", "label": "家（箱庭）とチャットと設定の画面（デバッグ用の画面もこの中）"},
     {"id": "preview.html", "kind": "user", "label": "作業中の画面"}
   ],
   "settings": [

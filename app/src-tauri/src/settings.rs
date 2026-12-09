@@ -43,7 +43,8 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
 
     let window = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
         .title("NEMU.")
-        .inner_size(420.0, 640.0)
+        // 広いと左に家（箱庭、#383）・右にチャット。せまくすると、チャットだけになる（settings.css の .home）
+        .inner_size(1080.0, 640.0)
         .min_inner_size(340.0, 300.0)
         .resizable(true)
         .center()

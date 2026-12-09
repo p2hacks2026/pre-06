@@ -27,6 +27,8 @@ pub enum Act {
     Anime,
     Eat,
     Laze,
+    /// ネルカに連れられて出かけている（休みの日、#363）
+    Outing,
 }
 
 /// 欲求（0〜100。大きいほど満たしたい）
@@ -59,6 +61,9 @@ pub struct Day {
     pub fights_lost: u32,
     pub ubers: u32,
     pub dev_min: i64,
+    /// ネルカと出かけた回数（#363）
+    #[serde(default)]
+    pub outings: u32,
 }
 
 /// 日をまたいで続くこと（毎日同じにならないように、前の日の続きがある）
@@ -177,8 +182,8 @@ pub struct View {
     pub waiting: Option<String>,
 }
 
-/// 同じ出来事の文を続けて使わない数
-const RECENT_KEEP: usize = 12;
+/// 同じ出来事の文を続けて使わない数（ネルカの日記の分もあるので、2 日分くらい）
+const RECENT_KEEP: usize = 40;
 
 fn minutes(m: i64) -> Duration {
     Duration::minutes(m)
@@ -347,6 +352,7 @@ impl State {
                 Act::Anime => n.dopamine -= 35.0 * h,
                 Act::Eat => n.hunger -= 300.0 * h,
                 Act::Laze => n.dopamine -= 10.0 * h,
+                Act::Outing => n.dopamine -= 25.0 * h,
                 Act::Gacha => {}
             }
             for v in [&mut n.dopamine, &mut n.hunger, &mut n.sleepy, &mut n.approval, &mut n.gacha, &mut n.dev] {
@@ -364,6 +370,12 @@ impl State {
             let order = self.order.take().expect("直前に見た");
             self.day.ubers += 1;
             let food = order.food.clone();
+            if self.act == Act::Outing {
+                // 出かけているあいだに届いたら、ネルカも一緒なので、帰ってから食べる
+                self.stash = Some(format!("置き配の{food}"));
+                return;
+            }
+            self.hear(out, c::HEAR_UBER);
             let template = if asleep {
                 self.stash = Some(format!("置き配の{food}"));
                 self.fresh(c::UBER_ASLEEP)
@@ -389,6 +401,7 @@ impl State {
         // おなかがすいたら Uber を頼む（起きているときだけ。ネルカがもうすぐごはんを作るなら、よほどでなければ我慢する）
         let wait_dinner = self.dinner_soon() && self.needs.hunger <= 90.0;
         if !asleep
+            && self.act != Act::Outing
             && self.order.is_none()
             && self.stash.is_none()
             && self.act != Act::Eat
@@ -456,6 +469,7 @@ impl State {
                 let t = t.replace("{yen}", &yen_text(yen)).replace("{streak}", &streak.to_string());
                 self.needs.dopamine = if win { 0.0 } else { self.needs.dopamine };
                 self.say(out, &t, true);
+                self.hear(out, if win { c::HEAR_GACHA_WIN } else { c::HEAR_GACHA_LOSS });
             }
             Act::Fight => {
                 let t = if roll < 0.45 {
@@ -463,6 +477,7 @@ impl State {
                     self.fresh(c::FIGHT_WIN)
                 } else if roll < 0.85 {
                     self.day.fights_lost += 1;
+                    self.hear(out, c::HEAR_FIGHT_LOSS);
                     self.fresh(c::FIGHT_LOSS)
                 } else {
                     self.needs.approval = 0.0;
@@ -474,7 +489,11 @@ impl State {
             Act::Dev if roll < 0.5 => {
                 let t = self.fresh(c::DEV);
                 self.say(out, t, true);
+                if spent >= 120 {
+                    self.hear(out, c::HEAR_DEV);
+                }
             }
+            Act::Outing => self.outing_back(out),
             Act::Anime if roll < 0.3 => {
                 let t = self.fresh(c::ANIME);
                 self.say(out, t, true);
@@ -545,7 +564,11 @@ impl State {
         let t = self.pick(&unseen);
         self.long.rare_seen.push(t.to_string());
         self.long.rare_day = Some(self.clock.date());
-        self.say(out, t, true);
+        // 外に出たときのひとことは、その日の季節・天気と、昼か夜かで選ぶ
+        let today = super::calendar::today(self.clock.date());
+        let feel = self.pick(c::outside_feel(today.season, today.weather, self.clock.hour()));
+        let t = t.replace("{outside}", feel);
+        self.say(out, &t, true);
     }
 
     /// 日付が変わったら、アプリの使う人を増やす（たまに減る）。1000 人ごとのきりのいい数を超えたら日記に書く
@@ -583,6 +606,7 @@ impl State {
                 Act::Eat => self.range(15, 25),
                 Act::Laze => self.range(10, 30),
                 Act::Sleep => self.range(30, 90),
+                Act::Outing => self.range(150, 270),
             }
         };
         self.act = act;
@@ -652,6 +676,9 @@ fn summary(day: &Day) -> Option<String> {
     if day.ubers > 0 {
         parts.push(format!("Uber {} 回", day.ubers));
     }
+    if day.outings > 0 {
+        parts.push(format!("ネルカと外出 {} 回", day.outings));
+    }
     if day.dev_min > 0 {
         parts.push(format!("開発 {}", hm(day.dev_min)));
     }
@@ -718,12 +745,20 @@ mod tests {
         }
     }
 
+    /// `text` が、たまにしか起きないことの `rare` を埋めた文か（`{outside}` は季節で変わるので、その前だけ比べる）
+    fn is_rare(rare: &str, text: &str) -> bool {
+        let rare = rare.replace("{app}", c::APP);
+        match rare.split_once("{outside}") {
+            Some((head, _)) => text.starts_with(head),
+            None => rare == text,
+        }
+    }
+
     #[test]
     fn stays_fresh() {
         let mut s = State::new(at(1, 0, 0), 7);
         let all: Vec<Happening> = s.advance(at(1, 0, 0) + Duration::days(30)).into_iter().filter(|h| h.diary).collect();
-        let rares: Vec<&str> =
-            all.iter().map(|h| h.text.as_str()).filter(|t| c::RARE.iter().any(|r| r.replace("{app}", c::APP) == *t)).collect();
+        let rares: Vec<&str> = all.iter().map(|h| h.text.as_str()).filter(|t| c::RARE.iter().any(|r| is_rare(r, t))).collect();
         // たまにしか起きないことは、30 日で何回か起きて、全部出るまで同じものは出ない
         assert!((3..=20).contains(&rares.len()), "たまに起きること {} 回", rares.len());
         let first: Vec<&str> = rares.iter().copied().take(c::RARE.len()).collect();
@@ -773,6 +808,53 @@ mod tests {
     }
 
     #[test]
+    fn nelka_takes_nemu_out_and_writes_a_full_diary() {
+        // 12/1（火）から 2 週間（土日が 4 日）を、5 通りの乱数で
+        let start = at(1, 0, 0);
+        let mut outings = 0;
+        for seed in 1..=5 {
+            let mut s = State::new(start, seed);
+            let all = s.advance(start + Duration::days(14));
+            // ネルカの日記は、1 日に 6 行以上（起きた・学校や休みの日・家事・ごはん・寝る前など）
+            let nelka = all.iter().filter(|h| h.nelka.is_some()).count() / 14;
+            let nemu = all.iter().filter(|h| h.diary).count() / 14;
+            assert!(nelka >= 6, "seed {seed}: ネルカの日記 1 日 {nelka} 行（ネムは {nemu} 行）");
+            // お出かけは休みの日だけ。行き先の文が 2 人の日記と共有のログに出る
+            let went: Vec<&Happening> =
+                all.iter().filter(|h| h.fact.as_deref().is_some_and(|f| f.ends_with("に連れ出した"))).collect();
+            for h in &went {
+                assert!(!super::super::calendar::today(h.at.date()).school, "seed {seed}: 学校の日に出かけた {}", h.at);
+                assert!(h.diary && h.nelka.is_some(), "seed {seed}");
+            }
+            let back = all.iter().filter(|h| h.fact.as_deref().is_some_and(|f| f.ends_with("から帰ってきた"))).count();
+            assert!(back + 1 >= went.len(), "seed {seed}: 出かけて {} 回、帰って {back} 回", went.len());
+            outings += went.len();
+            assert!(all.iter().all(|h| !h.text.contains('{') && !h.nelka.as_deref().unwrap_or("").contains('{')));
+        }
+        assert!(outings >= 5, "5 通り × 2 週間で、お出かけ {outings} 回");
+    }
+
+    #[test]
+    fn lines_fit_the_season() {
+        // 12 月と 8 月に 30 日ずつ。季節に合わない言葉が日記に出ない
+        for (month, wrong) in [(12, ["日差しで溶け", "セミ", "暑", "桜"]), (8, ["雪", "寒すぎ", "息が白", "冬だった"])]
+        {
+            let start = NaiveDate::from_ymd_opt(2026, month, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
+            for seed in 1..=3 {
+                let mut s = State::new(start, seed);
+                for h in s.advance(start + Duration::days(30)) {
+                    for text in [Some(h.text.as_str()), h.nelka.as_deref()].into_iter().flatten() {
+                        assert!(!wrong.iter().any(|w| text.contains(w)), "{month} 月 {}: {text}", h.at);
+                    }
+                }
+            }
+        }
+        // 外に出たときのひとことは、冬の夜なら寒い
+        let feel = c::outside_feel("冬", super::super::calendar::Weather::Sunny, 18);
+        assert!(feel.iter().all(|t| !t.contains("日差し")));
+    }
+
+    #[test]
     fn generated_events_are_used() {
         let start = at(1, 0, 0);
         let mut s = State::new(start, 5);
@@ -783,10 +865,10 @@ mod tests {
 
     #[test]
     fn summary_reads_well() {
-        let day = Day { shorts_min: 192, gacha_yen: 24000, fights_won: 2, fights_lost: 1, ubers: 3, dev_min: 45 };
+        let day = Day { shorts_min: 192, gacha_yen: 24000, fights_won: 2, fights_lost: 1, ubers: 3, dev_min: 45, outings: 1 };
         assert_eq!(
             summary(&day).unwrap(),
-            "寝る。今日のまとめ：ショート 3 時間 12 分、ガチャに 2万4000円、レスバ 2 勝 1 敗、Uber 3 回、開発 45 分"
+            "寝る。今日のまとめ：ショート 3 時間 12 分、ガチャに 2万4000円、レスバ 2 勝 1 敗、Uber 3 回、ネルカと外出 1 回、開発 45 分"
         );
         assert_eq!(summary(&Day::default()), None);
     }

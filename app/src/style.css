@@ -408,8 +408,13 @@ body.in-browser #motion-demo {
   }
 }
 
+/* カンペの文字とクリック領域を、NEMU. と板を描くキャンバスより手前に置く。 */
+#cue-mark,
+#cue-card {
+  z-index: 11;
+}
+
 #cue-mark {
-  z-index: 1;
   min-width: 48px;
   min-height: 48px;
   pointer-events: auto;

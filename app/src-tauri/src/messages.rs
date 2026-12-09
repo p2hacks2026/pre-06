@@ -39,6 +39,20 @@ pub enum BodyCommand {
         x: f64,
         y: f64,
     },
+    /// 画面に見えている枠のあるもの（アイコン・ボタン・ラベルなど）から近くて上れるものを選び、その上へよじ上る。
+    /// 枠は体が `find_frames` で探す。上りきって立ったら `Done` を返す（上れるものがなければ、途中で止めたときと同じ）
+    Climb {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+    },
+    /// ジェットパックで画面の中の (x, y) へ飛んでいく（歩かずに、遠いところ・高いところへそのまま行く）。
+    /// `y` は足もとの高さ。床より下なら床に下りる。着いて立ったら `Done` を返す
+    FlyTo {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        x: f64,
+        y: f64,
+    },
     /// その場でジャンプする。着地して立ったら `Done` を返す
     Jump {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -80,6 +94,26 @@ pub enum BodyCommand {
     Panel { on: bool },
     /// デバッグ用の「クリックを試す」：`on` が true のあいだ、画面のどこでもクリックを受け取り、押された点を `BodyEvent::Picked` で返す（右クリックで `PickCancelled`）。1回受け取ったら、体が自分でやめる
     PickPoint { on: bool },
+    /// ani_ポケットにしまう：閉じたタブ・ウィンドウを、その場でぽんっと小さくして、腰のポーチへ飛ばしてしまう。
+    /// `x`・`y`・`width`・`height` は閉じたものがあった場所（真ん中）と大きさ（NEMU. のウィンドウの左上からの CSS ピクセル）。
+    /// 省くと、頭の上の少し横に出る。`title` は紙のタブに書く名前。ポーチをたたいて立ち直ったら `Done` を返す
+    Pocket {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        width: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        height: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// 省くと ani_ポケットにしまう。`Fold` なら ani_たたんでしまう
+        #[serde(skip_serializing_if = "Option::is_none")]
+        style: Option<PocketStyle>,
+    },
     /// `seconds` 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする
     Scroll {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -143,6 +177,11 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         on: Option<bool>,
     },
+    /// いま立っているところ（床かウィンドウの上のふち）に腰かける・立ち上がる（`sit`）。`on` を省くと切り替える
+    Sit {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        on: Option<bool>,
+    },
     /// 影（キャラのうしろのデスクトップに落ちる影）をつける・消す。選んだものは、次に起動したときも同じ
     SetShadow { on: bool },
     /// 確かめるため：待機の動き（何も指示がないあいだの動き）を今すぐ見せる。
@@ -153,6 +192,14 @@ pub enum BodyCommand {
     },
     /// 終了のセリフを出してから姿を消す
     Quit,
+}
+
+/// ani_ポケットにしまう（`Pop`、ぽんっと小さくして飛ばす）と、ani_たたんでしまう（`Fold`、両手でたたんで入れる）
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PocketStyle {
+    Pop,
+    Fold,
 }
 
 /// NEMU. の状態（#163）
@@ -209,6 +256,10 @@ pub enum SampleMotion {
     Spin,
     /// マウスカーソルで頭を撫でられる（ゆっくり → わしゃわしゃ → 長く撫でて、手が離れる）
     Pat,
+    /// 曲が流れているふりをして、曲に合わせて揺れる（鳴り始め → 乗ったり休んだり → 曲が止まる。#204）
+    Groove,
+    /// `Groove` のゆっくりの曲（74 BPM）。体を横にゆったり揺らす乗り方が多くなる
+    GrooveSlow,
     /// 起動したときの、下から出てくる動き
     Enter,
     /// 終了のセリフを出して消え、また出てくる（アプリは終わらない）

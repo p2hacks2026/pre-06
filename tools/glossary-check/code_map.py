@@ -24,7 +24,7 @@ from glossary import Glossary, is_ani, parse
 
 NAMED = "名前のある動き"
 OTHER_TABLES = ("今ある名前で書くもの", "名前のない動き", "動きではない指示")
-CODE_FILES = ("messages.ts", "character.ts", "actor.ts", "actor/base.ts", "actor/press.ts", "actor/follow.ts", "idle.ts", "main.ts")
+CODE_FILES = ("messages.ts", "character.ts", "actor.ts", "actor/base.ts", "actor/press.ts", "actor/follow.ts", "actor/sit.ts", "idle.ts", "main.ts")
 MENU = "動きを見る"
 REGISTRY = "motions.json"
 GROUPS = ("motion", "state", "idle", "pointer")

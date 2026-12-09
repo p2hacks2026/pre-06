@@ -68,6 +68,7 @@
 | ani_つま先トントン | 指示がないまま 20 秒ほどたつと出る動き。手を後ろで組み、つま先で床をトントンする。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
 | ani_頭かき | 指示がないまま 20 秒ほどたつと出る動き。頭をかく。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
 | ani_スマホ | 指示がないまま 90 秒ほどたつと出る動き。スマホを見る。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
+| ani_よじ上る | アイコン・ボタン・ラベルなど枠のあるものの上へ、NEMU. が背中を見せてよじ上る動き。上る高さに合わせて、片足をかけて上がる・手をかけて壁に足をついて上がる・跳んでぶら下がってから上がる、の 3 つの上り方を使い分ける。 | タコ山田（`noriakiumei`）、2026年12月9日 1:10 JST、[Issue #286 の記録](https://github.com/p2hacks2026/pre-06/issues/286#issuecomment-7523160745)。「全部おすすめでOK」（案「ani_よじ上る」） |
 | ani_居眠り | 指示がないまま 3 分ほどたつと出る動き。うとうとして「Zzz」が出る。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」。変更：2026年12月8日 17:12 JST、タコ山田（`noriakiumei`）、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7510596251)。前の定義の「眠い時間帯は早く出る。」を、その仕組みがコードにないので消した |
 | ani_はっと気づく | ani_スマホ・ani_居眠りの途中にカーソルが近づいたとき、はっと気づいて戻る動き。 | タコ山田（`noriakiumei`）、2026年12月8日 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7507975554)。「とりあえず用語定義をPRする」 |
 | ani_つかまれる | 使う人がマウスで NEMU. をつかんで動かしているあいだの動き。 | タコ山田（`noriakiumei`）、2026年12月8日 15:48 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7508698830)。「ani_つかまれると一緒ならそれにして」。変更：2026年12月8日 17:12 JST、タコ山田（`noriakiumei`）、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7510596251)。前の定義の「（コードでは `app/src/actor.ts` の `grab`・`dragTo`・`letGo`）」を、コードとの対応を `docs/motions.md` に移したので消した |
@@ -79,8 +80,11 @@
 | ani_タイピング | キーボードを打つように手を動かす動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
 | ani_カーソルになる | 浮かんで、指先をマウスカーソルにつけて動く動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
 | ani_回される | 使う人が Ctrl を押しながらドラッグして、NEMU. を回しているあいだの動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_ジェットパックで飛ぶ | 背中にジェットパックを出し、火をつけて浮き上がり、画面の中の遠いところ・高いところへ飛んでいく動き。着く場所の上で止まってから下りて、ひざで受けとめる。 | タコ山田（`noriakiumei`）、2026年12月9日 01:05 JST、[Claude のプロジェクトのスレッド](https://claude.ai/code/project/chan_01Btc54GtwFx8SqU879QSR1J?thread=cmsg_01Btc54GtwFx8SqU879QSR1J5e6qtC5Bf7Us2Nah4Lz8A6)。名前の案から「ani_ジェットパックで飛ぶ」を選んだ |
 | ani_考え中 | 状態が「考え中」のあいだの動き。首をかしげるように、ゆっくり左右へゆれる。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
 | ani_作業中 | 状態が「作業中」のあいだの動き。せかせかと小さくはねる。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
+| ani_ポケットにしまう | タブやウィンドウを閉じたとき、閉じたものをぽんっと小さくして、腰のポーチ（ポケット）にしまう動き。閉じた場所に紙が出て、ふくらんでから粒になり、弧を描いてポーチへ飛びこむ。NEMU. は手をかざし、しまったら小さくはねてポーチをたたく。 | タコ山田（`noriakiumei`）、2026年12月9日 0:50 JST、[PR #292 の記録](https://github.com/p2hacks2026/pre-06/pull/292)。名前の案から「ani_ポケットにしまう」を選んだ。動きは 2026年12月9日 1:03 JST、同じ記録。「家具をしまう動き」の版を「そっちを129にする」 |
+| ani_たたんでしまう | ani_ポケットにしまう の別の版。閉じたタブやウィンドウが紙になって手もとへ飛んでくるのを両手で受け取り、上から下・右から左へ 2 回たたんで、腰のポーチ（ポケット）に入れ、ぽんぽんとたたく動き。 | タコ山田（`noriakiumei`）、2026年12月9日 7:38 JST、[PR #292 の記録](https://github.com/p2hacks2026/pre-06/pull/292)。たたむ版も「これら両方のバージョン入れる」。名前は 2026年12月9日 7:39 JST、同じ記録。名前の案から「ani_たたんでしまう」を選んだ |
 | ani_確認待ち | 状態が「確認待ち」のあいだの動き。のぞきこむように前へ傾く。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
 | ani_困った | 状態が「困った」のあいだの動き。しょんぼり後ろへ傾いて、小さくふるえる。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
 | ani_登場 | 起動のとき、下からせり上がって出てくる動き。 | タコ山田（`noriakiumei`）、2026年12月8日 16:19 JST、[Issue #113 の記録](https://github.com/p2hacks2026/pre-06/issues/113#issuecomment-7509494025)。「この案で全部決める」 |
@@ -95,7 +99,11 @@
 
 | 用語 | 資料での使われ方 | 出どころ |
 | --- | --- | --- |
+| ani_曲に乗る | 名前の案（AI が出した案で、人はまだ決めていない）。使う人が曲を聞いているあいだ、NEMU. が曲に合わせて体を揺らす動き。コードでの名前は `groove`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く。 | [Issue #204](https://github.com/p2hacks2026/pre-06/issues/204)（曲に合わせて揺れる動きを足したときに、AI が案を足した） |
 | ani_撫でられる | 名前の案（AI が出した案で、人はまだ決めていない）。使う人がマウスカーソルで NEMU. の頭を撫でているあいだの動き。コードでの名前は `pat`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く。 | [Issue #268](https://github.com/p2hacks2026/pre-06/issues/268)（頭を撫でられる動きを足したときに、AI が案を足した） |
+| ani_座る | 名前の案（AI が出した案で、人はまだ決めていない）。NEMU. がウィンドウの上のふちやタスクバーの上の端に腰かけるまでの動き。コードでの名前は `sit`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く。 | [Issue #304](https://github.com/p2hacks2026/pre-06/issues/304)（ふちに腰かける動きを足したときに、AI が案を足した） |
+| ani_立ち上がる | 名前の案（AI が出した案で、人はまだ決めていない）。腰かけた NEMU. が、ふちに手をついて立ち上がる動き。コードでの名前は `standUp`。決まるまでは、コードでの名前で書く。 | [Issue #304](https://github.com/p2hacks2026/pre-06/issues/304)（ふちに腰かける動きを足したときに、AI が案を足した） |
+| ani_足ぶらぶら | 名前の案（AI が出した案で、人はまだ決めていない）。腰かけているときだけの待機の動きで、下ろした脚を揺らす。コードでの名前は `swing`。決まるまでは、コードでの名前で書く。 | [Issue #304](https://github.com/p2hacks2026/pre-06/issues/304)（ふちに腰かける動きを足したときに、AI が案を足した） |
 
 ## 使わない
 

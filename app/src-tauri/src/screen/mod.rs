@@ -35,6 +35,16 @@ pub struct Item {
     pub in_page: bool,
 }
 
+/// よじ上る先にできる、枠のあるもの（画面の物理ピクセル）。kind は種類（icon、button、label など）
+#[derive(Debug, Clone, PartialEq)]
+pub struct Frame {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub kind: &'static str,
+}
+
 /// AI が選べるウィンドウ
 #[derive(Debug, Clone)]
 pub struct Window {
@@ -90,12 +100,12 @@ pub use files::{find_files, media_files};
 pub use keys::{parse_key, BaseKey, KeySpec};
 
 #[cfg(windows)]
-pub use windows_impl::{click_anywhere, fullscreen_app_running, Screen};
+pub use windows_impl::{click_anywhere, find_frames, fullscreen_app_running, Screen};
 #[cfg(windows)]
 pub(crate) use windows_impl::hide_current_cursor;
 
 #[cfg(not(windows))]
-pub use stub::{click_anywhere, fullscreen_app_running, Screen};
+pub use stub::{click_anywhere, find_frames, fullscreen_app_running, Screen};
 
 #[cfg(windows)]
 mod windows_impl;

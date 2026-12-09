@@ -5,8 +5,10 @@ import {
   VRMExpressionTextureTransformBind,
   VRMLoaderPlugin,
   VRMSpringBoneCollider,
+  VRMSpringBoneColliderShape,
   VRMSpringBoneColliderShapeCapsule,
   VRMSpringBoneColliderShapePlane,
+  type VRMSpringBoneJoint,
   VRMUtils,
 } from "@pixiv/three-vrm";
 import type { Motion } from "../character";
@@ -15,6 +17,9 @@ import { Coat } from "./coat";
 import { HumanoidBody, type HumanoidModel } from "./humanoid";
 import { idleFace } from "./idle-pose";
 import { patFace } from "./pat-pose";
+import { grooveFace } from "./groove-pose";
+import { seatDepthOf } from "./sit-pose";
+import { thinkFace } from "./think-pose";
 import { BONES, type BoneName, type Rig } from "./motion";
 import { PLACEHOLDER_HEIGHT } from "./placeholder";
 
@@ -23,6 +28,65 @@ import { PLACEHOLDER_HEIGHT } from "./placeholder";
 
 /** 横に移動したとき、髪や服のゆれに伝える割合。1 だと、歩いているあいだコートのすそが真後ろへ流れたままになる */
 const SWAY = 0.25;
+/** 腰かけているとき、すその足場をどれだけ下げるか（メートル。脚より下まで。代わりに、ふちの台ですそを受けとめる） */
+const SEAT_FLOOR_DOWN = 2;
+/**
+ * 腰かけたふちの角の丸み（メートル）。すそは、ふちの上の面にのり、前の角を回って前の面に垂れる。
+ * 角を丸くしておくと、すそが角で折れずに、布のようになめらかにかかる
+ */
+const SEAT_EDGE_RADIUS = 0.12;
+/** ふちの台の前の面を、影を落とす前の面（seatDepth）よりこれだけ手前に置く（メートル。ゆれの骨より外にある布の厚みの分） */
+const SEAT_FRONT_OUT = 0.03;
+/** ふちの台が出てくる速さ（大きいほど速い。8 で 0.3 秒ほど） */
+const SEAT_EDGE_GROW = 8;
+/** ふちの台が出てくるとき、上の面をどこから上げるか（メートル）。台の中に入っていたすそが、急に押し出されて跳ねないように */
+const SEAT_RISE_FROM = 0.3;
+/**
+ * ふちの上の面にのったすそを、前へすべらせる度合い（押し上げる向きの、手前向きの成分）。
+ * 椅子に座ったときのように、お尻と太ももの下を回って前の角から足のほうへ垂れる。
+ * 0 だと、座って太ももに押し広げられた向きのまま横へ広がって、正面から見ると羽のように見える
+ */
+const SEAT_SLIDE_FRONT = 0.8;
+/**
+ * 腰かけているあいだの、すそ（腰から下がるゆれ）の性質。立っているときは形を保つ硬めの布だが、
+ * 座ると太ももが前へ出て、すそを横へ押し広げて羽のように見える。座っているあいだは、重く（gravity）やわらかく（stiffness の倍率）、
+ * 揺れが早く収まる（drag）布にして、太ももの上にかかって下へ垂れるようにする
+ */
+const SEAT_CLOTH = { gravity: 1.5, stiffness: 0.15, drag: 0.8 };
+
+/**
+ * 腰かけたふち（ウィンドウ・タスクバー）の台の形の当たり判定。上の面より下で、前の面より奥が台の中（横はどこまでも）。
+ * 前の上の角は radius で丸める。当たり判定の場所（colliderMatrix）が、丸める前の角（上の面と前の面が交わるところ）。
+ * 向きは画面にそろえる（上が y、手前が z）。長さはすべてワールドの長さ
+ */
+class SeatBoxShape extends VRMSpringBoneColliderShape {
+  /** 角の丸み */
+  radius = 0;
+  private readonly corner = new THREE.Vector3();
+  get type(): string {
+    return "seatBox";
+  }
+  calculateCollision(colliderMatrix: THREE.Matrix4, objectPosition: THREE.Vector3, objectRadius: number, target: THREE.Vector3): number {
+    const c = this.corner.setFromMatrixPosition(colliderMatrix);
+    const r = this.radius;
+    // 丸めた角の中心から見た位置（台の内側は負）
+    const dy = objectPosition.y - (c.y - r);
+    const dz = objectPosition.z - (c.z - r);
+    let distance: number;
+    if (dy > 0 && dz > 0) {
+      distance = Math.hypot(dy, dz);
+      target.set(0, dy / distance, dz / distance);
+    } else if (dy > dz) {
+      // 上の面：真上でなく、少し前へ押し出す（上の面に届くまで押す）
+      target.set(0, 1, SEAT_SLIDE_FRONT).normalize();
+      return (dy - r - objectRadius) / target.y;
+    } else {
+      distance = dz;
+      target.set(0, 0, 1);
+    }
+    return distance - r - objectRadius;
+  }
+}
 /** ゆれに伝える速さの上限（メートル/秒。横、縦）。つかんで急に動かしたときに、髪や服が暴れないようにする */
 const SWAY_MAX_X = 1;
 const SWAY_MAX_Y = 2;
@@ -41,7 +105,7 @@ const HALF_CLOSED = "sleepy";
 
 const EMOTIONS = ["happy", "angry", "sad", "relaxed", "surprised"] as const;
 /** 待機の動きと撫でられたときに使う、NEMU. のモデルに足してある表情（ほかの VRM になければ、何もしない） */
-const EXTRA_EXPRESSIONS = ["yawn", "drowsy", "squeeze", "pout", "laugh", "teary", "cat"] as const;
+const EXTRA_EXPRESSIONS = ["yawn", "drowsy", "squeeze", "laugh", "teary", "cat"] as const;
 /** ほおを赤くする表情の名前（NEMU. のモデルに足してある。ほかの表情に重ねられる） */
 const BLUSH = "blush";
 /** 目を閉じる表情。NEMU. のモデルでは、上へ広くぼかしたほおの赤み（別の板）を自分で出すので、BLUSH を重ねない（重ねると赤みが濃くなる） */
@@ -156,11 +220,27 @@ function vrmModel(loaded: VRM): HumanoidModel {
     for (let o: THREE.Object3D | null = bone; o; o = o.parent) if (o === top) return true;
     return false;
   };
+  /**
+   * 腰かけたふちの台。上がふちの高さ、前が前の面（太ももの中ほど）にそろえて置く。
+   * すそのゆれを、ふちの上の面にのせ、前の角を回して前の面（足のほう）へ垂らす。台の中へは入れない。
+   * 腰かけていないあいだは、ずっと下へ沈めておく
+   */
+  const edgeShape = new SeatBoxShape();
+  const seatEdge = new VRMSpringBoneCollider(edgeShape);
+  loaded.scene.add(seatEdge);
+  /** すそのゆれと、もとの性質 */
+  const hem: { joint: VRMSpringBoneJoint; gravity: number; stiffness: number; drag: number }[] = [];
   for (const joint of loaded.springBoneManager?.joints ?? []) {
     if (under(joint.bone, hipsBone) && !under(joint.bone, spineBone)) {
-      joint.colliderGroups = [...joint.colliderGroups, { colliders: [floor], name: "floor" }];
+      joint.colliderGroups = [...joint.colliderGroups, { colliders: [floor, seatEdge], name: "floor" }];
+      const s = joint.settings;
+      hem.push({ joint, gravity: s.gravityPower, stiffness: s.stiffness, drag: s.dragForce });
     }
   }
+  const edgeAt = new THREE.Vector3();
+  /** ふちの角の丸みの度合い（0〜1） */
+  let seatEdgeK = 0;
+  const sceneScale = new THREE.Vector3();
   const floorAt = new THREE.Vector3();
   const upright = new THREE.Quaternion();
   /**
@@ -203,7 +283,14 @@ function vrmModel(loaded: VRM): HumanoidModel {
     const idle = idleFace(m);
     // 撫でられているあいだは、その顔を先にする（しゃべっている表情よりも）
     const pat = patFace(m);
-    const wanted = pat ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback) : idle.expression;
+    // 考え中の顔（抜けたあとに、ぱっと思いつく）。待機の動きは考え中には来ない
+    const think = thinkFace(m);
+    const thinking = think && (em.getExpression(think.expression) ? think.expression : think.fallback);
+    // 曲に乗って目を細めているときは、その顔（しゃべっている・考え中・待機の表情があれば、そちらが先）
+    const groove = m.emotion === "neutral" && !thinking && !idle.expression ? grooveFace(m) : null;
+    const wanted = pat
+      ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback)
+      : thinking ?? idle.expression ?? groove?.expression;
     const expression = wanted && em.getExpression(wanted) ? wanted : null;
     const emotion = pat ? "neutral" : m.emotion;
     for (const name of EMOTIONS) em.setValue(name, name === emotion || name === expression ? 1 : 0);
@@ -214,7 +301,7 @@ function vrmModel(loaded: VRM): HumanoidModel {
     const t = m.time - nextBlink; // まばたきを始めてからの時間
     const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
     if (t > BLINK_TIME) nextBlink = m.time + 2 + Math.random() * 3;
-    const closed = Math.max(blink, expression && expression !== MOUTH_ONLY ? 0 : pat ? 0 : idle.closed);
+    const closed = Math.max(blink, expression && expression !== MOUTH_ONLY ? 0 : pat ? 0 : Math.max(idle.closed, groove?.closed ?? 0));
     if (!flatFace) {
       em.setValue("blink", closed);
       em.setValue(HALF_CLOSED, expression === HALF_CLOSED ? 1 : 0);
@@ -252,10 +339,33 @@ function vrmModel(loaded: VRM): HumanoidModel {
       // 足場を、体の入れ物から見た高さ（floorY）に、水平に置く（体を回したり傾けたりしても、足場は動かない）
       const scene = loaded.scene;
       scene.updateWorldMatrix(true, false);
-      floorAt.set(0, floorY + FLOOR_ABOVE, 0);
+      // ふちに腰かけているときは、足場（ふち）の向こうまで下がらないので、すそはふちの前へ垂らす（足場を下げる）。
+      // 足場があると、すそがふちの上に広がって、正面から見ると羽のように横へ出る
+      // 代わりに、ふちの台（seatEdge）ですそを受けとめる
+      const seat = m.sit ? SEAT_FLOOR_DOWN : 0;
+      floorAt.set(0, floorY + FLOOR_ABOVE - seat, 0);
       scene.parent?.localToWorld(floorAt);
       floor.position.copy(scene.worldToLocal(floorAt));
       floor.quaternion.copy(scene.getWorldQuaternion(upright).invert());
+      // ふちの台：腰かけるあいだに、下から上の面の高さまで少しずつ上げる。
+      // 台の中に入っていたすそが、急に押し出されて跳ねないように
+      seatEdgeK += ((m.sit ? 1 : 0) - seatEdgeK) * Math.min(1, dt * SEAT_EDGE_GROW);
+      if (!m.sit && seatEdgeK < 0.01) seatEdgeK = 0;
+      for (const h of hem) {
+        const s = h.joint.settings;
+        s.gravityPower = h.gravity + (Math.max(h.gravity, SEAT_CLOTH.gravity) - h.gravity) * seatEdgeK;
+        s.stiffness = h.stiffness * (1 + (SEAT_CLOTH.stiffness - 1) * seatEdgeK);
+        s.dragForce = h.drag + (Math.max(h.drag, SEAT_CLOTH.drag) - h.drag) * seatEdgeK;
+      }
+      {
+        const s = scene.getWorldScale(sceneScale).x;
+        edgeShape.radius = SEAT_EDGE_RADIUS * s;
+        edgeAt.set(0, floorY + FLOOR_ABOVE - (seatEdgeK > 0 ? SEAT_RISE_FROM * (1 - seatEdgeK) : 1e4), 0);
+        scene.parent?.localToWorld(edgeAt);
+        edgeAt.z += (seatDepthOf(rig) + SEAT_FRONT_OUT) * s;
+        seatEdge.position.copy(scene.worldToLocal(edgeAt));
+        seatEdge.quaternion.copy(upright);
+      }
       // 撫でる手を、カーソルの場所に置く（足もとは、アプリが体を置く入れ物から floorY の高さ）。棒は画面の奥行きの向きに保つ
       const at = m.pat?.hand;
       const holder = scene.parent?.parent;
@@ -271,6 +381,17 @@ function vrmModel(loaded: VRM): HumanoidModel {
       // ゆれの計算は、骨の長さを前のコマの位置から測る。体を動かしたあとで位置をそろえておかないと、速く動いたときに長さがくるう
       loaded.scene.updateWorldMatrix(true, true);
       loaded.update(dt);
+    },
+    addCollider(parent, offset, tail) {
+      const shape = new VRMSpringBoneColliderShapeCapsule({ offset, tail, radius: 0 });
+      const collider = new VRMSpringBoneCollider(shape);
+      parent.add(collider);
+      for (const joint of loaded.springBoneManager?.joints ?? []) {
+        joint.colliderGroups = [...joint.colliderGroups, { colliders: [collider], name: "tool" }];
+      }
+      return (radius) => {
+        shape.radius = radius;
+      };
     },
     reset() {
       loaded.scene.updateWorldMatrix(true, true);

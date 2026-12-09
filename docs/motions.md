@@ -26,6 +26,8 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ani_退場 | `quit`（`fadeOut`） | `messages.ts`、`main.ts` | タスクトレイのメニューの「NEMU. を終了」。「動きを見る」→「退場（また出てくる）」でも出る（アプリは終わらない） |
 | ani_歩く | `walkTo` | `actor.ts` | 「動きを見る」→「歩く」 |
 | ani_ジャンプ | `jump` | `actor.ts` | 「動きを見る」→「ジャンプ」 |
+| ani_よじ上る | `climbTo`（体に渡すのは `Motion` の `climb`。上り方は `ClimbStyle` の `"step"`・`"ledge"`・`"hang"`） | `actor.ts`、`character.ts` | 「動きを見る」→「よじ上る」（近くの上れるアイコンなどを探して上る） |
+| ani_ジェットパックで飛ぶ | `flyTo`（体に渡すのは `Motion` の `fly`） | `actor.ts`、`characters/humanoid.ts` | 「動きを見る」→「ジェットパックで飛ぶ」。選ぶたびに、画面の左上・右上・床を順に飛んで回る |
 | ani_しゃがむ | `crouch` | `actor.ts` | 「動きを見る」→「しゃがむ」 |
 | ani_クリック | `tap`（押す場所がなく、体の横を人差し指でつつくものは、体に渡すのは `Motion` の `poke`） | `actor.ts`、`character.ts` | 「動きを見る」→「クリック」 |
 | ani_立って押す | `pressAt`（`style` なし。体に渡すのは `Motion` の `press`） | `actor.ts`、`character.ts` | 「動きを見る」→「立って押す」。AI が押すときは、クリックの腕がない体（スライムなど）だけ。NEMU. は ani_クリック か ani_背伸びジャンプで押す にする |
@@ -35,12 +37,14 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ani_腹ばいで押す | `Low` の `kind` が `"edge"`（見本の指示 `pressLowSample` では `"prone"`） | `character.ts`、`messages.ts` | 「動きを見る」→「腹ばいで押す」 |
 | ani_飛び降りて押す | `Low` の `kind` が `"drop"` | `character.ts` | 「動きを見る」→「飛び降りて押す」 |
 | ani_スクロール | `scroll` | `actor.ts` | 「動きを見る」→「スクロール」 |
+| ani_ポケットにしまう | `pocket`（紙ときらきらは `pocket-view.ts`、体は `characters/pocket-pose.ts`） | `actor.ts` | ふだんの Chrome（NEMU. の拡張を入れたもの）でタブかウィンドウを閉じる。「動きを見る」→「ポケットにしまう」でも出る |
+| ani_たたんでしまう | `pocket` の `style` が `"fold"`（体は `characters/pocket-fold-pose.ts`、手に持つ紙は `characters/pocket-card.ts`） | `actor.ts` | 「動きを見る」→「たたんでしまう」 |
 | ani_タイピング | `typeText`（体に渡すのは `Motion` の `typing`） | `actor.ts`、`character.ts` | 「動きを見る」→「タイピング」 |
 | ani_カーソルになる | `followCursor` の `mode` が `"become"` | `messages.ts`、`actor.ts` | 「動きを見る」→「カーソルになる」 |
 | ani_つかまれる | `grab`・`dragTo`・`letGo` | `actor.ts` | NEMU. をマウスでつかんで動かす。「動きを見る」→「つかまれる」でも出る |
 | ani_回される | `startSpin`・`spinTo`・`endSpin` | `actor/follow.ts` | Ctrl を押しながら NEMU. を左右にドラッグする。「動きを見る」→「回される」でも出る |
 | ani_はねる | `hop` | `actor.ts` | NEMU. をクリックする。「動きを見る」→「はねる」でも出る |
-| ani_考え中 | `status` の `state` が `"thinking"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：考え中」 |
+| ani_考え中 | `status` の `state` が `"thinking"` | `messages.ts`、`actor.ts`、`actor/think.ts`、`characters/think-pose.ts` | 「動きを見る」→「状態：考え中」 |
 | ani_作業中 | `status` の `state` が `"working"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：作業中」 |
 | ani_確認待ち | `status` の `state` が `"waiting"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：確認待ち」 |
 | ani_困った | `status` の `state` が `"trouble"` | `messages.ts`、`actor.ts` | 「動きを見る」→「状態：困った」 |
@@ -79,6 +83,10 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | コードでの名前 | どんな動きか |
 | --- | --- |
 | `pat` | 頭を撫でられる（#268）。NEMU. の頭の上でマウスカーソルを左右に往復させると始まる（ボタンは押さない）。撫でる手のほうへ頭をかたむけて目を細め、速く撫でるとくすぐったがり、長く撫でるととろんとする。手が離れると、名残おしそうに手を見上げるか、照れる。場所は `actor/pat.ts`（いつ始まり、いつ終わるか）と `characters/pat-pose.ts`（人型の骨の角度と顔）。「動きを見る」→「頭を撫でられる」でも出る。名前の案は用語辞書の「未定義」 |
+| `groove` | 曲に合わせて体を揺らす（#204）。使う人が曲を聞いていると始まる（Windows の再生コントロールと音量メーターで見る。`src-tauri/src/music/`）。曲の鳴り始めは必ず乗る：「お？」と顔を上げてから、うなずき → ひざ → 左右の揺れの順に加わる。そのあとは乗ったり休んだりをくり返し、乗り方（うなずくだけ・左右に揺れる・全身で・体を横にゆったり揺らす・目を細めて）も毎回変え、ゆっくりの曲では体を横にゆったり揺らす乗り方が多くなる。ほかの動き・AI に任せているあいだは揺れない。ふちに腰かけている（`sit`）ときは、脚は使わず、手をふちについたまま上半身だけで揺れる（腰かける・立つ途中は揺れない）。場所は `actor/groove.ts`（いつ・どう乗るか）と `characters/groove-pose.ts`（人型の骨の角度と顔）。「動きを見る」→「曲に合わせて揺れる」「曲に合わせて揺れる（ゆっくりの曲）」でも出る（曲が流れているふり）。名前の案は用語辞書の「未定義」 |
+| `sit` | ふちに腰かける（#304）。Desktop Mate のように、ウィンドウの上のふちやタスクバーの上の端に腰かけて、脚をふちの前へ下ろす。立っているところからは、ふちに手を伸ばしてひざを曲げ、腰を落として脚を下ろし、少し沈んで落ち着く。NEMU. をドラッグしてふちの近くで離すと、お尻からのって脚が前へ振れてから下がる。座っているあいだも、まばたき・呼吸・カーソルを見る・`pat` はそのまま。場所は `actor/sit.ts`（いつ座り、いつ立つか）と `characters/sit-pose.ts`（人型の骨の角度）。「動きを見る」→「座る・立ち上がる」でも出る。名前の案は用語辞書の「未定義」 |
+| `standUp` | ふちから立ち上がる（#304）。タスクが来たら、はっと顔を上げ、ふちに手をついて前へかがみ、脚をふちの上へ引き上げて、手で押して立つ。裏操作モードのときは立たずに、座ったまま透明なパネルを押す。タスクが終わると、もとのふちへ戻って座り直す。場所は `actor/sit.ts`。名前の案は用語辞書の「未定義」 |
+| `IdleAct` の `"swing"` | 足ぶらぶら（#304）。座っているときだけの待機の動き。ふちから下ろした脚を、左右かわるがわる前後に揺らす（つま先は少し遅れてついてくる）。立っているときに頼まれたら、先に座る。座っているときの ani_居眠り は、頭がゆっくり落ちてはっと戻る（船をこぐ）。場所は `characters/sit-pose.ts`。「待機を見る」→「足ぶらぶら（座って）」でも出る。名前の案は用語辞書の「未定義」 |
 
 ## 動きではない指示
 

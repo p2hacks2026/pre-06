@@ -56,6 +56,31 @@ body.in-browser {
   pointer-events: none;
 }
 
+#bubble[data-style="glass"] {
+  --bubble-bg: rgb(var(--glass-tint) / calc(1 - var(--bubble-transparency)));
+  --bubble-border: #ffffff45;
+  color: var(--glass-text);
+  text-shadow: 0 1px 2px #08090d, 0 0 4px #08090d;
+  box-shadow: var(--glass-depth);
+  backdrop-filter: var(--glass-filter);
+}
+
+#bubble[data-style="glass"]::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: var(--glass-rim);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+#bubble[data-style="glass"]::after {
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  backdrop-filter: var(--glass-filter);
+}
+
 .speech-bubble::after {
   position: absolute;
   left: var(--bubble-tail-x, 50%);

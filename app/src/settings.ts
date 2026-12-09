@@ -3,6 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { setupCueSettings } from "./cue-settings";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
+import { BUBBLE_STYLE_KEY, BUBBLE_TRANSPARENCY_KEY, readBubbleAppearance } from "./bubble-appearance";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
 import { setupMemoryView } from "./memory-view";
 import { setupGlass } from "./glass";
@@ -63,6 +64,35 @@ const status = document.querySelector<HTMLElement>("#motion-status")!;
 const debugStatus = document.querySelector<HTMLElement>("#debug-status")!;
 const desktop = isTauri();
 setupGlass(desktop && /Windows/.test(navigator.userAgent));
+
+// 吹き出しの見た目は、NEMU. のウィンドウが storage イベントを受け取って切り替える。
+const bubbleStyle = document.querySelector<HTMLSelectElement>("#bubble-style")!;
+const bubbleTransparency = document.querySelector<HTMLInputElement>("#bubble-transparency")!;
+const bubbleTransparencyValue = document.querySelector<HTMLOutputElement>("#bubble-transparency-value")!;
+
+function showBubbleAppearance() {
+  const { style, transparency } = readBubbleAppearance();
+  bubbleStyle.value = style;
+  bubbleTransparency.value = String(transparency);
+  bubbleTransparency.disabled = style !== "glass";
+  bubbleTransparencyValue.value = bubbleTransparency.value + "%";
+  bubbleTransparency.setAttribute("aria-valuetext", bubbleTransparencyValue.value);
+}
+
+showBubbleAppearance();
+window.addEventListener("storage", (event) => {
+  if (event.key === BUBBLE_STYLE_KEY || event.key === BUBBLE_TRANSPARENCY_KEY || event.key === null) {
+    showBubbleAppearance();
+  }
+});
+bubbleStyle.addEventListener("change", () => {
+  localStorage.setItem(BUBBLE_STYLE_KEY, bubbleStyle.value);
+  showBubbleAppearance();
+});
+bubbleTransparency.addEventListener("input", () => {
+  localStorage.setItem(BUBBLE_TRANSPARENCY_KEY, bubbleTransparency.value);
+  showBubbleAppearance();
+});
 
 function showActions(container: HTMLElement, actions: Motion[]) {
   // 知らせは、ボタンがある画面の下に出す

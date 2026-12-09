@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>NEMU.</title>
     <link rel="stylesheet" href="/src/settings.css" />
+    <link rel="stylesheet" href="/src/glass-theme.css" />
     <link rel="stylesheet" href="/src/liquid-glass.css" />
   </head>
   <body>
@@ -50,67 +51,6 @@
         <div class="transparency-scale" aria-hidden="true"><span>不透明</span><span>透明</span></div>
       </section>
 
-      <section class="panel" data-ui="brain" aria-labelledby="brain-title">
-        <div class="panel-heading">
-          <h2 id="brain-title">NEMU. の頭脳（AI の CLI）</h2>
-          <p>チャットの返事を考える AI です。この PC に入れて、自分のアカウントでログインしておいてください。</p>
-        </div>
-        <div id="brains" class="brains" role="radiogroup" aria-labelledby="brain-title"></div>
-        <p class="memory-note">NEMU. は、話したことを頭脳を替えても覚えています。</p>
-        <button id="clear-chat" class="text-button" type="button">チャットの記録と NEMU. の記憶を消す</button>
-      </section>
-
-      <section class="panel" data-ui="memory" aria-labelledby="memory-title">
-        <div class="panel-heading">
-          <h2 id="memory-title">NEMU. の記憶</h2>
-          <p>NEMU. がチャットで覚えたことです。この PC の中（ドキュメントの NEMU フォルダの MEMORY.md と memory フォルダ）だけにあります。長期記憶は会話のはじめに毎回読み、日記は今日と昨日の分を読みます。いらないものは「忘れる」で消せます。チャットで「〜は忘れて」と言っても消えます。</p>
-        </div>
-        <label class="toggle">
-          <span class="toggle-text">
-            <span>寝ているあいだに整理する（Dreaming）</span>
-            <small id="dreaming-status">毎日 3 時（その時間に PC が寝ていたら、次に起きたとき）に、何度も思い出した日記の行を長期記憶に移します。何をしたかは DREAMS.md に書きます。</small>
-          </span>
-          <input id="dreaming" type="checkbox" role="switch" />
-        </label>
-        <div id="memory-list" class="memory-list"></div>
-      </section>
-
-      <section class="panel" data-ui="ai" aria-labelledby="ai-title">
-        <h2 id="ai-title" class="panel-title">AI に任せる</h2>
-        <label class="toggle">
-          <span class="toggle-text">
-            <span>全部任せる（フルアクセスモード）</span>
-            <small>オフのときは、送信・購入・削除・投稿のような取り消せない操作の前に、NEMU. が「押していい？」と聞きます。コネクタ（Gmail・カレンダー・GitHub など）は、道具の名前が get・list・search のような読むだけのことばで始まるもの以外を使う前に聞きます。Codex では、コマンドの実行・ファイルの書きかえ・コネクタからの問い合わせの前にも聞きます。オンのときは何も聞かずに進めます。PC の操作がいる頼みごとは、チャットで頼むと NEMU. が任せます。</small>
-          </span>
-          <input id="full-access" type="checkbox" role="switch" />
-        </label>
-        <label class="toggle">
-          <span class="toggle-text">
-            <span>裏操作モード</span>
-            <small>オンのときは、本物のマウス・キーボードを使わずに裏で操作します（任せているあいだも PC を使えます）。NEMU. はその場で透明なパネルを指で押し、画面の右下に作業中の画面が出ます。オフのときは、NEMU. が全身で動いて、本物のマウスで押します。NEMU. を隠しているときは、いつも裏で操作します。</small>
-          </span>
-          <input id="background-mode" type="checkbox" role="switch" />
-        </label>
-        <label class="blocked-apps">
-          <span>触らせないアプリ（1行に1つ。例：1Password.exe）</span>
-          <small>NEMU. は、Chrome 以外のアプリも、なるべく本物のマウスを使わずに操作します。ここに書いたアプリは、読みも触りもしません。</small>
-          <textarea id="blocked-apps" rows="2" spellcheck="false" placeholder="1Password.exe"></textarea>
-        </label>
-        <p class="nemu-folder">
-          <small>AI が作ったファイル（work）、ダウンロード（downloads）、AI に任せたときの記録（logs）、NEMU. の記憶（MEMORY.md・memory・DREAMS.md）は、ドキュメントの NEMU フォルダにまとめてあります。</small>
-          <button id="open-nemu-folder" class="text-button" type="button">NEMU. のフォルダを開く</button>
-        </p>
-      </section>
-
-      <section class="panel" data-ui="routine" aria-labelledby="routine-title">
-        <div class="panel-heading">
-          <h2 id="routine-title">ルーティン（NEMU. から話しかける）</h2>
-          <p>決めた時刻や、しばらく話していないときに、NEMU. が話題を考えて頭に「！」を出します。「！」の NEMU. をクリックすると話しかけてきます。「ときどき見回る」は、サブスク（Claude）につないだコネクタで予定やメールを見て、知らせることがあるときだけ「！」を出します。</p>
-        </div>
-        <ul id="routines" class="routines"></ul>
-        <button id="add-routine" class="text-button" type="button">ルーティンを足す</button>
-      </section>
-
       <section class="panel" data-ui="size" aria-labelledby="size-title">
         <div class="transparency-heading">
           <h2 id="size-title"><label for="nemu-size">NEMU. の大きさ</label></h2>
@@ -122,36 +62,137 @@
         <small class="size-note">画面に入りきらないほど大きくしたときは、入る大きさで止まります。</small>
       </section>
 
-      <section class="panel" data-ui="cue" aria-labelledby="cue-title">
-        <h2 id="cue-title">通話のカンペ</h2>
-        <form id="cue-form">
-          <p>簡単に相手のことを教えてね。</p>
-          <label id="cue-saved-label" hidden>保存した相手 <select id="cue-saved"></select></label>
-          <label>呼び名（任意） <input id="cue-name" type="text" maxlength="40" /></label>
-          <label>特徴（任意） <textarea id="cue-features" rows="4" maxlength="1000" placeholder="開発が好き&#10;トマトが苦手"></textarea></label>
-          <label><input id="cue-save" type="checkbox" /> 次回も使えるように保存する</label>
-          <div class="cue-actions">
-            <button id="cue-start" class="cue-start" type="submit" disabled>カンペを始める</button>
-            <button id="cue-stop" class="text-button" type="button" hidden>カンペを終了する</button>
+      <section class="panel" data-ui="bubble" aria-labelledby="bubble-title">
+        <div class="bubble-style-heading">
+          <h2 id="bubble-title"><label for="bubble-style">吹き出しの見た目</label></h2>
+          <select id="bubble-style">
+            <option value="white">白背景</option>
+            <option value="glass">Liquid Glass</option>
+          </select>
+        </div>
+        <div class="transparency-heading">
+          <label for="bubble-transparency">吹き出しの透明度</label>
+          <output id="bubble-transparency-value" for="bubble-transparency"></output>
+        </div>
+        <input id="bubble-transparency" class="settings-range" type="range" min="0" max="100" disabled />
+        <div class="transparency-scale" aria-hidden="true"><span>不透明</span><span>透明</span></div>
+      </section>
+
+      <section class="panel" data-ui="brain" aria-labelledby="brain-title">
+        <details class="settings-category">
+          <summary><h2 id="brain-title">NEMU. の頭脳（AI の CLI）</h2></summary>
+          <div class="settings-category-content">
+            <div class="panel-heading">
+              <p>チャットの返事を考える AI です。この PC に入れて、自分のアカウントでログインしておいてください。</p>
+            </div>
+            <div id="brains" class="brains" role="radiogroup" aria-labelledby="brain-title"></div>
+            <p class="memory-note">NEMU. は、話したことを頭脳を替えても覚えています。</p>
+            <button id="clear-chat" class="text-button" type="button">チャットの記録と NEMU. の記憶を消す</button>
           </div>
-        </form>
-        <p id="cue-status" role="status"></p>
+        </details>
+      </section>
+
+      <section class="panel" data-ui="memory" aria-labelledby="memory-title">
+        <details class="settings-category">
+          <summary><h2 id="memory-title">NEMU. の記憶</h2></summary>
+          <div class="settings-category-content">
+            <div class="panel-heading">
+              <p>NEMU. がチャットで覚えたことです。この PC の中（ドキュメントの NEMU フォルダの MEMORY.md と memory フォルダ）だけにあります。長期記憶は会話のはじめに毎回読み、日記は今日と昨日の分を読みます。いらないものは「忘れる」で消せます。チャットで「〜は忘れて」と言っても消えます。</p>
+            </div>
+            <label class="toggle">
+              <span class="toggle-text">
+                <span>寝ているあいだに整理する（Dreaming）</span>
+                <small id="dreaming-status">毎日 3 時（その時間に PC が寝ていたら、次に起きたとき）に、何度も思い出した日記の行を長期記憶に移します。何をしたかは DREAMS.md に書きます。</small>
+              </span>
+              <input id="dreaming" type="checkbox" role="switch" />
+            </label>
+            <div id="memory-list" class="memory-list"></div>
+          </div>
+        </details>
+      </section>
+
+      <section class="panel" data-ui="ai" aria-labelledby="ai-title">
+        <details class="settings-category">
+          <summary><h2 id="ai-title">AI に任せる</h2></summary>
+          <div class="settings-category-content">
+            <label class="toggle">
+              <span class="toggle-text">
+                <span>全部任せる（フルアクセスモード）</span>
+                <small>オフのときは、送信・購入・削除・投稿のような取り消せない操作の前に、NEMU. が「押していい？」と聞きます。コネクタ（Gmail・カレンダー・GitHub など）は、道具の名前が get・list・search のような読むだけのことばで始まるもの以外を使う前に聞きます。Codex では、コマンドの実行・ファイルの書きかえ・コネクタからの問い合わせの前にも聞きます。オンのときは何も聞かずに進めます。PC の操作がいる頼みごとは、チャットで頼むと NEMU. が任せます。</small>
+              </span>
+              <input id="full-access" type="checkbox" role="switch" />
+            </label>
+            <label class="toggle">
+              <span class="toggle-text">
+                <span>裏操作モード</span>
+                <small>オンのときは、本物のマウス・キーボードを使わずに裏で操作します（任せているあいだも PC を使えます）。NEMU. はその場で透明なパネルを指で押し、画面の右下に作業中の画面が出ます。オフのときは、NEMU. が全身で動いて、本物のマウスで押します。NEMU. を隠しているときは、いつも裏で操作します。</small>
+              </span>
+              <input id="background-mode" type="checkbox" role="switch" />
+            </label>
+            <label class="blocked-apps">
+              <span>触らせないアプリ（1行に1つ。例：1Password.exe）</span>
+              <small>NEMU. は、Chrome 以外のアプリも、なるべく本物のマウスを使わずに操作します。ここに書いたアプリは、読みも触りもしません。</small>
+              <textarea id="blocked-apps" rows="2" spellcheck="false" placeholder="1Password.exe"></textarea>
+            </label>
+            <p class="nemu-folder">
+              <small>AI が作ったファイル（work）、ダウンロード（downloads）、AI に任せたときの記録（logs）、NEMU. の記憶（MEMORY.md・memory・DREAMS.md）は、ドキュメントの NEMU フォルダにまとめてあります。</small>
+              <button id="open-nemu-folder" class="text-button" type="button">NEMU. のフォルダを開く</button>
+            </p>
+          </div>
+        </details>
+      </section>
+
+      <section class="panel" data-ui="routine" aria-labelledby="routine-title">
+        <details class="settings-category">
+          <summary><h2 id="routine-title">ルーティン（NEMU. から話しかける）</h2></summary>
+          <div class="settings-category-content">
+            <div class="panel-heading">
+              <p>決めた時刻や、しばらく話していないときに、NEMU. が話題を考えて頭に「！」を出します。「！」の NEMU. をクリックすると話しかけてきます。「ときどき見回る」は、サブスク（Claude）につないだコネクタで予定やメールを見て、知らせることがあるときだけ「！」を出します。</p>
+            </div>
+            <ul id="routines" class="routines"></ul>
+            <button id="add-routine" class="text-button" type="button">ルーティンを足す</button>
+          </div>
+        </details>
+      </section>
+
+      <section class="panel" data-ui="cue" aria-labelledby="cue-title">
+        <details class="settings-category">
+          <summary><h2 id="cue-title">通話のカンペ</h2></summary>
+          <div class="settings-category-content">
+            <form id="cue-form">
+              <p>簡単に相手のことを教えてね。</p>
+              <label id="cue-saved-label" hidden>保存した相手 <select id="cue-saved"></select></label>
+              <label>呼び名（任意） <input id="cue-name" type="text" maxlength="40" /></label>
+              <label>特徴（任意） <textarea id="cue-features" rows="4" maxlength="1000" placeholder="開発が好き&#10;トマトが苦手"></textarea></label>
+              <label><input id="cue-save" type="checkbox" /> 次回も使えるように保存する</label>
+              <div class="cue-actions">
+                <button id="cue-start" class="cue-start" type="submit" disabled>カンペを始める</button>
+                <button id="cue-stop" class="text-button" type="button" hidden>カンペを終了する</button>
+              </div>
+            </form>
+            <p id="cue-status" role="status"></p>
+          </div>
+        </details>
       </section>
 
       <section class="panel" data-ui="look" aria-labelledby="look-title">
-        <h2 id="look-title" class="panel-title">見た目</h2>
-        <label class="toggle">
-          <span class="toggle-text">
-            <span>影をつける</span>
-            <small>NEMU. のうしろのデスクトップに、体の形の影が落ちます。</small>
-          </span>
-          <input id="shadow" type="checkbox" role="switch" />
-        </label>
-        <div class="app-icon-heading">
-          <span id="app-icon-title">アプリのアイコン</span>
-          <small>タスクトレイと、この設定のウィンドウのアイコンが変わります。</small>
-        </div>
-        <div id="app-icons" class="app-icons" role="radiogroup" aria-labelledby="app-icon-title"></div>
+        <details class="settings-category">
+          <summary><h2 id="look-title">見た目</h2></summary>
+          <div class="settings-category-content">
+            <label class="toggle">
+              <span class="toggle-text">
+                <span>影をつける</span>
+                <small>NEMU. のうしろのデスクトップに、体の形の影が落ちます。</small>
+              </span>
+              <input id="shadow" type="checkbox" role="switch" />
+            </label>
+            <div class="app-icon-heading">
+              <span id="app-icon-title">アプリのアイコン</span>
+              <small>タスクトレイと、この設定のウィンドウのアイコンが変わります。</small>
+            </div>
+            <div id="app-icons" class="app-icons" role="radiogroup" aria-labelledby="app-icon-title"></div>
+          </div>
+        </details>
       </section>
 
       <footer class="settings-footer">

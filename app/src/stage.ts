@@ -66,8 +66,12 @@ export class Stage {
   private covers: Rect[] = [];
   private coversKey = "";
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, stencil: true });
+  /** antialias はふちのギザギザを消すか。three.js では描き始めるときにしか決められない（graphics.ts） */
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    antialias = true,
+  ) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias, stencil: true });
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.localClippingEnabled = true;
     this.camera.position.z = 10;

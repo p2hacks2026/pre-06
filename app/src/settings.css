@@ -48,6 +48,65 @@ h2 { font-size: 17px; font-weight: 650; }
   box-shadow: var(--raised);
 }
 
+/* 設定の欄のまとまり（#353）。見出しの下に、そのまとまりの欄を並べる */
+.settings-group { margin-bottom: 22px; }
+.settings-group-title {
+  margin: 0 4px 8px;
+  color: var(--violet);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.settings-category { margin: -14px; }
+
+.settings-category > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 19px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.settings-category > summary::after {
+  content: "";
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.settings-category[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.settings-category > summary:hover { background: #ffffff12; }
+.settings-category > summary:focus-visible { outline: 2px solid var(--violet); outline-offset: -2px; }
+.settings-category-content { padding: 0 14px 14px; }
+
+.bubble-style-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 12px;
+}
+
+#bubble-style {
+  padding: 5px 8px;
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+
+#bubble-style:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+
 .panel-heading { margin-bottom: 12px; }
 .panel-heading p {
   margin-top: 4px;
@@ -451,7 +510,6 @@ h2 { font-size: 17px; font-weight: 650; }
 .app-icon:has(input:focus-visible) { outline: 2px solid var(--violet); outline-offset: 2px; }
 .app-icon input { position: absolute; opacity: 0; pointer-events: none; }
 .app-icon img { width: 48px; height: 48px; }
-
 /* 設定の画面の「ルーティン」（#162） */
 .routines { display: grid; gap: 8px; margin: 0 0 6px; padding: 0; list-style: none; }
 .routine {
@@ -573,6 +631,58 @@ h2 { font-size: 17px; font-weight: 650; }
 }
 .memory-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .memory-notes small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+
+#cue-form {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+#cue-form p,
+#cue-status {
+  margin: 4px 0;
+}
+
+#cue-status:empty {
+  display: none;
+}
+
+#cue-form label:not([hidden]) {
+  display: block;
+}
+
+#cue-form input[type="text"],
+#cue-form textarea,
+#cue-form select {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 3px;
+  padding: 5px;
+  font: inherit;
+}
+
+#cue-form textarea { resize: vertical; }
+
+.cue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cue-start {
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--violet, #c4adff);
+  color: #211934;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cue-start:hover { filter: brightness(1.1); }
+.cue-start:focus-visible { outline: 2px solid var(--violet, #c4adff); outline-offset: 2px; }
 
 /* デバッグ用の画面（#261） */
 .settings-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

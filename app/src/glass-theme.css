@@ -1,0 +1,7 @@
+:root {
+  --glass-text: #f9faff;
+  --glass-tint: 16 18 24;
+  --glass-depth: inset 0 1px 0 #ffffff36, inset 0 -1px 0 #ffffff14, 0 8px 24px #0a0b1238;
+  --glass-rim: linear-gradient(142deg, #ffffff9c, #ffffff22 38%, #ffffff12 61%, #ffffff69);
+  --glass-filter: blur(8px) saturate(130%);
+}

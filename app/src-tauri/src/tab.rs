@@ -241,9 +241,39 @@ impl Tab {
         if item.in_page {
             cdp.enter("")?;
         } else {
+            let before = self.eval("location.href").ok();
             cdp.open("", text)?;
+            let before = before.as_ref().and_then(Value::as_str);
+            // 同じ URL を開き直すときは、URL が変わらなくてよい
+            let same = before == Some(crate::cdp::address(text).as_str());
+            self.wait_for_page(before.filter(|_| !same))?;
         }
         Ok(Done::Quietly)
+    }
+
+    /// 開いたページを読み終わるまで待つ（すぐ read_screen すると、前のページを読んでしまう）。
+    /// `before` は開く前の URL（URL が変わるまで待つ。`None` なら変わらなくてよい）。変わらないまま時間が過ぎたら、開けなかったとことわる
+    fn wait_for_page(&self, before: Option<&str>) -> Result<(), String> {
+        use std::time::{Duration, Instant};
+        const LIMIT: Duration = Duration::from_secs(10);
+        let since = Instant::now();
+        let mut last = None;
+        while since.elapsed() < LIMIT {
+            std::thread::sleep(Duration::from_millis(300));
+            // 移っている途中は、答えないことや、ことわることがある
+            let Ok(now) = self.eval("[location.href, document.readyState]") else { continue };
+            let href = now[0].as_str().unwrap_or("").to_string();
+            let moved = before != Some(href.as_str());
+            if moved && now[1].as_str() == Some("complete") {
+                return Ok(());
+            }
+            last = Some(href);
+        }
+        match last {
+            Some(href) if before == Some(href.as_str()) => Err(format!("ページが移らなかった（いまも {href}）")),
+            // 移ったが、読み終わらない（重いページ）。読める分だけ読めばよい
+            _ => Ok(()),
+        }
     }
 
     /// フォーカスのあるところに文字を入れる。`submit` なら最後に Enter
@@ -425,6 +455,51 @@ mod tests {
         let a = key_event(BaseKey::Char('a')).unwrap();
         assert_eq!((a.1.as_str(), a.2), ("KeyA", 0x41));
         assert!(key_event(BaseKey::Media(0xB3)).is_none());
+    }
+
+    /// ふだんの Chrome（拡張を入れたもの）で、後ろにあるタブを読み、新しいタブで URL を開く。NEMU. を止めてから動かす
+    /// （`NEMU_TEST_TAB=<タブの URL の一部> NEMU_TEST_PRESS=<押すリンクの名前> NEMU_TEST_OPEN=<開く URL> cargo test tab::tests::drives_the_usual_chrome -- --ignored --nocapture`）
+    #[test]
+    #[ignore]
+    fn drives_the_usual_chrome() {
+        use std::time::{Duration, Instant};
+        crate::extension::listen(|| {});
+        let since = Instant::now();
+        while !crate::extension::connected() {
+            assert!(since.elapsed() < Duration::from_secs(30), "拡張がつないでこなかった");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let want = std::env::var("NEMU_TEST_TAB").unwrap();
+        let tabs = crate::extension::call("tabs", json!({})).unwrap();
+        let found = tabs.as_array().unwrap().iter().find(|t| t["url"].as_str().unwrap_or("").contains(&want)).cloned();
+        let found = found.unwrap_or_else(|| panic!("{want} のタブがない"));
+        println!("タブ: {found}");
+        let started = Instant::now();
+        let mut tab = Tab::attach(found["id"].as_i64().unwrap()).unwrap();
+        let items = tab.read();
+        println!("読んだ（{} ms）: {:?}", started.elapsed().as_millis(), items.as_ref().map(|i| i.iter().take(8).map(|i| i.name.clone()).collect::<Vec<_>>()));
+        let items = items.unwrap();
+        assert!(items.len() > 1, "ページの中のものが読めない");
+        // NEMU_TEST_PRESS の名前のもの（リンクなど）を押して、ページが移るか
+        if let Ok(name) = std::env::var("NEMU_TEST_PRESS") {
+            let id = items.iter().find(|i| i.name == name).unwrap_or_else(|| panic!("「{name}」がない")).id;
+            let before = tab.eval("location.href").unwrap();
+            tab.press(id).unwrap();
+            std::thread::sleep(Duration::from_millis(2000));
+            let after = tab.eval("location.href").unwrap();
+            println!("押した: {before} → {after}");
+            assert_ne!(before, after);
+        }
+        drop(tab);
+
+        let open = std::env::var("NEMU_TEST_OPEN").unwrap();
+        let mut tab = Tab::open_new().unwrap();
+        tab.read().unwrap();
+        let started = Instant::now();
+        tab.submit(1, &open).unwrap();
+        let items = tab.read().unwrap();
+        println!("開いた（{} ms）: {:?}", started.elapsed().as_millis(), items.iter().take(8).map(|i| (i.name.clone(), i.value.clone())).collect::<Vec<_>>());
+        assert_ne!(items[0].value.as_deref(), Some("about:blank"));
     }
 
     /// 入っている Chromium に NEMU. の拡張を入れて、拡張を通して読む・押す・打つ・送る・撮るができるか

@@ -87,8 +87,7 @@ async function run(m) {
     case "new_tab":
       return info(await newTab(m.url || "about:blank"));
     case "cdp":
-      await attach(m.tabId);
-      return await chrome.debugger.sendCommand({ tabId: m.tabId }, m.method, m.params || {});
+      return await cdp(m.tabId, m.method, m.params || {});
     case "front": {
       const tab = await chrome.tabs.update(m.tabId, { active: true });
       const win = await chrome.windows.get(tab.windowId);
@@ -115,7 +114,89 @@ function info(t) {
     active: !!t.active,
     audible: !!t.audible,
     incognito: !!t.incognito,
+    // 眠っているタブ（メモリの節約で中身を捨てた・止めた）は、そのままでは DevTools の命令に答えない
+    discarded: !!t.discarded,
+    frozen: !!t.frozen,
   };
+}
+
+/** 1つの命令の答えを待つ長さ。NEMU. の待つ長さ（`extension.rs` の ANSWER_LIMIT、20 秒）より短くして、どこで止まったかを返す */
+const STEP_LIMIT = 8_000;
+
+/** `promise` が `ms` までに終わらなければ、`what` で止まったとことわる */
+function within(promise, ms, what) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what}で Chrome が ${ms / 1000} 秒答えなかった`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * タブに DevTools Protocol の命令を送る。
+ * 後ろのタブは、Chrome がメモリの節約で眠らせていることがある（中身を捨てた discarded・止めた frozen）。
+ * そのままでは命令が返ってこないので、前に出さずに起こしてから送る（捨てたタブは読み込み直す）
+ */
+async function cdp(tabId, method, params) {
+  let tab = await chrome.tabs.get(tabId);
+  if (tab.discarded) {
+    await within(reloadQuietly(tabId), STEP_LIMIT, "眠っていたタブの読み込み直し");
+    tab = await chrome.tabs.get(tabId);
+  }
+  await within(attach(tabId), STEP_LIMIT, "タブへのつなぎ（debugger）");
+  if (tab.frozen) {
+    await within(
+      chrome.debugger.sendCommand({ tabId }, "Page.setWebLifecycleState", { state: "active" }),
+      STEP_LIMIT,
+      "止まっていたタブの起こし",
+    ).catch(() => {});
+  }
+  if (!sized.has(tabId)) {
+    sized.add(tabId);
+    await within(giveSize(tab), STEP_LIMIT, "後ろのタブの大きさ決め").catch(() => {});
+  }
+  return await within(chrome.debugger.sendCommand({ tabId }, method, params), STEP_LIMIT, `「${method}」`);
+}
+
+/** 大きさを決めたタブ（つなぐたびに 1 回だけ調べる） */
+const sized = new Set();
+
+/**
+ * 一度も前に出ていない後ろのタブ（眠っていて読み込み直したタブなど）は、表示の大きさが 0 で、中のものの場所が決まらない。
+ * そのときは、ウィンドウと同じくらいの大きさで描かせる（debugger を外すと元に戻る）
+ */
+async function giveSize(tab) {
+  const target = { tabId: tab.id };
+  const { result } = await chrome.debugger.sendCommand(target, "Runtime.evaluate", {
+    expression: "innerWidth * innerHeight",
+    returnByValue: true,
+  });
+  if (result && result.value > 0) {
+    return;
+  }
+  const win = await chrome.windows.get(tab.windowId);
+  await chrome.debugger.sendCommand(target, "Emulation.setDeviceMetricsOverride", {
+    width: Math.max(800, win.width || 0),
+    // タブの並びとツールバーのぶんを引く
+    height: Math.max(600, (win.height || 0) - 90),
+    deviceScaleFactor: 0,
+    mobile: false,
+  });
+}
+
+/** 捨てられたタブを、前に出さずに読み込み直して、読み終わるまで待つ */
+async function reloadQuietly(tabId) {
+  const loaded = new Promise((resolve) => {
+    const listener = (id, change) => {
+      if (id === tabId && change.status === "complete") {
+        chrome.tabs.onUpdated.removeListener(listener);
+        resolve();
+      }
+    };
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+  await chrome.tabs.reload(tabId);
+  await loaded;
 }
 
 /**
@@ -164,6 +245,7 @@ async function attach(tabId) {
 
 async function release(tabId) {
   attached.delete(tabId);
+  sized.delete(tabId);
   try {
     await chrome.debugger.detach({ tabId });
   } catch {
@@ -247,6 +329,7 @@ rememberAll();
 chrome.debugger.onDetach.addListener((source) => {
   if (source.tabId !== undefined) {
     attached.delete(source.tabId);
+    sized.delete(source.tabId);
   }
 });
 

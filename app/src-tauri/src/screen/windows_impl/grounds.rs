@@ -193,23 +193,29 @@ impl Walk<'_> {
 }
 
 /// 同じウィンドウで、近い高さに横に重なっている地面をまとめる（`scale` は拡大率）。
-/// - 名前のある帯・入力欄どうしは、ほぼ同じ高さ（`SAME` CSS ピクセル以内）なら、いちばん広いものだけ残す
-/// - パネルの境目と名前のない帯は、名前のある地面のすぐ上下（`NEAR_NAMED` CSS ピクセル以内）なら省く
+/// 残す順は、名前のある地面（ツールバーなど）→ 名前のない帯 → パネルの境目。その中では広いものを先に。
+/// - ほぼ同じ高さ（`SAME` CSS ピクセル以内）なら、先に残したものだけにする
+/// - 名前のない帯は名前のある地面の、パネルの境目は名前のある地面と帯の、すぐ上下（`NEAR` CSS ピクセル以内）なら省く
 ///   （ツールバーの真下のパネルのように、線が何本も並んで、どこが地面か分かりにくくなるため）
+/// どちらも、相手が自分の幅の半分以上に重なっているときだけ（短いメニューバーのために、広い帯を省かない）
 fn merge(mut all: Vec<Ground>, scale: f64) -> Vec<Ground> {
     const SAME: f64 = 8.0;
-    const NEAR_NAMED: f64 = 48.0;
-    let weak = |g: &Ground| matches!(g.kind, "panel" | "bar");
-    // 名前のある地面を先に、その中では広いものを先に
-    all.sort_by_key(|g| (weak(g), std::cmp::Reverse(g.right - g.left)));
+    const NEAR: f64 = 48.0;
+    let rank = |g: &Ground| match g.kind {
+        "panel" => 2,
+        "bar" => 1,
+        _ => 0,
+    };
+    all.sort_by_key(|g| (rank(g), std::cmp::Reverse(g.right - g.left)));
     let mut kept: Vec<Ground> = Vec::new();
     for g in all {
         let near = |k: &Ground, css: f64| {
             k.window == g.window && f64::from((k.top - g.top).abs()) <= css * scale && g.left < k.right && k.left < g.right
         };
-        // 幅の半分より短い地面（メニューバーなど）のために、広い帯は省かない
         let covers = |k: &Ground| (k.right.min(g.right) - k.left.max(g.left)) * 2 >= g.right - g.left;
-        let dropped = kept.iter().any(|k| (near(k, SAME) && covers(k)) || (weak(&g) && near(k, NEAR_NAMED) && covers(k)));
+        let dropped = kept
+            .iter()
+            .any(|k| covers(k) && (near(k, SAME) || (rank(k) < rank(&g) && near(k, NEAR))));
         if !dropped {
             kept.push(g);
         }
@@ -239,6 +245,14 @@ mod tests {
     fn a_wide_bar_next_to_a_short_named_band_is_kept() {
         let got = merge(vec![ground("menubar", 106, 87, 250), ground("bar", 132, 88, 1057)], 1.0);
         assert_eq!(got.len(), 2);
+    }
+
+    #[test]
+    fn a_bar_wins_over_the_panel_right_under_it() {
+        // Windows 11 のメモ帳：短いメニューバーと同じ高さに幅いっぱいの帯、そのすぐ下に同じ幅のパネル
+        let got = merge(vec![ground("panel", 449, 208, 1177), ground("menubar", 408, 208, 433), ground("bar", 408, 208, 1177)], 1.25);
+        let kinds: Vec<_> = got.iter().map(|g| g.kind).collect();
+        assert_eq!(kinds, vec!["menubar", "bar"]);
     }
 
     #[test]

@@ -793,7 +793,13 @@ void backend.onDesk((map) => {
   setDesk(map.windows);
   edgeLedges = map.ledges;
   useLedges();
-  // ウィンドウが動いたら、中の地面も早めに読み直す
+  // ウィンドウが動いた・閉じたら、中の地面も早めに読み直す。読み直すまでは落とさない
+  // （古い地面のまま落とすと、下にある途中の地面を素通りして床まで落ちる）
+  const key = JSON.stringify(map.windows);
+  if (key === deskKey) return;
+  deskKey = key;
+  deskChanges++;
+  nemu.groundReady = false;
   groundWait = Math.min(groundWait, GROUND_EVERY.changed);
 });
 function pollLedges(dt: number) {
@@ -816,7 +822,10 @@ function pollLedges(dt: number) {
 // ウィンドウが動いたあと（少し待って）と、ときどきだけ読む
 const GROUND_MODE_KEY = "nemu.groundMode";
 const GROUND_VIEW_KEY = "nemu.groundView";
-const GROUND_EVERY = { changed: 0.6, idle: 4 };
+const GROUND_EVERY = { changed: 0.3, idle: 4 };
+/** 画面の地図が変わった回数（中の地面を読んでいるあいだに変わったら、読んだものは古い） */
+let deskChanges = 0;
+let deskKey = "";
 let groundMode = false;
 let groundWait = 0;
 let groundAsking = false;
@@ -842,13 +851,16 @@ function pollGrounds(dt: number) {
   if (groundWait <= 0 && !groundAsking) {
     groundWait = GROUND_EVERY.idle;
     groundAsking = true;
+    const asked = deskChanges;
     void backend
       .findGrounds()
       .then((grounds) => {
         if (!groundMode) return;
         groundLedges = grounds;
         useLedges();
-        nemu.groundReady = true;
+        // 読んでいるあいだにウィンドウが動いていたら、すぐ読み直す
+        if (asked === deskChanges) nemu.groundReady = true;
+        else groundWait = 0;
       })
       .finally(() => (groundAsking = false));
   }

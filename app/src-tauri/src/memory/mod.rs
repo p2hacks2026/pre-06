@@ -12,7 +12,8 @@
 //! - ネムはドキュメント\NEMU（前からの場所のまま）、ネルカはドキュメント\NEMU\nelka
 //! - 箱庭で起きた事実は、共有の出来事ログ（ドキュメント\NEMU\life\log）1 か所に書き、どちらも `life/日付.md` として読める
 //! - 同じ出来事を、それぞれの日記に自分の見方で書く（`append_life`。文は `life/` が決める）
-//! - 使う人との会話は、話しかけた相手（いまのキャラ）の記憶にだけ残す。もう一方の日記には「（◯◯から聞いた）」の 1 行だけ書く
+//! - 使う人との会話は、話しかけた相手（いまのキャラ）の記憶にだけ残す。もう一方に伝えるかは、話している本人が決めて
+//!   `tell_sibling` で伝える（使う人に内緒と言われたことは伝えない）。伝えたことは、もう一方の日記に「（◯◯から聞いた）」で入る
 //! - 道具・設定画面・会話のはじめは、いまのキャラ（タスクトレイの「キャラを替える」）の記憶を読み書きする
 //!
 //! 道具：`memory_search`・`memory_get`・`memory_write`・`memory_edit`・`forget`・`use_pc`。
@@ -50,6 +51,7 @@ pub const GUIDE: &str = "## 記憶
 あなたは会話のたびに、まっさらな状態で目を覚ます。続きを覚えているのは、記憶のファイルだけ（nemu_memory の道具で読み書きする）。
 - 日記 `memory/YYYY-MM-DD.md`：その日あったことの生のメモ。memory_write の file=daily で足す（1 回に 1 つ、短い文で）。今日と昨日の日記は、会話の最初のひとことの前に渡される。
 - 長期記憶 `MEMORY.md`：使う人の好み・名前・決めたこと・ずっと覚えておくことの要約。生の記録は書かない。memory_write の file=long_term で足し、memory_edit で直す。古くなったものは消す。下にあるのが、会話のはじめに読んだ中身。
+- 兄妹（ネムならネルカ、ネルカならネム）とは、記憶が別。使う人と話したことは、あなたが伝えない限り向こうは知らない。伝えたいこと・伝えたほうがいいことがあれば、tell_sibling で 1 つずつ伝える。使う人に「内緒」「言わないで」と言われたことは伝えない。向こうから聞いた話は、日記に「（◯◯から聞いた）」の行で入っている。
 - 箱庭の出来事ログ `life/YYYY-MM-DD.md`：ネムとネルカの家（箱庭）で起きた事実の記録で、2 人で共有している。memory_search で日記と一緒に探せる。書くのはアプリなので、直さない。
 - 覚えておきたいことは、頭の中だけで覚えずにファイルに書く。「覚えておいて」と言われたら、日記か MEMORY.md に書く。
 - 使う人のことや前に話したことを聞かれたら、答える前に memory_search で探す。くわしく読むときは memory_get。
@@ -68,8 +70,6 @@ static LOCK: Mutex<()> = Mutex::new(());
 static ACTIVE: Mutex<Option<Owner>> = Mutex::new(None);
 /// いまのキャラ（タスクトレイで選んだもの）を残すファイル（ドキュメント\NEMU の下）
 const ACTIVE_FILE: &str = "character.txt";
-/// 会話を「聞いた」形でもう一方の日記に書くとき、話題として入れる長さ
-const HEARSAY_CHARS: usize = 40;
 
 /// 記憶の持ち主
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,7 +258,7 @@ pub fn startup_context() -> Option<String> {
 }
 
 /// 会話が終わった：最近のやりとりを、話していたキャラ `owner` の日記（`memory/YYYY-MM-DD-HHMM.md`）に残す（OpenClaw の session-memory）。
-/// もう一方のキャラの日記には「（◯◯から聞いた）」の 1 行だけ、共有の出来事ログには話したことだけを書く。
+/// 共有の出来事ログには、話したことだけを書く（中身は書かない。もう一方に伝えるかは本人が `tell_sibling` で決める）。
 /// `turns` は（使う人のことば, キャラの返事）
 pub fn save_session(owner: Owner, turns: &[(String, String)]) {
     if turns.is_empty() {
@@ -268,25 +268,14 @@ pub fn save_session(owner: Owner, turns: &[(String, String)]) {
     if let Err(e) = write_session(&store(owner), owner, now, turns) {
         eprintln!("会話を日記に残せなかった: {e}");
     }
-    let root = crate::folder::root();
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    if let Err(e) = tell_other(&root, owner, now, turns) {
-        eprintln!("会話のことを{}の日記に書けなかった: {e}", owner.other().name());
+    if let Err(e) = locked_as(owner, |s| s.append_shared(now, &format!("{}が使う人と話した", owner.name()))) {
+        eprintln!("会話のことを共有のログに書けなかった: {e}");
     }
 }
 
-/// もう一方のキャラの日記に「聞いた」の 1 行と、共有の出来事ログに「話した」ことを書く
-fn tell_other(root: &std::path::Path, owner: Owner, now: NaiveDateTime, turns: &[(String, String)]) -> Result<(), String> {
-    let topic = turns.iter().map(|(user, _)| files::one_line(user)).find(|u| !u.is_empty()).unwrap_or_default();
-    let topic = clip(&topic, HEARSAY_CHARS);
-    let line = if topic.is_empty() {
-        format!("（{}から聞いた）使う人と話したらしい", owner.name())
-    } else {
-        format!("（{}から聞いた）使う人と「{topic}」の話をしたらしい", owner.name())
-    };
-    owner.other().store_in(root).append_daily(now, &line)?;
-    owner.store_in(root).append_shared(now, &format!("{}が使う人と話した", owner.name()))?;
-    Ok(())
+/// `owner` が、もう一方のキャラに話を伝える：もう一方の日記に「（◯◯から聞いた）…」の 1 行を書く
+fn tell(store_of_other: &Store, owner: Owner, now: NaiveDateTime, text: &str) -> Result<String, String> {
+    store_of_other.append_daily(now, &format!("（{}から聞いた）{text}", owner.name()))
 }
 
 fn write_session(store: &Store, owner: Owner, now: NaiveDateTime, turns: &[(String, String)]) -> Result<(), String> {
@@ -393,6 +382,12 @@ struct ForgetArgs {
     query: String,
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+struct TellArgs {
+    /// 伝えること（1 つ、短い文で。使う人に内緒と言われたことは入れない）
+    text: String,
+}
+
 #[tool_router(server_handler)]
 impl Tools {
     #[tool(
@@ -431,6 +426,24 @@ impl Tools {
     )]
     async fn forget(&self, Parameters(args): Parameters<ForgetArgs>) -> Result<String, ErrorData> {
         blocking(move || forget_matching(args.query.trim())).await
+    }
+
+    #[tool(
+        description = "兄妹（ネムなら兄のネルカ、ネルカなら妹のネム）に、使う人と話したことを伝える。記憶は別なので、伝えない限り向こうは知らない。伝えたいことがあるときだけ、1 回に 1 つ、短い文で。使う人に「内緒」「言わないで」と言われたことは伝えない。"
+    )]
+    async fn tell_sibling(&self, Parameters(args): Parameters<TellArgs>) -> Result<String, ErrorData> {
+        blocking(move || tell_sibling(args.text.trim())).await
+    }
+}
+
+fn tell_sibling(text: &str) -> String {
+    if text.is_empty() {
+        return "伝えることが空っぽ".into();
+    }
+    let owner = active();
+    match locked_as(owner.other(), |s| tell(s, owner, now(), &files::one_line(text))) {
+        Ok(_) => format!("{}に伝えた", owner.other().name()),
+        Err(e) => format!("伝えられなかった（{e}）"),
     }
 }
 
@@ -803,18 +816,18 @@ mod tests {
     fn a_chat_stays_with_the_one_you_talked_to() {
         let root = temp_root("chat");
         let turns = vec![("明日の発表の練習につきあって".to_string(), "いいよ".to_string())];
-        write_session(&Owner::Nelka.store_in(&root), Owner::Nelka, at("20:30"), &turns).unwrap();
-        tell_other(&root, Owner::Nelka, at("20:30"), &turns).unwrap();
         let nelka = Owner::Nelka.store_in(&root);
         let nemu = Owner::Nemu.store_in(&root);
+        write_session(&nelka, Owner::Nelka, at("20:30"), &turns).unwrap();
         let session = nelka.read_rel("memory/2026-12-09-2030.md").unwrap();
         assert!(session.contains("- 使う人: 明日の発表の練習につきあって") && session.contains("- ネルカ: いいよ"), "{session}");
-        // ネムの記憶には会話そのものはなく、聞いた形の 1 行だけ
+        // ネムの記憶には、会話そのものは入らない。ネルカが伝えたことだけが、聞いた形で入る
+        assert!(nemu.daily_files().is_empty());
+        tell(&nemu, Owner::Nelka, at("20:31"), "使う人は明日発表があるらしい").unwrap();
         assert!(nemu.daily_files().iter().all(|(_, rel)| !rel.ends_with("-2030.md")));
         let heard = nemu.read_rel("memory/2026-12-09.md").unwrap();
-        assert!(heard.contains("（ネルカから聞いた）使う人と「明日の発表の練習につきあって」の話をしたらしい"), "{heard}");
+        assert!(heard.contains("- 20:31 （ネルカから聞いた）使う人は明日発表があるらしい"), "{heard}");
         assert!(!heard.contains("いいよ"));
-        assert!(nemu.read_rel("life/2026-12-09.md").unwrap().contains("ネルカが使う人と話した"));
         // 「忘れて」：話した相手の記憶から消し、もう一方は「聞いた」行だけ消す
         nemu.append_daily(at("21:00"), "ネムも発表の話を知ってる").unwrap();
         nelka.forget("発表").unwrap();
@@ -847,7 +860,7 @@ mod tests {
         post(&url, Some(&session), r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
         let (head, body) = post(&url, Some(&session), r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#);
         assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-        for tool in ["use_pc", "memory_search", "memory_get", "memory_write", "memory_edit", "forget"] {
+        for tool in ["use_pc", "memory_search", "memory_get", "memory_write", "memory_edit", "forget", "tell_sibling"] {
             assert!(body.contains(&format!("\"name\":\"{tool}\"")), "{tool} がない: {body}");
         }
         assert!(body.contains("\"long_term\""), "file の候補がない: {body}");

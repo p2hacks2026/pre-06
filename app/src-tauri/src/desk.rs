@@ -52,7 +52,13 @@ pub struct DeskWindow {
     pub topmost: bool,
     /// タスクバー（メインの画面と、ほかの画面のもの）
     pub taskbar: bool,
+    /// NEMU. の体のウィンドウ（画面全体をおおう透明なウィンドウ。`watch` に渡したもの）。ウィンドウとして数えない。
+    /// NEMU. のほかのウィンドウ（チャットと設定）は、ふつうのウィンドウと同じに、後ろのものを隠す
+    pub body: bool,
 }
+
+/// NEMU. の体のウィンドウのハンドル（`watch` が入れる。まだなら 0）
+static BODY: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 /// タスクバーのウィンドウのクラス名
 pub const TASKBARS: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
@@ -62,7 +68,9 @@ const DESKTOP: [&str; 2] = ["Progman", "WorkerW"];
 /// 見えている、いちばん上のウィンドウ。前にあるものから順に（重なりの順）。
 /// タイトルのあるふつうのウィンドウ（最小化もふくむ）とタスクバーだけ。見えないもの・隠れている（cloaked。
 /// ほかの仮想デスクトップ、止まっているストアのアプリ）もの・ツールのウィンドウ・デスクトップ（壁紙）は入れない。
-/// NEMU. 自身も入る（使う側で `pid` を見て外す）
+/// クリックを下に通すウィンドウ（WS_EX_TRANSPARENT。画面全体をおおう透明なオーバーレイなど）も入れない：
+/// 見た目には何も隠さないのに、数えると後ろのウィンドウが全部隠れている扱いになる。
+/// NEMU. の体のウィンドウは入る（`body` が true。クリックを受け取っているあいだは WS_EX_TRANSPARENT が外れるので、ハンドルで見分ける）
 #[cfg(windows)]
 pub fn windows() -> Vec<DeskWindow> {
     use windows::core::BOOL;
@@ -70,7 +78,7 @@ pub fn windows() -> Vec<DeskWindow> {
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumWindows, GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
-        IsWindowVisible, GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        IsWindowVisible, GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
     };
     unsafe extern "system" fn collect(hwnd: HWND, all: LPARAM) -> BOOL {
         // SAFETY: `all` は下の `EnumWindows` に渡した `Vec<HWND>` を指す
@@ -81,11 +89,13 @@ pub fn windows() -> Vec<DeskWindow> {
     unsafe {
         let _ = EnumWindows(Some(collect), LPARAM(&mut all as *mut Vec<HWND> as isize));
     }
+    let body_hwnd = BODY.load(std::sync::atomic::Ordering::Relaxed);
     all.into_iter()
         .filter_map(|hwnd| unsafe {
             if !IsWindowVisible(hwnd).as_bool() {
                 return None;
             }
+            let body = body_hwnd != 0 && hwnd.0 as isize == body_hwnd;
             let mut name = [0u16; 64];
             let length = GetClassNameW(hwnd, &mut name);
             let class = String::from_utf16_lossy(&name[..length.max(0) as usize]);
@@ -95,6 +105,9 @@ pub fn windows() -> Vec<DeskWindow> {
             let taskbar = TASKBARS.contains(&class.as_str());
             let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
             if !taskbar && style & WS_EX_TOOLWINDOW.0 != 0 {
+                return None;
+            }
+            if !taskbar && !body && style & WS_EX_TRANSPARENT.0 != 0 {
                 return None;
             }
             let mut cloaked = 0u32;
@@ -138,6 +151,7 @@ pub fn windows() -> Vec<DeskWindow> {
                 minimized,
                 topmost: style & WS_EX_TOPMOST.0 != 0,
                 taskbar,
+                body,
             })
         })
         .collect()
@@ -165,7 +179,7 @@ pub struct WindowCss {
 /// 画面の地図（フロントエンドに `desk` で送るもの）
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct DeskCss {
-    /// 見えているウィンドウ（最小化したもの・NEMU. 自身は除く）。前にあるものから順に
+    /// 見えているウィンドウ（最小化したもの・NEMU. の体のウィンドウは除く）。前にあるものから順に
     pub windows: Vec<WindowCss>,
     /// 腰かけられるウィンドウの上のふち（`ledges::window_ledges` と同じもの）
     pub ledges: Vec<crate::ledges::Ledge>,
@@ -174,7 +188,7 @@ pub struct DeskCss {
 /// NEMU. のウィンドウ（`origin` は左上の物理ピクセル、`scale` は拡大率）から見た地図
 pub fn css_of(all: &[DeskWindow], own: u32, origin: (i32, i32), scale: f64) -> DeskCss {
     let css = |v: i32, o: i32| f64::from(v - o) / scale;
-    let shown: Vec<&DeskWindow> = all.iter().filter(|w| !w.minimized && w.pid != own).collect();
+    let shown: Vec<&DeskWindow> = all.iter().filter(|w| !w.minimized && !w.body).collect();
     DeskCss {
         windows: shown
             .iter()
@@ -202,6 +216,9 @@ const REFRESH: Duration = Duration::from_secs(2);
 pub fn watch(window: WebviewWindow) {
     #[cfg(windows)]
     {
+        if let Ok(hwnd) = window.hwnd() {
+            BODY.store(hwnd.0 as isize, std::sync::atomic::Ordering::Relaxed);
+        }
         win::hook();
         std::thread::spawn(move || {
             let own = std::process::id();
@@ -307,13 +324,16 @@ mod tests {
             minimized: false,
             topmost: false,
             taskbar: false,
+            body: false,
         }
     }
 
     #[test]
     fn map_skips_nemu_and_converts_to_css() {
         let r = Rect { left: 300, top: 500, right: 900, bottom: 800 };
-        let all = [window(1, 9, r), window(2, 5, r)];
+        let mut body = window(1, 9, r);
+        body.body = true;
+        let all = [body, window(2, 5, r)];
         let map = css_of(&all, 9, (100, 0), 2.0);
         assert_eq!(map.windows.len(), 1);
         let w = &map.windows[0];

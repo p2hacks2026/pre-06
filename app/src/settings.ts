@@ -5,6 +5,7 @@ import { setupCueSettings } from "./cue-settings";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { BUBBLE_STYLE_KEY, BUBBLE_TRANSPARENCY_KEY, readBubbleAppearance } from "./bubble-appearance";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
+import { ANTIALIAS_KEY, readAntialias } from "./graphics";
 import { setupMemoryView } from "./memory-view";
 import { setupGlass } from "./glass";
 import MOTION_LIST from "./motions.json";
@@ -164,6 +165,15 @@ sizeSlider.addEventListener("input", () => {
   sizeValue.textContent = `${sizeSlider.value}%`;
   localStorage.setItem(SIZE_KEY, sizeSlider.value);
 });
+
+// ---- グラフィック（#346）：アンチエイリアス。NEMU. のウィンドウと同じ localStorage を書きかえ、NEMU. は次に起動したときに読む（graphics.ts） ----
+const antialiasSwitch = document.querySelector<HTMLInputElement>("#antialias")!;
+const showAntialias = () => (antialiasSwitch.checked = readAntialias());
+showAntialias();
+window.addEventListener("storage", (event) => {
+  if (event.key === ANTIALIAS_KEY || event.key === null) showAntialias();
+});
+antialiasSwitch.addEventListener("change", () => localStorage.setItem(ANTIALIAS_KEY, antialiasSwitch.checked ? "on" : "off"));
 
 // ---- 動きの名前の札（#241）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる ----
 const MOTION_LABEL_KEY = "nemu.motionLabel";

@@ -14,6 +14,7 @@
     {"id": "routine", "kind": "user", "label": "ルーティン（NEMU. から話しかける）"},
     {"id": "cue", "kind": "user", "label": "通話のカンペ"},
     {"id": "look", "kind": "user", "label": "見た目"},
+    {"id": "graphics", "kind": "user", "label": "グラフィック"},
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},
     {"id": "state-actions", "kind": "debug", "label": "状態ごとの動き"},
     {"id": "idle-actions", "kind": "debug", "label": "待機の動き"},

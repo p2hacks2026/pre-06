@@ -544,7 +544,10 @@ mod tests {
         assert!(out.unwrap_err().contains("時間切れ"));
         assert!(since.elapsed() < Duration::from_secs(10));
         let args = vec![python, "-c".into(), "print('ok')".into()];
-        assert_eq!(run_with_deadline(&args, &dir, &log, Duration::from_secs(30)), Ok((true, "ok\n".to_string())));
+        // Windows は改行が \r\n
+        let (ok, text) = run_with_deadline(&args, &dir, &log, Duration::from_secs(30)).unwrap();
+        assert!(ok);
+        assert_eq!(text.trim_end(), "ok");
         let _ = std::fs::remove_file(&log);
     }
 

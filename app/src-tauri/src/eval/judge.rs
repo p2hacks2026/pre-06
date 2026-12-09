@@ -87,8 +87,22 @@ fn claude(prompt: &str, cwd: &Path, model: &str, tools: &str) -> Result<(String,
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     let j: Value = serde_json::from_slice(&out.stdout)
         .map_err(|_| format!("採点役の答えが読めない：{}", String::from_utf8_lossy(&out.stderr)))?;
+    let result = j["result"].as_str().unwrap_or("").to_string();
+    // ログイン切れなどは、JSON が返っても is_error（#359 の Windows の回で、待っていないと読んでしまった）
+    if j["is_error"].as_bool().unwrap_or(false) || !out.status.success() {
+        return Err(format!("採点役の Claude Code が失敗した：{}", clip(&result, 300)));
+    }
     let cost = j["total_cost_usd"].as_f64().unwrap_or(0.0);
-    Ok((j["result"].as_str().unwrap_or("").to_string(), cost))
+    Ok((result, cost))
+}
+
+fn judge_model() -> String {
+    env("NEMU_EVAL_JUDGE_MODEL").unwrap_or_else(|| "sonnet".into())
+}
+
+/// 採点役が動くかを先に確かめる（ログイン切れのまま 19 件回して、全部 × にならないように）
+pub fn check_judge() -> Result<(), String> {
+    claude("OK とだけ答えて", &std::env::temp_dir(), &judge_model(), "").map(|_| ())
 }
 
 /// NEMU. の返事が、作業を進める前に使う人の答えを待っているか（待っていたら eval が `if_asked` で答える）
@@ -174,7 +188,7 @@ pub fn judge(case: &Case, dir: &Path, run: &RunLog, outputs: &[Output], checks: 
          {\"criteria\":[{\"id\":\"done\",\"pass\":true,\"why\":\"短い理由\"}, …全部の観点…],\"comment\":\"いちばん直すべきところをひとこと\"}\n",
     );
     let _ = std::fs::write(dir.join("judge-prompt.md"), &prompt);
-    let model = env("NEMU_EVAL_JUDGE_MODEL").unwrap_or_else(|| "sonnet".into());
+    let model = judge_model();
     let mut verdict = Verdict::default();
     match claude(&prompt, dir, &model, "Read,Glob,Grep") {
         Ok((answer, cost)) => {

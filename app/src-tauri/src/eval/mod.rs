@@ -177,6 +177,9 @@ fn clean_env() {
 fn run() {
     // スレッドを作る前に（環境変数を消すのは、ほかのスレッドが読んでいないときだけ）
     clean_env();
+    if let Err(e) = judge::check_judge() {
+        panic!("{e}\n採点役の Claude Code にログインしてから回して（`claude` を起動して /login）");
+    }
     let brain = brain();
     let run_dir = match env("NEMU_EVAL_REGRADE") {
         Some(dir) => PathBuf::from(dir),

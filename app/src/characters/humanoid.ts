@@ -8,6 +8,7 @@ import { posePat } from "./pat-pose";
 import { poseGroove } from "./groove-pose";
 import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, swingBody } from "./sit-pose";
 import { poseThink } from "./think-pose";
+import { Phone } from "./phone";
 import { PocketCardProp } from "./pocket-card";
 import { posePocketFold, type PocketCard } from "./pocket-fold-pose";
 import { posePocket } from "./pocket-pose";
@@ -135,8 +136,9 @@ const TANK_R = 0.056;
 /** 髪や服のゆれをタンクからはなしておく、すきま（メートル） */
 const TANK_GAP = 0.025;
 /**
- * スマホ：出し始める度合い（0〜1。両手が体の前でそろうころ）、傾ける角度（ラジアン）、
- * 両方の手首の真ん中から上・前へずらす長さ（メートル。idle-pose.ts の PHONE_ARM の持ち方で、指のすぐ後ろにスマホが来る長さ）。
+ * スマホ：出し始める度合い（0〜1。両手が体の前でそろうころ）、画面を顔のほうへ傾ける角度（ラジアン）、
+ * 両方の手首の真ん中から上・前へずらす長さ（メートル。idle-pose.ts の PHONE_ARM・PHONE_FINGERS・PHONE_THUMB の持ち方で、
+ * 4 本の指が裏に、親指が画面に添う長さ。指がスマホに入らない）。
  * 手首の骨がない体は、指先の真ん中から PHONE_UP_TIP だけ上に置く
  */
 const PHONE_SHOW = 0.75;
@@ -146,9 +148,11 @@ const POUCH_AT = new THREE.Vector3(-0.07, 0.02, 0.1);
 const CARD_UP = 0.03;
 const CARD_FRONT = 0.06;
 const PHONE_TILT = 0.7;
-const PHONE_UP = 0.072;
-const PHONE_FRONT = 0.045;
+const PHONE_UP = 0.0783;
+const PHONE_FRONT = 0.0495;
 const PHONE_UP_TIP = 0.05;
+/** スマホ：親指を 1 回すべらせたとき（idle-pose.ts の swipe の 0.06）に、タイムラインが進む量（画面の高さを 1 とする） */
+const PHONE_SCROLL = 0.35 / 0.06;
 /**
  * 低いところを押す（Motion.low）ときの、しゃがむ形：ももを前へ thigh、すねを前へ shin 傾けて、かかとの上に腰を落とす。
  * 背中を丸め（spine・chest）、顔は起こす（head）。角度はラジアン
@@ -291,10 +295,13 @@ export class HumanoidBody implements CharacterBody {
   private readonly leapTip: THREE.Vector2;
   readonly leapOffset: number;
   readonly leapReach: number;
-  /** 待機の動きで持つスマホ。右の前腕の先につける */
-  private readonly phone: THREE.Mesh;
+  /** 待機の動きで持つスマホ。両手のあいだに置く */
+  private readonly phone = new Phone();
   /** スマホを出している度合い（0〜1） */
   private phoneShow = 0;
+  /** スマホの画面をすべらせている量（idle-pose.ts の swipe）と、タイムラインを送った位置 */
+  private phoneSwipe = 0;
+  private phoneScroll = 0;
   /** ani_たたんでしまう でたたむ紙と、いまの様子・紙のタブに書く名前 */
   private readonly card = new PocketCardProp();
   private cardState: PocketCard | null = null;
@@ -347,7 +354,7 @@ export class HumanoidBody implements CharacterBody {
     this.leapTip = this.measureLeapTip();
     this.leapOffset = this.leapTip.x;
     this.leapReach = this.leapTip.y;
-    this.phone = this.makePhone();
+    this.object.add(this.phone.object);
     this.object.add(this.card.object);
     this.jetpack = this.makeJetpack();
     this.hipsY = this.rig.bones.hips?.getWorldPosition(new THREE.Vector3()).y ?? model.height * 0.5;
@@ -360,21 +367,6 @@ export class HumanoidBody implements CharacterBody {
     this.seatDepth = seatDepthOf(this.rig);
   }
 
-  /** スマホを作る。両手のあいだに置く（placePhone） */
-  private makePhone(): THREE.Mesh {
-    const mat = [
-      new THREE.MeshStandardMaterial({ color: 0x2a2a35, roughness: 0.4 }),
-      new THREE.MeshStandardMaterial({ color: 0x9fd8ff, emissive: 0x4aa8ff, emissiveIntensity: 0.6 }),
-    ];
-    const geo = new THREE.BoxGeometry(0.075, 0.14, 0.012);
-    // 画面は +z 側の面（BoxGeometry の面の順で 4 番目）
-    geo.groups.forEach((g, i) => (g.materialIndex = i === 4 ? 1 : 0));
-    const phone = new THREE.Mesh(geo, mat);
-    phone.visible = false;
-    this.object.add(phone);
-    return phone;
-  }
-
   /**
    * スマホを両手のあいだに置き、画面を上へ傾ける。両手がスマホの下半分を持つように、手首より少し上に置く。
    * 両手が体の前でそろってから、手の中に出す
@@ -385,13 +377,15 @@ export class HumanoidBody implements CharacterBody {
     const wrists = rightHand && leftHand;
     const right = wrists ? rightHand.getWorldPosition(new THREE.Vector3()) : this.fingertip("right");
     const left = wrists ? leftHand.getWorldPosition(new THREE.Vector3()) : this.fingertip("left");
-    this.phone.visible = size > 0 && !!right && !!left;
-    if (!this.phone.visible || !right || !left) return;
+    const phone = this.phone.object;
+    phone.visible = size > 0 && !!right && !!left;
+    if (!phone.visible || !right || !left) return;
     this.object.updateWorldMatrix(true, false);
     const at = this.object.worldToLocal(right.add(left).multiplyScalar(0.5));
-    this.phone.position.set(at.x, at.y + (wrists ? PHONE_UP : PHONE_UP_TIP), at.z + (wrists ? PHONE_FRONT : 0));
-    this.phone.rotation.set(-PHONE_TILT, 0, 0);
-    this.phone.scale.setScalar(size);
+    phone.position.set(at.x, at.y + (wrists ? PHONE_UP : PHONE_UP_TIP), at.z + (wrists ? PHONE_FRONT : 0));
+    // 画面を NEMU. の顔のほうへ向ける（裏を見ている人に向け、上の端を前へ傾ける）
+    phone.rotation.set(PHONE_TILT, Math.PI, 0);
+    phone.scale.setScalar(size);
   }
 
   /**
@@ -656,6 +650,10 @@ export class HumanoidBody implements CharacterBody {
     this.drop += idle.drop;
     this.rise += idle.rise;
     this.phoneShow = idle.phone;
+    // 親指を上へすべらせているあいだだけ、タイムラインを送る（戻すときは送らない）
+    if (idle.swipe > this.phoneSwipe) this.phoneScroll += (idle.swipe - this.phoneSwipe) * PHONE_SCROLL;
+    this.phoneSwipe = idle.swipe;
+    this.phone.scroll = this.phoneScroll;
     // 頭を撫でられる（ほかの動きをしていないときだけ来る）
     const pat = posePat(pose, this.rig, m);
     this.drop += pat.drop;
@@ -901,14 +899,13 @@ export class HumanoidBody implements CharacterBody {
   }
 
   dispose() {
+    this.phone.dispose();
     this.card.dispose();
-    this.phone.geometry.dispose();
     const { parts, flames } = this.jetpack;
     for (const mesh of [...parts, ...flames]) {
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
     }
-    for (const m of this.phone.material as THREE.Material[]) m.dispose();
     this.model.dispose();
   }
 

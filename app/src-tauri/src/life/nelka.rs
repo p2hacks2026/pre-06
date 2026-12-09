@@ -2,13 +2,17 @@
 //!
 //! - ネルカ：その日の予定（平日は学校、休日はたまに外出、夕方にごはん、夜に寝る）で動く。外であったことを持ち帰り、
 //!   ネムの部屋に来たときに話す。来たときは、ネムのしていることに合わせて掛け合う。ネルカのごはんの日は、ネムは Uber を我慢する
+//! - 休みの日は、半分くらいネムを外へ連れ出す（寝ていたら起こす。断られたら一人で行く）。行き先は天気で選ぶ（#363）
+//! - ネルカの 1 日（起きた・昼休み・勉強・家事・休みの日・寝る前の振り返り）と、隣の部屋から聞こえたネムの様子は、
+//!   ネルカの日記にだけ書く（#363）
 //! - 続きもの：数日かけて進む話（`STORIES`）。1 日 1 回、起きたときに始まることがある
 //! - カレンダー：行事・祝日・学校の長期休みの日は、起きたときにその日のことを書く（`calendar.rs`）
 //! - 頭脳が書いた出来事：`mod.rs` が 1 日 1 回、頭脳に書かせて `long.generated` に入れる。ここでは、ときどき 1 つずつ使う
 //!
-//! ネムの日記なので、文はどれもネムから見た文にする。
+//! 文はネムから見た文にする（ネムの日記に書く）。ネルカが絡む出来事は、同じ出来事をネルカから見た文（`catalog::nelka_self`）も
+//! ネルカの日記に書き、事実を共有の出来事ログに書く（#358）。
 
-use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{Duration, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use serde::{Deserialize, Serialize};
 
 use super::calendar::{self, Weather};
@@ -52,6 +56,32 @@ pub struct Nelka {
     pub next_visit: Option<NaiveDateTime>,
     /// 風邪で休む最後の日
     pub sick_until: Option<NaiveDate>,
+    /// 休みの日に、ネムを連れ出す時刻（#363）
+    #[serde(default)]
+    pub outing: Option<NaiveDateTime>,
+    /// 連れ出す行き先（`catalog::OUTINGS` の名前）
+    #[serde(default)]
+    pub place: String,
+    /// 出先の出来事を書く時刻
+    #[serde(default)]
+    pub outing_mid: Option<NaiveDateTime>,
+    /// 今日、ネルカの日記に書くこと（時刻と中身）
+    #[serde(default)]
+    pub beats: Vec<(NaiveDateTime, Beat)>,
+}
+
+/// ネルカの 1 日のうち、日記に書くこと（#363）
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Beat {
+    /// 学校の昼休み
+    Lunch,
+    /// 帰ってからの勉強
+    Study,
+    /// 家事
+    Chores,
+    /// 休みの日の家での過ごし方
+    Holiday,
 }
 
 /// 続きもの（数日かけて進む話）の、いま進んでいるところ
@@ -169,12 +199,17 @@ const STORIES: &[StoryDef] = &[
     },
 ];
 
+/// 持ち帰った話の、ネムの見方とネルカの見方の区切り（`Nelka::tales`）
+const TALE_SEP: char = '\u{1f}';
+
 /// 同時に進める続きものの数
 const STORIES_MAX: usize = 2;
 /// 終わった続きものを、もう一度始めないあいだ（終わった順に、この数まで覚えておく）
 const STORIES_REST: usize = 4;
 /// 1 日にネルカが部屋に来る回数の上限
 const VISITS_MAX: u32 = 3;
+/// ネムと一緒に出かけたときの外出の中身（`Slot::why`）
+const WITH_NEMU: &str = "with_nemu";
 
 fn at(date: NaiveDate, minutes: i64) -> NaiveDateTime {
     date.and_time(NaiveTime::MIN) + Duration::minutes(minutes)
@@ -204,31 +239,62 @@ impl State {
         if before != Some(now_at) {
             self.nelka.at = Some(now_at);
             match (before, now_at) {
-                (Some(Where::School), Where::Home) => self.bring_tale("school"),
+                (Some(Where::Asleep), Where::Home) => self.nelka_morning(out),
+                (Some(Where::School), Where::Home) => self.bring_tale(out, "school"),
                 (Some(Where::Out), Where::Home) => {
                     let why =
                         self.nelka.plan.iter().rev().find(|s| s.at == Where::Out && s.from < self.clock).map(|s| s.why.clone());
-                    self.bring_tale(why.as_deref().unwrap_or("town"));
+                    // ネムと一緒に出かけたときは、話すことはない（帰ってきたことは `outing_back` で書く）
+                    if why.as_deref() != Some(WITH_NEMU) {
+                        self.bring_tale(out, why.as_deref().unwrap_or("town"));
+                    }
                 }
-                (Some(Where::Home), Where::Asleep) if self.act != Act::Sleep && self.chance(0.5) => {
-                    let t = self.fresh(c::NELKA_GOODNIGHT);
-                    self.say(out, t, true);
+                (Some(Where::Home), Where::Asleep) => {
+                    if self.act != Act::Sleep && self.chance(0.5) {
+                        self.say_both(out, c::NELKA_GOODNIGHT, "ネルカがネムにおやすみを言って寝た");
+                    }
+                    self.nelka_night(out);
                 }
                 _ => {}
             }
         }
-        let home = now_at == Where::Home;
+        // 出先の出来事
+        if self.act == Act::Outing && self.nelka.outing_mid.is_some_and(|t| self.clock >= t) {
+            self.nelka.outing_mid = None;
+            self.outing_there(out);
+        }
+        // ネルカの 1 日（昼休み・勉強・家事・休みの日）
+        while let Some(i) = self.nelka.beats.iter().position(|(t, _)| *t <= self.clock) {
+            let (_, beat) = self.nelka.beats.remove(i);
+            self.beat(out, beat);
+        }
+        let home = self.nelka.at == Some(Where::Home);
+        // 休みの日に、ネムを連れ出す
+        if home && self.nelka.outing.is_some_and(|t| self.clock >= t) {
+            self.outing_start(out);
+            return;
+        }
         // ごはん
         if home && self.nelka.cooked_day != Some(today) && self.nelka.cook_at.is_some_and(|t| self.clock >= t) {
             self.nelka.cooked_day = Some(today);
             let dish = self.pick(c::DISHES);
             if self.act == Act::Sleep {
-                // 寝ていたら、起きてから食べる
+                // 寝ていたら、起きてから食べる（ネルカの日記と共有のログには、作ったことだけ書く）
                 self.stash = Some(format!("ネルカが作ってくれた{dish}"));
+                out.push(Happening {
+                    nelka: Some(format!("{dish}を作った。ネムは寝てたので、ラップして置いておいた")),
+                    fact: Some(format!("ネルカが{dish}を作った。ネムは寝ていた")),
+                    ..Happening::new(self.clock, format!("ネルカが{dish}を作った（ネムは寝てた）"), false)
+                });
             } else {
-                let template = if self.order.is_some() { self.fresh(c::NELKA_COOK_TWICE) } else { self.fresh(c::NELKA_COOK) };
-                let text = self.fill(&template.replace("{dish}", dish));
-                out.push(Happening { at: self.clock, text, diary: true });
+                let (list, fact) = if self.order.is_some() {
+                    (c::NELKA_COOK_TWICE, "ネルカが{dish}を作った。ネムは Uber も頼んでいて、両方食べた")
+                } else {
+                    (c::NELKA_COOK, "ネルカが{dish}を作って、ネムと食べた")
+                };
+                let t = self.fresh(list);
+                let view = c::nelka_self(list, t).unwrap_or("");
+                self.push_both(out, &t.replace("{dish}", dish), &view.replace("{dish}", dish), &fact.replace("{dish}", dish));
                 self.needs.hunger = 0.0;
                 self.start(Act::Eat, 0);
             }
@@ -253,19 +319,33 @@ impl State {
         n.next_visit = None;
         n.plan.clear();
         n.cook_at = None;
+        n.outing = None;
+        n.outing_mid = None;
+        n.beats.clear();
         let sick = n.sick_until.is_some_and(|d| d >= date);
+        let mut beats = Vec::new();
+        let mut outing = None;
         let mut plan = vec![Slot { from: at(date, 0), at: Where::Asleep, why: String::new() }];
         let mut cook = None;
         if sick {
             plan.push(Slot { from: at(date, self.range(9 * 60, 11 * 60)), at: Where::Home, why: String::new() });
             plan.push(Slot { from: at(date, 22 * 60), at: Where::Asleep, why: String::new() });
         } else {
-            let (wake, outing) = if today.school {
+            // 休みの日は、半分くらいネムを連れ出す。連れ出さない日は、半分くらい一人で出かける
+            let with_nemu = !today.school && self.chance(0.5);
+            let (wake, alone) = if today.school {
                 (self.range(6 * 60 + 30, 7 * 60), None)
             } else {
-                let out = self.chance(0.55).then(|| self.pick(&["friends", "shopping", "town"]).to_string());
+                let out = (!with_nemu && self.chance(0.55)).then(|| self.pick(&["friends", "shopping", "town"]).to_string());
                 (self.range(8 * 60, 10 * 60), out)
             };
+            if with_nemu {
+                // 雨と雪の日は、屋根の下の行き先だけ
+                let wet = matches!(today.weather, Weather::Rain | Weather::Snow);
+                let places: Vec<&str> = c::OUTINGS.iter().filter(|o| o.1 || !wet).map(|o| o.0).collect();
+                let place = self.pick(&places).to_string();
+                outing = Some((at(date, self.range(12 * 60 + 30, 15 * 60)), place));
+            }
             plan.push(Slot { from: at(date, wake), at: Where::Home, why: String::new() });
             let mut back = wake;
             if today.school {
@@ -279,7 +359,7 @@ impl State {
                     back += self.range(60, 120);
                 }
                 plan.push(Slot { from: at(date, back), at: Where::Home, why: String::new() });
-            } else if let Some(why) = outing {
+            } else if let Some(why) = alone {
                 let leave = self.range(11 * 60, 14 * 60);
                 back = leave + self.range(120, 300);
                 plan.push(Slot { from: at(date, leave), at: Where::Out, why });
@@ -287,14 +367,27 @@ impl State {
             }
             cook = Some(at(date, self.range(18 * 60 + 30, 19 * 60 + 30).max(back + 20)));
             plan.push(Slot { from: at(date, self.range(23 * 60, 23 * 60 + 55)), at: Where::Asleep, why: String::new() });
+            if today.school {
+                beats.push((at(date, self.range(12 * 60 + 10, 12 * 60 + 50)), Beat::Lunch));
+                beats.push((at(date, back + self.range(20, 80)), Beat::Study));
+                beats.push((at(date, self.range(20 * 60, 22 * 60 + 30)), Beat::Chores));
+            } else {
+                beats.push((at(date, self.range(10 * 60, 12 * 60)), Beat::Holiday));
+                beats.push((at(date, self.range(16 * 60, 18 * 60)), Beat::Chores));
+            }
         }
         let n = &mut self.nelka;
         n.plan = plan;
         n.cook_at = cook;
+        n.beats = beats;
+        if let Some((t, place)) = outing {
+            n.outing = Some(t);
+            n.place = place;
+        }
     }
 
-    /// 外であったことを持ち帰る（ネムと会ったときに話す）
-    fn bring_tale(&mut self, why: &str) {
+    /// 外であったことを持ち帰る（ネムと会ったときに話す）。ネルカの日記には、帰ってきたときに自分の見方で書く
+    fn bring_tale(&mut self, out: &mut Vec<Happening>, why: &str) {
         let today = calendar::today(self.clock.date());
         let list = match (today.weather, self.chance(0.4)) {
             (Weather::Rain, true) => c::NELKA_RAIN,
@@ -309,10 +402,176 @@ impl State {
             },
         };
         let t = self.fresh(list);
-        let text = self.fill(t);
-        self.nelka.tales.push(text);
+        let view = c::nelka_self(list, t).unwrap_or("");
+        let [text, view] = self.fill_all([t, view]);
+        if !view.is_empty() {
+            self.nelka_note(out, view.clone());
+        }
+        // ネムに話すときに、ネルカの見方も共有のログに書けるように、区切りの文字でつないで持っておく
+        self.nelka.tales.push(format!("{text}{TALE_SEP}{view}"));
         let over = self.nelka.tales.len().saturating_sub(3);
         self.nelka.tales.drain(..over);
+    }
+
+    /// ネルカの日記にだけ書く（共有のログには「ネルカ：」を付けて書く）
+    pub(super) fn nelka_note(&mut self, out: &mut Vec<Happening>, text: String) {
+        out.push(Happening {
+            nelka: Some(text.clone()),
+            fact: Some(format!("ネルカ：{text}")),
+            ..Happening::new(self.clock, format!("ネルカ：{text}"), false)
+        });
+    }
+
+    /// ネルカが家で起きていれば、ときどき隣の部屋から聞こえたネムの様子を書く
+    pub(super) fn hear(&mut self, out: &mut Vec<Happening>, list: &[&str]) {
+        if self.nelka.at == Some(Where::Home) && self.chance(0.35) {
+            let t = self.fresh(list);
+            let t = self.fill(t);
+            self.nelka_note(out, t);
+        }
+    }
+
+    /// ネルカが起きた
+    fn nelka_morning(&mut self, out: &mut Vec<Happening>) {
+        let today = calendar::today(self.clock.date());
+        if self.nelka.sick_until.is_some_and(|d| d >= today.date) {
+            return;
+        }
+        let list = if today.school { c::NELKA_MORNING_SCHOOL } else { c::NELKA_MORNING_OFF };
+        let time = match self.clock.minute() {
+            0 => format!("{} 時", self.clock.hour()),
+            m => format!("{} 時 {m} 分", self.clock.hour()),
+        };
+        let t = self.fresh(list).replace("{time}", &time);
+        self.nelka_note(out, t);
+    }
+
+    /// ネルカが寝る前に、今日のネムのことを思い出す。毎晩ではなく、何かあった日（いちばん目立ったことを 1 つ）と、
+    /// 何もない日のたまに
+    fn nelka_night(&mut self, out: &mut Vec<Happening>) {
+        let d = self.day.clone();
+        let list = if d.outings > 0 {
+            c::NIGHT_OUTING
+        } else if d.dev_min >= 120 {
+            c::NIGHT_DEV
+        } else if d.ubers >= 2 {
+            c::NIGHT_UBER
+        } else {
+            c::NIGHT_QUIET
+        };
+        let p = if list == c::NIGHT_OUTING {
+            0.8
+        } else if list == c::NIGHT_QUIET {
+            0.15
+        } else {
+            0.4
+        };
+        if !self.chance(p) {
+            return;
+        }
+        let t = self.fresh(list).replace("{n}", &d.ubers.to_string());
+        self.nelka_note(out, t);
+    }
+
+    /// ネルカの 1 日のうち、決めた時刻に書くこと。その場所にいなければ書かない（家事は 1 時間あとにもう一度）
+    fn beat(&mut self, out: &mut Vec<Happening>, beat: Beat) {
+        let at = self.nelka.at;
+        let (list, place) = match beat {
+            Beat::Lunch => (c::NELKA_LUNCH, Where::School),
+            Beat::Study => (c::NELKA_STUDY, Where::Home),
+            Beat::Chores => (c::NELKA_CHORES, Where::Home),
+            Beat::Holiday => (c::NELKA_HOLIDAY, Where::Home),
+        };
+        if at != Some(place) {
+            if beat == Beat::Chores && self.clock.hour() < 22 {
+                self.nelka.beats.push((self.clock + Duration::minutes(60), beat));
+            }
+            return;
+        }
+        let t = self.fresh(list);
+        let t = self.fill(t);
+        self.nelka_note(out, t);
+    }
+
+    /// ネルカがネムを誘って出かける。寝ていれば起こす（起きないこともある）。断られたら一人で行く
+    fn outing_start(&mut self, out: &mut Vec<Happening>) {
+        if self.act == Act::Eat {
+            // 食べ終わるのを待つ
+            self.nelka.outing = Some(self.clock + Duration::minutes(20));
+            return;
+        }
+        self.nelka.outing = None;
+        let place = self.nelka.place.clone();
+        let fill = |t: &str| t.replace("{place}", &place);
+        let list = if self.act == Act::Sleep {
+            self.chance(0.6).then_some(c::OUTING_WAKE)
+        } else if self.chance(0.8) {
+            Some(c::OUTING_INVITE)
+        } else {
+            Some(c::OUTING_REFUSE)
+        };
+        let Some(list) = list else {
+            // 起こしても起きなかった
+            let t = fill(self.fresh(c::OUTING_SLEPT));
+            self.nelka_note(out, t);
+            let back = self.clock + Duration::minutes(self.range(120, 240));
+            self.go_out(back, "town");
+            return;
+        };
+        let t = self.fresh(list);
+        let view = c::nelka_self(list, t).unwrap_or("");
+        if list == c::OUTING_REFUSE {
+            let fact = format!("ネルカがネムを{place}に誘ったが、ネムは断った");
+            self.push_both(out, &fill(t), &fill(view), &fact);
+            let back = self.clock + Duration::minutes(self.range(120, 240));
+            self.go_out(back, "town");
+            return;
+        }
+        let fact = format!("ネルカがネムを{place}に連れ出した");
+        self.push_both(out, &fill(t), &fill(view), &fact);
+        self.start(Act::Outing, 0);
+        let back = self.until;
+        self.nelka.outing_mid = Some(self.clock + (back - self.clock) / 2);
+        self.go_out(back, WITH_NEMU);
+    }
+
+    /// ネルカの予定を、いまから `back` まで外出に書き換える
+    fn go_out(&mut self, back: NaiveDateTime, why: &str) {
+        let now = self.clock;
+        let n = &mut self.nelka;
+        n.plan.retain(|s| s.from <= now || s.at == Where::Asleep);
+        n.plan.push(Slot { from: now, at: Where::Out, why: why.to_string() });
+        n.plan.push(Slot { from: back, at: Where::Home, why: String::new() });
+        n.plan.sort_by_key(|s| s.from);
+        n.cook_at = n.cook_at.map(|t| t.max(back + Duration::minutes(30)));
+        n.at = Some(Where::Out);
+    }
+
+    /// 出先の出来事
+    fn outing_there(&mut self, out: &mut Vec<Happening>) {
+        let place = self.nelka.place.clone();
+        let Some(&(_, _, _, list)) = c::OUTINGS.iter().find(|o| o.0 == place.as_str()) else {
+            return;
+        };
+        let t = self.fresh(list);
+        let view = c::nelka_self(list, t).unwrap_or("");
+        let fact = format!("ネルカとネムの外出：{view}");
+        self.push_both(out, t, view, &fact);
+    }
+
+    /// ネルカと出かけて、帰ってきた（`Act::Outing` の終わり）
+    pub(super) fn outing_back(&mut self, out: &mut Vec<Happening>) {
+        let place = self.nelka.place.clone();
+        self.day.outings += 1;
+        self.nelka.outing_mid = None;
+        let t = self.fresh(c::OUTING_BACK);
+        let view = c::nelka_self(c::OUTING_BACK, t).unwrap_or("");
+        let fact = format!("ネルカとネムが{place}から帰ってきた");
+        self.push_both(out, &t.replace("{place}", &place), &view.replace("{place}", &place), &fact);
+        if c::OUTINGS.iter().any(|o| o.0 == place && o.2) {
+            self.needs.hunger = 0.0;
+        }
+        self.needs.sleepy = (self.needs.sleepy + 15.0).min(100.0);
     }
 
     /// ネルカが部屋に来る：持ち帰った話をして、ネムのしていることに合わせて掛け合う
@@ -321,7 +580,13 @@ impl State {
         self.nelka.next_visit = Some(self.clock + Duration::minutes(90));
         if !self.nelka.tales.is_empty() {
             let tale = self.nelka.tales.remove(0);
-            out.push(Happening { at: self.clock, text: tale, diary: true });
+            let (text, view) = tale.split_once(TALE_SEP).unwrap_or((tale.as_str(), ""));
+            let fact = if view.is_empty() {
+                format!("ネルカがネムに話した：{text}")
+            } else {
+                format!("ネルカがネムに外の話をした：{view}")
+            };
+            out.push(Happening { fact: Some(fact), ..Happening::new(self.clock, text.to_string(), true) });
         }
         if self.chance(0.6) {
             let list = match self.act {
@@ -331,8 +596,8 @@ impl State {
                 Act::Eat => c::VISIT_EAT,
                 _ => c::VISIT_IDLE,
             };
-            let t = self.fresh(list);
-            self.say(out, t, true);
+            let fact = format!("ネルカがネムの部屋に来た（ネムは{}）", c::act_label(self.act));
+            self.say_both(out, list, &fact);
             if self.act == Act::Gacha {
                 // ガチャは止められる（1 回だけ許される）
                 self.until = self.until.min(self.clock + Duration::minutes(3));
@@ -349,8 +614,7 @@ impl State {
     /// 寝落ちしたとき、ネルカが家にいれば毛布をかけてくれる
     pub(super) fn blanket(&mut self, out: &mut Vec<Happening>) {
         if self.nelka.at == Some(Where::Home) && self.chance(0.5) {
-            let t = self.fresh(c::NELKA_BLANKET);
-            self.say(out, t, true);
+            self.say_both(out, c::NELKA_BLANKET, "寝落ちしたネムに、ネルカが毛布をかけた");
         }
     }
 
@@ -376,8 +640,7 @@ impl State {
             }
         }
         if matches!(self.nelka.at, Some(Where::School | Where::Out)) && self.chance(0.35) {
-            let t = self.fresh(c::NELKA_NOTE);
-            self.say(out, t, true);
+            self.say_both(out, c::NELKA_NOTE, "ネルカが出かける前に、ネムに連絡を残していた");
             self.needs.hunger = (self.needs.hunger - 30.0).max(0.0);
         }
         self.maybe_start_story(&today);
@@ -422,8 +685,12 @@ impl State {
                 return;
             };
             let rank = self.range(1, 5).to_string();
-            let t = self.pick(lines).replace("{game}", &story.game).replace("{fight}", &story.fight).replace("{rank}", &rank);
-            self.say(out, &t, true);
+            let fill = |t: &str| t.replace("{game}", &story.game).replace("{fight}", &story.fight).replace("{rank}", &rank);
+            let t = fill(self.pick(lines));
+            match c::nelka_story(&story.id, story.step) {
+                Some(view) => self.push_both(out, &t, &fill(view), &format!("ネム：{t}")),
+                None => self.say(out, &t, true),
+            }
             if story.id == "nelka_cold" && story.step == 0 {
                 // 風邪のあいだは学校を休んで家にいて、ごはんも作らない
                 self.nelka.sick_until = Some(today + Duration::days(1));
@@ -449,7 +716,7 @@ impl State {
         // 頭脳が書いた出来事を、ときどき 1 つ使う
         if !self.long.generated.is_empty() && self.chance(0.06) {
             let text = self.long.generated.remove(0);
-            out.push(Happening { at: self.clock, text, diary: true });
+            out.push(Happening::new(self.clock, text, true));
         }
     }
 }

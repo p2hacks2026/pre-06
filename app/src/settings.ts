@@ -39,7 +39,7 @@ function showNarrow(which: "house" | "chat") {
 document.querySelector("#show-house")!.addEventListener("click", () => showNarrow("house"));
 document.querySelector("#show-chat")!.addEventListener("click", () => showNarrow("chat"));
 // ネムを押すと、ネムに話しかける（チャットの入力欄へ）
-setupHouse(document.querySelector<HTMLElement>("#house")!, { onNemuClick: () => showNarrow("chat") });
+void setupHouse(document.querySelector<HTMLElement>("#house")!, { onNemuClick: () => showNarrow("chat") }).catch(console.error);
 
 // ---- 欄を、UI の一覧（ui.json）の種別で、使う人向けの設定とデバッグ用の画面に分ける ----
 // 使う人向け（user）は設定の画面、デバッグ用（debug）はデバッグ用の画面。一覧にない欄は、使う人に見せないようにデバッグ用に置く。

@@ -1,9 +1,8 @@
 // ---- 箱庭：ネムとネルカの家（#383、親 #337） ----
-// 2LDK のマンションを、ドールハウスのように正面を切った断面で見せる。左から ベランダ・ネムの部屋・LDK・ネルカの部屋・玄関。
+// 2LDK のマンションの 1 戸を、アイソメトリックのイラストで見せる。左奥がネムの部屋、右奥がネルカの部屋、手前が LDK と玄関、左がベランダ。
+// 家の絵（昼・夜）は GPT Image、キャラのコマ（歩き・ポーズ）と手前の壁・家具のマスクは Nano Banana 3 で作った（public/house/、作り方は docs/house-art.md）。
 // ネムとネルカは、バックエンドの生活シミュレーション（src-tauri/src/life/）の `life_now` と "life" のイベントに合わせて、
-// 家の中の場所へ歩いていく。学校・お出かけのあいだは家にいない。ガラスごしに見える外の空と部屋の明かりは PC の時計に合わせる。
-// キャラは仮の SD（図形の組み合わせ）。本物の SD の絵ができたら、makeChibi を差し替える。
-import * as THREE from "three";
+// 家の中の場所へ歩いていく。学校・お出かけのあいだは玄関から出ていく。昼と夜の絵は PC の時計で切り替える（夕方は混ぜる）。
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -20,50 +19,69 @@ export type LifeView = {
   waiting: string | null;
 };
 
-// ---- 家の形。単位はだいたい m。x が左右、y が上、z が奥（-）と手前（+） ----
-const H = 2.6; // 天井の高さ
-const D = 3.6; // 奥行き
-const BACK = -D / 2;
-const LANE = 1.0; // 部屋から部屋へ歩くときの通り道（手前寄り）
+// ---- 絵のデータ（public/house/house.json） ----
+type Rect = { x: number; y: number; w: number; h: number };
+type FrontPart = Rect & { id: string; baseY: number; ax: number; ay: number };
+type HouseData = { size: [number, number]; front: FrontPart[]; sprites: Record<Who, Record<string, Rect>> };
+type Who = "nemu" | "nelka";
 
-type RoomId = "veranda" | "nemu" | "ldk" | "nelka" | "entrance";
-type Room = { id: RoomId; name: string; w: number; wall: number; floor: number; x0: number; x1: number };
-const ROOM_LIST: Omit<Room, "x0" | "x1">[] = [
-  { id: "veranda", name: "ベランダ", w: 1.6, wall: 0, floor: 0x9aa0ad },
-  { id: "nemu", name: "ネムの部屋", w: 4.2, wall: 0x4e4478, floor: 0x3f3658 },
-  { id: "ldk", name: "リビング", w: 6.2, wall: 0xefe6da, floor: 0xb98d63 },
-  { id: "nelka", name: "ネルカの部屋", w: 3.8, wall: 0xdfe6f2, floor: 0xc9a27a },
-  { id: "entrance", name: "玄関", w: 2.0, wall: 0xe8e2d6, floor: 0x8e8a86 },
-];
-const TOTAL_W = ROOM_LIST.reduce((sum, r) => sum + r.w, 0);
-const ROOMS = {} as Record<RoomId, Room>;
-{
-  let x = -TOTAL_W / 2;
-  for (const r of ROOM_LIST) {
-    ROOMS[r.id] = { ...r, x0: x, x1: x + r.w };
-    x += r.w;
-  }
-}
-const at = (room: RoomId, dx: number) => ROOMS[room].x0 + dx;
-
-// ---- キャラが行く場所 ----
-type Pose = "stand" | "sit" | "lie";
-type Spot = { x: number; y: number; z: number; pose: Pose; face: number; room: RoomId; phone?: boolean };
-// face は y 軸の回転（0 で手前を向く、Math.PI で奥を向く）
+// ---- キャラが行く場所。x・y は家の絵（1536x1024）の中の、足もと（座る・寝るときは体の下）の点 ----
+type Spot = { x: number; y: number; frame: string; flip?: boolean; node: string; room: string };
 const SPOTS = {
-  nemuBed: { x: at("nemu", 1.05), y: 0.5, z: -1.15, pose: "lie", face: 0, room: "nemu" },
-  nemuBedPhone: { x: at("nemu", 1.05), y: 0.5, z: -1.1, pose: "lie", face: 0, room: "nemu", phone: true },
-  nemuDesk: { x: at("nemu", 3.15), y: 0.46, z: -0.75, pose: "sit", face: Math.PI * 0.85, room: "nemu" },
-  nemuDeskPhone: { x: at("nemu", 3.15), y: 0.46, z: -0.75, pose: "sit", face: Math.PI * 0.85, room: "nemu", phone: true },
-  nemuBeanbag: { x: at("nemu", 1.2), y: 0.32, z: 0.55, pose: "lie", face: 0.3, room: "nemu", phone: true },
-  sofa: { x: at("ldk", 1.4), y: 0.42, z: -0.05, pose: "sit", face: Math.PI, room: "ldk" },
-  diningNemu: { x: at("ldk", 3.05), y: 0.45, z: 0.15, pose: "sit", face: Math.PI / 2, room: "ldk" },
-  diningNelka: { x: at("ldk", 4.65), y: 0.45, z: 0.15, pose: "sit", face: -Math.PI / 2, room: "ldk" },
-  kitchen: { x: at("ldk", 5.1), y: 0, z: -0.95, pose: "stand", face: Math.PI, room: "ldk" },
-  nelkaDesk: { x: at("nelka", 0.9), y: 0.46, z: -0.8, pose: "sit", face: Math.PI * 1.1, room: "nelka" },
-  nelkaBed: { x: at("nelka", 2.85), y: 0.5, z: -1.15, pose: "lie", face: 0, room: "nelka" },
-  door: { x: at("entrance", 1.0), y: -0.1, z: -1.2, pose: "stand", face: 0, room: "entrance" },
+  nemuDesk: { x: 398, y: 428, frame: "desk", node: "nemuRoom", room: "nemu" },
+  nemuBed: { x: 690, y: 382, frame: "sleep", node: "nemuRoom", room: "nemu" },
+  nemuBedPhone: { x: 700, y: 378, frame: "phone", node: "nemuRoom", room: "nemu" },
+  nemuBeanbag: { x: 515, y: 404, frame: "beanbag", node: "nemuRoom", room: "nemu" },
+  sofa: { x: 565, y: 832, frame: "sofa", node: "ldk", room: "ldk" },
+  diningNemu: { x: 722, y: 708, frame: "eat", node: "ldk", room: "ldk" },
+  diningNelka: { x: 872, y: 662, frame: "eat", node: "kitchen", room: "ldk" },
+  kitchen: { x: 908, y: 612, frame: "cook", node: "kitchen", room: "ldk" },
+  nelkaDesk: { x: 962, y: 392, frame: "desk", node: "nelkaRoom", room: "nelka" },
+  nelkaBed: { x: 1240, y: 388, frame: "sleep", node: "nelkaRoom", room: "nelka" },
+  door: { x: 1420, y: 735, frame: "walk-fr-0", node: "entrance", room: "entrance" },
 } satisfies Record<string, Spot>;
+
+/** 歩ける床の点と、そのあいだの通り道（家の絵を見て置いた） */
+const NODES: Record<string, [number, number]> = {
+  nemuRoom: [520, 458],
+  nemuDoor: [642, 528],
+  ldk: [640, 722],
+  kitchen: [880, 548],
+  nelkaDoor: [1062, 502],
+  nelkaRoom: [1050, 410],
+  hall: [1192, 652],
+  entrance: [1330, 732],
+};
+const EDGES: [string, string][] = [
+  ["nemuRoom", "nemuDoor"],
+  ["nemuDoor", "ldk"],
+  ["nemuDoor", "kitchen"],
+  ["ldk", "kitchen"],
+  ["kitchen", "nelkaDoor"],
+  ["nelkaDoor", "nelkaRoom"],
+  ["nelkaDoor", "hall"],
+  ["hall", "entrance"],
+];
+
+/** 点から点への通り道（幅優先でいちばん少ない点を通る） */
+function nodePath(from: string, to: string): string[] {
+  const prev = new Map<string, string | null>([[from, null]]);
+  const queue = [from];
+  while (queue.length) {
+    const here = queue.shift()!;
+    if (here === to) break;
+    for (const [a, b] of EDGES) {
+      const next = a === here ? b : b === here ? a : null;
+      if (next && !prev.has(next)) {
+        prev.set(next, here);
+        queue.push(next);
+      }
+    }
+  }
+  const path: string[] = [];
+  for (let at: string | null | undefined = to; at; at = prev.get(at)) path.unshift(at);
+  return path;
+}
 
 /** ネムの行動 → 家の中の場所。null は家にいない */
 function nemuSpot(act: Act): Spot | null {
@@ -73,7 +91,6 @@ function nemuSpot(act: Act): Spot | null {
     case "shorts":
       return SPOTS.nemuBedPhone;
     case "gacha":
-      return SPOTS.nemuDeskPhone;
     case "fight":
     case "dev":
       return SPOTS.nemuDesk;
@@ -103,12 +120,18 @@ function nelkaSpot(view: LifeView, hour: number): Spot | null {
   return SPOTS.nelkaDesk;
 }
 
-// ---- 時刻の明るさと空の色 ----
+const NELKA_LABELS = new Map<Spot | null, string>([
+  [SPOTS.kitchen, "ごはんを作ってる"],
+  [SPOTS.nelkaDesk, "勉強してる"],
+  [SPOTS.diningNelka, "ごはんを食べてる"],
+]);
+
+// ---- 時刻の明るさ ----
 const smooth = (a: number, b: number, t: number) => {
   const x = Math.min(1, Math.max(0, (t - a) / (b - a)));
   return x * x * (3 - 2 * x);
 };
-/** 0（夜）〜 1（昼） */
+/** 0（夜）〜 1（昼）。昼の絵を重ねる濃さ */
 export function daylight(hour: number) {
   return smooth(5, 7, hour) * (1 - smooth(17, 19, hour));
 }
@@ -117,481 +140,104 @@ function glow(hour: number) {
   const bell = (c: number) => Math.max(0, 1 - Math.abs(hour - c) / 1.2);
   return Math.max(bell(6), bell(18));
 }
-const SKY_NIGHT = new THREE.Color(0x141838);
-const SKY_DAY = new THREE.Color(0x8fd0ff);
-const SKY_GLOW = new THREE.Color(0xf59a6b);
-function skyColor(hour: number) {
-  return SKY_NIGHT.clone().lerp(SKY_DAY, daylight(hour)).lerp(SKY_GLOW, glow(hour) * 0.75);
+type Rgb = [number, number, number];
+const mix = (a: Rgb, b: Rgb, t: number): Rgb => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * t) as Rgb;
+const css = (c: Rgb) => `rgb(${c.map(Math.round).join(",")})`;
+function sky(hour: number): [string, string] {
+  const d = daylight(hour);
+  const g = glow(hour);
+  const top = mix(mix([15, 19, 48], [120, 190, 245], d), [240, 140, 110], g * 0.6);
+  const bottom = mix(mix([39, 42, 85], [205, 233, 255], d), [255, 196, 150], g * 0.7);
+  return [css(top), css(bottom)];
 }
-
-// ---- 家を作る ----
-function material(color: number, extra: THREE.MeshStandardMaterialParameters = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.88, metalness: 0, ...extra });
-}
-function box(parent: THREE.Object3D, w: number, h: number, d: number, color: number | THREE.Material, x: number, y: number, z: number) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof color === "number" ? material(color) : color);
-  mesh.position.set(x, y + h / 2, z);
-  parent.add(mesh);
-  return mesh;
-}
-function cylinder(parent: THREE.Object3D, r: number, h: number, color: number | THREE.Material, x: number, y: number, z: number) {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 16), typeof color === "number" ? material(color) : color);
-  mesh.position.set(x, y + h / 2, z);
-  parent.add(mesh);
-  return mesh;
-}
-
-/** 奥の壁。サッシ（ガラス）があれば、そこだけ開けて外の空が見えるようにする */
-function backWall(parent: THREE.Object3D, room: Room, win?: { cx: number; w: number; y0: number; y1: number }) {
-  const t = 0.12;
-  const z = BACK - t / 2;
-  if (!win) {
-    box(parent, room.w, H, t, room.wall, (room.x0 + room.x1) / 2, 0, z);
-    return;
-  }
-  const wx0 = room.x0 + win.cx - win.w / 2;
-  const wx1 = room.x0 + win.cx + win.w / 2;
-  box(parent, wx0 - room.x0, H, t, room.wall, (room.x0 + wx0) / 2, 0, z);
-  box(parent, room.x1 - wx1, H, t, room.wall, (wx1 + room.x1) / 2, 0, z);
-  box(parent, win.w, win.y0, t, room.wall, (wx0 + wx1) / 2, 0, z);
-  box(parent, win.w, H - win.y1, t, room.wall, (wx0 + wx1) / 2, win.y1, z);
-  // サッシのわく
-  const frame = material(0xf4f2ee);
-  box(parent, win.w + 0.08, 0.05, 0.16, frame, (wx0 + wx1) / 2, win.y0 - 0.05, z);
-  box(parent, win.w + 0.08, 0.05, 0.16, frame, (wx0 + wx1) / 2, win.y1, z);
-  box(parent, 0.04, win.y1 - win.y0, 0.14, frame, (wx0 + wx1) / 2, win.y0, z);
-}
-
-/** 部屋のしきりの壁。手前寄りにドアの開いたところがある（そこを歩いて通る） */
-function partition(parent: THREE.Object3D, x: number, color: number) {
-  const t = 0.14;
-  const doorZ0 = LANE - 0.45;
-  const doorZ1 = LANE + 0.45;
-  box(parent, t, H, doorZ0 - BACK, color, x, 0, (BACK + doorZ0) / 2);
-  box(parent, t, H, D / 2 - doorZ1, color, x, 0, (doorZ1 + D / 2) / 2);
-  box(parent, t, H - 2.0, doorZ1 - doorZ0, color, x, 2.0, LANE);
-}
-
-type Lamp = { light: THREE.PointLight; bulb: THREE.MeshStandardMaterial; room: RoomId; power: number };
-type Built = {
-  lamps: Lamp[];
-  screens: THREE.MeshStandardMaterial[];
-  tv: THREE.MeshStandardMaterial;
-  sky: THREE.Mesh;
-  city: THREE.MeshStandardMaterial;
-  windowLit: THREE.MeshStandardMaterial;
-};
-
-function buildHouse(scene: THREE.Scene): Built {
-  const house = new THREE.Group();
-  scene.add(house);
-  const lamps: Lamp[] = [];
-  const screens: THREE.MeshStandardMaterial[] = [];
-
-  // 外の空と遠くの建物（サッシのガラスごしに見える）
-  const sky = new THREE.Mesh(new THREE.PlaneGeometry(80, 40), new THREE.MeshBasicMaterial({ color: SKY_DAY }));
-  sky.position.set(0, 4, -9);
-  scene.add(sky);
-  const city = material(0x5c6585, { roughness: 1 });
-  for (let i = 0; i < 22; i++) {
-    const w = 1.2 + ((i * 37) % 7) * 0.25;
-    const h = 2 + ((i * 53) % 11) * 0.45;
-    box(scene, w, h, 1, city, -14 + i * 1.35, -1.5, -7 - ((i * 13) % 3));
-  }
-
-  // マンションの外壁。ネムとネルカの家は最上階で、正面だけ切って中を見せる。上は屋上、下と左右はほかの家のサッシ
-  const facade = material(0xd8d2c8);
-  const ledge = material(0xc4bdb2);
-  const F = D / 2 - 0.02; // 外壁の面
-  const side = 9;
-  const L = -TOTAL_W / 2 - 0.2;
-  const R = TOTAL_W / 2 + 0.2;
-  box(scene, side + (R - L) + side, 14, 0.1, facade, 0, -14.3, F);
-  box(scene, side, H + 0.6, 0.1, facade, L - side / 2, -0.3, F);
-  box(scene, side, H + 0.6, 0.1, facade, R + side / 2, -0.3, F);
-  box(scene, side + (R - L) + side, 0.9, 0.1, facade, 0, H + 0.3, F);
-  box(scene, side + (R - L) + side, 0.12, 0.4, ledge, 0, H + 1.2, F);
-  const windowLit = material(0x2c2a35, { emissive: 0xffc77a, emissiveIntensity: 0 });
-  const windowDark = material(0x56637d, { roughness: 0.4 });
-  const PITCH = H + 0.3;
-  for (let floor = -4; floor <= 0; floor++) {
-    const y = floor * PITCH + 0.75;
-    box(scene, side + (R - L) + side, 0.1, 0.35, ledge, 0, floor * PITCH - 0.3, F + 0.1);
-    for (let x = -TOTAL_W / 2 - side + 0.9; x < TOTAL_W / 2 + side - 0.6; x += 2.3) {
-      if (floor === 0 && x > L - 1.2 && x < R + 0.6) continue;
-      const lit = (Math.abs(Math.round(x * 7 + floor * 13)) % 5) < 2;
-      box(scene, 1.1, 1.15, 0.06, lit ? windowLit : windowDark, x, y, F + 0.05);
-    }
-  }
-
-  // 床と天井の切り口
-  const slab = material(0x3b3652, { roughness: 1 });
-  box(house, TOTAL_W + 0.3, 0.3, D + 0.1, slab, 0, -0.3, 0);
-  box(house, TOTAL_W + 0.3, 0.3, D + 0.1, slab, 0, H, 0);
-  // 左右の外壁
-  box(house, 0.2, H, D, 0xd9d4cc, -TOTAL_W / 2 - 0.1, 0, 0);
-  box(house, 0.2, H, D, 0xd9d4cc, TOTAL_W / 2 + 0.1, 0, 0);
-
-  for (const room of Object.values(ROOMS)) {
-    const cx = (room.x0 + room.x1) / 2;
-    const floorY = room.id === "entrance" ? -0.12 : 0;
-    box(house, room.w, 0.02, D, room.floor, cx, floorY - 0.02, 0);
-    if (room.id !== "veranda") {
-      const lamp = new THREE.PointLight(0xffe2b8, 0, 7, 1.6);
-      lamp.position.set(cx, H - 0.35, 0.2);
-      house.add(lamp);
-      const bulb = material(0xfff4e0, { emissive: 0xffd9a0, emissiveIntensity: 0 });
-      cylinder(house, 0.28, 0.06, bulb, cx, H - 0.08, 0.2);
-      lamps.push({ light: lamp, bulb, room: room.id, power: room.id === "nemu" ? 5 : 7 });
-    }
-  }
-
-  // しきりの壁（ベランダとネムの部屋のあいだは外壁で、大きなサッシ）
-  partition(house, ROOMS.nemu.x0, 0xd9d4cc);
-  partition(house, ROOMS.ldk.x0, 0xe9e2d6);
-  partition(house, ROOMS.nelka.x0, 0xe9e2d6);
-  partition(house, ROOMS.entrance.x0, 0xe9e2d6);
-
-  // ---- ベランダ ----
-  {
-    const r = ROOMS.veranda;
-    const rail = material(0xe9edf3);
-    box(house, r.w, 0.06, 0.06, rail, (r.x0 + r.x1) / 2, 1.0, BACK + 0.05);
-    for (let i = 0; i <= 5; i++) box(house, 0.03, 1.0, 0.03, rail, r.x0 + 0.1 + i * ((r.w - 0.2) / 5), 0, BACK + 0.05);
-    box(house, r.w, 0.06, 0.06, rail, (r.x0 + r.x1) / 2, 1.0, D / 2 - 0.05);
-    // 室外機と植木
-    box(house, 0.7, 0.55, 0.3, 0xcfd3d9, r.x0 + 0.45, 0, BACK + 0.35);
-    cylinder(house, 0.16, 0.3, 0xb5643f, r.x0 + 1.15, 0, -0.4);
-    const leaves = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), material(0x5f9d5a));
-    leaves.position.set(r.x0 + 1.15, 0.55, -0.4);
-    house.add(leaves);
-  }
-
-  // ---- ネムの部屋：ひきこもりのゲーミング部屋。カーテンは閉めっぱなし ----
-  {
-    const r = ROOMS.nemu;
-    backWall(house, r, { cx: 2.1, w: 1.3, y0: 1.0, y1: 2.1 });
-    // 遮光カーテン（すきまから少しだけ外が見える）
-    const curtain = material(0x2a2440);
-    box(house, 0.62, 1.25, 0.05, curtain, at("nemu", 1.78), 0.95, BACK + 0.08);
-    box(house, 0.62, 1.25, 0.05, curtain, at("nemu", 2.46), 0.95, BACK + 0.08);
-    // ベッド・ぐちゃぐちゃの毛布・枕
-    box(house, 1.95, 0.3, 1.05, 0x2d2840, at("nemu", 1.05), 0, -1.17);
-    box(house, 1.9, 0.14, 1.0, 0xe6dcf4, at("nemu", 1.05), 0.3, -1.17);
-    const blanket = box(house, 1.2, 0.12, 1.05, 0xb79cf0, at("nemu", 1.35), 0.42, -1.12);
-    blanket.rotation.y = 0.12;
-    box(house, 0.5, 0.12, 0.7, 0xffffff, at("nemu", 0.32), 0.44, -1.17);
-    // 棚とフィギュア
-    box(house, 1.4, 0.05, 0.25, 0x2a2440, at("nemu", 1.0), 1.65, BACK + 0.13);
-    [0xff7eb6, 0x8be3ff, 0xffe27a, 0xb88cff, 0x7effc4].forEach((c, i) =>
-      box(house, 0.12, 0.22 + (i % 2) * 0.06, 0.1, c, at("nemu", 0.45 + i * 0.27), 1.7, BACK + 0.13),
-    );
-    // 机・モニター 3 枚・ゲーミングチェア
-    box(house, 1.6, 0.04, 0.75, 0x1d1a2a, at("nemu", 3.2), 0.72, -1.3);
-    box(house, 0.06, 0.72, 0.7, 0x1d1a2a, at("nemu", 2.45), 0, -1.3);
-    box(house, 0.06, 0.72, 0.7, 0x1d1a2a, at("nemu", 3.95), 0, -1.3);
-    [
-      [2.68, 0x8be3ff, 0.35],
-      [3.2, 0xb88cff, 0],
-      [3.72, 0xff7eb6, -0.35],
-    ].forEach(([dx, color, turn]) => {
-      const screen = material(0x111018, { emissive: color, emissiveIntensity: 0.9 });
-      screens.push(screen);
-      const m = box(house, 0.5, 0.32, 0.03, screen, at("nemu", dx), 0.95, -1.5);
-      m.rotation.y = turn;
-      box(house, 0.04, 0.2, 0.04, 0x1d1a2a, at("nemu", dx), 0.76, -1.55);
-    });
-    box(house, 0.5, 0.08, 0.5, 0x3a2f5c, at("nemu", 3.15), 0.42, -0.72);
-    box(house, 0.5, 0.36, 0.1, 0x6b4fc2, at("nemu", 3.15), 0.5, -0.45);
-    cylinder(house, 0.04, 0.42, 0x1d1a2a, at("nemu", 3.15), 0, -0.72);
-    // エナドリの缶とウーバーの袋
-    [0.1, 0.3, 0.55].forEach((dx, i) => cylinder(house, 0.035, 0.12, i === 1 ? 0x8bff7a : 0x5ad1ff, at("nemu", 2.6 + dx), 0.76, -1.05));
-    [0.2, 0.42].forEach((dx) => cylinder(house, 0.035, 0.12, 0x5ad1ff, at("nemu", 2.2 + dx), 0, 0.3 + dx));
-    box(house, 0.35, 0.3, 0.25, 0xc99a62, at("nemu", 3.85), 0, 0.85);
-    // ビーズクッション
-    const beanbag = new THREE.Mesh(new THREE.SphereGeometry(0.45, 18, 12), material(0x7d63c9));
-    beanbag.scale.set(1.2, 0.5, 1);
-    beanbag.position.set(at("nemu", 1.2), 0.18, 0.55);
-    house.add(beanbag);
-    // 天井のふちの LED テープ
-    box(house, r.w - 0.2, 0.03, 0.03, material(0xff7eb6, { emissive: 0xff5ca8, emissiveIntensity: 1.2 }), (r.x0 + r.x1) / 2, H - 0.06, BACK + 0.05);
-  }
-
-  // ---- LDK：左にソファとテレビ、真ん中にダイニング、右に台所 ----
-  const tv = material(0x0e0e14, { emissive: 0x6fa8ff, emissiveIntensity: 0 });
-  {
-    const r = ROOMS.ldk;
-    backWall(house, r, { cx: 3.1, w: 1.5, y0: 0.9, y1: 2.15 });
-    // テレビ台とテレビ
-    box(house, 1.6, 0.38, 0.4, 0x8a6a4c, at("ldk", 1.4), 0, BACK + 0.22);
-    box(house, 1.3, 0.72, 0.05, tv, at("ldk", 1.4), 0.52, BACK + 0.2);
-    // ソファ（奥のテレビを向く）とラグ
-    box(house, 2.6, 0.01, 1.6, 0xd6c2e8, at("ldk", 1.4), 0, -0.3);
-    box(house, 1.7, 0.4, 0.7, 0x7a8fb8, at("ldk", 1.4), 0, 0.05);
-    box(house, 1.7, 0.45, 0.18, 0x6c80a8, at("ldk", 1.4), 0.38, 0.35);
-    box(house, 0.18, 0.55, 0.7, 0x6c80a8, at("ldk", 0.55), 0, 0.05);
-    box(house, 0.18, 0.55, 0.7, 0x6c80a8, at("ldk", 2.25), 0, 0.05);
-    // ダイニングテーブルといす 2 つ
-    box(house, 1.1, 0.04, 0.8, 0xc49a6c, at("ldk", 3.85), 0.72, 0.15);
-    for (const dx of [-0.48, 0.48]) for (const dz of [-0.32, 0.32]) box(house, 0.05, 0.72, 0.05, 0x9c7a55, at("ldk", 3.85 + dx), 0, 0.15 + dz);
-    for (const [dx, back] of [
-      [3.05, -0.2],
-      [4.65, 0.2],
-    ]) {
-      box(house, 0.42, 0.05, 0.42, 0xa57f58, at("ldk", dx), 0.42, 0.15);
-      box(house, 0.05, 0.5, 0.42, 0xa57f58, at("ldk", dx + back), 0.45, 0.15);
-    }
-    // 台所：調理台・コンロ・冷蔵庫・換気扇
-    box(house, 1.6, 0.88, 0.62, 0xf3f0ea, at("ldk", 5.05), 0, BACK + 0.32);
-    box(house, 1.62, 0.04, 0.64, 0x9aa3ad, at("ldk", 5.05), 0.88, BACK + 0.32);
-    box(house, 0.5, 0.02, 0.4, 0x2a2a30, at("ldk", 5.3), 0.92, BACK + 0.32);
-    box(house, 0.7, 0.3, 0.4, 0xd8dbe0, at("ldk", 5.3), 1.75, BACK + 0.22);
-    box(house, 0.6, 1.75, 0.65, 0xe9ecf1, at("ldk", 5.85), 0, -0.6);
-    // ダイニングのつり下げの明かり
-    box(house, 0.02, 0.7, 0.02, 0x333333, at("ldk", 3.85), H - 0.7, 0.15);
-  }
-
-  // ---- ネルカの部屋：片づいた優等生の部屋 ----
-  {
-    const r = ROOMS.nelka;
-    backWall(house, r, { cx: 1.95, w: 1.2, y0: 1.0, y1: 2.1 });
-    // 机・ノート PC・本・いす
-    box(house, 1.2, 0.04, 0.6, 0xd9c3a0, at("nelka", 0.85), 0.72, -1.4);
-    box(house, 0.05, 0.72, 0.55, 0xb89d77, at("nelka", 0.28), 0, -1.4);
-    box(house, 0.05, 0.72, 0.55, 0xb89d77, at("nelka", 1.42), 0, -1.4);
-    const laptop = box(house, 0.38, 0.24, 0.02, material(0x3a3f55, { emissive: 0x9fb8ff, emissiveIntensity: 0.6 }), at("nelka", 0.85), 0.77, -1.55);
-    laptop.rotation.x = -0.25;
-    screens.push(laptop.material as THREE.MeshStandardMaterial);
-    box(house, 0.38, 0.02, 0.26, 0x3a3f55, at("nelka", 0.85), 0.76, -1.38);
-    [0x5b7bd5, 0xd56b5b, 0x5bb58f, 0xe0b04a].forEach((c, i) => box(house, 0.06, 0.24, 0.18, c, at("nelka", 0.4 + i * 0.07), 0.76, -1.55));
-    box(house, 0.42, 0.05, 0.42, 0x6d7fa8, at("nelka", 0.9), 0.42, -0.8);
-    box(house, 0.42, 0.5, 0.05, 0x6d7fa8, at("nelka", 0.9), 0.45, -0.6);
-    // 本棚
-    box(house, 0.3, 1.8, 0.35, 0xb89d77, at("nelka", 0.2), 0, -0.4);
-    for (let s = 0; s < 4; s++)
-      for (let b = 0; b < 4; b++) box(house, 0.22, 0.28, 0.05, [0x5b7bd5, 0xd56b5b, 0x5bb58f, 0xe0b04a][(s + b) % 4], at("nelka", 0.2), 0.12 + s * 0.42, -0.53 + b * 0.075);
-    // きちんとしたベッド
-    box(house, 1.95, 0.3, 1.0, 0x9c8160, at("nelka", 2.85), 0, -1.2);
-    box(house, 1.9, 0.14, 0.95, 0xf4f4f7, at("nelka", 2.85), 0.3, -1.2);
-    box(house, 1.35, 0.06, 0.97, 0x3d4f8f, at("nelka", 3.1), 0.44, -1.2);
-    box(house, 0.45, 0.1, 0.65, 0xffffff, at("nelka", 2.08), 0.44, -1.2);
-  }
-
-  // ---- 玄関：ドア・くつ箱・くつ・かさ ----
-  {
-    const r = ROOMS.entrance;
-    backWall(house, r);
-    box(house, 0.95, 2.05, 0.06, 0x6f5a8a, at("entrance", 1.0), -0.12, BACK + 0.04);
-    cylinder(house, 0.03, 0.03, 0xd9c27a, at("entrance", 1.35), 0.95, BACK + 0.1);
-    box(house, 0.45, 1.1, 0.35, 0xc9b28f, at("entrance", 0.25), -0.12, -0.6);
-    box(house, 0.22, 0.08, 0.1, 0x5b7bd5, at("entrance", 0.8), -0.12, 0.3);
-    box(house, 0.22, 0.08, 0.1, 0xf2f2f2, at("entrance", 1.1), -0.12, 0.45);
-    cylinder(house, 0.02, 0.75, 0x7fb0d9, at("entrance", 1.7), -0.12, -1.3);
-    // 上がりかまち
-    box(house, 0.25, 0.12, D, 0xb9a487, ROOMS.entrance.x0 + 0.12, -0.12, 0);
-  }
-
-  return { lamps, screens, tv, sky, city, windowLit };
-}
-
-// ---- 仮の SD キャラ（頭の大きいちびキャラ）。本物の絵ができたら差し替える ----
-type Chibi = {
-  root: THREE.Group;
-  body: THREE.Group;
-  legL: THREE.Object3D;
-  legR: THREE.Object3D;
-  phone: THREE.Object3D;
-  head: THREE.Object3D;
-};
-function makeChibi(look: { hair: number; hair2: number; clothes: number; skin: number; extra?: (body: THREE.Group) => void }): Chibi {
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
-  const skin = material(look.skin);
-  // 足
-  const legs = [-0.07, 0.07].map((x) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, 0.24, 0);
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.14, 4, 8), material(0x2b2738));
-    leg.position.y = -0.12;
-    pivot.add(leg);
-    body.add(pivot);
-    return pivot;
-  });
-  // 胴（パーカー）
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.16, 6, 12), material(look.clothes));
-  torso.position.y = 0.42;
-  body.add(torso);
-  // 頭
-  const head = new THREE.Group();
-  head.position.y = 0.8;
-  body.add(head);
-  const face = new THREE.Mesh(new THREE.SphereGeometry(0.27, 24, 18), skin);
-  head.add(face);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.62), material(look.hair));
-  hair.position.y = 0.03;
-  hair.rotation.x = -0.25;
-  head.add(hair);
-  const tail = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), material(look.hair2));
-  tail.scale.set(1.1, 1.2, 0.8);
-  tail.position.set(0, -0.06, -0.12);
-  head.add(tail);
-  for (const x of [-0.09, 0.09]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), material(0x2a1f45));
-    eye.scale.set(1, 1.4, 0.6);
-    eye.position.set(x, -0.02, 0.25);
-    head.add(eye);
-  }
-  // スマホ（手に持つ）
-  const phone = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.015), material(0x111111, { emissive: 0x9fd8ff, emissiveIntensity: 0.8 }));
-  phone.position.set(0, 0.5, 0.2);
-  phone.rotation.x = -0.5;
-  body.add(phone);
-  look.extra?.(body);
-  // 足もとの影
-  const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.28, 20),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }),
-  );
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.01;
-  shadow.name = "shadow";
-  root.add(shadow);
-  root.scale.setScalar(1.45);
-  return { root, body, legL: legs[0], legR: legs[1], phone, head };
-}
-
-const makeNemu = () => makeChibi({ hair: 0xe3d4fa, hair2: 0xc8b2f2, clothes: 0x6e5ba1, skin: 0xfbe6dc });
-const makeNelka = () =>
-  makeChibi({
-    hair: 0x6f6be0,
-    hair2: 0x5a8ee8,
-    clothes: 0x2f3568,
-    skin: 0xfbe6dc,
-    extra(body) {
-      // 月と星のブランケットのケープと、雲のネックピロー
-      const cape = new THREE.Mesh(new THREE.ConeGeometry(0.27, 0.42, 16, 1, true), material(0x283a7a, { side: THREE.DoubleSide }));
-      cape.position.y = 0.4;
-      body.add(cape);
-      const pillow = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.06, 8, 16), material(0xf4f6ff));
-      pillow.rotation.x = Math.PI / 2;
-      pillow.position.y = 0.6;
-      body.add(pillow);
-    },
-  });
 
 // ---- 歩かせる ----
 type Walker = {
+  who: Who;
   name: string;
-  chibi: Chibi;
-  /** いまの場所（家にいないなら null） */
+  x: number;
+  y: number;
+  visible: boolean;
   spot: Spot | null;
   /** 残りの通り道 */
-  path: THREE.Vector3[];
-  /** 着いたらどうなるか（座る・寝る、または家から出る） */
+  path: [number, number][];
   arrive: Spot | null;
   leaving: boolean;
-  walkT: number;
+  t: number;
+  /** 歩いている向き（コマと左右の反転を決める） */
+  dir: { back: boolean; flip: boolean };
   tag: HTMLElement;
   label: string;
 };
-const SPEED = 1.8;
+const SPEED = 170; // 家の絵の px / 秒
 
 function placeAt(w: Walker, spot: Spot) {
-  w.chibi.root.visible = true;
-  w.chibi.root.position.set(spot.x, spot.y, spot.z);
-  w.chibi.root.rotation.y = spot.face;
-  setPose(w, spot.pose, spot.phone ?? false);
+  w.visible = true;
+  w.x = spot.x;
+  w.y = spot.y;
+  w.spot = spot;
 }
 
-function setPose(w: Walker, pose: Pose, phone: boolean) {
-  const { body, legL, legR, root } = w.chibi;
-  body.rotation.set(0, 0, 0);
-  body.position.set(0, 0, 0);
-  legL.rotation.x = legR.rotation.x = 0;
-  const shadow = root.getObjectByName("shadow")!;
-  shadow.visible = pose === "stand";
-  if (pose === "sit") {
-    legL.rotation.x = legR.rotation.x = -Math.PI / 2;
-    body.position.y = -0.24;
-  } else if (pose === "lie") {
-    body.rotation.z = Math.PI / 2;
-    body.rotation.y = 0;
-    body.position.set(0.35, 0.05, 0);
-  }
-  w.chibi.phone.visible = phone;
-}
-
-/** 通り道：いまの場所 → 手前の通り道 → 行き先の部屋の前 → 行き先 */
-function route(from: THREE.Vector3, to: { x: number; y: number; z: number }) {
-  const lane = (x: number) => new THREE.Vector3(x, 0, LANE);
-  return [lane(from.x), lane(to.x), new THREE.Vector3(to.x, to.y, to.z)];
+/** いる場所から、つながっている点を通って行き先まで */
+function route(w: Walker, spot: Spot) {
+  const from = w.spot?.node ?? "entrance";
+  const nodes = nodePath(from, spot.node).map((n) => NODES[n]);
+  return [...nodes, [spot.x, spot.y] as [number, number]];
 }
 
 function goTo(w: Walker, spot: Spot | null) {
-  const same = spot && w.spot && spot.x === w.spot.x && spot.z === w.spot.z && spot.pose === w.spot.pose;
-  if (same) {
-    w.spot = spot;
+  if (spot && w.spot === spot) {
     if (!w.path.length) placeAt(w, spot);
     return;
   }
   if (!spot) {
-    if (!w.spot && !w.path.length) {
-      w.chibi.root.visible = false;
-      return;
-    }
-    // 玄関から出ていく
-    w.path = route(w.chibi.root.position, SPOTS.door);
+    if (!w.visible) return;
+    w.path = route(w, SPOTS.door);
     w.arrive = null;
     w.leaving = true;
     w.spot = null;
-  } else {
-    if (!w.chibi.root.visible) {
-      // 玄関から帰ってくる
-      placeAt(w, SPOTS.door);
-    }
-    w.path = route(w.chibi.root.position, spot);
-    w.arrive = spot;
-    w.leaving = false;
-    w.spot = spot;
+    return;
   }
-  setPose(w, "stand", false);
+  if (!w.visible) {
+    // 玄関から帰ってくる
+    placeAt(w, SPOTS.door);
+  }
+  w.path = route(w, spot);
+  w.arrive = spot;
+  w.leaving = false;
+  w.spot = spot;
 }
 
 function stepWalker(w: Walker, dt: number) {
-  const root = w.chibi.root;
-  if (!w.path.length) {
-    // その場の小さな動き（息・ゆれ）
-    w.walkT += dt;
-    w.chibi.head.position.y = 0.8 + Math.sin(w.walkT * 2) * 0.006;
-    return;
-  }
-  const target = w.path[0];
-  const delta = target.clone().sub(root.position);
-  const flat = new THREE.Vector3(delta.x, 0, delta.z);
-  const dist = delta.length();
+  w.t += dt;
+  if (!w.path.length) return;
+  const [tx, ty] = w.path[0];
+  const dx = tx - w.x;
+  const dy = ty - w.y;
+  const dist = Math.hypot(dx, dy);
   const step = SPEED * dt;
-  if (flat.lengthSq() > 1e-4) {
-    const angle = Math.atan2(flat.x, flat.z);
-    let diff = angle - root.rotation.y;
-    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    root.rotation.y += diff * Math.min(1, dt * 10);
-  }
+  if (dist > 1) w.dir = { back: dy < 0, flip: dy < 0 ? dx > 0 : dx < 0 };
   if (dist <= step) {
-    root.position.copy(target);
+    w.x = tx;
+    w.y = ty;
     w.path.shift();
     if (!w.path.length) {
-      if (w.leaving) root.visible = false;
+      if (w.leaving) w.visible = false;
       else if (w.arrive) placeAt(w, w.arrive);
     }
   } else {
-    root.position.addScaledVector(delta.normalize(), step);
+    w.x += (dx / dist) * step;
+    w.y += (dy / dist) * step;
   }
-  w.walkT += dt;
-  const swing = Math.sin(w.walkT * 12) * 0.6;
-  w.chibi.legL.rotation.x = swing;
-  w.chibi.legR.rotation.x = -swing;
-  w.chibi.body.position.y = Math.abs(Math.sin(w.walkT * 12)) * 0.04;
+}
+
+/** いま描くコマの名前と、左右を反転するか */
+function frameOf(w: Walker): { frame: string; flip: boolean } {
+  if (w.path.length) {
+    const k = Math.floor(w.t * 7) % 4;
+    return { frame: `${w.dir.back ? "walk-bl" : "walk-fr"}-${k}`, flip: w.dir.flip };
+  }
+  return { frame: w.spot?.frame ?? "walk-fr-0", flip: w.spot?.flip ?? false };
 }
 
 // ---- ブラウザだけで開いたとき（npm run dev）のダミーの状態 ----
@@ -609,11 +255,21 @@ const MOCK_LABELS: Record<Act, string> = {
 function mockView(act: Act, nelka: string): LifeView {
   const now = new Date();
   const later = new Date(now.getTime() + 45 * 60_000);
-  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   return { act, label: MOCK_LABELS[act], nelka: act === "outing" ? "出かけてる" : nelka, since: iso(now), until: iso(later), waiting: null };
 }
 
 const hhmm = (iso: string) => iso.slice(11, 16).replace(/^0/, "");
+
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error(`${src} を読めない`));
+    image.src = src;
+  });
+}
 
 // ---- 画面に置く ----
 export type HouseOptions = {
@@ -621,32 +277,25 @@ export type HouseOptions = {
   onNemuClick: () => void;
 };
 
-export function setupHouse(container: HTMLElement, options: HouseOptions) {
+export async function setupHouse(container: HTMLElement, options: HouseOptions) {
   const desktop = isTauri();
   const canvas = container.querySelector<HTMLCanvasElement>(".house-canvas")!;
   const tags = container.querySelector<HTMLElement>(".house-tags")!;
   const status = container.querySelector<HTMLElement>(".house-status")!;
+  const g = canvas.getContext("2d")!;
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  const scene = new THREE.Scene();
-  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
-  // 少し上から見下ろす（ドールハウスを前から見る角度）
-  const camDir = new THREE.Vector3(0, 0.2, 1).normalize();
-
-  const hemi = new THREE.HemisphereLight(0xdde6ff, 0x4a3f55, 1);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffffff, 1);
-  sun.position.set(-6, 8, 6);
-  scene.add(sun);
-  const built = buildHouse(scene);
-  const deskGlow = new THREE.PointLight(0x9fc8ff, 0, 3.5, 1.5);
-  deskGlow.position.set(at("nemu", 3.2), 1.1, -0.9);
-  scene.add(deskGlow);
-  const tvGlow = new THREE.PointLight(0x8fb4ff, 0, 4, 1.5);
-  tvGlow.position.set(at("ldk", 1.4), 0.9, -1.1);
-  scene.add(tvGlow);
+  const base = "house/";
+  const [data, dayImg, nightImg, frontDay, frontNight, nemuImg, nelkaImg] = await Promise.all([
+    fetch(base + "house.json").then((r) => r.json() as Promise<HouseData>),
+    loadImage(base + "house-day.webp"),
+    loadImage(base + "house-night.webp"),
+    loadImage(base + "front-day.webp"),
+    loadImage(base + "front-night.webp"),
+    loadImage(base + "nemu.webp"),
+    loadImage(base + "nelka.webp"),
+  ]);
+  const [W, H] = data.size;
+  const atlas: Record<Who, HTMLImageElement> = { nemu: nemuImg, nelka: nelkaImg };
 
   const makeTag = (cls: string) => {
     const tag = document.createElement("div");
@@ -655,45 +304,49 @@ export function setupHouse(container: HTMLElement, options: HouseOptions) {
     tags.append(tag);
     return tag;
   };
-  const nemu: Walker = { name: "ネム", chibi: makeNemu(), spot: null, path: [], arrive: null, leaving: false, walkT: 0, tag: makeTag("is-nemu"), label: "" };
-  const nelka: Walker = { name: "ネルカ", chibi: makeNelka(), spot: null, path: [], arrive: null, leaving: false, walkT: 1, tag: makeTag("is-nelka"), label: "" };
-  for (const w of [nemu, nelka]) {
-    w.chibi.root.visible = false;
-    scene.add(w.chibi.root);
-  }
+  const makeWalker = (who: Who, name: string): Walker => ({
+    who,
+    name,
+    x: 0,
+    y: 0,
+    visible: false,
+    spot: null,
+    path: [],
+    arrive: null,
+    leaving: false,
+    t: who === "nelka" ? 0.3 : 0,
+    dir: { back: false, flip: false },
+    tag: makeTag(`is-${who}`),
+    label: "",
+  });
+  const nemu = makeWalker("nemu", "ネム");
+  const nelka = makeWalker("nelka", "ネルカ");
 
   let view: LifeView | null = null;
+  let started = false;
   /** ブラウザでは、ダミーの操作で時刻を変えられる */
   let hourOverride: number | null = null;
   const hourNow = () => hourOverride ?? new Date().getHours() + new Date().getMinutes() / 60;
 
   function apply(next: LifeView) {
     view = next;
-    const hour = hourNow();
-    const firstTime = !nemu.chibi.root.visible && !nemu.path.length && !nelka.chibi.root.visible;
     const nemuTo = nemuSpot(next.act);
-    const nelkaTo = nelkaSpot(next, hour);
-    if (firstTime) {
+    const nelkaTo = nelkaSpot(next, hourNow());
+    if (!started) {
       // 開いたときは、歩かずにその場所にいる
+      started = true;
       for (const [w, s] of [
         [nemu, nemuTo],
         [nelka, nelkaTo],
       ] as const) {
-        w.spot = s;
         if (s) placeAt(w, s);
-        else w.chibi.root.visible = false;
       }
     } else {
       goTo(nemu, nemuTo);
       goTo(nelka, nelkaTo);
     }
     nemu.label = next.label;
-    const nelkaLabels = new Map<Spot | null, string>([
-      [SPOTS.kitchen, "ごはんを作ってる"],
-      [SPOTS.nelkaDesk, "勉強してる"],
-      [SPOTS.diningNelka, "ごはんを食べてる"],
-    ]);
-    nelka.label = nelkaLabels.get(nelkaTo) ?? next.nelka;
+    nelka.label = NELKA_LABELS.get(nelkaTo) ?? next.nelka;
     showStatus();
   }
 
@@ -702,9 +355,8 @@ export function setupHouse(container: HTMLElement, options: HouseOptions) {
       status.textContent = "";
       return;
     }
-    const parts: string[] = [];
     const h = hourNow();
-    parts.push(`${Math.floor(h)}:${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`);
+    const parts = [`${Math.floor(h)}:${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`];
     if (view.act === "outing") parts.push(`ネムとネルカはお出かけ中（${hhmm(view.until)} ごろ帰る）`);
     else if (view.nelka === "学校") parts.push("ネルカは学校");
     else if (view.nelka === "出かけてる") parts.push("ネルカは出かけてる");
@@ -712,103 +364,118 @@ export function setupHouse(container: HTMLElement, options: HouseOptions) {
     status.textContent = parts.join("　");
   }
 
-  // ---- 時刻で明かりを変える ----
-  function light() {
-    const hour = hourNow();
-    const day = daylight(hour);
-    const sky = skyColor(hour);
-    (built.sky.material as THREE.MeshBasicMaterial).color.copy(sky);
-    scene.background = sky.clone().multiplyScalar(0.55);
-    built.windowLit.emissiveIntensity = (1 - day) * 1.1;
-    built.city.color.copy(sky.clone().multiplyScalar(0.55).lerp(new THREE.Color(0x2a2f48), 0.5));
-    hemi.intensity = 0.55 + 0.9 * day;
-    hemi.color.set(0xdde6ff).lerp(new THREE.Color(0xffc9a0), glow(hour) * 0.6);
-    sun.intensity = 0.25 + 1.1 * day;
-    sun.color.set(0xffffff).lerp(new THREE.Color(0xffa36b), glow(hour) * 0.7);
-    const awake = (w: Walker, room: RoomId) => w.chibi.root.visible && w.spot?.room === room && w.spot.pose !== "lie";
-    const someoneHome = nemu.chibi.root.visible || nelka.chibi.root.visible;
-    for (const lamp of built.lamps) {
-      let on = (awake(nemu, lamp.room) || awake(nelka, lamp.room)) && day < 0.7;
-      // 夜に家にいるなら、リビングはつけておく
-      if (lamp.room === "ldk" && someoneHome && day < 0.3 && view?.nelka !== "寝てる") on = true;
-      // ネムはモニターの明かりだけで過ごす（夜中に部屋の電気はつけない）
-      if (lamp.room === "nemu" && hour >= 0 && hour < 5) on = false;
-      const target = on ? lamp.power * (1 - day * 0.6) : 0;
-      lamp.light.intensity += (target - lamp.light.intensity) * 0.1;
-      lamp.bulb.emissiveIntensity = lamp.light.intensity > 0.3 ? 1 : 0;
-    }
-    const atDesk = nemu.chibi.root.visible && !nemu.path.length && (nemu.spot === SPOTS.nemuDesk || nemu.spot === SPOTS.nemuDeskPhone);
-    deskGlow.intensity += ((atDesk ? 3 : 0.6) - deskGlow.intensity) * 0.1;
-    const watching = nemu.spot === SPOTS.sofa && !nemu.path.length;
-    tvGlow.intensity += ((watching ? 3 : 0) - tvGlow.intensity) * 0.1;
-    built.tv.emissiveIntensity = watching ? 0.8 + Math.sin(performance.now() / 300) * 0.15 : 0;
-  }
-
-  // ---- カメラ：広いときは家全体、せまいときはネムのいる部屋に寄る。ホイールで寄る・引くを切り替えられる ----
-  let zoom: "auto" | "whole" | "room" = "auto";
+  // ---- 見る範囲：広いときは家全体、せまいときはネムのまわりに寄る。ホイールで寄る・引くを切り替えられる ----
+  let zoom: "auto" | "whole" | "near" = "auto";
   canvas.addEventListener(
     "wheel",
     (event) => {
       event.preventDefault();
-      zoom = event.deltaY < 0 ? "room" : "whole";
+      zoom = event.deltaY < 0 ? "near" : "whole";
     },
     { passive: false },
   );
-  const camCenter = new THREE.Vector3(0, H / 2, 0);
-  let camWidth = TOTAL_W + 1;
+  const cam = { x: W / 2, y: H / 2, w: W };
+  let scale = 1;
+  let offX = 0;
+  let offY = 0;
   function frame(dt: number, snap: boolean) {
-    const width = container.clientWidth;
-    const height = container.clientHeight;
-    const aspect = width / Math.max(1, height);
-    const whole = zoom === "auto" ? width >= 640 : zoom === "whole";
-    let cx = 0;
-    let wantW = TOTAL_W + 0.8;
-    let wantH = H + 1.4;
+    const cw = container.clientWidth;
+    const ch = container.clientHeight;
+    const whole = zoom === "auto" ? cw >= 640 : zoom === "whole";
+    let cx = W / 2;
+    let cy = H / 2;
+    let want = Math.max(W, H * (cw / ch)) * 1.02;
     if (!whole) {
-      const focus = nemu.chibi.root.visible ? nemu.chibi.root.position.x : at("nemu", ROOMS.nemu.w / 2);
-      const room = Object.values(ROOMS).find((r) => focus >= r.x0 && focus < r.x1) ?? ROOMS.nemu;
-      cx = (room.x0 + room.x1) / 2;
-      wantW = room.w + 0.8;
-      wantH = H + 1.2;
+      const focus = nemu.visible ? [nemu.x, nemu.y - 60] : [520, 380];
+      want = Math.max(560, 420 * (cw / ch));
+      cx = Math.min(W - want / 2, Math.max(want / 2, focus[0]));
+      cy = Math.min(H - 200, Math.max(200, focus[1]));
     }
-    // 横と縦の両方が入る広さ
-    const viewW = Math.max(wantW, wantH * aspect);
     const k = snap ? 1 : Math.min(1, dt * 3);
-    camCenter.x += (cx - camCenter.x) * k;
-    camWidth += (viewW - camWidth) * k;
-    const halfW = camWidth / 2;
-    const halfH = halfW / aspect;
-    camera.left = -halfW;
-    camera.right = halfW;
-    camera.top = halfH;
-    camera.bottom = -halfH;
-    camera.position.copy(camCenter).addScaledVector(camDir, 30);
-    camera.lookAt(camCenter);
-    camera.updateProjectionMatrix();
+    cam.x += (cx - cam.x) * k;
+    cam.y += (cy - cam.y) * k;
+    cam.w += (want - cam.w) * k;
+    scale = (cw / cam.w) * devicePixelRatio;
+    offX = canvas.width / 2 - cam.x * scale;
+    offY = canvas.height / 2 - cam.y * scale;
   }
 
   function resize() {
-    const width = container.clientWidth;
-    const height = container.clientHeight;
-    if (!width || !height) return;
-    renderer.setSize(width, height, false);
+    const cw = container.clientWidth;
+    const ch = container.clientHeight;
+    if (!cw || !ch) return;
+    canvas.width = Math.round(cw * devicePixelRatio);
+    canvas.height = Math.round(ch * devicePixelRatio);
     frame(0, true);
   }
   new ResizeObserver(resize).observe(container);
 
+  // ---- 描く ----
+  function drawWalker(w: Walker) {
+    const { frame: name, flip } = frameOf(w);
+    const f = data.sprites[w.who][name];
+    if (!f) return;
+    g.save();
+    g.translate(w.x, w.y);
+    if (flip) g.scale(-1, 1);
+    g.drawImage(atlas[w.who], f.x, f.y, f.w, f.h, -f.w / 2, -f.h, f.w, f.h);
+    g.restore();
+  }
+
+  function draw() {
+    const hour = hourNow();
+    const day = daylight(hour);
+    const [top, bottom] = sky(hour);
+    const grad = g.createLinearGradient(0, 0, 0, canvas.height);
+    grad.addColorStop(0, top);
+    grad.addColorStop(1, bottom);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.setTransform(scale, 0, 0, scale, offX, offY);
+    g.imageSmoothingQuality = "high";
+    // 夜の絵の上に、昼の絵を明るさの分だけ重ねる
+    g.drawImage(nightImg, 0, 0, W, H);
+    if (day > 0) {
+      g.globalAlpha = day;
+      g.drawImage(dayImg, 0, 0, W, H);
+      g.globalAlpha = 1;
+    }
+    // 奥から順に：手前の家具のかたまりとキャラを、床の y（下のほうが手前）で並べて描く
+    type Item = { y: number; draw: () => void };
+    const items: Item[] = data.front.map((p) => ({
+      y: p.baseY,
+      draw: () => {
+        g.drawImage(frontNight, p.ax, p.ay, p.w, p.h, p.x, p.y, p.w, p.h);
+        if (day > 0) {
+          g.globalAlpha = day;
+          g.drawImage(frontDay, p.ax, p.ay, p.w, p.h, p.x, p.y, p.w, p.h);
+          g.globalAlpha = 1;
+        }
+      },
+    }));
+    for (const w of [nemu, nelka]) if (w.visible) items.push({ y: w.y, draw: () => drawWalker(w) });
+    items.sort((a, b) => a.y - b.y);
+    for (const item of items) item.draw();
+    // 朝焼け・夕焼けの色を少し
+    const warm = glow(hour);
+    if (warm > 0) {
+      g.globalCompositeOperation = "soft-light";
+      g.fillStyle = `rgba(255,150,90,${warm * 0.45})`;
+      g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = "source-over";
+    }
+  }
+
   // ---- 名前と、していることの札 ----
-  const project = new THREE.Vector3();
   function placeTags() {
     const placed: { x: number; y: number; w: number }[] = [];
     for (const w of [nemu, nelka]) {
-      const show = w.chibi.root.visible;
-      w.tag.hidden = !show;
-      if (!show) continue;
-      w.chibi.head.getWorldPosition(project);
-      project.y += 0.55;
-      project.project(camera);
-      const x = (project.x * 0.5 + 0.5) * container.clientWidth;
-      let y = (-project.y * 0.5 + 0.5) * container.clientHeight;
+      w.tag.hidden = !w.visible;
+      if (!w.visible) continue;
+      const f = data.sprites[w.who][frameOf(w).frame];
+      const x = (w.x * scale + offX) / devicePixelRatio;
+      let y = ((w.y - (f?.h ?? 150) - 4) * scale + offY) / devicePixelRatio;
       const text = `${w.name}${w.path.length ? "" : `：${w.label}`}`;
       if (w.tag.textContent !== text) w.tag.textContent = text;
       // 2 人が近いときは、札が重ならないように後の札を上にずらす
@@ -820,19 +487,20 @@ export function setupHouse(container: HTMLElement, options: HouseOptions) {
   }
 
   // ---- ネムを押すとチャットへ ----
-  const raycaster = new THREE.Raycaster();
-  const pointer = new THREE.Vector2();
-  canvas.addEventListener("click", (event) => {
+  function onNemu(event: MouseEvent) {
+    if (!nemu.visible) return false;
     const rect = canvas.getBoundingClientRect();
-    pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-    raycaster.setFromCamera(pointer, camera);
-    if (nemu.chibi.root.visible && raycaster.intersectObject(nemu.chibi.root, true).length) options.onNemuClick();
+    const hx = ((event.clientX - rect.left) * devicePixelRatio - offX) / scale;
+    const hy = ((event.clientY - rect.top) * devicePixelRatio - offY) / scale;
+    const f = data.sprites.nemu[frameOf(nemu).frame];
+    if (!f) return false;
+    return Math.abs(hx - nemu.x) < f.w / 2 && hy < nemu.y && hy > nemu.y - f.h;
+  }
+  canvas.addEventListener("click", (event) => {
+    if (onNemu(event)) options.onNemuClick();
   });
   canvas.addEventListener("pointermove", (event) => {
-    const rect = canvas.getBoundingClientRect();
-    pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-    raycaster.setFromCamera(pointer, camera);
-    canvas.style.cursor = nemu.chibi.root.visible && raycaster.intersectObject(nemu.chibi.root, true).length ? "pointer" : "";
+    canvas.style.cursor = onNemu(event) ? "pointer" : "";
   });
 
   // ---- 毎フレーム。見えていないあいだは描かない ----
@@ -845,10 +513,8 @@ export function setupHouse(container: HTMLElement, options: HouseOptions) {
     if (!container.offsetParent || document.hidden) return;
     stepWalker(nemu, dt);
     stepWalker(nelka, dt);
-    for (const screen of built.screens) screen.emissiveIntensity = 0.75 + Math.sin(now / 900 + screen.id) * 0.1;
-    light();
     frame(dt, false);
-    renderer.render(scene, camera);
+    draw();
     placeTags();
     const minute = new Date().getMinutes();
     if (minute !== lastMinute) {

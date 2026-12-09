@@ -247,7 +247,7 @@ function handle(command: BodyCommand) {
         );
       };
       const start = nemu.sampleLowStart(command.how);
-      if (start) nemu.moveTo(start.x, start.y, (interrupted) => (interrupted ? done(true) : press()));
+      if (start) nemu.moveTo(start.x, start.y, (interrupted) => (interrupted ? done(true) : press()), undefined, true);
       else press();
       break;
     }

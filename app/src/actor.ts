@@ -410,6 +410,8 @@ export class Actor extends FollowActor {
     const p = this.press;
     const low = p?.low;
     if (!p || !low) return null;
+    // 空中に置いた見本の足場は、ウィンドウのように体を隠すものではない
+    if (low.kind === "drop" && !this.standOn) return null;
     const step = low.steps[low.at]?.[0];
     if (step === "air" || step === "land") return null;
     if (low.kind === "squat" && p.y <= this.groundY) return { floor: this.groundY };
@@ -665,8 +667,9 @@ export class Actor extends FollowActor {
    * y は足もとの高さ（ウィンドウの上からの CSS ピクセル）。床より下なら床に下りる。着いて立ったら onDone(false)。
    * 着く前に次の moveTo・walkTo・jump が来たら、onDone(true)
    * headroom は、着いたところで頭が画面の上に出ないかを見る背の高さ（メートル。省くと背の高さ）
+   * finishOnLanding は、次の動きでひざを曲げる場合に、足が着いた時点で移動を終える
    */
-  moveTo(x: number, y: number, onDone?: (interrupted: boolean) => void, headroom = this.body.height) {
+  moveTo(x: number, y: number, onDone?: (interrupted: boolean) => void, headroom = this.body.height, finishOnLanding = false) {
     const leap = () => {
       this.standOn = null;
       const from = this.groundY;
@@ -677,9 +680,16 @@ export class Actor extends FollowActor {
         return;
       }
       const meters = Math.abs(to - from) / PX_PER_METER;
-      this.jumping = { t: 0, fromY: from, toY: to, air: JUMP_AIR + 0.2 * Math.sqrt(meters), onDone };
+      this.jumping = { t: 0, fromY: from, toY: to, air: JUMP_AIR + 0.2 * Math.sqrt(meters), finishOnLanding, onDone };
     };
-    this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : leap()));
+    if (finishOnLanding && this.clampX(x) === this.x) {
+      this.startMotion(onDone, () => {
+        this.atHome = false;
+        leap();
+      });
+    } else {
+      this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : leap()));
+    }
   }
 
   /**
@@ -1293,7 +1303,7 @@ export class Actor extends FollowActor {
       j.fromY = j.toY = undefined;
     }
     const k = Math.min(1, (j.t - JUMP_CROUCH - j.air) / JUMP_LAND);
-    if (k >= 1) {
+    if (j.finishOnLanding || k >= 1) {
       this.jumping = null;
       j.onDone?.(false);
       return null;

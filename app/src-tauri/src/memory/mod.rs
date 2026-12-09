@@ -152,7 +152,7 @@ static URL: OnceLock<String> = OnceLock::new();
 /// `use_pc` で操作を任せるためのアプリ
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// use_pc は現在のターンと同じ頭脳・設定で作業を始める。
-static CHAT_SETUP: Mutex<Option<(Brain, Setup)>> = Mutex::new(None);
+static CHAT_SETUP: Mutex<Option<(Brain, Setup, u64)>> = Mutex::new(None);
 
 fn store(owner: Owner) -> Store {
     owner.store_in(&crate::folder::root())
@@ -192,7 +192,7 @@ pub fn init(app: &AppHandle) {
 /// `use_pc` で使うアプリと、いまのチャットの頭脳を知らせる（返事を作る前に呼ぶ）
 pub fn set_chat(app: &AppHandle, brain: Brain, setup: Setup) {
     let _ = APP.set(app.clone());
-    *CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()) = Some((brain, setup));
+    *CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()) = Some((brain, setup, crate::chat::conversation()));
 }
 
 /// 記憶の MCP サーバーを立てて（2回目からは立てたもの）、つなぐ URL を返す（立て方は `mcp.rs`）
@@ -576,10 +576,10 @@ fn use_pc(task: &str) -> String {
     let Some(app) = APP.get() else {
         return "PC を操作できない".into();
     };
-    let Some((brain, setup)) = CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+    let Some((brain, setup, conversation)) = CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return "チャットの頭脳がまだ決まっていない".into();
     };
-    let report = crate::ai::Report::Chat(crate::chat::conversation());
+    let report = crate::ai::Report::Chat(conversation);
     if crate::ai::start_as(app, brain, setup, task, task, report) {
         "任せた。いま NEMU. が操作している。終わったら結果がこの会話に届くので、頼みに続きがあれば（取ってきたファイルで課題を作る など）、そのときに続ける。いまは、やりはじめたことをひとことで答える（使う人にもう一度頼ませない）。".into()
     } else {

@@ -424,15 +424,20 @@ pub fn follow_up(app: &AppHandle, conversation: u64, brain: Brain, setup: Setup,
         let since = std::time::Instant::now();
         while BUSY.swap(true, Ordering::SeqCst) {
             if since.elapsed() > FOLLOW_UP_WAIT {
-                crate::tasks::notify(&app, &follow_up_failed(outcome, &result, "チャットがずっと考え中だった"));
+                crate::tasks::notify_in_chat(&app, &follow_up_failed(outcome, &result, "チャットがずっと考え中だった"));
                 return;
             }
             std::thread::sleep(Duration::from_millis(500));
         }
-        // 頼んだ会話はもう消された：新しい会話には返さない（BUSY を取ってから比べる。消すのは BUSY でないときだけなので）
-        if CONVERSATION.load(Ordering::SeqCst) != conversation {
+        // 同じ CLI が残っているときだけ続ける。確認してからターンを送るまで同じロックを保持する。
+        let mut slot = AGENT.lock().unwrap_or_else(|e| e.into_inner());
+        let same_session = self::conversation() == conversation
+            && slot.as_mut().is_some_and(|agent| agent.brain == brain && agent.setup == setup
+                && agent.owner == memory::active() && agent.alive());
+        if !same_session {
+            drop(slot);
             BUSY.store(false, Ordering::SeqCst);
-            crate::tasks::notify_in_chat(&app, &result);
+            crate::tasks::notify_in_chat(&app, &follow_up_failed(outcome, &result, "依頼元の会話が終了または変更された"));
             return;
         }
         STOP.store(false, Ordering::SeqCst);
@@ -442,8 +447,9 @@ pub fn follow_up(app: &AppHandle, conversation: u64, brain: Brain, setup: Setup,
         show_state(&app, AgentState::Thinking, Some("任せた作業の結果を見ているよ"));
         // チャットの画面に「考え中」を出してもらう（chat_status の busy が true になる）
         let _ = app.emit_to("settings", "chat-done", ());
-        // 頼んだときの頭脳と設定で続ける（いまの頭脳が替わっていても、頼んだ会話の続きなので）
-        let answer = reply(&app, Some(brain), setup, &text).and_then(|r| {
+        let answer = turn_in_session(&app, &mut slot, &text);
+        drop(slot);
+        let answer = answer.and_then(|r| {
             if r.stopped {
                 Err("途中で止めた".into())
             } else if r.text.trim().is_empty() {
@@ -653,8 +659,13 @@ fn reply(app: &AppHandle, brain: Option<Brain>, mut setup: Setup, text: &str) ->
     if slot.is_none() {
         let url = memory::serve()?;
         *slot = Some(Agent::start(brain, &exe, &url, &setup)?);
+        new_conversation();
     }
-    let agent = slot.as_mut().expect("直前に入れた");
+    turn_in_session(app, &mut slot, text)
+}
+
+fn turn_in_session(app: &AppHandle, slot: &mut Option<Agent>, text: &str) -> Result<Reply, String> {
+    let agent = slot.as_mut().ok_or("依頼元の会話が終了した")?;
     memory::set_chat(app, agent.brain, agent.setup.clone());
     // 会話の最初のひとことの前に、今日と昨日の日記を入れる（OpenClaw の startup context）
     // 前に話してから箱庭であったことも入れる（新しい会話のはじめは、日記ごと入るので入れない）

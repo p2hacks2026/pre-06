@@ -37,7 +37,7 @@ for (const section of document.querySelectorAll<HTMLElement>("section[data-ui]")
   const kind = SETTINGS_KIND.get(section.dataset.ui ?? "");
   if (!kind) console.error(`設定画面の欄 ${section.dataset.ui} が app/src/ui.json にない`);
   const view = kind === "user" ? settingsView : debugView;
-  if (section.parentElement !== view) view.insertBefore(section, view.querySelector(".settings-footer"));
+  if (!view.contains(section)) view.insertBefore(section, view.querySelector(".settings-footer"));
 }
 document.querySelector("#clear-chat")!.addEventListener("click", async () => {
   try {

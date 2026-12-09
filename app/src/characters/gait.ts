@@ -39,8 +39,11 @@ const HEEL_OFF_LAG = [0.07, 0.3] as const;
 const HEEL_STRIKE = 0.3;
 const STRIKE_STEP = 0.5;
 const STRIKE_TIME = 0.13;
-/** 止まる場所の足の位置まで、ふつうの 1 歩からこれだけ（1 歩の長さとの比）足りないだけなら、そこへ直接置く */
-const SNAP = 0.3;
+/**
+ * 止まる場所の足の位置まで、ふつうの 1 歩からこれだけ（1 歩の長さとの比）足りないだけなら、そこへ直接置く。
+ * 大きくすると、止まる前の 1 歩が大股になって腰が沈む。足りない分は、次の小さい 1 歩で埋める
+ */
+const SNAP = 0.1;
 /** 止まっているとき、足が立つ形からこれだけずれていたら踏み直す（メートル・ラジアン） */
 const SETTLE_POS = 0.025;
 const SETTLE_YAW = 0.2;
@@ -452,7 +455,7 @@ export class Gait {
         const ex = f.stop.x + end.x;
         const ez = f.stop.z + end.z;
         const short = (ex - x) * this.dirX + (ez - z) * this.dirZ;
-        if (short < SNAP * step + 0.03) {
+        if (short < SNAP * step + 0.02) {
           x = ex;
           z = ez;
           yaw = f.stop.yaw;

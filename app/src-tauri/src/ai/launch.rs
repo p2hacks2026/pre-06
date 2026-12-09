@@ -34,8 +34,44 @@ pub(super) fn prompt(task: &str) -> String {
          - Chrome で検索するときや URL を開くときは、アドレスバー（textbox）に type_text で言葉か URL を入れて submit を true にする。\n\
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
          - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・click_at・type_text・type_here の irreversible を true にする（設定によっては、NEMU. が使う人の OK をもらってから行う。OK が出なかったら、その操作はしない）。\n\
-         - 終わったら、結果をやわらかい話し言葉で答える。"
+         - 終わったら、結果をやわらかい話し言葉で答える。ファイルをダウンロードしたり作ったりしたら、その場所（フルパス）も書く。できなかったことは、できなかったとはっきり書く。\n\
+         - 答えのいちばん最後の行には、頼まれたことが全部できたら「{DONE}」、できなかったことが 1 つでもあれば「{NOT_DONE}」とだけ書く。"
     )
+}
+
+/// AI の答えの最後に書いてもらう印（`outcome` で読む）
+const DONE: &str = "結果：できた";
+const NOT_DONE: &str = "結果：できなかった";
+
+/// 任された AI が、頼まれたことを全部できたか（答えの最後の行の印で決める）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// 最後の行がちょうど「結果：できた」
+    Done,
+    /// 最後の行がちょうど「結果：できなかった」
+    NotDone,
+    /// 印がない・形が違う（「結果：できたか不明」など）。できたとみなさない
+    Unknown,
+}
+
+/// AI の答えから、最後の行の「結果：できた／できなかった」を読む。
+/// 最後の行が印とぴったり同じときだけ印として読み、外した本文を返す。印がない・形が違うときは `Unknown` で、答えはまるごと返す
+pub(super) fn outcome(answer: &str) -> (Outcome, String) {
+    let trimmed = answer.trim_end();
+    let (body, last) = match trimmed.rfind('\n') {
+        Some(i) => (&trimmed[..i], trimmed[i + 1..].trim()),
+        None => ("", trimmed.trim()),
+    };
+    // 太字・コード・かぎかっこで囲んでいても読む（中身は変えない）
+    let last = last.trim_matches(|c: char| c == '*' || c == '`' || c == '「' || c == '」').trim();
+    let result = if last == DONE {
+        Outcome::Done
+    } else if last == NOT_DONE {
+        Outcome::NotDone
+    } else {
+        return (Outcome::Unknown, trimmed.to_string());
+    };
+    (result, body.trim_end().to_string())
 }
 
 /// AI を起動する。頼み方は標準入力で渡す（引数で渡すと、日本語や記号の扱いが Windows で崩れやすいため）
@@ -231,5 +267,22 @@ mod tests {
         std::fs::write(work.join("stderr.txt"), "bb").unwrap();
         assert!(output_len(&work) > before);
         let _ = std::fs::remove_dir_all(&work);
+    }
+}
+
+#[cfg(test)]
+mod outcome_tests {
+    use super::{outcome, Outcome};
+
+    #[test]
+    fn reads_only_the_exact_result_line() {
+        assert_eq!(outcome("ダウンロードできなかった…\n結果：できなかった"), (Outcome::NotDone, "ダウンロードできなかった…".into()));
+        assert_eq!(outcome("落としたよ。C:\\a.pdf\n\n**結果：できた**\n"), (Outcome::Done, "落としたよ。C:\\a.pdf".into()));
+        assert_eq!(outcome("結果：できなかった"), (Outcome::NotDone, "".into()));
+        // 印がない・形が違うときは、できたとみなさず、答えはまるごと残す
+        assert_eq!(outcome("かけたよ"), (Outcome::Unknown, "かけたよ".into()));
+        assert_eq!(outcome("保存した\n結果：できたか不明"), (Outcome::Unknown, "保存した\n結果：できたか不明".into()));
+        assert_eq!(outcome("開いた\n保存できなかった"), (Outcome::Unknown, "開いた\n保存できなかった".into()));
+        assert_eq!(outcome("結果：できた。ただし保存はまだ"), (Outcome::Unknown, "結果：できた。ただし保存はまだ".into()));
     }
 }

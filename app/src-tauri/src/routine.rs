@@ -361,7 +361,9 @@ pub fn deliver(app: &AppHandle) -> bool {
             emotion: Some(Emotion::Happy),
         },
     );
-    chat::add_to_history(app, &line);
+    if !notice.in_chat {
+        chat::add_to_history(app, &line);
+    }
     touch(None);
     true
 }

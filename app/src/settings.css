@@ -581,7 +581,7 @@ h2 { font-size: 17px; font-weight: 650; }
 .task-head { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 .task-state { flex: none; font-size: 12px; font-weight: 700; color: var(--muted, #a9a3b8); }
 .task-working .task-state { color: #8fd18f; }
-.task-interrupted .task-state, .task-trouble .task-state { color: #f2b94a; }
+.task-interrupted .task-state, .task-trouble .task-state, .task-unconfirmed .task-state { color: #f2b94a; }
 .task-ask { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-buttons { display: flex; align-items: center; gap: 12px; }
 .task-primary {

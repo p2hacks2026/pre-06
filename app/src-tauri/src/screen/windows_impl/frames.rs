@@ -60,9 +60,18 @@ pub fn find_frames(own: u32, blocked: &[String], scale: f64) -> Result<Vec<Frame
         if started.elapsed().as_secs_f64() > BUDGET || read >= MAX_WINDOWS + 4 {
             break;
         }
-        // NEMU. のウィンドウは画面全体をおおう透明なウィンドウなので、読まず、ほかのものを隠すものにも数えない
-        // （試すときに別の作業コピーの NEMU. が同時に動いていることもあるので、同じ実行ファイルの名前のものも）
-        if window.pid == own || (!own_name.is_empty() && process_name(window.pid).eq_ignore_ascii_case(&own_name)) {
+        // NEMU. の体のウィンドウは画面全体をおおう透明なウィンドウなので、読まず、ほかのものを隠すものにも数えない
+        // （試すときに別の作業コピーの NEMU. が同時に動いていることもあるので、同じ実行ファイルの名前のものも。
+        // テストのように体のウィンドウが分からないときのため、`own` のウィンドウで画面をほぼおおうものも体とみなす）
+        if window.body {
+            continue;
+        }
+        // NEMU. のチャットと設定のウィンドウは読まないが、後ろのものを隠すものには数える
+        if window.pid == own {
+            front.push(window.rect);
+            continue;
+        }
+        if !own_name.is_empty() && process_name(window.pid).eq_ignore_ascii_case(&own_name) {
             continue;
         }
         // タスクバーの中は読まない（床としてフロントエンドが持っている）。前にあるものとしてだけ数える

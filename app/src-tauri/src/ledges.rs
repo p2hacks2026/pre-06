@@ -24,15 +24,16 @@ pub struct Ledge {
 const MIN_SPAN: i32 = 24;
 
 /// `all`（画面の地図。前にあるものから順に）のうち、腰かけられるウィンドウの上のふちを、`origin`（NEMU. のウィンドウの左上、
-/// 物理ピクセル）からの CSS ピクセルにする。`scale` は拡大率、`own` は NEMU. のプロセス（自分のウィンドウは数えない）。
+/// 物理ピクセル）からの CSS ピクセルにする。`scale` は拡大率、`own` は NEMU. のプロセス（自分のウィンドウには腰かけない。
+/// 体のウィンドウは数えず、チャットと設定のウィンドウは、後ろのふちを隠すものとして数える）。
 /// タスクバーには腰かけない（床としてフロントエンドが持っている）が、その裏に隠れたふちは除く
 pub fn ledges_of(all: &[DeskWindow], own: u32, origin: (i32, i32), scale: f64) -> Vec<Ledge> {
     let css = |v: i32, o: i32| f64::from(v - o) / scale;
-    let shown: Vec<&DeskWindow> = all.iter().filter(|w| !w.minimized && w.pid != own).collect();
+    let shown: Vec<&DeskWindow> = all.iter().filter(|w| !w.minimized && !w.body).collect();
     shown
         .iter()
         .enumerate()
-        .filter(|(_, w)| !w.taskbar)
+        .filter(|(_, w)| !w.taskbar && w.pid != own)
         .map(|(i, w)| {
             let r = w.rect;
             let fronts: Vec<desk::Rect> = shown[..i].iter().map(|f| f.rect).collect();
@@ -74,6 +75,7 @@ mod tests {
             minimized: false,
             topmost: false,
             taskbar: false,
+            body: false,
         }
     }
 
@@ -114,13 +116,23 @@ mod tests {
     }
 
     #[test]
-    fn nemu_and_minimized_windows_are_skipped() {
+    fn nemu_body_and_minimized_windows_are_skipped() {
         let mut mine = win(1, 0, 0, 1920, 1080);
         mine.pid = 42;
+        mine.body = true;
         let mut small = win(2, 0, 0, 1920, 1080);
         small.minimized = true;
         let got = ledges_of(&[mine, small, win(3, 200, 400, 800, 900)], 42, (0, 0), 1.0);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].open, vec![[200.0, 800.0]]);
+    }
+
+    #[test]
+    fn nemu_settings_window_hides_edges_but_is_not_a_ledge() {
+        let mut settings = win(1, 300, 300, 600, 900);
+        settings.pid = 42;
+        let got = ledges_of(&[settings, win(2, 200, 400, 800, 900)], 42, (0, 0), 1.0);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].open, vec![[200.0, 300.0], [600.0, 800.0]]);
     }
 }

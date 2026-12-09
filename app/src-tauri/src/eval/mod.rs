@@ -12,7 +12,7 @@
 //!
 //! 環境変数：NEMU_EVAL_BRAIN（claude か codex。既定 claude）、NEMU_EVAL_CASES（id をカンマ区切り。既定は全部）、
 //! NEMU_EVAL_JOBS（同時に動かす数。既定 3）、NEMU_EVAL_MODEL・NEMU_EVAL_EFFORT（頭脳のモデルとエフォート）、
-//! NEMU_EVAL_JUDGE_MODEL（採点役のモデル。既定 sonnet）、NEMU_EVAL_TAG（結果の名前に付ける言葉）、
+//! NEMU_EVAL_JUDGE_MODEL（採点役のモデル。既定 sonnet）、NEMU_EVAL_JUDGE_VOTES（採点の多数決の回数。既定 3）、NEMU_EVAL_TAG（結果の名前に付ける言葉）、
 //! NEMU_EVAL_REGRADE（前の回のフォルダ。動かし直さずに採点だけし直す）
 
 mod check;

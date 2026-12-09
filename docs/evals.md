@@ -25,6 +25,7 @@ Windows の PowerShell では `$env:NEMU_EVAL_CASES="report-docx"; cargo test --
 | `NEMU_EVAL_JOBS` | 同時に動かす数 | 3 |
 | `NEMU_EVAL_MODEL`・`NEMU_EVAL_EFFORT` | 頭脳のモデルとエフォート | CLI の既定 |
 | `NEMU_EVAL_JUDGE_MODEL` | 採点役（Claude Code）のモデル | `sonnet` |
+| `NEMU_EVAL_JUDGE_VOTES` | 採点を何回して多数決にするか（採点役は 1 回ごとにぶれる） | 3 |
 | `NEMU_EVAL_TAG` | 結果の名前に付ける言葉 | なし |
 | `NEMU_EVAL_REGRADE` | 前の回のフォルダ。動かし直さずに採点だけし直す | なし |
 

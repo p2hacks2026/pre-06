@@ -131,7 +131,7 @@ impl Check {
             Check::Chars { ext, min, max } => match longest(ext) {
                 Some((o, t)) => {
                     let n = char_count(t);
-                    (format!("{}〜{} 文字", min, max), n >= *min && n <= *max, format!("{}：{n} 文字", o.rel))
+                    (format!("{}〜{} 文字", min, max), n >= *min && n <= *max, format!("{}：{n} 文字（ファイル全体。題・名前・見出し・参考文献もふくむ。空白と記号は数えない）", o.rel))
                 }
                 None => (format!("{}〜{} 文字", min, max), false, "読めるファイルがない".into()),
             },

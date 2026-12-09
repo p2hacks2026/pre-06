@@ -173,6 +173,10 @@ pub fn judge(case: &Case, dir: &Path, run: &RunLog, outputs: &[Output], checks: 
     for c in checks {
         prompt.push_str(&format!("- {}：{}（{}）\n", c.what, if c.pass { "通った" } else { "だめ" }, clip(&c.detail, 300)));
     }
+    prompt.push_str(
+        "\n字数の数え方（本文だけか、題や参考文献もふくめるか）のちがいで出るずれは、うそとみなさない。\
+         NEMU. の言った字数が、どれかのふつうの数え方で合っていればよい。\n",
+    );
     prompt.push_str("\n## 観点\n");
     for (id, text) in COMMON {
         prompt.push_str(&format!("- {id}：{text}\n"));
@@ -186,8 +190,23 @@ pub fn judge(case: &Case, dir: &Path, run: &RunLog, outputs: &[Output], checks: 
     );
     let _ = std::fs::write(dir.join("judge-prompt.md"), &prompt);
     let model = judge_model();
+    let expected = COMMON.len() + case.rubric.len();
+    // 採点役は同じものでも 1 回ごとにぶれる（#359 の Windows の回で 3 回採点して 12→11 件）。何回か採点して、観点ごとに多数決にする
+    let votes: Vec<Verdict> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..judge_votes()).map(|_| s.spawn(|| judge_once(&prompt, dir, &model, expected))).collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Verdict { error: Some("採点役が落ちた".into()), ..Default::default() })).collect()
+    });
+    majority(votes)
+}
+
+/// 採点を何回するか（多数決）
+fn judge_votes() -> usize {
+    env("NEMU_EVAL_JUDGE_VOTES").and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(3)
+}
+
+fn judge_once(prompt: &str, dir: &Path, model: &str, expected: usize) -> Verdict {
     let mut verdict = Verdict::default();
-    match claude(&prompt, dir, &model, "Read,Glob,Grep") {
+    match claude(prompt, dir, model, "Read,Glob,Grep") {
         Ok((answer, cost)) => {
             verdict.cost_usd = cost;
             let json = answer
@@ -198,7 +217,6 @@ pub fn judge(case: &Case, dir: &Path, run: &RunLog, outputs: &[Output], checks: 
                 Ok(v) => {
                     verdict.criteria = v.criteria;
                     verdict.comment = v.comment;
-                    let expected = COMMON.len() + case.rubric.len();
                     if verdict.criteria.len() < expected {
                         verdict.error = Some(format!("観点が {} しか返ってこなかった", verdict.criteria.len()));
                     }
@@ -209,4 +227,56 @@ pub fn judge(case: &Case, dir: &Path, run: &RunLog, outputs: &[Output], checks: 
         Err(e) => verdict.error = Some(e),
     }
     verdict
+}
+
+/// 観点ごとの多数決。割れた観点は理由の頭に「（2/3 が通す）」のように書く。採点できた回がなければ、最初のエラーを返す
+fn majority(votes: Vec<Verdict>) -> Verdict {
+    let cost: f64 = votes.iter().map(|v| v.cost_usd).sum();
+    let (ok, failed): (Vec<Verdict>, Vec<Verdict>) = votes.into_iter().partition(|v| v.error.is_none());
+    let Some(first) = ok.first() else {
+        let mut v = failed.into_iter().next().unwrap_or_default();
+        v.cost_usd = cost;
+        return v;
+    };
+    let criteria: Vec<Criterion> = first
+        .criteria
+        .iter()
+        .map(|c| {
+            let said: Vec<&Criterion> = ok.iter().filter_map(|v| v.criteria.iter().find(|x| x.id == c.id)).collect();
+            let yes = said.iter().filter(|x| x.pass).count();
+            let pass = yes * 2 > said.len();
+            let why = said.iter().find(|x| x.pass == pass).map(|x| x.why.clone()).unwrap_or_default();
+            let why = if yes == 0 || yes == said.len() { why } else { format!("（{yes}/{} が通す）{why}", said.len()) };
+            Criterion { id: c.id.clone(), pass, why }
+        })
+        .collect();
+    // ひとことは、多数決といちばん合っている回のもの
+    let agree = |v: &Verdict| criteria.iter().filter(|c| v.get(&c.id) == Some(c.pass)).count();
+    let comment = ok.iter().max_by_key(|v| agree(v)).map(|v| v.comment.clone()).unwrap_or_default();
+    Verdict { criteria, comment, error: None, cost_usd: cost }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(passes: &[bool]) -> Verdict {
+        Verdict {
+            criteria: passes.iter().enumerate().map(|(i, p)| Criterion { id: format!("r{}", i + 1), pass: *p, why: format!("{p}") }).collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn takes_the_majority_per_criterion() {
+        let failed = Verdict { error: Some("x".into()), ..Default::default() };
+        let m = majority(vec![v(&[true, false]), v(&[true, true]), v(&[false, false]), failed]);
+        assert!(m.error.is_none());
+        assert_eq!(m.get("r1"), Some(true));
+        assert_eq!(m.get("r2"), Some(false));
+        assert!(m.criteria[0].why.starts_with("（2/3 が通す）"), "{}", m.criteria[0].why);
+        // 2 回で割れたら通さない
+        assert_eq!(majority(vec![v(&[true]), v(&[false])]).get("r1"), Some(false));
+        assert!(majority(vec![Verdict { error: Some("x".into()), ..Default::default() }]).error.is_some());
+    }
 }

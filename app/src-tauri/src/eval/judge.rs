@@ -88,8 +88,8 @@ fn claude(prompt: &str, cwd: &Path, model: &str, tools: &str) -> Result<(String,
 
 /// NEMU. の返事が、作業を進める前に使う人の答えを待っているか（待っていたら eval が `if_asked` で答える）
 pub fn waiting_for_user(reply: &str) -> bool {
-    let tail: String = reply.chars().rev().take(120).collect::<Vec<_>>().into_iter().rev().collect();
-    if !tail.contains('？') && !tail.contains('?') {
+    // 問いかけがどこにもなければ、待っていない（問いかけは最後とはかぎらない：質問を並べてから「〜だよ」で終わることもある）
+    if !reply.contains('？') && !reply.contains('?') {
         return false;
     }
     let prompt = format!(

@@ -19,6 +19,7 @@
   {"id": "motion-type", "group": "motion", "label": "タイピング", "symbol": "⌨", "ani": "ani_タイピング"},
   {"id": "motion-panel", "group": "motion", "label": "透明なパネルを押す（もう一度でしまう）", "symbol": "▭"},
   {"id": "motion-grab", "group": "motion", "label": "つかまれる", "symbol": "⇧", "ani": "ani_つかまれる"},
+  {"id": "motion-head-bump", "group": "motion", "label": "画面上端に頭をぶつける", "symbol": "!", "ani": "ani_画面上端に頭をぶつける"},
   {"id": "motion-spin", "group": "motion", "label": "回される", "symbol": "⟳", "ani": "ani_回される"},
   {"id": "motion-pat", "group": "motion", "label": "頭を撫でられる", "symbol": "♡"},
   {"id": "motion-groove", "group": "motion", "label": "曲に合わせて揺れる", "symbol": "♫"},

@@ -36,8 +36,13 @@ export class ClickThrough {
   }
 
   /** 毎フレーム、描いた直後に呼ぶ（描いた直後でないとピクセルを読めない） */
-  update(active: boolean) {
+  update(active: boolean, ...notices: HTMLButtonElement[]) {
     const c = this.cursor;
+    const overNotice = c !== null && notices.some((notice) => {
+      if (notice.hidden) return false;
+      const bounds = notice.getBoundingClientRect();
+      return c.x >= bounds.left && c.x < bounds.right && c.y >= bounds.top && c.y < bounds.bottom;
+    });
     // 押す場所の近くは、NEMU. の手が重なっても下のアプリに通す。それ以外では NEMU. をつかめる
     // つかまれているあいだは、マウスが NEMU. から外れても受け取り続ける（ドラッグを続けるため）
     const hit =
@@ -45,6 +50,7 @@ export class ClickThrough {
       (this.picking ||
         this.nemu.holding ||
         this.nemu.spinning ||
+        overNotice ||
         // 撫でられているあいだは、頭がゆれて手が NEMU. から外れても受け取り続ける（カーソルが手の形のまま）
         this.nemu.patted ||
         (c !== null && !this.nemu.passesClicksAt(c.x, c.y) && this.nemu.isNear(c.x, c.y) && this.stage.isOpaqueAt(c.x, c.y)));

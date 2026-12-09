@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import type { CuePose } from "./cue-board";
 import type { Emotion } from "./messages";
 
 // キャラの決まり。アプリ（actor.ts）は「いつ・どこへ・何をしているか」を決め、
@@ -53,7 +54,7 @@ export interface Motion {
   /** しゃがむ前に、ひざが見えるよう体の向きを変える度合い（0〜1）。しゃがむ前に足踏みして向きを変え、立ってから足踏みして向き直る */
   crouchTurn: number;
   /** ジャンプ：crouch（かがむ）→ air（跳んでいる）→ land（着地してひざで受けとめる）と、その段階の進み */
-  jump: { phase: "crouch" | "air" | "land"; k: number } | null;
+  jump: { opening?: boolean; phase: "crouch" | "air" | "land"; k: number } | null;
   /** よじ上る（climbTo）。していなければ null */
   climb: Climb | null;
   /**
@@ -115,6 +116,8 @@ export interface Motion {
   } | null;
   /** スクロール：構えている度合いと、手の高さ（0 = ひざの前、1 = 頭の上） */
   scroll: { k: number; high: number } | null;
+  /** カンペを両手で取り出し、持っている形 */
+  cue: CuePose | null;
   /**
    * 見る場所（画面の CSS ピクセル）と、足もとの位置。マウスを追いかけているときはカーソル。
    * 後ろを向いて跳んで押すときは、近づくところから押し終わるまで押す場所（screen：画面の中、体の後ろ側にある）。
@@ -127,6 +130,8 @@ export interface Motion {
   idle: IdleMotion | null;
   /** 使う人がマウスで頭を撫でている（`pat`）。撫でられていなければ null */
   pat: Pat | null;
+  /** 画面上端に頭が当たった反応。衝撃、手で押さえる動き、痛そうな顔の度合い（0〜1） */
+  headBump: { flinch: number; hold: number; pain: number } | null;
   /** 曲に合わせて揺れている（`groove`。#204）。揺れていなければ null */
   groove: Groove | null;
   /** ふち（ウィンドウの上のふち・タスクバーの上の端）に腰かけている（`sit`）。座っていなければ null */
@@ -377,6 +382,8 @@ export interface CharacterBody {
    * なければ、体のいちばん上のあたりを頭とみなす
    */
   readonly head?: { y: number; r: number };
+  /** いまのポーズでの頭の先の高さ（体の原点から、メートル。腕などは含めない） */
+  readonly crownHeight?: number;
   /**
    * ふちに腰かけるとき、お尻をのせる高さ（立っているときの足もとから。メートル）。腰かけると、体はこの分だけ下がる。
    * なければ、背の高さの 0.45 倍
@@ -412,6 +419,8 @@ export interface CharacterBody {
   /** ani_たたんでしまう で、飛んできた紙を受け取る両手のあいだ（ワールド座標）。なければポーチへ飛ばす */
   holdSpot?(): THREE.Vector3 | null;
   fingertip(): THREE.Vector3 | null;
+  /** カンペを持つ右手首の位置（アプリ側の体の入れ物から見た座標） */
+  cueWrist?(): THREE.Vector3 | null;
   /** 体を替えるときに呼ぶ。GPU のメモリを返す */
   dispose(): void;
 }

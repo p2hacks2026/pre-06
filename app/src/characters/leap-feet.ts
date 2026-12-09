@@ -41,6 +41,13 @@ class Leg {
     bend.addScaledVector(axis, -bend.dot(axis));
     // ほぼ直立なら、内またのひねりを保ったまま体の前へ曲げる。
     if (bend.lengthSq() < 0.0004) bend.addScaledVector(forward, 0.02).addScaledVector(axis, -0.02 * forward.dot(axis));
+    // ひざがつま先と反対（後ろ）へ向いていたら（歩いている途中の形から解き始めたときなど）、前へ折り返す。ひざは前にしか曲がらない
+    const toe = new THREE.Vector3(0, 0, 1).applyQuaternion(facing);
+    const front = toe.addScaledVector(axis, -toe.dot(axis));
+    if (front.lengthSq() > EPSILON && bend.dot(front) < 0) {
+      front.normalize();
+      bend.addScaledVector(front, -2 * bend.dot(front));
+    }
     const kneeTarget = hip.clone().addScaledVector(axis, along)
       .addScaledVector(bend.normalize(), Math.sqrt(Math.max(0, this.thigh ** 2 - along ** 2)));
     const upperPose = this.upper.quaternion.clone();

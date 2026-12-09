@@ -1,5 +1,6 @@
 import { clamp, PX_PER_METER, SIZE } from "../stage";
 import {
+  HELD_RELEASE,
   CHASE_ACCEL,
   CHASE_CREEP,
   CHASE_DECEL,
@@ -86,7 +87,10 @@ export class FollowActor extends PressActor {
   /** マウスカーソルを追いかける・カーソルになる。動く場所を決める（見せ方はキャラの体） */
   protected updateFollow(dt: number) {
     // つかまれているときは、ほかのことをしない
-    this.held += ((this.drag ? 1 : 0) - this.held) * Math.min(1, dt * 10);
+    // 離したときは、同じ速さでゆっくり下げる（腕のポーズ側でなめらかにするので、離した直後に腕がカクッと下がらない）
+    this.held = this.drag
+      ? this.held + (1 - this.held) * Math.min(1, dt * 10)
+      : Math.max(0, this.held - dt / HELD_RELEASE);
     if (this.drag) return;
     const c = this.cursor;
     // 腰かけているあいだ（立ち上がる途中も）は、浮かばない・追いかけない

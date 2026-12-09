@@ -5,7 +5,7 @@ import { setupCueSettings } from "./cue-settings";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { BUBBLE_STYLE_KEY, BUBBLE_TRANSPARENCY_KEY, readBubbleAppearance } from "./bubble-appearance";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
-import { ANTIALIAS_KEY, RESOLUTION_KEY, readAntialias, readResolution } from "./graphics";
+import { ANTIALIAS_KEY, readAntialias } from "./graphics";
 import { setupMemoryView } from "./memory-view";
 import { setupGlass } from "./glass";
 import MOTION_LIST from "./motions.json";
@@ -166,19 +166,13 @@ sizeSlider.addEventListener("input", () => {
   localStorage.setItem(SIZE_KEY, sizeSlider.value);
 });
 
-// ---- グラフィック（#346）。NEMU. のウィンドウと同じ localStorage を書きかえる。解像度は NEMU. が storage のイベントですぐ合わせ、
-// アンチエイリアスは次に起動したときに読む（graphics.ts） ----
-const resolutionSelect = document.querySelector<HTMLSelectElement>("#resolution")!;
+// ---- グラフィック（#346）：アンチエイリアス。NEMU. のウィンドウと同じ localStorage を書きかえ、NEMU. は次に起動したときに読む（graphics.ts） ----
 const antialiasSwitch = document.querySelector<HTMLInputElement>("#antialias")!;
-function showGraphics() {
-  resolutionSelect.value = readResolution();
-  antialiasSwitch.checked = readAntialias();
-}
-showGraphics();
+const showAntialias = () => (antialiasSwitch.checked = readAntialias());
+showAntialias();
 window.addEventListener("storage", (event) => {
-  if (event.key === RESOLUTION_KEY || event.key === ANTIALIAS_KEY || event.key === null) showGraphics();
+  if (event.key === ANTIALIAS_KEY || event.key === null) showAntialias();
 });
-resolutionSelect.addEventListener("change", () => localStorage.setItem(RESOLUTION_KEY, resolutionSelect.value));
 antialiasSwitch.addEventListener("change", () => localStorage.setItem(ANTIALIAS_KEY, antialiasSwitch.checked ? "on" : "off"));
 
 // ---- 動きの名前の札（#241）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる ----

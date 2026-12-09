@@ -62,9 +62,6 @@ export class Stage {
    */
   private readonly cuts = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e9), new THREE.Plane(new THREE.Vector3(1, 0, 0), 0)];
 
-  /** 解像度の倍率（graphics.ts の RESOLUTIONS）。画面の拡大率にかける。1 なら拡大率どおり */
-  private resolution = 1;
-
   /** antialias はふちのギザギザを消すか。three.js では描き始めるときにしか決められない（graphics.ts） */
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -87,12 +84,6 @@ export class Stage {
   /** NEMU. の大きさを変える（percent は %）。ウィンドウに体が収まらないほど大きくはしない（fitSize） */
   setSize(percent: number) {
     this.wanted = clamp(percent, SIZE_MIN, SIZE_MAX) / 100;
-    this.resize();
-  }
-
-  /** 解像度を変える（scale は画面の拡大率にかける倍率。graphics.ts の RESOLUTIONS） */
-  setResolution(scale: number) {
-    this.resolution = scale;
     this.resize();
   }
 
@@ -190,8 +181,8 @@ export class Stage {
     const v = this.view;
     v.width = Math.min(Math.round(VIEW_WIDTH * SIZE), this.width);
     v.height = Math.min(Math.round(VIEW_HEIGHT * SIZE), this.height);
-    // 拡大率が高い画面でも重くなりすぎないよう、2 倍で止める。設定の解像度を下げると、さらに減らして軽くする
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * this.resolution);
+    // 拡大率が高い画面でも重くなりすぎないよう、2 倍で止める
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(v.width, v.height);
     this.place();
   }

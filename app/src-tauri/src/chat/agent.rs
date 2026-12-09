@@ -12,7 +12,7 @@ use tauri::AppHandle;
 
 use crate::chrome::hidden;
 use crate::cli::Brain;
-use super::{Agent, Reply, Setup, PERSONA};
+use super::{instructions, Agent, Reply, Setup, DEFAULT_CONTEXT_WINDOW};
 
 impl Agent {
     pub(super) fn start(brain: Brain, exe: &Path, mcp_url: &str, setup: &Setup) -> Result<Self, String> {
@@ -21,7 +21,7 @@ impl Agent {
         match brain {
             Brain::Claude => {
                 let persona = work.join("persona.md");
-                std::fs::write(&persona, PERSONA).map_err(|e| e.to_string())?;
+                std::fs::write(&persona, instructions()).map_err(|e| e.to_string())?;
                 let mcp = work.join("mcp.json");
                 let config = json!({ "mcpServers": { "nemu_memory": { "type": "http", "url": mcp_url } } });
                 std::fs::write(&mcp, config.to_string()).map_err(|e| e.to_string())?;
@@ -41,7 +41,7 @@ impl Agent {
                 // stdin・stdout で NEMU. に聞いてくる（`tool_allowed`）
                 command.args([
                     "--allowedTools",
-                    "mcp__nemu_memory__remember,mcp__nemu_memory__recall,mcp__nemu_memory__forget,mcp__nemu_memory__use_pc",
+                    "mcp__nemu_memory__memory_search,mcp__nemu_memory__memory_get,mcp__nemu_memory__memory_write,mcp__nemu_memory__memory_edit,mcp__nemu_memory__forget,mcp__nemu_memory__use_pc",
                     "--permission-prompt-tool",
                     "stdio",
                 ]);
@@ -98,6 +98,11 @@ impl Agent {
             next_id: 1,
             thread_id: String::new(),
             setup: Setup::default(),
+            fresh: true,
+            transcript: Vec::new(),
+            context_tokens: 0,
+            context_window: DEFAULT_CONTEXT_WINDOW,
+            flushed: false,
         })
     }
 

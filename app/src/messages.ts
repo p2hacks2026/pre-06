@@ -20,13 +20,23 @@ export type BodyCommand =
    * y は足もとの高さ。床（タスクバーの上）より下なら床に下りる。着いて立ったら done を返す
    */
   | { type: "moveTo"; id?: number; x: number; y: number }
+  /**
+   * 画面に見えている枠のあるもの（アイコン・ボタン・ラベルなど）から近くて上れるものを選び、その上へよじ上る（climbTo）。
+   * 上りきって立ったら done を返す。上れるものがなければ、すぐ done（interrupted）を返す
+   */
+  | { type: "climb"; id?: number }
+  /**
+   * ジェットパックで画面の中の (x, y) へ飛んでいく（歩かずに、遠いところ・高いところへそのまま行く）。
+   * y は足もとの高さ。床（タスクバーの上）より下なら床に下りる。着いて立ったら done を返す
+   */
+  | { type: "flyTo"; id?: number; x: number; y: number }
   /** その場でジャンプする。着地して立ったら done を返す */
   | { type: "jump"; id?: number }
   /** seconds 秒（省くと 1.5 秒）しゃがんで、立ち上がる。立ったら done を返す */
   | { type: "crouch"; id?: number; seconds?: number }
   /**
    * ani_クリック：すばやく手を出して押し、戻す（クリックしているように見せるだけで、本当にはクリックしない）。
-   * x・y があればその向きへ手を出し、なければ体の前を押す。手がいちばん出たとき、押した場所（なければ指先）に波紋が出る。
+   * x・y があればその向きへ手を出し、なければ腕を構えて、体の横を人差し指でつつく。手がいちばん出たとき、押した場所（なければ指先）に波紋が出る。
    * 歩いて近づいたり跳んだりはしない（それは pressAt）。
    * 手がいちばん出たときに touched、戻ったら done を返す
    */
@@ -48,6 +58,13 @@ export type BodyCommand =
    * 1回受け取ったら、体が自分でやめる
    */
   | { type: "pickPoint"; on: boolean }
+  /**
+   * ani_ポケットにしまう：閉じたタブ・ウィンドウを、その場でぽんっと小さくして、腰のポーチ（ポケット）へ飛ばしてしまう。
+   * x・y・width・height は閉じたものがあった場所（真ん中）と大きさ（CSS ピクセル）。紙はそこに出て、小さくなってからポーチへ飛ぶ。
+   * 省くと、頭の上の少し横に出る。title は紙のタブに書く名前。ポーチをたたいて立ち直ったら done を返す。
+   * style が "fold" なら ani_たたんでしまう（紙が手もとへ飛んできて、両手で 2 回たたんでからポーチに入れる）
+   */
+  | { type: "pocket"; id?: number; x?: number; y?: number; width?: number; height?: number; title?: string; style?: "pop" | "fold" }
   /** seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**
@@ -73,7 +90,9 @@ export type BodyCommand =
    * hop：その場で小さくはねる（NEMU. をクリックしたとき）。press：立ったまま横の高いところへ手を伸ばして押す（押すふりだけ）。
    * grab：マウスでつかんで持ち上げ、左右にゆらして、はなす。spin：Ctrl＋ドラッグのように後ろまで回して、正面へ戻す。
    * enter：起動したときの、下から出てくる動き。exit：終了のセリフを出して消え、また出てくる（アプリは終わらない）。
-   * pat：マウスで頭を撫でられる（撫でる → わしゃわしゃ → 撫でつづける → 手が離れる）
+   * pat：マウスで頭を撫でられる（撫でる → わしゃわしゃ → 撫でつづける → 手が離れる）。
+   * groove：曲が流れているふりをして、曲に合わせて揺れる（鳴り始め → 乗ったり休んだり → 曲が止まる。#204）。
+   * grooveSlow：groove のゆっくりの曲（74 BPM）。体を横にゆったり揺らす乗り方が多くなる
    */
   | { type: "sample"; motion: SampleMotion }
   /** pressAt で押したまま待っている体を、着地させる（バックエンドがクリックを送り終えたとき） */
@@ -100,6 +119,11 @@ export type BodyCommand =
    * act を省くと、待ち時間を次の段階まで飛ばす（小さなゆれ → あくび・のび → スマホ → 居眠り）
    */
   | { type: "idle"; act?: IdleAct }
+  /**
+   * いま立っているところに腰かける（`sit`）。床ならタスクバーの上の端、ウィンドウの上に立っていればそのふちに。
+   * on が false なら立ち上がる。省くと切り替える。ドラッグでふちの近くに離しても腰かける
+   */
+  | { type: "sit"; on?: boolean }
   /** 終了のセリフを出してから姿を消す */
   | { type: "quit" };
 
@@ -112,7 +136,7 @@ export type BodyCommand =
 export type PressStyle = "stretch" | "leap";
 
 /** 見本（sample）で見せる動き */
-export type SampleMotion = "hop" | "press" | "grab" | "spin" | "enter" | "exit" | "pat";
+export type SampleMotion = "hop" | "press" | "grab" | "spin" | "enter" | "exit" | "pat" | "groove" | "grooveSlow";
 
 /** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
 export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";

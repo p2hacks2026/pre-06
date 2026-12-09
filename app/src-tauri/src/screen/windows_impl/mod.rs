@@ -3,6 +3,7 @@
 mod act;
 mod capture;
 mod cursor;
+mod frames;
 mod input;
 mod open;
 mod read;
@@ -20,6 +21,7 @@ use system::{client, find_window, TopWindow};
 
 pub(crate) use cursor::hide_current_cursor;
 pub use act::click_anywhere;
+pub use frames::find_frames;
 pub use system::fullscreen_app_running;
 pub(in crate::screen) use system::{loudness, process_name};
 #[cfg(test)]

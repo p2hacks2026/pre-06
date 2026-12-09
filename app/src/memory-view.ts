@@ -1,19 +1,23 @@
-// 設定の画面の「NEMU. の記憶」（#165）：NEMU. が覚えていることを一覧で見て、1つずつ忘れさせる。
-// 記憶はバックエンドの src-tauri/src/memory.rs（アプリのデータのフォルダの memory.json）。チャットで「〜は忘れて」と言っても消える。
+// 設定の画面の「NEMU. の記憶」（#165・#284）：NEMU. が覚えていることを、長期記憶と日記に分けて見て、1 つずつ忘れさせる。
+// 記憶はバックエンドの src-tauri/src/memory/（ドキュメント\NEMU の MEMORY.md と memory/YYYY-MM-DD.md。OpenClaw と同じ形）。
+// チャットで「〜は忘れて」と言っても消える。「寝ているあいだに整理する（Dreaming）」のオンオフもここ。
 // ブラウザで開いたとき（npm run dev）は、ダミーの記憶を localStorage に置く。
 
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
-/** memory.rs の NoteView と同じ */
-type Note = { layer: "user" | "recent"; text: string; at: number };
+/** memory/files.rs の Note と同じ */
+type Note = { layer: "long" | "daily"; text: string; at: number; path: string; line: string };
+/** memory/mod.rs の DreamingView と同じ */
+type Dreaming = { enabled: boolean; lastAt: string | null; lastPromoted: number; folder: string };
 
 const desktop = isTauri();
-const MOCK_KEY = "nemu.memory.mock";
+const MOCK_KEY = "nemu.memory.mock.v2";
+const DREAM_KEY = "nemu.memory.mock.dreaming";
 const now = Math.floor(Date.now() / 1000);
 const mockNotes: Note[] = [
-  { layer: "user", text: "名前はこうのすけ", at: now - 86400 * 2 },
-  { layer: "user", text: "プリンが好き", at: now - 86400 },
-  { layer: "recent", text: "ハッカソンの発表の準備をしている", at: now - 3600 },
+  { layer: "long", text: "名前はこうのすけ", at: now - 86400 * 2, path: "MEMORY.md", line: "- 名前はこうのすけ" },
+  { layer: "long", text: "プリンが好き", at: now - 86400, path: "MEMORY.md", line: "- プリンが好き" },
+  { layer: "daily", text: "ハッカソンの発表の準備をしている", at: now - 3600, path: "memory/2026-12-08.md", line: "- 22:00 ハッカソンの発表の準備をしている" },
 ];
 
 async function load(): Promise<Note[]> {
@@ -31,6 +35,16 @@ async function forget(note: Note, all: Note[]) {
   else localStorage.setItem(MOCK_KEY, JSON.stringify(all.filter((n) => n !== note)));
 }
 
+async function loadDreaming(): Promise<Dreaming> {
+  if (desktop) return invoke<Dreaming>("memory_dreaming");
+  return { enabled: localStorage.getItem(DREAM_KEY) !== "off", lastAt: null, lastPromoted: 0, folder: "ドキュメント\\NEMU" };
+}
+
+async function setDreaming(enabled: boolean) {
+  if (desktop) await invoke("set_memory_dreaming", { enabled });
+  else localStorage.setItem(DREAM_KEY, enabled ? "on" : "off");
+}
+
 function when(at: number) {
   const d = new Date(at * 1000);
   return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -38,6 +52,32 @@ function when(at: number) {
 
 export async function setupMemoryView(status: HTMLElement) {
   const container = document.querySelector<HTMLElement>("#memory-list")!;
+  const dreaming = document.querySelector<HTMLInputElement>("#dreaming")!;
+  const dreamingStatus = document.querySelector<HTMLElement>("#dreaming-status")!;
+  const dreamingText = dreamingStatus.textContent ?? "";
+
+  async function renderDreaming() {
+    try {
+      const state = await loadDreaming();
+      dreaming.checked = state.enabled;
+      const last = state.lastAt
+        ? `前回は ${state.lastAt.slice(5, 16).replace("-", "/").replace("T", " ")} に ${state.lastPromoted} 件を移しました。`
+        : "";
+      dreamingStatus.textContent = `${dreamingText}${last}`;
+    } catch (error) {
+      status.textContent = String(error);
+    }
+  }
+
+  dreaming.addEventListener("change", async () => {
+    try {
+      await setDreaming(dreaming.checked);
+      status.textContent = dreaming.checked ? "寝ているあいだに整理します" : "寝ているあいだの整理をやめました";
+    } catch (error) {
+      status.textContent = String(error);
+      dreaming.checked = !dreaming.checked;
+    }
+  });
 
   async function render() {
     const notes = await load().catch((error) => {
@@ -46,8 +86,8 @@ export async function setupMemoryView(status: HTMLElement) {
     });
     container.replaceChildren();
     for (const [layer, title] of [
-      ["user", "使う人のこと"],
-      ["recent", "最近の出来事"],
+      ["long", "長期記憶（MEMORY.md）"],
+      ["daily", "日記（短期記憶）"],
     ] as const) {
       const group = notes.filter((n) => n.layer === layer).sort((a, b) => b.at - a.at);
       const heading = document.createElement("h3");
@@ -70,6 +110,7 @@ export async function setupMemoryView(status: HTMLElement) {
         text.textContent = note.text;
         const date = document.createElement("small");
         date.textContent = when(note.at);
+        date.title = note.path;
         const button = document.createElement("button");
         button.type = "button";
         button.className = "text-button";
@@ -92,7 +133,8 @@ export async function setupMemoryView(status: HTMLElement) {
   }
 
   // チャットで覚えたり忘れたりしたあとに設定を開いたときも、新しい一覧にする
-  document.querySelector("#open-settings")!.addEventListener("click", () => void render());
-  window.addEventListener("focus", () => void render());
-  await render();
+  const refresh = () => void Promise.all([render(), renderDreaming()]);
+  document.querySelector("#open-settings")!.addEventListener("click", refresh);
+  window.addEventListener("focus", refresh);
+  await Promise.all([render(), renderDreaming()]);
 }

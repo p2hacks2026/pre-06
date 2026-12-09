@@ -288,11 +288,14 @@ function vrmModel(loaded: VRM): HumanoidModel {
     const thinking = think && (em.getExpression(think.expression) ? think.expression : think.fallback);
     // 曲に乗って目を細めているときは、その顔（しゃべっている・考え中・待機の表情があれば、そちらが先）
     const groove = m.emotion === "neutral" && !thinking && !idle.expression ? grooveFace(m) : null;
-    const wanted = pat
+    const inPain = (m.headBump?.pain ?? 0) > 0.32;
+    const wanted = inPain
+      ? (em.getExpression("teary") ? "teary" : "sad")
+      : pat
       ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback)
       : thinking ?? idle.expression ?? groove?.expression;
     const expression = wanted && em.getExpression(wanted) ? wanted : null;
-    const emotion = pat ? "neutral" : m.emotion;
+    const emotion = pat || inPain ? "neutral" : m.emotion;
     for (const name of EMOTIONS) em.setValue(name, name === emotion || name === expression ? 1 : 0);
     for (const name of EXTRA_EXPRESSIONS) em.setValue(name, name === expression ? 1 : 0);
     const ownBlush = CLOSED_EYE_BLUSH.includes(expression ?? emotion);
@@ -327,6 +330,7 @@ function vrmModel(loaded: VRM): HumanoidModel {
       eyeWant.y = y;
     },
     head: headZone(loaded, height),
+    crownOffset: measureCrown(loaded, bones.head),
     settle(m, dx, dy, floorY) {
       updateFace(m);
       // しゃがむ・腹ばいになるあいだは、コートを腕に合わせない（形は立った姿勢で作ってある）
@@ -413,6 +417,25 @@ function headZone(loaded: VRM, height: number): { y: number; r: number } | undef
   const neck = new THREE.Vector3().setFromMatrixPosition(head.matrixWorld).y;
   const r = (height - neck) / 2;
   return r > 0 ? { y: neck + r, r } : undefined;
+}
+
+/** 顔メッシュのいちばん高い頂点を、頭の骨から見た位置で保存する。髪やフードは測らない */
+function measureCrown(loaded: VRM, head?: THREE.Object3D): THREE.Vector3 | undefined {
+  if (!head) return undefined;
+  const top = new THREE.Vector3(0, -Infinity, 0);
+  const vertex = new THREE.Vector3();
+  loaded.scene.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh || ![mesh.material].flat().some((material) => material.name === "M_Face")) return;
+    const skinned = mesh as THREE.SkinnedMesh;
+    if (skinned.isSkinnedMesh) skinned.skeleton.update();
+    const positions = mesh.geometry.getAttribute("position");
+    for (let i = 0; i < positions.count; i++) {
+      mesh.getVertexPosition(i, vertex).applyMatrix4(mesh.matrixWorld);
+      if (vertex.y > top.y) top.copy(vertex);
+    }
+  });
+  return Number.isFinite(top.y) ? head.worldToLocal(top) : undefined;
 }
 
 /** VRM の大きさを変える。髪や服のゆれ（spring bone）の長さ・力は倍率が自動でかからないので、いっしょに変える */

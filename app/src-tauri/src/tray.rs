@@ -459,6 +459,7 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "motion-hop" => sample(app, SampleMotion::Hop),
         "motion-press" => sample(app, SampleMotion::Press),
         "motion-grab" => sample(app, SampleMotion::Grab),
+        "motion-head-bump" => sample(app, SampleMotion::HeadBump),
         "motion-spin" => sample(app, SampleMotion::Spin),
         "motion-pat" => sample(app, SampleMotion::Pat),
         "motion-groove" => sample(app, SampleMotion::Groove),

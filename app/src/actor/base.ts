@@ -45,6 +45,7 @@ export class ActorBase {
     fromY?: number;
     toY?: number;
     air: number;
+    opening?: boolean;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
   /**

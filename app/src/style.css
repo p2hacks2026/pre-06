@@ -35,7 +35,7 @@ body.in-browser {
 }
 
 /* 吹き出し。NEMU. の頭の位置に合わせて bubble.ts が動かす */
-#bubble {
+.speech-bubble {
   --bubble-bg: #fffafc;
   --bubble-border: #dfcfe9;
   position: absolute;
@@ -56,7 +56,7 @@ body.in-browser {
   pointer-events: none;
 }
 
-#bubble::after {
+.speech-bubble::after {
   position: absolute;
   left: var(--bubble-tail-x, 50%);
   bottom: -5px;
@@ -69,10 +69,27 @@ body.in-browser {
   content: "";
 }
 
-#bubble.below::after {
+.speech-bubble.below::after {
   top: -5px;
   bottom: auto;
   transform: translateX(-50%) rotate(225deg);
+}
+
+.speech-bubble.beside-left::after,
+.speech-bubble.beside-right::after {
+  top: 50%;
+  bottom: auto;
+}
+
+.speech-bubble.beside-left::after {
+  left: auto;
+  right: -5px;
+  transform: translateY(-50%) rotate(-45deg);
+}
+
+.speech-bubble.beside-right::after {
+  left: -5px;
+  transform: translateY(-50%) rotate(135deg);
 }
 
 /* 頭の上の、いま何をしているかの印（#163）。位置は agent-state.ts の StateMark が動かす。カーソルを重ねると右にひとことが出る */
@@ -353,7 +370,6 @@ body.in-browser #motion-demo {
   cursor: pointer;
   box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
 }
-
 /* 居眠りの「Zzz」。z が 1 つずつ、ふわっと上がって消える */
 #zzz {
   position: absolute;
@@ -408,6 +424,56 @@ body.in-browser #motion-demo {
     translate: 26px -34px;
   }
 }
+
+/* カンペの文字とクリック領域を、NEMU. と板を描くキャンバスより手前に置く。 */
+#cue-mark,
+#cue-card {
+  z-index: 11;
+}
+
+#cue-mark {
+  min-width: 48px;
+  min-height: 48px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+#cue-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #302820;
+  font: 700 16px/1.3 "Yu Gothic UI", Meiryo, sans-serif;
+  cursor: pointer;
+}
+
+#cue-card:not([hidden]) {
+  display: grid;
+  place-items: center;
+}
+
+#cue-card span {
+  box-sizing: border-box;
+  display: block;
+  max-width: 84%;
+  max-height: 84%;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-break: strict;
+  text-align: center;
+  pointer-events: none;
+}
+
+#cue-card.vertical span {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+
+#cue-card:focus-visible,
+#cue-mark:focus-visible { outline: 2px solid #815db6; outline-offset: 3px; }
 
 /* いま動いているアニメーションの名前の札（#241）。left・top は NEMU. の足もとに合わせて main.ts が動かす */
 #motion-label {
@@ -636,6 +702,15 @@ body.picking, body.picking canvas { cursor: crosshair; }
 
 #stage-viewport {
   z-index: 10;
+}
+
+/* NEMU.（#stage-viewport）より手前に出すもの。頭の近くに出るので、体の後ろに隠れないように */
+.speech-bubble,
+#notice,
+#zzz,
+#pat-hand,
+.pat-heart {
+  z-index: 11;
 }
 
 /* ブラウザだけ（backend-mock.ts）：NEMU. の外のクリックを、下のダミーのウィンドウに通す */

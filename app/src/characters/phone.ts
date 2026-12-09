@@ -47,8 +47,10 @@ function flat(shape: THREE.Shape, w: number, h: number): THREE.ShapeGeometry {
   return geo;
 }
 
-/** SNS のタイムラインのような絵。縦につなげても切れ目が出ないよう、上と下をそろえて描く */
-function drawFeed(): HTMLCanvasElement {
+/** SNS のタイムラインのような絵。縦につなげても切れ目が出ないよう、上と下をそろえて描く。
+ * Node（app/tests/ のテスト）には document がないので、そのときは作らず絵なしにする */
+function drawFeed(): HTMLCanvasElement | undefined {
+  if (typeof document === "undefined") return undefined;
   const canvas = document.createElement("canvas");
   canvas.width = FEED_W;
   canvas.height = FEED_H;

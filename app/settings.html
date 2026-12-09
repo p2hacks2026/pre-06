@@ -122,6 +122,22 @@
         <small class="size-note">画面に入りきらないほど大きくしたときは、入る大きさで止まります。</small>
       </section>
 
+      <section class="panel" data-ui="cue" aria-labelledby="cue-title">
+        <h2 id="cue-title">通話のカンペ</h2>
+        <form id="cue-form">
+          <p>簡単に相手のことを教えてね。</p>
+          <label id="cue-saved-label" hidden>保存した相手 <select id="cue-saved"></select></label>
+          <label>呼び名（任意） <input id="cue-name" type="text" maxlength="40" /></label>
+          <label>特徴（任意） <textarea id="cue-features" rows="4" maxlength="1000" placeholder="開発が好き&#10;トマトが苦手"></textarea></label>
+          <label><input id="cue-save" type="checkbox" /> 次回も使えるように保存する</label>
+          <div class="cue-actions">
+            <button id="cue-start" class="cue-start" type="submit" disabled>カンペを始める</button>
+            <button id="cue-stop" class="text-button" type="button" hidden>カンペを終了する</button>
+          </div>
+        </form>
+        <p id="cue-status" role="status"></p>
+      </section>
+
       <section class="panel" data-ui="look" aria-labelledby="look-title">
         <h2 id="look-title" class="panel-title">見た目</h2>
         <label class="toggle">

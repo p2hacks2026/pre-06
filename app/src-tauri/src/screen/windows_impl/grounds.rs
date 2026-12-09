@@ -90,7 +90,7 @@ pub fn find_grounds(own: u32, blocked: &[String], scale: f64) -> Result<Vec<Grou
         }
         front.push(window.rect);
     }
-    Ok(merge(found))
+    Ok(merge(found, scale))
 }
 
 struct Walk<'a> {
@@ -192,15 +192,25 @@ impl Walk<'_> {
     }
 }
 
-/// 同じウィンドウで、ほぼ同じ高さに重なっている地面（ツールバーとその中のパネルなど）は、いちばん広いものだけ残す
-fn merge(mut all: Vec<Ground>) -> Vec<Ground> {
-    all.sort_by_key(|g| std::cmp::Reverse(g.right - g.left));
+/// 同じウィンドウで、近い高さに横に重なっている地面をまとめる（`scale` は拡大率）。
+/// - 名前のある帯・入力欄どうしは、ほぼ同じ高さ（`SAME` CSS ピクセル以内）なら、いちばん広いものだけ残す
+/// - パネルの境目と名前のない帯は、名前のある地面のすぐ上下（`NEAR_NAMED` CSS ピクセル以内）なら省く
+///   （ツールバーの真下のパネルのように、線が何本も並んで、どこが地面か分かりにくくなるため）
+fn merge(mut all: Vec<Ground>, scale: f64) -> Vec<Ground> {
+    const SAME: f64 = 8.0;
+    const NEAR_NAMED: f64 = 48.0;
+    let weak = |g: &Ground| matches!(g.kind, "panel" | "bar");
+    // 名前のある地面を先に、その中では広いものを先に
+    all.sort_by_key(|g| (weak(g), std::cmp::Reverse(g.right - g.left)));
     let mut kept: Vec<Ground> = Vec::new();
     for g in all {
-        let same = kept
-            .iter()
-            .any(|k| k.window == g.window && (k.top - g.top).abs() <= 4 && g.left < k.right && k.left < g.right);
-        if !same {
+        let near = |k: &Ground, css: f64| {
+            k.window == g.window && f64::from((k.top - g.top).abs()) <= css * scale && g.left < k.right && k.left < g.right
+        };
+        // 幅の半分より短い地面（メニューバーなど）のために、広い帯は省かない
+        let covers = |k: &Ground| (k.right.min(g.right) - k.left.max(g.left)) * 2 >= g.right - g.left;
+        let dropped = kept.iter().any(|k| (near(k, SAME) && covers(k)) || (weak(&g) && near(k, NEAR_NAMED) && covers(k)));
+        if !dropped {
             kept.push(g);
         }
     }
@@ -209,6 +219,35 @@ fn merge(mut all: Vec<Ground>) -> Vec<Ground> {
 
 #[cfg(test)]
 mod tests {
+    use super::{merge, Ground};
+
+    fn ground(kind: &'static str, top: i32, left: i32, right: i32) -> Ground {
+        Ground { window: 1, kind, name: String::new(), left, top, right, bottom: top + 40, offset: (left, top), open: vec![(left, right)] }
+    }
+
+    #[test]
+    fn panels_right_under_a_named_band_are_dropped() {
+        let got = merge(
+            vec![ground("panel", 130, 0, 1000), ground("toolbar", 100, 0, 800), ground("panel", 400, 0, 1000)],
+            1.0,
+        );
+        let kinds: Vec<_> = got.iter().map(|g| (g.kind, g.top)).collect();
+        assert_eq!(kinds, vec![("toolbar", 100), ("panel", 400)]);
+    }
+
+    #[test]
+    fn a_wide_bar_next_to_a_short_named_band_is_kept() {
+        let got = merge(vec![ground("menubar", 106, 87, 250), ground("bar", 132, 88, 1057)], 1.0);
+        assert_eq!(got.len(), 2);
+    }
+
+    #[test]
+    fn same_height_keeps_the_widest_named_one() {
+        let got = merge(vec![ground("field", 102, 200, 600), ground("toolbar", 100, 0, 800)], 1.0);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].kind, "toolbar");
+    }
+
     /// 実機で、いま画面に見えている地面を出す（`cargo test prints_grounds -- --ignored --nocapture`）
     #[test]
     #[ignore]

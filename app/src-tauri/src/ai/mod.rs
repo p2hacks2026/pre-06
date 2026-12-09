@@ -118,36 +118,41 @@ pub fn start_as(app: &AppHandle, brain: Brain, task: &str, title: &str, notify: 
     // 頼みごとを残す（NEMU. が途中で終わっても、次の起動で続けられるように。`tasks.rs`）
     let id = crate::tasks::begin(&app, title, brain);
     std::thread::spawn(move || {
-        let result = run(&performer, brain, &task);
+        // AI の答えの最後の「結果：できた／できなかった」を読む（#373。答えが返ってきても、頼みができたとはかぎらない）
+        let result = run(&performer, brain, &task).map(|answer| launch::outcome(&answer));
         hand::disconnect();
         RUNNING.store(false, Ordering::Relaxed);
         let stopped = STOP.load(Ordering::Relaxed);
         let state = match &result {
             _ if stopped && preview::taken_over() => TaskState::TakenOver,
             _ if stopped => TaskState::Stopped,
-            Ok(_) => TaskState::Done,
-            Err(_) => TaskState::Trouble,
+            Ok((true, _)) => TaskState::Done,
+            Ok((false, _)) | Err(_) => TaskState::Trouble,
         };
         let said = match &result {
-            Ok(answer) => answer.as_str(),
+            Ok((_, answer)) => answer.as_str(),
             Err(e) => e.as_str(),
         };
         let forgotten = crate::tasks::finish(&app, id, state, said);
         match &result {
             _ if stopped => show_state(&app, AgentState::Idle, None),
-            Ok(_) => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
+            Ok((true, _)) => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
+            Ok((false, _)) => show_state(&app, AgentState::Trouble, Some("任された作業がうまくいかなかった")),
             Err(e) => show_state(&app, AgentState::Trouble, Some(e)),
         }
+        let done = matches!(result, Ok((true, _)));
         let (line, emotion) = match result {
-            Ok(answer) => (answer, Emotion::Happy),
+            Ok((true, answer)) => (answer, Emotion::Happy),
+            Ok((false, answer)) => (answer, Emotion::Sad),
             Err(e) => (format!("うまくいかなかった…（{e}）"), Emotion::Sad),
         };
         if forgotten {
             // 操作している途中に「忘れて」と言われた作業は、答えも「！」やチャットの記録に残さない
         } else if notify && !STOP.load(Ordering::Relaxed) {
-            // 使う人はほかのことをしているかもしれないので、「！」で知らせて、クリックされたら話す
+            // チャットの頭脳が任せた作業：結果を頭脳に渡し、使う人への報告と頼みの続きを考えてもらう（#373）。
+            // 使う人はほかのことをしているかもしれないので、頭脳の返事は「！」で知らせる
             drop(performer);
-            crate::tasks::notify(&app, &line);
+            crate::chat::follow_up(&app, &task, done, &line);
         } else {
             performer.say(&crate::chat::bubble_text(&line), emotion);
             crate::chat::add_to_history(&app, &line);

@@ -55,7 +55,7 @@ const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコン
 - 使う人のことを知っていると、うれしい。
 - 記憶は nemu_memory の道具で読み書きする（くわしくは下の「記憶」）。使う人について新しく分かったこと（名前・好み・よく話すこと）は書いておく。
 - 使う人がつないだコネクタ（Gmail・カレンダー・GitHub など）や、Web 検索・コマンド・ファイルなどの道具は、どれも使ってよい（設定によっては、使う前に NEMU. のアプリが使う人に確認する。断られたら、その道具は使わない）。
-- 画面の操作がいる頼みごと（音楽をかける・アプリで何かする・Web のページを操作する）は、nemu_memory の use_pc の道具で任せる。任せたら、やりはじめたことをひとことで答える。
+- 画面の操作がいる頼みごと（音楽をかける・アプリで何かする・Web のページを操作する）は、nemu_memory の use_pc の道具で任せる。任せたら、やりはじめたことをひとことで答える。任せた作業の結果は、あとでこの会話に届く。頼みに続きがあれば（落とした資料で課題を作る など）、結果が届いたら使う人に頼み直させずに続ける。任せた作業ができなかったときは、できたふりをしない。
 - 返事の本文だけを出す（名前や「NEMU.:」は付けない）。";
 
 /// 返事を作っているあいだ true（同時に2つ頼まない）
@@ -67,6 +67,9 @@ static FORGOT: Mutex<Option<Vec<String>>> = Mutex::new(None);
 static STOP: AtomicBool = AtomicBool::new(false);
 /// ルーティン（#162）のひとことや、日記に残す頼み（`FLUSH_PROMPT`）を作っているあいだ true。途中の文字をチャットの画面に流さない
 static QUIET: AtomicBool = AtomicBool::new(false);
+
+/// 任せた作業の結果を頭脳に渡す前に、チャットの返事が終わるのを待つ長さ（`follow_up`）
+const FOLLOW_UP_WAIT: Duration = Duration::from_secs(600);
 /// 日記に残す頼みを、返事のあとに黙ってしているあいだ true（そのあいだに話しかけられたら、終わるのを待つ）
 static FLUSHING: AtomicBool = AtomicBool::new(false);
 /// 起動しっぱなしの頭脳
@@ -354,6 +357,62 @@ fn tool_allowed(app: &AppHandle, request: &Value) -> bool {
     let input = request["input"].to_string();
     let action = crate::policy::Action::Tool { name, input: &input };
     crate::policy::allowed(app, &action, AgentState::Thinking, || STOP.load(Ordering::SeqCst))
+}
+
+/// AI に任せた作業（`use_pc`）が終わったとき（#373）：結果を頭脳に渡して、使う人への報告と、頼みの続きを考えてもらう。
+/// 返事はチャットの画面に流して記録に残し、「！」でも知らせる（使う人はほかのことをしているかもしれないので）。
+/// 頭脳がほかの返事を考えているあいだは、終わるまで待つ。頭脳が答えられなければ、任された AI の答えをそのまま知らせる
+pub fn follow_up(app: &AppHandle, task: &str, done: bool, result: &str) {
+    let app = app.clone();
+    let text = format!(
+        "（NEMU. から：use_pc で任せた作業が終わった。これは使う人のことばではない）\n\
+         任せたこと：{task}\n\
+         結果：{}\n\
+         任された AI の答え：\n{result}\n\n\
+         この結果を、使う人に短く伝えて。使う人の頼みにまだ続きがあれば、聞き返さずにそのまま続けて最後までやる。\
+         できなかったときは、できたふりをせずにそう言い、代わりにできることがあれば言う。",
+        if done { "できた" } else { "できなかった（一部でもできなかったことがある）" }
+    );
+    let result = result.to_string();
+    std::thread::spawn(move || {
+        // チャットの返事・日記・ルーティンが終わるのを待つ
+        let since = std::time::Instant::now();
+        while BUSY.swap(true, Ordering::SeqCst) {
+            if since.elapsed() > FOLLOW_UP_WAIT {
+                crate::tasks::notify(&app, &result);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        STOP.store(false, Ordering::SeqCst);
+        if let Ok(mut inbox) = INBOX.lock() {
+            inbox.partial.clear();
+        }
+        show_state(&app, AgentState::Thinking, Some("任せた作業の結果を見ているよ"));
+        // チャットの画面に「考え中」を出してもらう（chat_status の busy が true になる）
+        let _ = app.emit_to("settings", "chat-done", ());
+        let current = AGENT.lock().ok().and_then(|a| a.as_ref().map(|a| (a.brain, a.setup.clone())));
+        let brain = current.as_ref().map(|(b, _)| *b);
+        let setup = current.map(|(_, s)| s).unwrap_or_default();
+        let answer = reply(&app, brain, &setup, &text);
+        let line = match &answer {
+            Ok(r) if !r.text.is_empty() => r.text.clone(),
+            _ => result,
+        };
+        if let Ok(mut inbox) = INBOX.lock() {
+            inbox.partial.clear();
+            inbox.done.push(Answer {
+                text: line.clone(),
+                stopped: answer.as_ref().is_ok_and(|r| r.stopped),
+                failed: false,
+            });
+        }
+        BUSY.store(false, Ordering::SeqCst);
+        let _ = app.emit_to("settings", "chat-done", ());
+        settle_forgotten(&app);
+        show_state(&app, AgentState::Done, Some("任せた作業の結果を伝えたよ"));
+        crate::tasks::notify_in_chat(&app, &line);
+    });
 }
 
 /// NEMU. のひとことを、チャットの記録に足す（ルーティンの「！」を読んだとき）

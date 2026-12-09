@@ -196,7 +196,7 @@ struct Tools;
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct UsePcArgs {
-    /// 使う人が頼んだことを、どのアプリでするかと一緒に書く（例：「MusicBee で曲をかける」）。使う人が言っていない曲名・アーティストなどは足さない
+    /// 使う人が頼んだことのうち画面の操作がいる部分を、どのアプリでするかと一緒に書く（例：「MusicBee で曲をかける」）。使う人が言っていない曲名・アーティストなどは足さない
     task: String,
 }
 
@@ -258,7 +258,7 @@ struct ForgetArgs {
 #[tool_router(server_handler)]
 impl Tools {
     #[tool(
-        description = "使う人のパソコンのアプリやブラウザを、実際に操作する。音楽をかける・アプリで何かする・Web のページを開いて操作する、のように画面の操作がいる頼みごとに使う（調べて答えるだけなら使わない）。終わるのは待たずに返る。"
+        description = "使う人のパソコンのアプリやブラウザを、実際に操作する。音楽をかける・アプリで何かする・Web のページを開いて操作する、のように画面の操作がいる頼みごとに使う（調べて答えるだけなら使わない）。終わるのは待たずに返る。終わったら、結果がこの会話に届く。"
     )]
     async fn use_pc(&self, Parameters(args): Parameters<UsePcArgs>) -> Result<String, ErrorData> {
         blocking(move || use_pc(args.task.trim())).await
@@ -415,7 +415,7 @@ fn use_pc(task: &str) -> String {
     };
     let brain = if CODEX.load(Ordering::Relaxed) { crate::cli::Brain::Codex } else { crate::cli::Brain::Claude };
     if crate::ai::start(app, brain, task, true) {
-        "任せた。いま NEMU. が操作している。終わったら NEMU. が「！」で使う人に知らせるので、ここでは待たずに、やりはじめたことだけをひとことで答える。".into()
+        "任せた。いま NEMU. が操作している。終わったら結果がこの会話に届くので、頼みに続きがあれば（取ってきたファイルで課題を作る など）、そのときに続ける。いまは、やりはじめたことをひとことで答える（使う人にもう一度頼ませない）。".into()
     } else {
         "いまほかの操作をしているところなので、任せられなかった。終わってからもう一度頼んでと答える。".into()
     }

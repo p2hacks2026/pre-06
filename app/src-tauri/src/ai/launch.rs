@@ -33,8 +33,30 @@ fn prompt(task: &str) -> String {
          - Chrome で検索するときや URL を開くときは、アドレスバー（textbox）に type_text で言葉か URL を入れて submit を true にする。\n\
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
          - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・click_at・type_text・type_here の irreversible を true にする（設定によっては、NEMU. が使う人の OK をもらってから行う。OK が出なかったら、その操作はしない）。\n\
-         - 終わったら、結果をやわらかい話し言葉で答える。"
+         - 終わったら、結果をやわらかい話し言葉で答える。ファイルをダウンロードしたり作ったりしたら、その場所（フルパス）も書く。できなかったことは、できなかったとはっきり書く。\n\
+         - 答えのいちばん最後の行には、頼まれたことが全部できたら「{DONE}」、できなかったことが 1 つでもあれば「{NOT_DONE}」とだけ書く。"
     )
+}
+
+/// AI の答えの最後に書いてもらう印（`outcome` で読む）
+const DONE: &str = "結果：できた";
+const NOT_DONE: &str = "結果：できなかった";
+
+/// AI の答えから、最後の行の「結果：できた／できなかった」を読んで外す。印がなければ、できたとみなす（前の形の答え）
+pub(super) fn outcome(answer: &str) -> (bool, String) {
+    let trimmed = answer.trim_end();
+    let (body, last) = match trimmed.rfind('\n') {
+        Some(i) => (&trimmed[..i], trimmed[i + 1..].trim()),
+        None => ("", trimmed.trim()),
+    };
+    let last = last.trim_matches(|c: char| c == '*' || c == '`' || c == '「' || c == '」');
+    if last.starts_with(NOT_DONE) {
+        (false, body.trim_end().to_string())
+    } else if last.starts_with(DONE) {
+        (true, body.trim_end().to_string())
+    } else {
+        (true, trimmed.to_string())
+    }
 }
 
 /// AI を起動する。頼み方は標準入力で渡す（引数で渡すと、日本語や記号の扱いが Windows で崩れやすいため）
@@ -208,5 +230,19 @@ mod tests {
         std::fs::write(work.join("stderr.txt"), "bb").unwrap();
         assert!(output_len(&work) > before);
         let _ = std::fs::remove_dir_all(&work);
+    }
+}
+
+#[cfg(test)]
+mod outcome_tests {
+    use super::outcome;
+
+    #[test]
+    fn reads_the_result_line() {
+        assert_eq!(outcome("ダウンロードできなかった…\n結果：できなかった"), (false, "ダウンロードできなかった…".into()));
+        assert_eq!(outcome("落としたよ。C:\\a.pdf\n\n**結果：できた**\n"), (true, "落としたよ。C:\\a.pdf".into()));
+        // 印のない答え（前の形）は、できたとみなしてそのまま
+        assert_eq!(outcome("かけたよ"), (true, "かけたよ".into()));
+        assert_eq!(outcome("結果：できなかった"), (false, "".into()));
     }
 }

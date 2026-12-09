@@ -70,6 +70,9 @@ pub struct Notice {
     /// 途中で終わった作業の知らせなら、その作業（クリックされたら続けるかを聞く）
     #[serde(default)]
     pub resume: Option<u64>,
+    /// もうチャットの記録にある（クリックされても記録には足さない。`notify_in_chat`）
+    #[serde(default)]
+    pub in_chat: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -148,6 +151,7 @@ fn mark_interrupted(book: &mut Book) -> usize {
         book.notices.push(Notice {
             text: format!("前に頼まれた「{}」が、途中で止まったままだよ。続ける？", clip(&task.ask, 40)),
             resume: Some(task.id),
+            in_chat: false,
         });
     }
     book.notices.len()
@@ -218,7 +222,15 @@ pub fn finish(app: &AppHandle, id: u64, state: TaskState, result: &str) -> bool 
 /// 「！」の知らせを足す
 pub fn notify(app: &AppHandle, text: &str) {
     with(|book| {
-        book.notices.push(Notice { text: text.to_string(), resume: None });
+        book.notices.push(Notice { text: text.to_string(), resume: None, in_chat: false });
+    });
+    send_to_body(app, BodyCommand::Notice { on: true });
+}
+
+/// 「！」の知らせを足す。ことばはもうチャットの記録にあるので、クリックされたら話すだけにする（#373）
+pub fn notify_in_chat(app: &AppHandle, text: &str) {
+    with(|book| {
+        book.notices.push(Notice { text: text.to_string(), resume: None, in_chat: true });
     });
     send_to_body(app, BodyCommand::Notice { on: true });
 }
@@ -392,9 +404,9 @@ mod tests {
             next_id: 3,
             tasks: vec![secret, task(2, TaskState::Done), working],
             notices: vec![
-                Notice { text: "続ける？".into(), resume: Some(1) },
-                Notice { text: "ひみつの話".into(), resume: None },
-                Notice { text: "できたよ".into(), resume: None },
+                Notice { text: "続ける？".into(), resume: Some(1), in_chat: false },
+                Notice { text: "ひみつの話".into(), resume: None, in_chat: false },
+                Notice { text: "できたよ".into(), resume: None, in_chat: false },
             ],
             forget_later: Vec::new(),
             current: Some(3),
@@ -419,7 +431,7 @@ mod tests {
     fn marks_only_working_tasks_as_interrupted() {
         let mut book = Book {
             tasks: vec![task(1, TaskState::Done), task(2, TaskState::Working), task(3, TaskState::Stopped)],
-            notices: vec![Notice { text: "前の知らせ".into(), resume: None }],
+            notices: vec![Notice { text: "前の知らせ".into(), resume: None, in_chat: false }],
             ..Book::default()
         };
         assert_eq!(mark_interrupted(&mut book), 2);
@@ -438,7 +450,7 @@ mod tests {
         let book = Book {
             next_id: 2,
             tasks: vec![task(2, TaskState::Working)],
-            notices: vec![Notice { text: "できたよ".into(), resume: None }],
+            notices: vec![Notice { text: "できたよ".into(), resume: None, in_chat: false }],
             forget_later: Vec::new(),
             current: Some(2),
         };

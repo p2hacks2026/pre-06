@@ -11,8 +11,9 @@ import { mockBrains, mockModels, mockReply, mockStop } from "./chat-mock";
 import { renderMarkdown } from "./markdown";
 import { setupTasks } from "./tasks";
 
+type Setup = { model: string | null; effort: string | null };
 /** 頭脳にできる AI の CLI（chat/ の Brain と同じ） */
-export type BrainInfo = { id: string; label: string; installed: boolean };
+export type BrainInfo = { id: string; label: string; installed: boolean; defaultSetup: Setup };
 /** 頭脳のモデルの候補（chat/ の ModelInfo と同じ） */
 export type ModelInfo = {
   id: string;
@@ -180,10 +181,11 @@ async function modelsOf(brain: string): Promise<ModelInfo[] | string> {
   return list;
 }
 
-/** 選んでいるモデル。選んでいなければ null（CLI の既定のまま） */
-function chosenModel(brain: string, list: ModelInfo[]): ModelInfo | undefined {
-  const saved = localStorage.getItem(MODEL_KEY + brain);
-  return list.find((m) => m.id === saved) ?? list.find((m) => m.isDefault) ?? list[0];
+/** 保存したモデル、NEMU. の既定、CLI の既定の順で、使えるモデルを選ぶ。 */
+function chosenModel(brain: BrainInfo, list: ModelInfo[]): ModelInfo | undefined {
+  const saved = localStorage.getItem(MODEL_KEY + brain.id);
+  return list.find((m) => m.id === saved) ?? list.find((m) => m.id === brain.defaultSetup.model)
+    ?? list.find((m) => m.isDefault) ?? list[0];
 }
 
 /** 右下のボタンの文字と、開いているならメニューを、いまの選び方に合わせる。候補をまだ取っていなければ取る */
@@ -203,8 +205,8 @@ function showPicker() {
   else if (list === undefined) modelName.textContent = "読み込み中…";
   else if (typeof list === "string" || list.length === 0) modelName.textContent = brain.label;
   else {
-    const model = chosenModel(brain.id, list);
-    const effort = chosenSetup(brain.id).effort;
+    const model = chosenModel(brain, list);
+    const effort = chosenSetup(brain).effort;
     modelName.textContent = [model ? model.label : brain.label, effort].filter(Boolean).join(" · ");
   }
   modelButton.title = brain ? `頭脳：${brain.label}` : "";
@@ -262,9 +264,10 @@ function renderMenu() {
     parts.push(menuText("menu-note", brain ? "モデルを読み込み中…" : "AI の CLI を入れてログインしてね"));
   } else if (typeof list === "string" || list.length === 0) {
     const why = typeof list === "string" ? `モデルの一覧を読めなかった（${list}）。` : "";
-    parts.push(menuText("menu-note", `${why}既定のモデルで話すよ`));
+    const { model, effort } = chosenSetup(brain);
+    parts.push(menuText("menu-note", [why, model, effort].filter(Boolean).join(" ")));
   } else {
-    const model = chosenModel(brain.id, list);
+    const model = chosenModel(brain, list);
     for (const m of list) {
       parts.push(
         menuItem("menu-item", m.label, m.description, m.id === model?.id, () => {
@@ -275,12 +278,11 @@ function renderMenu() {
     }
     const efforts = model?.efforts ?? [];
     if (efforts.length > 0) {
-      const chosen = chosenSetup(brain.id).effort ?? "";
+      const chosen = chosenSetup(brain).effort ?? "";
       const auto = model?.defaultEffort ? `CLI の既定（${model.defaultEffort}）` : "CLI の既定";
       const chips = [["", "自動", auto], ...efforts.map((e) => [e, e, ""])].map(([value, label, note]) =>
         menuItem("effort", label, note, chosen === value, () => {
-          if (value) localStorage.setItem(EFFORT_KEY + brain.id, value);
-          else localStorage.removeItem(EFFORT_KEY + brain.id);
+          localStorage.setItem(EFFORT_KEY + brain.id, value);
           showPicker();
         }),
       );
@@ -307,17 +309,16 @@ function openMenu(open: boolean) {
   }
 }
 
-/** chat_send に渡すモデルとエフォート。選んでいなければ null（CLI の既定のまま） */
-function chosenSetup(brain: string | undefined): { model: string | null; effort: string | null } {
-  const list = brain ? models.get(brain) : undefined;
-  if (!brain || !Array.isArray(list)) return { model: null, effort: null };
-  const model = localStorage.getItem(MODEL_KEY + brain);
-  const effort = localStorage.getItem(EFFORT_KEY + brain);
-  const info = list.find((m) => m.id === model);
-  return {
-    model: info ? info.id : null,
-    effort: effort && (info ?? chosenModel(brain, list))?.efforts.includes(effort) ? effort : null,
-  };
+/** 空文字は「自動」を選んだ記録。初回は、モデルが対応していれば high にする。 */
+function chosenSetup(brain: BrainInfo | undefined): Setup {
+  if (!brain) return { model: null, effort: null };
+  const list = models.get(brain.id);
+  const info = Array.isArray(list) ? chosenModel(brain, list) : undefined;
+  const savedModel = localStorage.getItem(MODEL_KEY + brain.id);
+  const model = info?.id ?? savedModel ?? brain.defaultSetup.model;
+  const savedEffort = localStorage.getItem(EFFORT_KEY + brain.id);
+  const effort = savedEffort ?? (info || model === brain.defaultSetup.model ? brain.defaultSetup.effort : null);
+  return { model, effort: effort && (!info || info.efforts.includes(effort)) ? effort : null };
 }
 
 /** 送るボタンと止めるボタンを切り替える */
@@ -337,8 +338,8 @@ async function send(text: string) {
   try {
     if (desktop) {
       // 返事は chat-done のあとに chat_status で受け取る（画面を閉じても届くように）
-      const brain = chosenBrain()?.id;
-      await invoke("chat_send", { brain: brain ?? null, ...chosenSetup(brain), text });
+      const brain = chosenBrain();
+      await invoke("chat_send", { brain: brain?.id ?? null, ...chosenSetup(brain), text });
     } else {
       let sent = "";
       const reply = await mockReply(text, (delta) => onDelta((sent += delta)));

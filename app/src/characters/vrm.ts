@@ -118,6 +118,10 @@ const HAND_DEPTH = 0.4;
 
 /** VRM を読んで、人型の体にする。url か、ドラッグ＆ドロップされたファイル */
 export async function loadVrmBody(source: string | File): Promise<HumanoidBody> {
+  return (await loadVrmCharacter(source)).body;
+}
+
+export async function loadVrmCharacter(source: string | File, random = Math.random) {
   const loader = new GLTFLoader();
   loader.register((parser) => new VRMLoaderPlugin(parser));
   const gltf =
@@ -126,7 +130,7 @@ export async function loadVrmBody(source: string | File): Promise<HumanoidBody> 
       : await loader.parseAsync(await source.arrayBuffer(), "");
   const vrm = (gltf.userData as { vrm?: VRM }).vrm;
   if (!vrm) throw new Error("VRM ではないファイルです");
-  return new HumanoidBody(vrmModel(vrm));
+  return { vrm, body: new HumanoidBody(vrmModel(vrm, random), random) };
 }
 
 /**
@@ -158,7 +162,7 @@ function measureSole(loaded: VRM, ankle: THREE.Vector3): Rig["sole"] {
   return { toe: box.max.z - ankle.z, heel: ankle.z - box.min.z, ankle: ankle.y - box.min.y };
 }
 
-function vrmModel(loaded: VRM): HumanoidModel {
+function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
   VRMUtils.removeUnnecessaryVertices(loaded.scene);
   VRMUtils.combineSkeletons(loaded.scene);
   VRMUtils.rotateVRM0(loaded); // VRM 0.x は向きが逆なので合わせる
@@ -303,7 +307,7 @@ function vrmModel(loaded: VRM): HumanoidModel {
 
     const t = m.time - nextBlink; // まばたきを始めてからの時間
     const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
-    if (t > BLINK_TIME) nextBlink = m.time + 2 + Math.random() * 3;
+    if (t > BLINK_TIME) nextBlink = m.time + 2 + random() * 3;
     const closed = Math.max(blink, expression && expression !== MOUTH_ONLY ? 0 : pat ? 0 : Math.max(idle.closed, groove?.closed ?? 0));
     if (!flatFace) {
       em.setValue("blink", closed);

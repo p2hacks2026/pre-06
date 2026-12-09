@@ -342,7 +342,7 @@ export class HumanoidBody implements CharacterBody {
   /** よじ上る形（Mixamo の動き） */
   private readonly climbs: ClimbPoser;
 
-  constructor(private readonly model: HumanoidModel) {
+  constructor(private readonly model: HumanoidModel, private readonly random = Math.random) {
     this.object.add(model.object);
     this.rig = model.rig;
     this.leapFeet = new LeapFeet(this.rig, this.object);
@@ -487,7 +487,7 @@ export class HumanoidBody implements CharacterBody {
       const f = this.flame;
       flame.visible = f > 0.02;
       flame.castShadow = false;
-      const jitter = 0.8 + 0.4 * Math.random();
+      const jitter = 0.8 + 0.4 * this.random();
       flame.scale.set(0.6 + 0.4 * f, Math.max(0.01, f * jitter * (i % 2 ? 1.1 : 1)), 0.6 + 0.4 * f);
     }
   }

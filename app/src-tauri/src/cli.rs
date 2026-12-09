@@ -20,7 +20,42 @@ pub enum Brain {
 /// 頭脳の候補（選ばれていなければ、この順で入っているものを使う）
 pub const BRAINS: [Brain; 2] = [Brain::Claude, Brain::Codex];
 
+/// 1 回の会話・作業に使う設定。effort が None のときは CLI に任せる。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Setup {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+/// Claude Code は利用上限でも subtype=success を返すことがある。
+pub fn claude_result_is_error(result: &serde_json::Value) -> bool {
+    result["is_error"] == true || result["subtype"] != "success"
+}
+
+impl Setup {
+    /// Claude Code と codex exec に、同じ選択を各 CLI の引数で渡す。
+    pub fn apply_cli_args(&self, command: &mut Command, brain: Brain) {
+        if let Some(model) = &self.model {
+            command.arg("--model").arg(model);
+        }
+        if let Some(effort) = &self.effort {
+            match brain {
+                Brain::Claude => command.arg("--effort").arg(effort),
+                Brain::Codex => command.arg("-c").arg(format!("model_reasoning_effort={effort}")),
+            };
+        }
+    }
+}
+
 impl Brain {
+    pub fn default_setup(self) -> Setup {
+        let model = match self {
+            Brain::Claude => "opus",
+            Brain::Codex => "gpt-6.2-sol",
+        };
+        Setup { model: Some(model.into()), effort: Some("high".into()) }
+    }
+
     /// 使う人に見せる名前
     pub fn label(self) -> &'static str {
         match self {

@@ -45,12 +45,7 @@ impl Agent {
                     "--permission-prompt-tool",
                     "stdio",
                 ]);
-                if let Some(model) = &setup.model {
-                    command.arg("--model").arg(model);
-                }
-                if let Some(effort) = &setup.effort {
-                    command.arg("--effort").arg(effort);
-                }
+                setup.apply_cli_args(&mut command, brain);
             }
             Brain::Codex => {
                 command.arg("app-server");

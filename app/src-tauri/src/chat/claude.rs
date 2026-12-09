@@ -106,7 +106,7 @@ impl Agent {
                     {
                         self.context_window = window;
                     }
-                    let ok = j["subtype"] == "success";
+                    let ok = !crate::cli::claude_result_is_error(&j);
                     let result = j["result"].as_str().unwrap_or("").trim().to_string();
                     // 止めたときの結果は error_during_execution。本当のエラーと見分ける
                     if sent_interrupt && STOP.load(Ordering::SeqCst) {

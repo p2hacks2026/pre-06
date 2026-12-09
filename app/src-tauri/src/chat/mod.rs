@@ -25,7 +25,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
 
-use crate::cli::Brain;
+use crate::cli::{Brain, Setup};
 use crate::cli::BRAINS;
 use crate::memory;
 use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
@@ -103,7 +103,9 @@ static MODELS: Mutex<Vec<(Brain, Vec<ModelInfo>)>> = Mutex::new(Vec::new());
 
 /// チャットの画面に見せる、頭脳の候補
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BrainInfo {
+    default_setup: Setup,
     id: Brain,
     label: &'static str,
     installed: bool,
@@ -123,13 +125,6 @@ pub struct ModelInfo {
     default_effort: Option<String>,
     /// 選ばないときに使われるモデル
     is_default: bool,
-}
-
-/// 使う人が選んだモデルとエフォート。None は CLI の既定のまま
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Setup {
-    model: Option<String>,
-    effort: Option<String>,
 }
 
 /// 頭脳からの、1回の返事
@@ -176,6 +171,7 @@ pub async fn chat_brains() -> Vec<BrainInfo> {
             .map(|&id| BrainInfo {
                 id,
                 label: id.label(),
+                default_setup: id.default_setup(),
                 installed: id.find().is_some(),
             })
             .collect()
@@ -240,7 +236,7 @@ pub async fn chat_send(
     }
     let worker = app.clone();
     let setup = Setup { model, effort };
-    let result = tauri::async_runtime::spawn_blocking(move || reply(&worker, brain, &setup, &text))
+    let result = tauri::async_runtime::spawn_blocking(move || reply(&worker, brain, setup, &text))
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r);
@@ -342,8 +338,8 @@ pub fn ask_quietly(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<
         .ok()
         .and_then(|a| a.as_ref().map(|a| (a.brain, a.setup.clone())));
     let brain = brain.or(current.as_ref().map(|(b, _)| *b));
-    let setup = current.map(|(_, s)| s).unwrap_or_default();
-    let result = reply(app, brain, &setup, text).and_then(|r| {
+    let setup = current.filter(|(b, _)| Some(*b) == brain).map(|(_, s)| s).unwrap_or_default();
+    let result = reply(app, brain, setup, text).and_then(|r| {
         if r.stopped {
             Err("途中で止めたよ".into())
         } else {
@@ -521,23 +517,28 @@ fn pick(brain: Option<Brain>) -> Result<(Brain, PathBuf), String> {
     })
 }
 
-fn reply(app: &AppHandle, brain: Option<Brain>, setup: &Setup, text: &str) -> Result<Reply, String> {
+fn reply(app: &AppHandle, brain: Option<Brain>, mut setup: Setup, text: &str) -> Result<Reply, String> {
     let (brain, exe) = pick(brain)?;
+    if setup.model.is_none() {
+        let defaults = brain.default_setup();
+        setup.model = defaults.model;
+        setup.effort = setup.effort.or(defaults.effort);
+    }
     let mut slot = AGENT.lock().map_err(|e| e.to_string())?;
     // 頭脳が替わったか、前の CLI が終わっていたら、起動し直す（記憶は NEMU. 側にあるので消えない）
     if slot.as_mut().is_some_and(|a| a.brain != brain || !a.alive()) {
         *slot = None;
     }
     // モデルやエフォートが替わったら、会話を続けたまま替える。替えられなければ起動し直す
-    if slot.as_mut().is_some_and(|a| a.setup != *setup && a.change(setup).is_err()) {
+    if slot.as_mut().is_some_and(|a| a.setup != setup && a.change(&setup).is_err()) {
         *slot = None;
     }
     if slot.is_none() {
         let url = memory::serve()?;
-        *slot = Some(Agent::start(brain, &exe, &url, setup)?);
+        *slot = Some(Agent::start(brain, &exe, &url, &setup)?);
     }
     let agent = slot.as_mut().expect("直前に入れた");
-    memory::set_chat(app, agent.brain == Brain::Codex);
+    memory::set_chat(app, agent.brain, agent.setup.clone());
     // 会話の最初のひとことの前に、今日と昨日の日記を入れる（OpenClaw の startup context）
     let sent = match (agent.fresh, memory::startup_context()) {
         (true, Some(context)) => format!("{context}{text}"),

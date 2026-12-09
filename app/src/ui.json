@@ -12,6 +12,7 @@
     {"id": "routine", "kind": "user", "label": "ルーティン（NEMU. から話しかける）"},
     {"id": "size", "kind": "user", "label": "NEMU. の大きさ"},
     {"id": "look", "kind": "user", "label": "見た目"},
+    {"id": "ground", "kind": "user", "label": "地面認識モード"},
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},
     {"id": "state-actions", "kind": "debug", "label": "状態ごとの動き"},
     {"id": "idle-actions", "kind": "debug", "label": "待機の動き"},

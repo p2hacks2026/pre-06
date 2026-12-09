@@ -22,7 +22,9 @@ import { setupMotionDemo } from "./motion-demo";
 import { Panel } from "./panel";
 import { pickClimbTarget } from "./climb-target";
 import { PocketView } from "./pocket-view";
+import type { Ledge } from "./actor/sit";
 import { setDesk } from "./desk";
+import { GroundView } from "./ground-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 
@@ -780,10 +782,19 @@ const DESK_QUIET = 6;
 let ledgeWait = 0;
 let ledgeAsking = false;
 let deskQuiet = Infinity;
+/** ウィンドウのふち（画面の地図から）と、地面認識モードのときのウィンドウの中の地面 */
+let edgeLedges: Ledge[] = [];
+let groundLedges: Ledge[] = [];
+function useLedges() {
+  nemu.setLedges(groundMode ? [...edgeLedges, ...groundLedges] : edgeLedges);
+}
 void backend.onDesk((map) => {
   deskQuiet = 0;
   setDesk(map.windows);
-  nemu.setLedges(map.ledges);
+  edgeLedges = map.ledges;
+  useLedges();
+  // ウィンドウが動いたら、中の地面も早めに読み直す
+  groundWait = Math.min(groundWait, GROUND_EVERY.changed);
 });
 function pollLedges(dt: number) {
   deskQuiet += dt;
@@ -793,8 +804,51 @@ function pollLedges(dt: number) {
   ledgeAsking = true;
   void backend
     .ledges()
-    .then((ledges) => nemu.setLedges(ledges))
+    .then((ledges) => {
+      edgeLedges = ledges;
+      useLedges();
+    })
     .finally(() => (ledgeAsking = false));
+}
+
+// ---- 地面認識モード（#332）。設定画面が localStorage を書きかえると、storage のイベントで合わせる ----
+// オンのあいだは NEMU. が宙に立たない（Actor.groundMode）。ウィンドウの中の地面（ツールバーなど）は UI Automation で読むので少し重く、
+// ウィンドウが動いたあと（少し待って）と、ときどきだけ読む
+const GROUND_MODE_KEY = "nemu.groundMode";
+const GROUND_VIEW_KEY = "nemu.groundView";
+const GROUND_EVERY = { changed: 0.6, idle: 4 };
+let groundMode = false;
+let groundWait = 0;
+let groundAsking = false;
+const groundView = new GroundView(document.body);
+function useGroundMode() {
+  groundMode = localStorage.getItem(GROUND_MODE_KEY) === "on";
+  nemu.groundMode = groundMode;
+  groundView.shown = groundMode && localStorage.getItem(GROUND_VIEW_KEY) === "on";
+  if (!groundMode) groundLedges = [];
+  groundWait = 0;
+  useLedges();
+}
+useGroundMode();
+window.addEventListener("storage", (event) => {
+  if (event.key === GROUND_MODE_KEY || event.key === GROUND_VIEW_KEY) useGroundMode();
+});
+function pollGrounds(dt: number) {
+  if (!groundMode) return;
+  groundWait -= dt;
+  if (groundWait <= 0 && !groundAsking) {
+    groundWait = GROUND_EVERY.idle;
+    groundAsking = true;
+    void backend
+      .findGrounds()
+      .then((grounds) => {
+        if (!groundMode) return;
+        groundLedges = grounds;
+        useLedges();
+      })
+      .finally(() => (groundAsking = false));
+  }
+  groundView.draw(groundMode ? [...edgeLedges, ...groundLedges] : [], stage.floorY, stage.width, nemu.footId);
 }
 
 // ---- 毎フレーム ----
@@ -804,6 +858,7 @@ function frame(now: number) {
   last = now;
   stepScript(dt);
   pollLedges(dt);
+  pollGrounds(dt);
   nemu.update(dt);
   if (nemu.typedThisFrame) {
     for (const side of ["left", "right"] as const) {

@@ -19,6 +19,13 @@ export interface Ledge {
   bottom?: number;
   /** ほかのウィンドウに隠れていない部分（[左, 右] の並び）。なければ、ふち全体が見えている */
   open?: readonly (readonly [number, number])[];
+  /**
+   * 地面認識モード（#332）の、ウィンドウの中の地面の種類（titlebar・tabs・toolbar・menubar・statusbar・header・panel）。
+   * ウィンドウの上のふち・床にはない
+   */
+  kind?: string;
+  /** ウィンドウの中の地面の名前（ツールバーの名前など。ないときは空） */
+  name?: string;
 }
 
 /** 床（タスクバーの上の端）の id */

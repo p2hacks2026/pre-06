@@ -89,16 +89,16 @@ pub fn find_frames(own: u32, blocked: &[String], scale: f64) -> Result<Vec<Frame
     Ok(dedup(found))
 }
 
-fn hwnd(id: isize) -> windows::Win32::Foundation::HWND {
+pub(super) fn hwnd(id: isize) -> windows::Win32::Foundation::HWND {
     windows::Win32::Foundation::HWND(id as _)
 }
 
-fn rect_of(r: &uiautomation::types::Rect) -> Rect {
+pub(super) fn rect_of(r: &uiautomation::types::Rect) -> Rect {
     Rect { left: r.get_left(), top: r.get_top(), right: r.get_right(), bottom: r.get_bottom() }
 }
 
 /// ウィンドウの中の木をまとめて読むためのキャッシュの要求。読むのは、たどるのに要る属性だけ
-fn cache_request(automation: &UIAutomation) -> Result<UICacheRequest, String> {
+pub(super) fn cache_request(automation: &UIAutomation) -> Result<UICacheRequest, String> {
     let request = automation.create_cache_request().map_err(err)?;
     for property in [
         UIProperty::BoundingRectangle,
@@ -185,7 +185,7 @@ impl Walk<'_> {
 }
 
 /// デスクトップのアイコンが並ぶウィンドウ（Progman か WorkerW の中の SHELLDLL_DefView → SysListView32）
-fn desktop_icons() -> Option<windows::Win32::Foundation::HWND> {
+pub(super) fn desktop_icons() -> Option<windows::Win32::Foundation::HWND> {
     use windows::core::w;
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, IsWindowVisible};
     unsafe {

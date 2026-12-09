@@ -663,3 +663,32 @@ body.click-through #stage {
   font-size: 16px;
   cursor: pointer;
 }
+
+/* 地面認識モードの「認識した地面を見せる」（ground-view.ts）。クリックは下に通す */
+#ground-view {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+.ground-line {
+  position: absolute;
+  height: 0;
+  border-top: 3px solid rgb(64 156 255 / 0.85);
+  transform: translateY(-1.5px);
+}
+.ground-line.ground-part { border-top-color: rgb(255 153 51 / 0.9); }
+.ground-line.ground-floor { border-top-color: rgb(80 200 120 / 0.85); }
+.ground-line.ground-here { border-top-width: 5px; box-shadow: 0 0 8px rgb(255 255 255 / 0.9); }
+.ground-line span {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: #fff;
+  background: rgb(20 24 32 / 0.72);
+}

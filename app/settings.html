@@ -138,6 +138,24 @@
         <div id="app-icons" class="app-icons" role="radiogroup" aria-labelledby="app-icon-title"></div>
       </section>
 
+      <section class="panel" data-ui="ground" aria-labelledby="ground-title">
+        <h2 id="ground-title" class="panel-title">地面認識モード</h2>
+        <label class="toggle">
+          <span class="toggle-text">
+            <span>地面認識モード</span>
+            <small>NEMU. が宙に立たず、床・ウィンドウの上のふち・ウィンドウの中のツールバーなどの上にいるようにします。宙で離すと、真下の地面へ落ちます。</small>
+          </span>
+          <input id="ground-mode" type="checkbox" role="switch" />
+        </label>
+        <label class="toggle">
+          <span class="toggle-text">
+            <span>認識した地面を見せる</span>
+            <small>NEMU. が地面としている線と、その種類・名前を画面に重ねます。地面認識モードがオンのときだけ使えます。</small>
+          </span>
+          <input id="ground-view" type="checkbox" role="switch" />
+        </label>
+      </section>
+
       <footer class="settings-footer">
         <p id="motion-status" role="status"></p>
         <button id="open-debug" class="text-button" type="button">デバッグ用の画面</button>

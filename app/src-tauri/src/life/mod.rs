@@ -7,8 +7,11 @@
 //!   （長く閉じていたら、さかのぼるのは `CATCH_UP_MAX` まで）。はじめて起動した日は、その日の 0 時から過ごしていたことにする
 //! - 会話の途中で起きた出来事は、次に話しかけたときに「前に話してから箱庭であったこと」として頭脳に渡す（`news_for_chat`）
 //! - いま何をしているかは、`life` のイベントと `life_now` のコマンドでフロントエンドに渡す（箱庭のウィンドウ・待機の動きで使う）
+//! - 1 日 1 回、頭脳（Claude Code・Codex）に新しい小さな出来事を書かせて混ぜる（`generate`）。書けなければ用意した文だけで動く
 
+mod calendar;
 mod catalog;
+mod nelka;
 mod sim;
 
 use std::path::PathBuf;
@@ -108,6 +111,64 @@ fn step(rt: &mut Runtime, now: NaiveDateTime) -> bool {
     rt.saved.state.act != before
 }
 
+/// 頭脳に出来事を書かせるのは、まだ使っていないものがこの数より少ないとき
+const GENERATED_LOW: usize = 3;
+
+/// 今日まだ頭脳に出来事を書かせていなければ、書かせるための頼み方を返す（書かせた日を先に記録する）
+fn generation_due(rt: &mut Runtime) -> Option<String> {
+    let state = &mut rt.saved.state;
+    let today = state.clock.date();
+    if state.long.generated_day == Some(today) || state.long.generated.len() >= GENERATED_LOW {
+        return None;
+    }
+    state.long.generated_day = Some(today);
+    let mut recent: Vec<String> =
+        rt.saved.log.iter().rev().filter(|h| h.diary).take(30).map(|h| format!("- {}", h.text)).collect();
+    recent.reverse();
+    Some(generate_prompt(&calendar::today(today), &recent))
+}
+
+fn generate_prompt(today: &calendar::Today, recent: &[String]) -> String {
+    use chrono::Datelike;
+    const WEEK: [&str; 7] = ["月", "火", "水", "木", "金", "土", "日"];
+    let mut day = format!(
+        "{}（{}曜日）、{}、天気は{}",
+        today.date.format("%-m月%-d日"),
+        WEEK[today.date.weekday().num_days_from_monday() as usize],
+        today.season,
+        today.weather.label()
+    );
+    for extra in [today.event, today.holiday, today.school_break].into_iter().flatten() {
+        day.push_str(&format!("、{extra}"));
+    }
+    day.push_str(if today.school { "。ネルカは学校がある日" } else { "。ネルカは学校が休みの日" });
+    let recent = if recent.is_empty() { "（まだない）".to_string() } else { recent.join("\n") };
+    catalog::GENERATE_PROMPT
+        .replace("{games}", &catalog::GAMES.join("・"))
+        .replace("{app}", catalog::APP)
+        .replace("{today}", &day)
+        .replace("{recent}", &recent)
+}
+
+/// 頭脳に出来事を書かせて、使っていない出来事に足す（時間がかかるので、鍵をかけずに待つ）
+fn generate(prompt: String) {
+    std::thread::spawn(move || {
+        let Some(answer) = crate::memory::ask_once(&prompt) else {
+            return;
+        };
+        let lines = nelka::parse_generated(&answer);
+        if lines.is_empty() {
+            return;
+        }
+        if let Ok(mut slot) = RUNTIME.lock() {
+            if let Some(rt) = slot.as_mut() {
+                rt.saved.state.long.generated.extend(lines);
+                save(&rt.saved);
+            }
+        }
+    });
+}
+
 /// 起動したときに 1 回呼ぶ：閉じていたあいだの分を進めて、時計を立てる
 pub fn start(app: AppHandle) {
     let first = now();
@@ -127,17 +188,21 @@ pub fn start(app: AppHandle) {
         if crate::tray::is_quitting() {
             break;
         }
-        let view = {
+        let (view, prompt) = {
             let Ok(mut slot) = RUNTIME.lock() else {
                 continue;
             };
             let Some(rt) = slot.as_mut() else { continue };
             let changed = step(rt, now());
+            let prompt = generation_due(rt);
             save(&rt.saved);
-            changed.then(|| rt.saved.state.view())
+            (changed.then(|| rt.saved.state.view()), prompt)
         };
         if let Some(view) = view {
             let _ = app.emit("life", view);
+        }
+        if let Some(prompt) = prompt {
+            generate(prompt);
         }
     });
 }
@@ -166,9 +231,10 @@ pub fn news_for_chat(fresh: bool) -> Option<String> {
     let now = rt.saved.state.view();
     Some(format!(
         "（ここから下は、使う人のことばではない。NEMU. のアプリが渡した、前に話してから箱庭（あなたの部屋）であったこと）\n\
-         {}\n- いまは{}\n（ここまで。ここから下が、使う人のことば）\n\n",
+         {}\n- いまは{}（ネルカは{}）\n（ここまで。ここから下が、使う人のことば）\n\n",
         lines.join("\n"),
-        now.label
+        now.label,
+        now.nelka
     ))
 }
 
@@ -192,6 +258,15 @@ mod tests {
 
     fn at(day: u32, h: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 12, day).unwrap().and_hms_opt(h, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn prompt_has_the_day() {
+        let day = calendar::today(NaiveDate::from_ymd_opt(2026, 12, 25).unwrap());
+        let p = generate_prompt(&day, &["- ガチャで爆死".to_string()]);
+        assert!(p.contains("12月25日（金曜日）"), "{p}");
+        assert!(p.contains("クリスマス") && p.contains("冬休み") && p.contains("学校が休み"));
+        assert!(p.contains("- ガチャで爆死") && p.contains("すやすやタイマー") && !p.contains('{'));
     }
 
     #[test]

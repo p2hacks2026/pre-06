@@ -523,13 +523,16 @@ fn start_dreaming() {
     });
 }
 
-/// NEMU.の頭脳の CLI を、道具なしで 1 回だけ起動して答えをもらう（夢日記）。使えなければ None
-fn ask_once(prompt: &str) -> Option<String> {
+/// NEMU.の頭脳の CLI を、道具なしで 1 回だけ起動して答えをもらう（夢日記・箱庭の出来事）。使えなければ None
+pub(crate) fn ask_once(prompt: &str) -> Option<String> {
     use std::io::{Read, Write};
     use std::process::{Command, Stdio};
     let (brain, exe) = crate::cli::BRAINS.iter().find_map(|&b| b.find().map(|exe| (b, exe)))?;
     let work = crate::folder::work().ok()?;
-    let out_file = crate::folder::logs().ok()?.join(format!("nemu-dream-{}.txt", std::process::id()));
+    // 夢日記と箱庭が同時に呼んでも、答えのファイルが重ならないようにする
+    static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let out_file = crate::folder::logs().ok()?.join(format!("nemu-ask-{}-{call}.txt", std::process::id()));
     let mut command = crate::chrome::hidden(Command::new(exe));
     match brain {
         crate::cli::Brain::Claude => {

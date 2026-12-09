@@ -7,11 +7,13 @@
 //! - おなかがすくと Uber を頼み、30〜50 分で届く（遅れる・違うものが来ることもある）
 //! - マンネリ対策：同じ文を続けて使わない、日をまたいで続く数（ガチャの連敗・アプリの使う人の数）、
 //!   たまにしか起きないこと（1 日 1 回あるかないか。全部出るまで同じものは出ない）
+//! - 兄のネルカ・続きもの・行事・頭脳が書いた出来事は `nelka.rs`（#349）
 
 use chrono::{Duration, NaiveDateTime, NaiveTime, Timelike};
 use serde::{Deserialize, Serialize};
 
 use super::catalog as c;
+use super::nelka::{Nelka, Story};
 
 /// ネムがしていること
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,6 +63,7 @@ pub struct Day {
 
 /// 日をまたいで続くこと（毎日同じにならないように、前の日の続きがある）
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Long {
     /// ガチャの連敗
     pub gacha_losses: u32,
@@ -72,11 +75,29 @@ pub struct Long {
     pub rare_seen: Vec<String>,
     /// たまにしか起きないことが最後に起きた日
     pub rare_day: Option<chrono::NaiveDate>,
+    /// 行事・祝日のことを書いた日
+    pub event_day: Option<chrono::NaiveDate>,
+    /// 終わった続きもの（しばらく同じものを始めない）
+    pub stories_done: Vec<String>,
+    /// 頭脳が書いた、まだ使っていない出来事
+    pub generated: Vec<String>,
+    /// 頭脳に出来事を書かせた日
+    pub generated_day: Option<chrono::NaiveDate>,
 }
 
 impl Default for Long {
     fn default() -> Self {
-        Self { gacha_losses: 0, app_users: 48_200, users_day: None, rare_seen: Vec::new(), rare_day: None }
+        Self {
+            gacha_losses: 0,
+            app_users: 48_200,
+            users_day: None,
+            rare_seen: Vec::new(),
+            rare_day: None,
+            event_day: None,
+            stories_done: Vec::new(),
+            generated: Vec::new(),
+            generated_day: None,
+        }
     }
 }
 
@@ -113,6 +134,12 @@ pub struct State {
     /// 日をまたいで続くこと
     #[serde(default)]
     pub long: Long,
+    /// 兄のネルカ
+    #[serde(default)]
+    pub nelka: Nelka,
+    /// 進んでいる続きもの
+    #[serde(default)]
+    pub stories: Vec<Story>,
     pub rng: u64,
 }
 
@@ -121,6 +148,8 @@ pub struct State {
 pub struct View {
     pub act: Act,
     pub label: &'static str,
+    /// ネルカがいるところ
+    pub nelka: &'static str,
     pub since: String,
     pub until: String,
     /// Uber を待っているなら、頼んだもの
@@ -158,6 +187,8 @@ impl State {
             day: Day::default(),
             recent: Vec::new(),
             long: Long::default(),
+            nelka: Nelka::default(),
+            stories: Vec::new(),
             rng: seed,
         }
     }
@@ -167,21 +198,21 @@ impl State {
     }
 
     /// `lo` 以上 `hi` 以下
-    fn range(&mut self, lo: i64, hi: i64) -> i64 {
+    pub(super) fn range(&mut self, lo: i64, hi: i64) -> i64 {
         lo + (next(&mut self.rng) % ((hi - lo + 1) as u64)) as i64
     }
 
-    fn chance(&mut self, p: f32) -> bool {
+    pub(super) fn chance(&mut self, p: f32) -> bool {
         self.unit() < p
     }
 
-    fn pick<'a>(&mut self, list: &[&'a str]) -> &'a str {
+    pub(super) fn pick<'a>(&mut self, list: &[&'a str]) -> &'a str {
         let i = (next(&mut self.rng) % list.len() as u64) as usize;
         list[i]
     }
 
     /// 出来事の文を選ぶ。最近使った文（`RECENT_KEEP` 個）は、ほかに選べるあいだは選ばない
-    fn fresh<'a>(&mut self, list: &[&'a str]) -> &'a str {
+    pub(super) fn fresh<'a>(&mut self, list: &[&'a str]) -> &'a str {
         let unused: Vec<&'a str> = list.iter().copied().filter(|t| !self.recent.iter().any(|r| r == t)).collect();
         let pick = if unused.is_empty() { self.pick(list) } else { self.pick(&unused) };
         self.recent.push(pick.to_string());
@@ -194,6 +225,7 @@ impl State {
         View {
             act: self.act,
             label: c::act_label(self.act),
+            nelka: self.nelka_label(),
             since: self.since.format("%Y-%m-%dT%H:%M").to_string(),
             until: self.until.format("%Y-%m-%dT%H:%M").to_string(),
             waiting: self.order.as_ref().map(|o| o.food.clone()),
@@ -210,13 +242,13 @@ impl State {
         out
     }
 
-    fn say(&mut self, out: &mut Vec<Happening>, template: &str, diary: bool) {
+    pub(super) fn say(&mut self, out: &mut Vec<Happening>, template: &str, diary: bool) {
         let text = self.fill(template);
         out.push(Happening { at: self.clock, text, diary });
     }
 
     /// 文の `{game}` などを埋める
-    fn fill(&mut self, template: &str) -> String {
+    pub(super) fn fill(&mut self, template: &str) -> String {
         let mut text = template.to_string();
         if text.contains("{game}") {
             let game = self.pick(c::GAMES);
@@ -225,6 +257,12 @@ impl State {
         if text.contains("{fight}") {
             let fight = self.pick(c::FIGHTS);
             text = text.replace("{fight}", fight);
+        }
+        for (key, list) in [("{trend}", c::TRENDS), ("{snack}", c::SNACKS), ("{dish}", c::DISHES)] {
+            if text.contains(key) {
+                let word = self.pick(list);
+                text = text.replace(key, word);
+            }
         }
         if text.contains("{anime}") {
             let anime = self.pick(c::ANIMES);
@@ -283,7 +321,7 @@ impl State {
             self.day.ubers += 1;
             let food = order.food.clone();
             let template = if asleep {
-                self.stash = Some(food.clone());
+                self.stash = Some(format!("置き配の{food}"));
                 self.fresh(c::UBER_ASLEEP)
             } else if order.wrong {
                 self.fresh(c::UBER_WRONG)
@@ -301,8 +339,18 @@ impl State {
             return;
         }
 
-        // おなかがすいたら Uber を頼む（起きているときだけ）
-        if !asleep && self.order.is_none() && self.stash.is_none() && self.act != Act::Eat && self.needs.hunger > 65.0 {
+        // ネルカ（予定・帰ってきた話・ごはん・部屋に来る）
+        self.nelka_tick(out);
+
+        // おなかがすいたら Uber を頼む（起きているときだけ。ネルカがもうすぐごはんを作るなら、よほどでなければ我慢する）
+        let wait_dinner = self.dinner_soon() && self.needs.hunger <= 90.0;
+        if !asleep
+            && self.order.is_none()
+            && self.stash.is_none()
+            && self.act != Act::Eat
+            && !wait_dinner
+            && self.needs.hunger > 65.0
+        {
             let food = self.pick(c::FOODS).to_string();
             let late = if self.chance(0.15) { self.range(20, 40) } else { 0 };
             let wrong = self.chance(0.08);
@@ -320,6 +368,7 @@ impl State {
             let text = self.fresh(c::DOZE).replace("{act}", doing);
             let text = self.fill(&text);
             out.push(Happening { at: self.clock, text, diary: true });
+            self.blanket(out);
             self.start_sleep(out);
             return;
         }
@@ -340,6 +389,7 @@ impl State {
                 if self.main_sleep {
                     let text = format!("{} 時に起きた。完全に昼夜逆転", self.clock.hour());
                     out.push(Happening { at: self.clock, text, diary: true });
+                    self.on_wake(out);
                 }
             }
             Act::Shorts if spent >= 60 => {
@@ -397,10 +447,12 @@ impl State {
     fn choose(&mut self, out: &mut Vec<Happening>) {
         if self.stash.is_some() {
             let food = self.stash.take().expect("直前に見た");
-            out.push(Happening { at: self.clock, text: format!("置き配の{food}を食べる"), diary: false });
+            out.push(Happening { at: self.clock, text: format!("{food}を食べる"), diary: false });
             self.start(Act::Eat, 0);
             return;
         }
+        // 続きものの次の段・頭脳が書いた出来事
+        self.story_tick(out);
         // たまにしか起きないこと（その日まだ起きていなければ、行動の切り替わりごとに 4%）
         if self.long.rare_day != Some(self.clock.date()) && self.chance(0.04) {
             self.rare(out);
@@ -473,7 +525,7 @@ impl State {
         }
     }
 
-    fn start(&mut self, act: Act, length: i64) {
+    pub(super) fn start(&mut self, act: Act, length: i64) {
         let length = if length > 0 {
             length
         } else {
@@ -645,6 +697,44 @@ mod tests {
         assert!(all.iter().filter(|h| h.text.contains("人を超えた") || h.text.contains("人に使われてる")).count() >= 2);
         // 同じ文が続かない：となりの 2 行がまったく同じことはない
         assert!(all.windows(2).all(|w| w[0].text != w[1].text || w[0].text.starts_with("寝る")));
+    }
+
+    #[test]
+    fn nelka_brings_the_outside() {
+        // 12/14（月）から 2 週間。平日は学校、12/24・25 は行事、12/25 から冬休み
+        let start = at(14, 0, 0);
+        let mut s = State::new(start, 3);
+        let all: Vec<Happening> = s.advance(start + Duration::days(14)).into_iter().filter(|h| h.diary).collect();
+        let has = |word: &str| all.iter().filter(|h| h.text.contains(word)).count();
+        let text = |list: &[&str]| {
+            all.iter().filter(|h| list.iter().any(|t| t.split('{').next().is_some_and(|head| h.text.starts_with(head)))).count()
+        };
+        // ネルカが出てくる出来事が毎日のようにある
+        assert!(has("ネルカ") >= 14, "ネルカ {} 回", has("ネルカ"));
+        // 外の出来事（学校・友だち・買い物・近所・天気）を持ち込む
+        let outside = text(c::NELKA_SCHOOL)
+            + text(c::NELKA_FRIENDS)
+            + text(c::NELKA_SHOPPING)
+            + text(c::NELKA_TOWN)
+            + text(c::NELKA_RAIN)
+            + text(c::NELKA_SNOW);
+        assert!(outside >= 5, "外の出来事 {outside} 回");
+        // ごはんを作ってくれる
+        assert!(text(c::NELKA_COOK) + text(c::NELKA_COOK_TWICE) >= 3, "ごはん");
+        // 行事と冬休み
+        assert!(has("クリスマス") >= 1 && has("冬休み") >= 1, "行事");
+        // 続きものが少なくとも 1 つ進む
+        assert!(!s.long.stories_done.is_empty() || !s.stories.is_empty() && s.stories.iter().any(|st| st.step > 0), "続きもの");
+        assert!(all.iter().all(|h| !h.text.contains('{')), "{:?}", all.iter().find(|h| h.text.contains('{')));
+    }
+
+    #[test]
+    fn generated_events_are_used() {
+        let start = at(1, 0, 0);
+        let mut s = State::new(start, 5);
+        s.long.generated = vec!["ネルカが学校で拾った猫の話をしてきた".to_string(), "ガチャの夢を見た".to_string()];
+        let all = s.advance(start + Duration::days(3));
+        assert!(all.iter().any(|h| h.diary && h.text == "ネルカが学校で拾った猫の話をしてきた"));
     }
 
     #[test]

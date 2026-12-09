@@ -6,6 +6,7 @@
 
 - 家の絵（昼・夜）と、SD キャラの元イラスト（1 人 1 枚）は GPT Image（Codex CLI）で描く。
 - SD キャラのポーズ違い・歩きのコマ（スプライトアニメーション）は、元イラストを参考に Nano Banana 3（Google Flow）で描く。
+- 座る・寝る・料理しているところは、コマを重ねるのではなく、家の絵のその場所に Nano Banana 3 でキャラを椅子・布団ごと描き込む（こうのすけ 2026/12/10「すわってる椅子ごと描画したほうがいい」）。色・光は家の絵になじむ。
 - レイヤー分け（キャラの手前に来る壁・家具）が要るときも Nano Banana 3 を使う。
 
 ## 元の絵
@@ -16,9 +17,11 @@
 | --- | --- | --- |
 | house-day-01.png・house-night-01.png | GPT Image | 2LDK の 1 戸のアイソメトリックの断面（1536x1024、背景は透明）。夜は昼の絵の明かりだけを変えたもの |
 | sd-nemu-base-01.png・sd-nelka-base-01.png | GPT Image | SD キャラの元イラスト |
-| nb3/nemu-walk-fr-01.png・nemu-walk-bl-01.png | Nano Banana 3 | ネムの歩き（右手前向き・左奥向き、4 コマずつ） |
+| scene/out/sd-nemu-base-02.png | Nano Banana 3 | ネムの元イラストの目を、ぐるぐるからふつうの目に直したもの（こうのすけ 2026/12/10）。描き込み・歩きはこれを参考にする |
+| nb3/nemu-walk-fr-02.png・nemu-walk-bl-01.png | Nano Banana 3 | ネムの歩き（右手前向き・左奥向き、4 コマずつ）。fr-02 は目を直した版 |
 | nb3/nelka-walk-01.png | Nano Banana 3 | ネルカの歩き（上の段が右手前向き、下の段が左奥向き） |
-| nb3/nemu-poses-01.png・nelka-poses-01.png | Nano Banana 3 | ポーズ 6 つ（3x2）。ネム：机・寝る・スマホ・ソファ・ごはん・ビーズクッション。ネルカ：机・寝る・料理・ごはん・注意する・ノート PC |
+| scene/in-*.png・crops.json | （切り抜き） | 家の絵（昼）の 16:9 の切り抜き。crops.json は中心の x・y と幅 |
+| scene/out/<キャラ>-<場所>.png | Nano Banana 3 | 切り抜きにキャラを描き込んだもの（2720x1530）。ネム：desk・sleep・phone・beanbag・sofa・eat、ネルカ：desk・sleep・cook・eat、2 人：both-eat。プロンプトは scene/prompts.txt |
 | nb3/house-day-occluder-mask-01.png | Nano Banana 3 | 家の絵のうち、キャラの手前に来る壁・家具をマゼンタ、ほかを白に塗り分けたマスク |
 
 マスクは、家の絵を 16:9（1824x1026、左に 144px・上に 1px の灰色の余白）に広げてから Nano Banana 3 に渡す。Flow の出力は 16:9 なので、こうすると位置がずれない（家の絵を 3:2 のまま渡して、手前の家具だけを描き直してもらうと、位置がずれて使えなかった）。
@@ -34,6 +37,10 @@ python3 tools/house-art/build_assets.py <元の絵のフォルダ> app/public/ho
 
 - `house-day.webp`・`house-night.webp`：家の絵。アプリは時刻に合わせて 2 枚を混ぜる。
 - `front-day.webp`・`front-night.webp`・`house.json` の `front`：マスクで切り抜いた手前の壁・家具。長い壁は たて 48px の帯に切り、かけらごとに「いちばん下の y」を奥行きにする。アプリはキャラの足もとの y と比べて、手前のものをキャラの上に描く。
-- `nemu.webp`・`nelka.webp`・`house.json` の `sprites`：コマを 1 枚に詰めたもの。立っているときの高さが家の絵の中で 150px になるように縮める。
+- `nemu.webp`・`nelka.webp`・`house.json` の `sprites`：歩きのコマを 1 枚に詰めたもの。立っているときの高さが家の絵の中で 150px になるように縮める。
+- `scene-day.webp`・`scene-night.webp`・`house.json` の `scenes`：描き込んだ絵を切り抜き、元の家の絵との差が大きいところ（キャラと描き直された椅子・布団）だけを残したもの。色は、まわりの変わっていないところで元の絵にそろえる。夜の版は、昼と夜の家の絵の明るさの比（ぼかしたもの）を掛けて作る。`baseY` は重なる手前の家具のうちいちばん手前の y で、アプリはその家具より手前に描く。
+- `lightmap.webp`：夜と昼の明るさの比（1/8 の大きさ）。歩いているキャラに、夜はその場所の明るさを掛ける。
+
+切り抜きも 16:9 なので、Nano Banana 3 の出力は元の絵とずれずに重なる（1px のずれだけ探して直す）。
 
 家の中の場所（机・ベッドなど）と歩く道は `app/src/house.ts` の `SPOTS`・`NODES`・`EDGES` に、家の絵のピクセルで書いてある。絵を描き直したら、ここも合わせて直す。

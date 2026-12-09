@@ -1,6 +1,8 @@
 // ---- 箱庭：ネムとネルカの家（#383、親 #337） ----
 // 2LDK のマンションの 1 戸を、アイソメトリックのイラストで見せる。左奥がネムの部屋、右奥がネルカの部屋、手前が LDK と玄関、左がベランダ。
-// 家の絵（昼・夜）は GPT Image、キャラのコマ（歩き・ポーズ）と手前の壁・家具のマスクは Nano Banana 3 で作った（public/house/、作り方は docs/house-art.md）。
+// 家の絵（昼・夜）は GPT Image、キャラの歩きのコマと手前の壁・家具のマスクは Nano Banana 3 で作った（public/house/、作り方は docs/house-art.md）。
+// 座る・寝るところは、家の絵のその場所に Nano Banana 3 でキャラを椅子・布団ごと描き込んだ部分（scene）を重ねる。
+// 歩いているキャラは、夜は昼と夜の家の絵の明るさの比（lightmap）を掛けて暗くし、足もとに影を置く。
 // ネムとネルカは、バックエンドの生活シミュレーション（src-tauri/src/life/）の `life_now` と "life" のイベントに合わせて、
 // 家の中の場所へ歩いていく。学校・お出かけのあいだは玄関から出ていく。昼と夜の絵は PC の時計で切り替える（夕方は混ぜる）。
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -22,7 +24,14 @@ export type LifeView = {
 // ---- 絵のデータ（public/house/house.json） ----
 type Rect = { x: number; y: number; w: number; h: number };
 type FrontPart = Rect & { id: string; baseY: number; ax: number; ay: number };
-type HouseData = { size: [number, number]; front: FrontPart[]; sprites: Record<Who, Record<string, Rect>> };
+/** 座る・寝るところ。baseY はこれより手前に描く家具のかたまりの y（0 ならキャラの足もとの y） */
+type Scene = Rect & { ax: number; ay: number; baseY: number };
+type HouseData = {
+  size: [number, number];
+  front: FrontPart[];
+  sprites: Record<Who, Record<string, Rect>>;
+  scenes: Record<string, Scene>;
+};
 type Who = "nemu" | "nelka";
 
 // ---- キャラが行く場所。x・y は家の絵（1536x1024）の中の、足もと（座る・寝るときは体の下）の点 ----
@@ -285,7 +294,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
   const g = canvas.getContext("2d")!;
 
   const base = "house/";
-  const [data, dayImg, nightImg, frontDay, frontNight, nemuImg, nelkaImg] = await Promise.all([
+  const [data, dayImg, nightImg, frontDay, frontNight, nemuImg, nelkaImg, sceneDay, sceneNight, lightImg] = await Promise.all([
     fetch(base + "house.json").then((r) => r.json() as Promise<HouseData>),
     loadImage(base + "house-day.webp"),
     loadImage(base + "house-night.webp"),
@@ -293,9 +302,30 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
     loadImage(base + "front-night.webp"),
     loadImage(base + "nemu.webp"),
     loadImage(base + "nelka.webp"),
+    loadImage(base + "scene-day.webp"),
+    loadImage(base + "scene-night.webp"),
+    loadImage(base + "lightmap.webp"),
   ]);
   const [W, H] = data.size;
   const atlas: Record<Who, HTMLImageElement> = { nemu: nemuImg, nelka: nelkaImg };
+  // 夜と昼の明るさの比（家の絵の 1/8）。歩いているキャラの色に掛ける
+  const light = (() => {
+    const c = document.createElement("canvas");
+    c.width = lightImg.width;
+    c.height = lightImg.height;
+    const lg = c.getContext("2d", { willReadFrequently: true })!;
+    lg.drawImage(lightImg, 0, 0);
+    return { data: lg.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height, k: c.width / W };
+  })();
+  /** 家の絵の点の、夜の明るさの比（0〜1、RGB） */
+  function lightAt(x: number, y: number): Rgb {
+    const ix = Math.min(light.w - 1, Math.max(0, Math.round(x * light.k)));
+    const iy = Math.min(light.h - 1, Math.max(0, Math.round(y * light.k)));
+    const i = (iy * light.w + ix) * 4;
+    return [light.data[i] / 255, light.data[i + 1] / 255, light.data[i + 2] / 255];
+  }
+  const tint = document.createElement("canvas");
+  const tg = tint.getContext("2d")!;
 
   const makeTag = (cls: string) => {
     const tag = document.createElement("div");
@@ -321,6 +351,15 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
   });
   const nemu = makeWalker("nemu", "ネム");
   const nelka = makeWalker("nelka", "ネルカ");
+
+  /** 着いて座っている・寝ているなら、描き込んだ絵の名前（2 人とも食卓なら 1 枚の both-eat） */
+  function sceneName(w: Walker): string | null {
+    const at = (v: Walker) => (v.visible && !v.path.length && v.spot ? `${v.who}-${v.spot.frame}` : null);
+    const key = at(w);
+    if (!key || !data.scenes[key]) return null;
+    if (at(nemu) === "nemu-eat" && at(nelka) === "nelka-eat") return "both-eat";
+    return key;
+  }
 
   let view: LifeView | null = null;
   let started = false;
@@ -411,15 +450,57 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
   new ResizeObserver(resize).observe(container);
 
   // ---- 描く ----
-  function drawWalker(w: Walker) {
+  /** 歩いているキャラ：足もとの影と、夜はその場所の明るさを掛けたコマ */
+  function drawWalker(w: Walker, day: number) {
     const { frame: name, flip } = frameOf(w);
-    const f = data.sprites[w.who][name];
+    const f = data.sprites[w.who][name] ?? data.sprites[w.who]["walk-fr-0"];
     if (!f) return;
+    const shadow = g.createRadialGradient(w.x, w.y, 0, w.x, w.y, 28);
+    shadow.addColorStop(0, "rgba(20,12,32,0.32)");
+    shadow.addColorStop(1, "rgba(20,12,32,0)");
+    g.save();
+    g.translate(w.x, w.y);
+    g.scale(1, 0.32);
+    g.translate(-w.x, -w.y);
+    g.fillStyle = shadow;
+    g.fillRect(w.x - 28, w.y - 28, 56, 56);
+    g.restore();
+    let src: CanvasImageSource = atlas[w.who];
+    let [sx, sy] = [f.x, f.y];
+    if (day < 1) {
+      // 胸のあたりの明るさを、昼の 1 から夜の比へ混ぜて掛ける（multiply のあと、コマの形で切り抜く）
+      const c = mix([1, 1, 1], lightAt(w.x, w.y - f.h * 0.45), 1 - day).map((v) => v * 255) as Rgb;
+      if (tint.width < f.w || tint.height < f.h) {
+        tint.width = Math.max(tint.width, f.w);
+        tint.height = Math.max(tint.height, f.h);
+      }
+      tg.clearRect(0, 0, tint.width, tint.height);
+      tg.globalCompositeOperation = "source-over";
+      tg.drawImage(atlas[w.who], f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+      tg.globalCompositeOperation = "multiply";
+      tg.fillStyle = css(c);
+      tg.fillRect(0, 0, f.w, f.h);
+      tg.globalCompositeOperation = "destination-in";
+      tg.drawImage(atlas[w.who], f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+      tg.globalCompositeOperation = "source-over";
+      src = tint;
+      [sx, sy] = [0, 0];
+    }
     g.save();
     g.translate(w.x, w.y);
     if (flip) g.scale(-1, 1);
-    g.drawImage(atlas[w.who], f.x, f.y, f.w, f.h, -f.w / 2, -f.h, f.w, f.h);
+    g.drawImage(src, sx, sy, f.w, f.h, -f.w / 2, -f.h, f.w, f.h);
     g.restore();
+  }
+
+  /** 昼と夜のアトラスの同じ場所を、明るさの分だけ重ねて描く */
+  function drawPair(night: HTMLImageElement, dayAtlas: HTMLImageElement, p: Rect & { ax: number; ay: number }, day: number) {
+    g.drawImage(night, p.ax, p.ay, p.w, p.h, p.x, p.y, p.w, p.h);
+    if (day > 0) {
+      g.globalAlpha = day;
+      g.drawImage(dayAtlas, p.ax, p.ay, p.w, p.h, p.x, p.y, p.w, p.h);
+      g.globalAlpha = 1;
+    }
   }
 
   function draw() {
@@ -443,18 +524,21 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
     }
     // 奥から順に：手前の家具のかたまりとキャラを、床の y（下のほうが手前）で並べて描く
     type Item = { y: number; draw: () => void };
-    const items: Item[] = data.front.map((p) => ({
-      y: p.baseY,
-      draw: () => {
-        g.drawImage(frontNight, p.ax, p.ay, p.w, p.h, p.x, p.y, p.w, p.h);
-        if (day > 0) {
-          g.globalAlpha = day;
-          g.drawImage(frontDay, p.ax, p.ay, p.w, p.h, p.x, p.y, p.w, p.h);
-          g.globalAlpha = 1;
-        }
-      },
-    }));
-    for (const w of [nemu, nelka]) if (w.visible) items.push({ y: w.y, draw: () => drawWalker(w) });
+    const items: Item[] = data.front.map((p) => ({ y: p.baseY, draw: () => drawPair(frontNight, frontDay, p, day) }));
+    // 座っている・寝ているところは、描き込んだ絵を重なる家具より手前に。2 人で 1 枚のときは 1 回だけ
+    const drawn = new Set<string>();
+    for (const w of [nemu, nelka]) {
+      if (!w.visible) continue;
+      const name = sceneName(w);
+      if (!name) {
+        items.push({ y: w.y, draw: () => drawWalker(w, day) });
+        continue;
+      }
+      if (drawn.has(name)) continue;
+      drawn.add(name);
+      const sc = data.scenes[name];
+      items.push({ y: Math.max(w.y, sc.baseY), draw: () => drawPair(sceneNight, sceneDay, sc, day) });
+    }
     items.sort((a, b) => a.y - b.y);
     for (const item of items) item.draw();
     // 朝焼け・夕焼けの色を少し
@@ -473,9 +557,10 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
     for (const w of [nemu, nelka]) {
       w.tag.hidden = !w.visible;
       if (!w.visible) continue;
-      const f = data.sprites[w.who][frameOf(w).frame];
+      const name = sceneName(w);
+      const top = name ? data.scenes[name].y : w.y - (data.sprites[w.who][frameOf(w).frame]?.h ?? 150);
       const x = (w.x * scale + offX) / devicePixelRatio;
-      let y = ((w.y - (f?.h ?? 150) - 4) * scale + offY) / devicePixelRatio;
+      let y = ((top - 4) * scale + offY) / devicePixelRatio;
       const text = `${w.name}${w.path.length ? "" : `：${w.label}`}`;
       if (w.tag.textContent !== text) w.tag.textContent = text;
       // 2 人が近いときは、札が重ならないように後の札を上にずらす
@@ -492,7 +577,14 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
     const rect = canvas.getBoundingClientRect();
     const hx = ((event.clientX - rect.left) * devicePixelRatio - offX) / scale;
     const hy = ((event.clientY - rect.top) * devicePixelRatio - offY) / scale;
-    const f = data.sprites.nemu[frameOf(nemu).frame];
+    const name = sceneName(nemu);
+    if (name) {
+      // 描き込んだ絵の四角。2 人で 1 枚のときは、ネム側の半分だけ
+      const sc = data.scenes[name];
+      const right = name === "both-eat" ? (nemu.x + nelka.x) / 2 : sc.x + sc.w;
+      return hx > sc.x && hx < right && hy > sc.y && hy < sc.y + sc.h;
+    }
+    const f = data.sprites.nemu[frameOf(nemu).frame] ?? data.sprites.nemu["walk-fr-0"];
     if (!f) return false;
     return Math.abs(hx - nemu.x) < f.w / 2 && hy < nemu.y && hy > nemu.y - f.h;
   }

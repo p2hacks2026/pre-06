@@ -1,12 +1,15 @@
-"""箱庭の絵を、アプリで使う形に組み立てる（#383）。使い方：python3 tools/house-art/build_assets.py <絵のフォルダ> app/public/house
+"""箱庭の絵を、アプリで使う形に組み立てる（pre-06 #383）。
 
 入力（ART）：house-day-01.png・house-night-01.png（GPT Image、1536x1024）、
-nb3/ の Nano Banana 3 の 2720x1530（歩き・ポーズのシート、手前の壁・家具のマスク）。
+nb3/ の Nano Banana 3 の 2720x1530（歩きのシート、手前の壁・家具のマスク）、
+scene/ の NB3 で家の絵にキャラを描き込んだもの（crops.json と out/）。
 出力（OUT = app/public/house/）：
 - house-day.webp・house-night.webp：家の絵
 - front-day.webp・front-night.webp：手前の家具のかたまりを 1 枚に詰めたもの（夜は昼のかたちで夜の絵を切り抜く）
-- nemu.webp・nelka.webp：コマを 1 枚に詰めたもの
-- house.json：手前の家具のかたまり（詰めた場所・家の絵の中の場所・奥行きの y）と、コマ（詰めた場所・足もとの点）
+- nemu.webp・nelka.webp：歩きのコマを 1 枚に詰めたもの
+- scene-day.webp・scene-night.webp：座る・寝るところ（家の絵にキャラを椅子ごと描き込んだ部分）を詰めたもの
+- lightmap.webp：夜と昼の明るさの比（1/8）。歩いているキャラを夜の明るさに合わせるのに使う
+- house.json：手前の家具のかたまり（詰めた場所・家の絵の中の場所・奥行きの y）、歩きのコマ、座る・寝るところ
 """
 import json
 import sys
@@ -128,49 +131,109 @@ def scaled(im, s):
 
 STAND = 150  # 家の絵の中で、立っているときの高さ（px）
 NB = ART / "nb3"
-chars = {}
-for who, walk_files, pose_names in (
-    ("nemu", [("walk-fr", "nemu-walk-fr-01.png", 1), ("walk-bl", "nemu-walk-bl-01.png", 1)],
-     ["desk", "sleep", "phone", "sofa", "eat", "beanbag"]),
-    ("nelka", [("walk", "nelka-walk-01.png", 2)],
-     ["desk", "sleep", "cook", "eat", "scold", "laptop"]),
+sprite_meta = {}
+for who, walk_files in (
+    ("nemu", [("walk-fr", "nemu-walk-fr-02.png", 1), ("walk-bl", "nemu-walk-bl-01.png", 1)]),
+    ("nelka", [("walk", "nelka-walk-01.png", 2)]),
 ):
     named = {}
-    walk_h = []
     for name, file, rows in walk_files:
         fs = frames(NB / file, rows)
-        walk_h += [f.size[1] for f in fs]
-        if rows == 2:
-            for k, f in enumerate(fs):
-                named[f"{'walk-fr' if k < 4 else 'walk-bl'}-{k % 4}"] = f
-        else:
-            for k, f in enumerate(fs):
-                named[f"{name}-{k}"] = f
-    s_walk = STAND / np.median(walk_h)
-    poses = frames(NB / f"{who}-poses-01.png", 2)
-    # ポーズのシートは、立ちのコマがあるネルカはそれに合わせる。ネムはネルカと同じ倍率の比で合わせる
-    for k, f in enumerate(poses):
-        named[pose_names[k]] = f
-    chars[who] = {"named": named, "s_walk": s_walk}
-s_pose_nelka = STAND / chars["nelka"]["named"]["scold"].size[1]
-s_pose = {"nelka": s_pose_nelka, "nemu": s_pose_nelka}
-sprite_meta = {}
-for who, c in chars.items():
-    items_c = []
-    info = {}
-    for name, f in c["named"].items():
-        s = c["s_walk"] if name.startswith("walk") else s_pose[who]
-        g = scaled(f, s)
-        items_c.append((name, g))
-        info[name] = {"w": g.size[0], "h": g.size[1]}
+        for k, f in enumerate(fs):
+            named[f"{'walk-fr' if k < 4 else 'walk-bl'}-{k % 4}" if rows == 2 else f"{name}-{k}"] = f
+    s_walk = STAND / np.median([f.size[1] for f in named.values()])
+    items_c = [(name, scaled(f, s_walk)) for name, f in named.items()]
     pos, size = pack(items_c, width=1024)
     atlas = Image.new("RGBA", size)
     for k, im in items_c:
         atlas.paste(im, pos[k])
     atlas.save(OUT / f"{who}.webp", quality=90, method=6)
-    for k in info:
-        info[k]["x"], info[k]["y"] = pos[k]
-    sprite_meta[who] = info
-    print(who, {k: (v["w"], v["h"]) for k, v in info.items()})
+    sprite_meta[who] = {k: {"x": pos[k][0], "y": pos[k][1], "w": im.size[0], "h": im.size[1]} for k, im in items_c}
+    print(who, {k: (v["w"], v["h"]) for k, v in sprite_meta[who].items()})
 
-json.dump({"size": [W, H], "front": meta, "sprites": sprite_meta}, open(OUT / "house.json", "w"), ensure_ascii=False, indent=1)
+
+# ---- 座っている・寝ているところ：家の絵のその場所に、NB3 でキャラを椅子ごと描き込んでもらったもの ----
+# 入力は家の絵（昼）の 16:9 の切り抜き（scene/crops.json：中心 x・y と幅）。NB3 の 2720x1530 を切り抜きの大きさに戻し、
+# 元の絵との差が大きいところ（キャラと、描き直された椅子・布団）だけを切り抜く。色は、まわりの変わっていないところで元の絵にそろえる。
+# 夜のコマは、昼と夜の家の絵の明るさの比（ぼかしたもの）を掛けて作る。
+SC = ART / "scene"
+CROPS = json.load(open(SC / "crops.json"))
+SCENES = {
+    "nemu-desk": "nemu-desk", "nemu-sleep": "bed-nemu", "nemu-phone": "bed-nemu", "nemu-beanbag": "beanbag",
+    "nemu-sofa": "sofa", "nemu-eat": "dining", "nelka-eat": "dining", "both-eat": "dining",
+    "nelka-desk": "nelka-desk", "nelka-sleep": "bed-nelka", "nelka-cook": "kitchen",
+}
+dayf = np.asarray(day).astype(np.float32)
+nightf = np.asarray(night).astype(np.float32)
+
+
+def blur_ratio(num, den, sigma):
+    return ndimage.gaussian_filter(num, (sigma, sigma, 0)) / np.maximum(ndimage.gaussian_filter(den, (sigma, sigma, 0)), 4)
+
+
+# 夜と昼の明るさの比。キャラ（歩き）を夜に暗くするのにも使う（1/8 の大きさで lightmap.webp）
+ratio_full = np.clip(blur_ratio(nightf[..., :3], dayf[..., :3], 6), 0, 1.6)
+lm = np.clip(blur_ratio(nightf[..., :3], dayf[..., :3], 14), 0, 1)
+Image.fromarray((lm * 255).astype(np.uint8)).resize((W // 8, H // 8), Image.BILINEAR).save(OUT / "lightmap.webp", quality=92)
+
+front_mask = np.zeros((H, W), np.int32)
+for k, m in enumerate(meta, start=1):
+    front_mask[m["y"]:m["y"] + m["h"], m["x"]:m["x"] + m["w"]] = np.where(
+        labels[m["y"]:m["y"] + m["h"], m["x"]:m["x"] + m["w"]] == int(m["id"][1:]), k,
+        front_mask[m["y"]:m["y"] + m["h"], m["x"]:m["x"] + m["w"]])
+scene_items = {"day": [], "night": []}
+scene_meta = {}
+for name, ck in SCENES.items():
+    cx, cy, w = CROPS[ck]
+    h = round(w * 9 / 16)
+    x0, y0 = cx - w // 2, cy - h // 2
+    inp = dayf[y0:y0 + h, x0:x0 + w, :3]
+    a_in = dayf[y0:y0 + h, x0:x0 + w, 3]
+    out = Image.open(SC / "out" / f"{name}.png").convert("RGB")
+    small = np.asarray(out.resize((w, h), Image.LANCZOS)).astype(np.float32)
+    # NB3 はほぼずれずに返す。1px のずれだけ探す
+    best = min(((np.median(np.abs(np.roll(np.roll(small, dy, 0), dx, 1) - inp)[4:-4, 4:-4]), dx, dy)
+                for dx in (-1, 0, 1) for dy in (-1, 0, 1)))
+    al = np.roll(np.roll(small, best[2], 0), best[1], 1)
+    diff = ndimage.gaussian_filter(np.abs(al - inp).sum(axis=2), 1.5)
+    strong = ndimage.binary_opening(diff > 45, iterations=3)
+    lab, n = ndimage.label(strong)
+    sizes = ndimage.sum(strong, lab, range(1, n + 1))
+    keep = np.isin(lab, 1 + np.nonzero(sizes >= 0.15 * sizes.max())[0])
+    keep = ndimage.binary_dilation(keep, iterations=3)
+    keep = ndimage.binary_closing(keep, iterations=4)
+    keep = ndimage.binary_fill_holes(keep)
+    keep = ndimage.binary_dilation(keep, iterations=1)
+    keep[:2] = keep[-2:] = False
+    keep[:, :2] = keep[:, -2:] = False
+    # 色合わせ：まわりの輪（変わっていないところ）で、チャンネルごとの比を元の絵にそろえる
+    ring = ndimage.binary_dilation(keep, iterations=12) & ~ndimage.binary_dilation(keep, iterations=3) & (a_in > 200)
+    gain = np.clip(inp[ring].mean(axis=0) / np.maximum(al[ring].mean(axis=0), 1), 0.85, 1.15)
+    al = np.clip(al * gain, 0, 255)
+    soft = np.clip(ndimage.gaussian_filter(keep.astype(np.float32), 1.2) * 1.15, 0, 1)
+    alpha = (soft * a_in).astype(np.float32)
+    ys, xs = np.nonzero(alpha > 2)
+    bx0, by0, bx1, by1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    rgb_day = al[by0:by1, bx0:bx1]
+    rgb_night = np.clip(rgb_day * ratio_full[y0 + by0:y0 + by1, x0 + bx0:x0 + bx1], 0, 255)
+    a = alpha[by0:by1, bx0:bx1, None]
+    for key, rgb in (("day", rgb_day), ("night", rgb_night)):
+        scene_items[key].append((name, Image.fromarray(np.concatenate([rgb, a], axis=2).astype(np.uint8), "RGBA")))
+    # 奥行き：描き込んだところに重なる手前の家具のうち、いちばん手前のもの（そのかたまりより手前に描く）
+    sub = front_mask[y0 + by0:y0 + by1, x0 + bx0:x0 + bx1][keep[by0:by1, bx0:bx1]]
+    over = [meta[k - 1]["baseY"] for k, c in zip(*np.unique(sub[sub > 0], return_counts=True)) if c >= 150]
+    scene_meta[name] = {"x": int(x0 + bx0), "y": int(y0 + by0), "w": int(bx1 - bx0), "h": int(by1 - by0),
+                        "baseY": int(max(over, default=0)), "gain": [round(float(v), 3) for v in gain]}
+pos, size = pack(scene_items["day"])
+for key in ("day", "night"):
+    atlas = Image.new("RGBA", size)
+    for k, im in scene_items[key]:
+        atlas.paste(im, pos[k])
+    atlas.save(OUT / f"scene-{key}.webp", quality=90, method=6)
+for k, m in scene_meta.items():
+    m["ax"], m["ay"] = pos[k]
+    print(k, m)
+for m in scene_meta.values():
+    m.pop("gain")
+
+json.dump({"size": [W, H], "front": meta, "sprites": sprite_meta, "scenes": scene_meta}, open(OUT / "house.json", "w"), ensure_ascii=False, indent=1)

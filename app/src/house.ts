@@ -493,14 +493,32 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
     g.restore();
   }
 
-  /** 昼と夜のアトラスの同じ場所を、明るさの分だけ重ねて描く */
+  /**
+   * 昼と夜のアトラスの同じ場所を、明るさの分だけ混ぜて描く。
+   * ふちが半透明なので、夜の上に昼を重ねるとふちだけ 2 枚分濃くなって線が出る。
+   * 昼だけ・夜だけのときは 1 枚、あいだは別の canvas に "lighter" で足し合わせて（透明さは 1 枚分のまま）から描く
+   */
+  const mixc = document.createElement("canvas");
+  const mg = mixc.getContext("2d")!;
   function drawPair(night: HTMLImageElement, dayAtlas: HTMLImageElement, p: Rect & { ax: number; ay: number }, day: number) {
-    g.drawImage(night, p.ax, p.ay, p.w, p.h, p.x, p.y, p.w, p.h);
-    if (day > 0) {
-      g.globalAlpha = day;
-      g.drawImage(dayAtlas, p.ax, p.ay, p.w, p.h, p.x, p.y, p.w, p.h);
-      g.globalAlpha = 1;
+    if (day >= 1 || day <= 0) {
+      g.drawImage(day >= 1 ? dayAtlas : night, p.ax, p.ay, p.w, p.h, p.x, p.y, p.w, p.h);
+      return;
     }
+    // まわりに 2px の透明なすき間を取る（前に描いたかけらの残りを拾わないように、毎回ぜんぶ消す）
+    if (mixc.width < p.w + 4 || mixc.height < p.h + 4) {
+      mixc.width = Math.max(mixc.width, p.w + 4);
+      mixc.height = Math.max(mixc.height, p.h + 4);
+    }
+    mg.globalCompositeOperation = "source-over";
+    mg.globalAlpha = 1;
+    mg.clearRect(0, 0, mixc.width, mixc.height);
+    mg.globalCompositeOperation = "lighter";
+    mg.globalAlpha = 1 - day;
+    mg.drawImage(night, p.ax, p.ay, p.w, p.h, 2, 2, p.w, p.h);
+    mg.globalAlpha = day;
+    mg.drawImage(dayAtlas, p.ax, p.ay, p.w, p.h, 2, 2, p.w, p.h);
+    g.drawImage(mixc, 2, 2, p.w, p.h, p.x, p.y, p.w, p.h);
   }
 
   function draw() {

@@ -1128,7 +1128,8 @@ export class HumanoidBody implements CharacterBody {
     } else if (j.phase === "air") {
       // 跳びはじめは、かがんだ形からひざと腕を伸ばしながら床をける（1 フレームで形が変わらないように）
       const push = 1 - THREE.MathUtils.smoothstep(j.k, 0, JUMP_PUSH);
-      bend = Math.max(0.55 * push, 0.35 * Math.sin(j.k * Math.PI));
+      const peakBend = j.opening ? 0.85 : 0.35;
+      bend = Math.max(0.55 * push, peakBend * Math.sin(j.k * Math.PI));
       arms = Math.sin(j.k * Math.PI);
       addRotation(this.pose_, "rightUpperArm", 0.6 * push, 0, 0);
       addRotation(this.pose_, "leftUpperArm", 0.6 * push, 0, 0);
@@ -1139,7 +1140,15 @@ export class HumanoidBody implements CharacterBody {
       const c = JUMP_CATCH;
       bend = 0.5 * (j.k < c ? Math.sin((j.k / c) * Math.PI * 0.5) : Math.cos(((j.k - c) / (1 - c)) * Math.PI * 0.5));
     }
-    // 腕を上げて、ばんざいに近い形へ
+    if (j.opening) {
+      let elbow: number;
+      if (j.phase === "crouch") elbow = 0.75 * THREE.MathUtils.smoothstep(j.k, 0, 1);
+      else if (j.phase === "air") elbow = 0.75 + 0.65 * arms;
+      else elbow = 0.75 * (1 - THREE.MathUtils.smoothstep(j.k, 0, 1));
+      addRotation(this.pose_, "rightLowerArm", 0, elbow, 0);
+      addRotation(this.pose_, "leftLowerArm", 0, -elbow, 0);
+      arms *= 0.55;
+    }
     addRotation(this.pose_, "rightUpperArm", 0, 0, -2.2 * arms);
     addRotation(this.pose_, "leftUpperArm", 0, 0, 2.2 * arms);
     const drop = bendLegs(this.pose_, this.rig, bend);

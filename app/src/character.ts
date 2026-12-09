@@ -54,7 +54,7 @@ export interface Motion {
   /** しゃがむ前に、ひざが見えるよう体の向きを変える度合い（0〜1）。しゃがむ前に足踏みして向きを変え、立ってから足踏みして向き直る */
   crouchTurn: number;
   /** ジャンプ：crouch（かがむ）→ air（跳んでいる）→ land（着地してひざで受けとめる）と、その段階の進み */
-  jump: { phase: "crouch" | "air" | "land"; k: number } | null;
+  jump: { opening?: boolean; phase: "crouch" | "air" | "land"; k: number } | null;
   /** よじ上る（climbTo）。していなければ null */
   climb: Climb | null;
   /**

@@ -646,9 +646,9 @@ export class Actor extends FollowActor {
    * その場でジャンプする（かがむ → 跳ぶ → 着地してひざを曲げる → 立つ）。立ったら onDone(false) を呼ぶ。
    * 終わる前に次の jump が来たら、前のジャンプは onDone(true) で終わる
    */
-  jump(onDone?: (interrupted: boolean) => void) {
+  jump(onDone?: (interrupted: boolean) => void, style: "normal" | "opening" = "normal") {
     this.startMotion(onDone, () => {
-      this.jumping = { t: 0, air: JUMP_AIR, onDone };
+      this.jumping = { t: 0, air: JUMP_AIR, opening: style === "opening", onDone };
     });
   }
 
@@ -1224,7 +1224,7 @@ export class Actor extends FollowActor {
     const j = this.jumping;
     if (!j) return null;
     j.t += dt;
-    if (j.t < JUMP_CROUCH) return { phase: "crouch", k: j.t / JUMP_CROUCH };
+    if (j.t < JUMP_CROUCH) return { phase: "crouch", opening: j.opening, k: j.t / JUMP_CROUCH };
     if (j.t < JUMP_CROUCH + j.air) {
       // 跳ぶ。放物線で上がって下りる。別の高さへ跳び移るときは、足もとの高さも移していく
       const k = (j.t - JUMP_CROUCH) / j.air;
@@ -1235,7 +1235,7 @@ export class Actor extends FollowActor {
       } else {
         this.lift += 4 * JUMP_HEIGHT * k * (1 - k);
       }
-      return { phase: "air", k };
+      return { phase: "air", opening: j.opening, k };
     }
     // 着地して、ひざで受けとめてから立つ
     if (j.toY !== undefined) {
@@ -1248,7 +1248,7 @@ export class Actor extends FollowActor {
       j.onDone?.(false);
       return null;
     }
-    return { phase: "land", k };
+    return { phase: "land", opening: j.opening, k };
   }
 
   /**

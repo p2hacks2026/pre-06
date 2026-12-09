@@ -460,7 +460,7 @@ pub fn follow_up(app: &AppHandle, conversation: u64, brain: Brain, setup: Setup,
         show_state(&app, AgentState::Thinking, Some("任せた作業の結果を見ているよ"));
         // チャットの画面に「考え中」を出してもらう（chat_status の busy が true になる）
         let _ = app.emit_to("settings", "chat-done", ());
-        let answer = turn_in_session(&app, &mut slot, &text);
+        let answer = turn_in_session(&app, &mut slot, &text, false);
         drop(slot);
         let answer = answer.and_then(|r| {
             if r.stopped {
@@ -493,6 +493,17 @@ pub fn follow_up(app: &AppHandle, conversation: u64, brain: Brain, setup: Setup,
         }
         crate::tasks::notify_in_chat(&app, &line);
     });
+}
+
+/// 独立した作業の結果を通知し、依頼元の会話が残っていればそこにも届ける。
+pub fn report_session(app: &AppHandle, origin: u64, line: &str) {
+    if let Ok(mut inbox) = INBOX.lock() {
+        if conversation() == origin {
+            inbox.done.push(Answer { text: line.to_string(), stopped: false, failed: false });
+        }
+    }
+    let _ = app.emit_to("settings", "chat-done", ());
+    crate::tasks::notify_in_chat(app, line);
 }
 
 /// NEMU. のひとことを、チャットの記録に足す（ルーティンの「！」を読んだとき）
@@ -667,15 +678,15 @@ fn reply(app: &AppHandle, brain: Option<Brain>, setup: Setup, text: &str) -> Res
     }
     if slot.is_none() {
         let url = memory::serve()?;
-        *slot = Some(Agent::start(brain, &exe, &url, &setup)?);
+        *slot = Some(Agent::start(brain, &exe, &url, &setup, true)?);
         new_conversation();
     }
-    turn_in_session(app, &mut slot, text)
+    turn_in_session(app, &mut slot, text, !QUIET.load(Ordering::SeqCst))
 }
 
-fn turn_in_session(app: &AppHandle, slot: &mut Option<Agent>, text: &str) -> Result<Reply, String> {
+fn turn_in_session(app: &AppHandle, slot: &mut Option<Agent>, text: &str, user_turn: bool) -> Result<Reply, String> {
     let agent = slot.as_mut().ok_or("依頼元の会話が終了した")?;
-    memory::set_chat(app, agent.brain, agent.setup.clone());
+    memory::set_chat(app, agent.brain, agent.setup.clone(), user_turn.then_some(text));
     // 会話の最初のひとことの前に、今日と昨日の日記を入れる（OpenClaw の startup context）
     // 前に話してから箱庭であったことも入れる（新しい会話のはじめは、日記ごと入るので入れない）
     let news = crate::life::news_for_chat(agent.owner, agent.fresh).unwrap_or_default();
@@ -685,6 +696,7 @@ fn turn_in_session(app: &AppHandle, slot: &mut Option<Agent>, text: &str) -> Res
     };
     agent.fresh = false;
     let result = agent.turn(Some(app), &sent);
+    memory::end_turn();
     match &result {
         // 使う人とのやりとりは、会話が終わったときに日記に残す（ルーティンや日記の頼みは残さない）
         Ok(r) if !QUIET.load(Ordering::SeqCst) => agent.transcript.push((text.to_string(), r.text.clone())),
@@ -696,12 +708,17 @@ fn turn_in_session(app: &AppHandle, slot: &mut Option<Agent>, text: &str) -> Res
 }
 
 /// NEMU.の頭脳への指示：いまのキャラの性格・口調と、記憶の使い方と長期記憶の中身（会話を始めるときに 1 回読む）
-fn instructions() -> String {
+fn instructions(desktop: bool) -> String {
     let persona = match memory::active() {
         memory::Owner::Nemu => PERSONA,
         memory::Owner::Nelka => PERSONA_NELKA,
     };
-    format!("{persona}\n\n{WORK}\n\n{}", memory::instructions())
+    let routing = if desktop {
+        "\n短い質問や雑談はここで答える。複数工程の調査・資料作成・PC 操作は start_task で依頼全体を一度だけ任せ、作業番号を伝えて会話に戻る。use_pc は単発の画面操作に使う。作業への追加指示・進捗確認・停止は manage_task で扱い、別の話題には普通に答える。"
+    } else {
+        "\nこの実行では専用の作業セッションを利用できない。依頼はこの会話で進める。"
+    };
+    format!("{persona}\n\n{WORK}{routing}\n\n{}", memory::instructions())
 }
 
 /// 会話が文脈の長さの `FLUSH_RATIO` を越えていたら、CLI が詰める前に、残すことを日記に書いてもらう（1 回の詰めにつき 1 回）。

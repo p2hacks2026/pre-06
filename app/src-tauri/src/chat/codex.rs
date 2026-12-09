@@ -21,7 +21,7 @@ impl Agent {
         self.write(&json!({ "method": "initialized", "params": {} }))
     }
 
-    pub(super) fn codex_start(&mut self, mcp_url: &str) -> Result<(), String> {
+    pub(super) fn codex_start(&mut self, mcp_url: &str, desktop: bool) -> Result<(), String> {
         self.codex_hello()?;
         let cwd = crate::folder::work()?.to_string_lossy().to_string();
         let thread = self.codex_request(
@@ -29,7 +29,7 @@ impl Agent {
             json!({
                 "cwd": cwd,
                 "model": self.setup.model,
-                "developerInstructions": instructions(),
+                "developerInstructions": instructions(desktop),
                 "ephemeral": true,
                 "config": {
                     "mcp_servers.nemu_memory.url": mcp_url,

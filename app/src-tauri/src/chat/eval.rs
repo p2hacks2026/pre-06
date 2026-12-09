@@ -44,7 +44,7 @@ impl Session {
                 .find()
                 .ok_or(format!("{} が見つからない", self.brain.label()))?;
             let url = memory::serve()?;
-            let mut agent = Agent::start(self.brain, &exe, &url, &self.setup)?;
+            let mut agent = Agent::start(self.brain, &exe, &url, &self.setup, false)?;
             agent.trace = Some(
                 std::fs::OpenOptions::new()
                     .create(true)

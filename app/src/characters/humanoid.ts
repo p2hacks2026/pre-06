@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion } from "../character";
 import { ClimbPoser } from "./climb-pose";
+import { Gait } from "./gait";
 import { LeapFeet } from "./leap-feet";
 import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
@@ -32,22 +33,33 @@ import {
 // 人型のキャラの体：アプリから受け取った Motion を、VRM の humanoid と同じ決まりの骨の角度にする。
 // NEMU.（VRM）も仮の体も、この体で動く。骨の決まりと動きの部品は motion.ts。
 
-/** 1歩の長さ（メートル）。歩く速さに合わせて足を運ぶ */
+/** 1歩の長さ（メートル）。脚の骨がそろっていない体が、歩く速さに合わせて脚を振るのに使う（そろっている体の足の運びは gait.ts） */
 const STEP = 0.5;
-/** 歩くとき、進む向きへ体を回す角度（ラジアン。π/2 で真横） */
-const WALK_TURN = 1.1;
 /**
- * 立っているときの体の向き（人のように、いつも正面へ戻るのではなく、そのときの関心のほうを向いている）：
- * - 歩いて止まったら、進んできた向きを REST_FROM_WALK の割合だけ残して斜めに立つ（正面へは戻らない）
- * - カーソルなど見ているものを ATTEND_TIME 秒以上見つづけたら、首だけでなく体もそちらへ向ける
- * - しばらく立っていると、REST_WANDER 秒ごとくらいに、立つ向きを少し変える（足踏みして）
- * - 話しているあいだだけ、使う人（正面）を向く。話し終えたら、話す前の向きへ戻る
- * 向きを変えるときは、目と首が先に向き、REST_LAG 秒おくれて体が足踏みしながら回る
+ * NEMU. は、見られていることを知らない人として動く。体の向きは、本人の用事（進む先・見ているもの・次にすること）だけで決める。
+ * 使う人に顔や手を見せるために、正面へ向き直ったり、斜めに立ったりはしない
  */
-const REST_FROM_WALK = 0.55;
+/** 歩くとき、進む向きへ体を回す角度（ラジアン。π/2 で真横）。進む向きへまっすぐ向く */
+const WALK_TURN = Math.PI / 2;
+/** 歩く距離（メートル）がこの範囲より短ければ、体の向きを変えずに横へ足を運ぶ。長ければ、進む向きへ向いて歩く（あいだは、その中間） */
+const SIDESTEP = [0.12, 0.5] as const;
+/** 歩き出すとき進む向きへ向ききるまでの時間と、止まるとき歩く形から立つ形へ戻る時間、着く何秒前から戻りはじめるか（秒） */
+const WALK_IN = 0.4;
+const WALK_OUT = 0.3;
+const WALK_ARRIVE = 0.15;
+/**
+ * 立っているときの体の向き（人のように、そのときの関心のほうを向いている）：
+ * - 歩いて止まったら、歩いてきた向きのまま立つ（正面へは戻らない）
+ * - カーソルなど見ているものを ATTEND_TIME 秒以上見つづけたら、首だけでなく体もそちらへ向ける
+ * - しばらく立っていると、REST_WANDER 秒ごとくらいに、立つ向きを REST_SHIFT の範囲で変える（足を踏みかえて）
+ * - 話しているあいだだけ、使う人（正面）を向く。話し終えたら、話す前の向きへ戻る
+ * 向きを変えるときは、目と首が先に向き、REST_LAG 秒おくれて体が足を踏みかえながら回る
+ */
 const ATTEND_TIME = 1.0;
 const REST_WANDER = [5, 10] as const;
-const REST_ANGLES = [-0.75, -0.5, -0.3, 0.3, 0.5, 0.75];
+const REST_SHIFT = [0.35, 0.9] as const;
+/** 立つ向きの範囲（ラジアン。0 が正面、π/2 が真横）。真後ろまでは向かない */
+const REST_LIMIT = 2.2;
 const REST_LAG = 0.35;
 /** 立つ向きを変える速さ（1 秒あたりの割合） */
 const REST_RATE = 2.2;
@@ -272,6 +284,8 @@ export class HumanoidBody implements CharacterBody {
 
   private readonly rig: Rig;
   private readonly leapFeet: LeapFeet;
+  /** 歩く・立って向きを変えるときの足の運び */
+  private readonly gait: Gait;
   private leapFootPitch = 0;
   /** クリックでつま先立ちになっている、かかとの角度（ラジアン） */
   private tapPitch = 0;
@@ -283,6 +297,20 @@ export class HumanoidBody implements CharacterBody {
   private walkWeight = 0;
   private stepPhase = 0;
   private walkDir = 0;
+  /** 歩くあいだ進む向きへ向く度合い（0 = 向きを変えずに横へ足を運ぶ、1 = 進む向きへ向いて歩く）と、歩き出す前の立つ向き・止まったあとの立つ向き */
+  private walkFace = 1;
+  private walkFrom = 0;
+  private stopYaw = 0;
+  /** 前のコマで向かっていた先までの残りの距離（CSS ピクセル。行き先を決めて歩いていなければ null） */
+  private walkLeft: number | null = null;
+  /** 歩き終えたら、立つ向きを stopYaw にする */
+  private restPending = false;
+  /** 歩く形でいる（歩き出す前の向きを変えはじめるところから、着く少し前まで） */
+  private walkOn = false;
+  /** 前のコマで決めた、向きたい体の向き（目と首を先に向けるのに使う） */
+  private turnWant = 0;
+  /** ani_クリック・跳んで押す動きで向きを変える前の、体の向き */
+  private turnFrom = 0;
   /** 歩き終えたあとも残している、歩いてきた向き（ラジアン）と、止まってからの時間 */
   private restYaw = 0;
   /** 体の向きのうち、待機の動き（きょろきょろ）でひねっている分（ラジアン） */
@@ -366,6 +394,7 @@ export class HumanoidBody implements CharacterBody {
     this.object.add(model.object);
     this.rig = model.rig;
     this.leapFeet = new LeapFeet(this.rig, this.object);
+    this.gait = new Gait(this.rig, this.object);
     this.poseObjects = [this.object, ...BONES.flatMap((name) => this.rig.bones[name] ?? [])];
     this.height = model.height;
     this.shoulder = model.shoulder;
@@ -617,6 +646,7 @@ export class HumanoidBody implements CharacterBody {
   }
 
   resetMotion() {
+    this.gait.reset();
     this.walkWeight = this.turnWeight = 0;
     this.handsFront = this.facingScreen = 0;
   }
@@ -639,7 +669,7 @@ export class HumanoidBody implements CharacterBody {
     addRotation(pose, "rightShoulder", 0, 0, -(breath + 1) * 0.03 * still);
     addRotation(pose, "leftShoulder", 0, 0, (breath + 1) * 0.03 * still);
 
-    this.updateWalk(dt, m.stride);
+    this.updateWalk(dt, m);
     // カーソルになっているとき：浮かび、指さす腕をカーソルへ向け、足を少し曲げてぶらさげる（宙に浮いているので、腰は下げない）
     if (m.floating > 0) {
       this.pointArm(POINT_ANGLE, m.floating, m.floatLift);
@@ -705,33 +735,51 @@ export class HumanoidBody implements CharacterBody {
     // 体の向き：歩くときは進む向きへ、押すときはほぼ正面へ（歩いてきた向きを少し残す）。
     // しゃがむときは曲げたひざが、体の前で手を動かすときは手が見えるよう、少し横を向く。
     // スクロールのときは、画面を見るために後ろを向く（使う人に背中を見せる）
-    const rest = this.updateRest(m, dt, still) * (1 - this.walkWeight);
+    const restYaw = this.updateRest(m, dt, still);
+    const sitK = m.sit?.k ?? 0;
+    // 立っているときの向き：立つ向きに、いましていることの分を重ねる。
+    // しゃがむ・体の前で手を動かすときは、少なくとも決まった角度だけ横を向く（もうそれより横を向いていれば、そのまま）
+    const side = restYaw < 0 ? -1 : 1;
+    const open = (base: number, least: number) => (Math.abs(base) >= least ? base : side * least);
+    let stand = restYaw * (1 - sitK) * (m.fly ? 0 : 1);
+    stand += (open(stand, CROUCH_TURN) - stand) * m.crouchTurn;
+    stand += (open(stand, HANDS_TURN) - stand) * this.handsFront;
+    stand += (side * SCROLL_TURN - stand) * this.facingScreen;
+    stand += idle.yaw * (1 - sitK) + (m.sit ? SIT_YAW * m.sit.face * m.sit.k * (1 - m.sit.tuck) : 0);
+    // 歩くときは進む向きへ（近い場所へは、向きを変えずに横へ足を運ぶ）。歩き出しと止まるときは、なめらかに向きを移す
+    const walkK = THREE.MathUtils.smoothstep(this.walkWeight, 0, 1);
+    const walkYaw = this.walkFrom + (this.walkDir * WALK_TURN - this.walkFrom) * this.walkFace;
     const turn =
       low !== null
         ? low
         : this.reachK > 0
-          ? clamp(rest, -PRESS_TURN, PRESS_TURN)
-          : this.walkDir * WALK_TURN * this.walkWeight +
-            (rest * (1 - (m.sit?.k ?? 0)) * (m.fly ? 0 : 1) + CROUCH_TURN * m.crouchTurn + HANDS_TURN * this.handsFront + SCROLL_TURN * this.facingScreen +
-              idle.yaw * (1 - (m.sit?.k ?? 0)) + (m.sit ? SIT_YAW * m.sit.face * m.sit.k * (1 - m.sit.tuck) : 0)) * still +
-            (m.fly ? m.fly.dir * FLY_TURN * m.fly.face : 0);
+          ? clamp(restYaw, -PRESS_TURN, PRESS_TURN)
+          : walkYaw * walkK + stand * (1 - m.held) * (1 - walkK) + (m.fly ? m.fly.dir * FLY_TURN * m.fly.face : 0);
+    // 向き終わったときの向き（歩き出すときは、進む向きへ向ききったところ）。目と首を先に向け、足もその向きに置く
+    const heading = low === null && this.reachK === 0 && this.walkOn ? walkYaw : turn;
+    this.turnWant = heading;
     const yawBefore = this.yaw;
     // 歩きだすときは進む向きへすばやく、それ以外はゆっくり向きを変える
     const rate = this.walkWeight > 0.05 ? 10 : this.restSince < 3 ? REST_RATE : 5;
     // 待機の動きで体をひねっている分（足を床に残す分）。体の向き（yaw）と同じ速さで追わせて、立つ向き（rest）の分と分けておく
     const idleTurn = low !== null || this.reachK > 0 || tap || m.leap || m.climb ? 0 : idle.yaw * (1 - (m.sit?.k ?? 0)) * still;
     this.idleYaw += (idleTurn - this.idleYaw) * Math.min(1, dt * rate);
+    // ani_クリック・跳んで押す動き・よじ上る動きは、いまの向き（turnFrom）から回り、終わったら元の向きへ戻る（正面を経由しない）
+    const backYaw = this.turnFrom < 0 ? -SCROLL_TURN : SCROLL_TURN;
     this.yaw = m.climb
-      ? Math.PI * m.climb.turn
+      ? this.turnFrom + (backYaw - this.turnFrom) * m.climb.turn
       : tap
-      ? tap.side * Math.PI / 2 * tap.turn
-      : m.leap ? SCROLL_TURN * back : this.yaw + THREE.MathUtils.clamp((turn - this.yaw) * Math.min(1, dt * rate), -YAW_SPEED * dt, YAW_SPEED * dt);
+      ? this.turnFrom + (tap.side * Math.PI / 2 - this.turnFrom) * tap.turn
+      : m.leap ? this.turnFrom + (backYaw - this.turnFrom) * back : this.yaw + THREE.MathUtils.clamp((turn - this.yaw) * Math.min(1, dt * rate), -YAW_SPEED * dt, YAW_SPEED * dt);
+    if (!tap && !m.leap && !m.climb) this.turnFrom = this.yaw;
     // 足踏みは、後ろを向く・向き直るときと、しゃがむ前に向きを変える・立ってから向き直るとき。
     // 手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ。しゃがんでいるあいだは足を上げない
     // ani_クリックで横を向くときの足の位置は、アニメーションの進みに合わせて解く。
     // 立つ向きを変えるときも、足踏みして回る（その場で滑って回らないように）
-    const returning = !m.sit && Math.abs(this.restTarget - this.restYaw) > 0.03 ? 1 : 0;
-    const about = m.climb ? (climb && climb.w > 0.01 ? 0 : 1) : tap ? 0 : this.facingScreen > 0.005 ? 1 : m.crouchTurn > 0.005 ? 1 - m.crouch : returning;
+    // 立つ向きを変えるときは、足を踏みかえて回る（その場で滑って回らないように）。足の運びは gait が決める
+    const returning = !m.sit && Math.abs(this.restTarget - this.restYaw) > 0.03;
+    const about = m.climb ? (climb && climb.w > 0.01 ? 0 : 1) : tap ? 0 : this.facingScreen > 0.005 ? 1 : this.gait.available ? 0
+      : m.crouchTurn > 0.005 ? 1 - m.crouch : returning ? 1 : 0;
     if (m.leap || tap) {
       this.turnWeight = this.turnPhase = 0; // ジャンプと ani_クリックの足踏みは段階の進みに合わせる
     } else {
@@ -761,6 +809,32 @@ export class HumanoidBody implements CharacterBody {
     // 待機：体の向きを変えても、足は床の元の場所に残す。腰は横へずらす（足を残してあるので、画面の横へそのまま動かす）
     // 足を残すのは、待機の動きでひねった分だけ（立つ向きの分は、足もその向きに置いてある）
     const planted = this.idleYaw * idle.plant;
+    // 足の運び：歩く・立つ向きを変えるあいだ、床に置いた足をその場に残し、遅れたら踏み出す。
+    // ほかの脚の動き（跳ぶ、しゃがむ、腰かける、後ろを向く、宙に浮くなど）をしているあいだは、そちらに任せる
+    const feetYaw = this.yaw - planted;
+    if (this.gait.available) {
+      const c = Math.cos(m.spin);
+      const sn = Math.sin(m.spin);
+      const moved = m.stride / PX_PER_METER;
+      const left = m.walk ? m.walk.left / PX_PER_METER : 0;
+      const stopYaw = this.reachK > 0 ? clamp(this.stopYaw, -PRESS_TURN, PRESS_TURN) : this.stopYaw;
+      this.gait.advance({
+        dt,
+        moveX: moved * c,
+        moveZ: moved * sn,
+        yaw: feetYaw,
+        stop: m.walk ? { x: left * c, z: left * sn, eta: m.walk.eta, yaw: stopYaw } : null,
+        // 体が向きを変えている途中なら、向き終わったときの足の向き（立つ向きを変えるときは、体が回りはじめる前から分かっている）
+        turnTo:
+          returning && this.walkWeight === 0
+            ? feetYaw + (this.restTarget - this.restYaw)
+            : Math.abs(heading - this.yaw) > 0.05 ? feetYaw + (heading - this.yaw) : null,
+        // しゃがむときは、足を置いたまま（向きを変えるなら踏みかえて）ひざを曲げるので、働かせたままにする
+        enabled:
+          !m.leap && !tap && (!m.low || m.low.kind === "squat") && !m.jump && !m.climb && !m.fly && !m.sit && !m.pocket &&
+          m.held < 0.01 && m.floating < 0.01 && this.facingScreen < 0.005 && m.lift === 0 && m.hop === 0,
+      });
+    }
     if (idle.plant > 0) {
       this.drop += plantFeet(pose, this.rig, this.hipHalf, this.hipFront, planted, (pose.hips?.y ?? 0) * idle.plant);
     }
@@ -787,9 +861,10 @@ export class HumanoidBody implements CharacterBody {
     }
     applyPose(this.rig, pose);
     if (this.object.parent) {
+      if (this.gait.active) this.drop += this.gait.solve(this.object.parent, feetYaw, dt);
       const up = m.lift + this.rise - this.drop;
-      if (m.leap) this.drop += this.leapFeet.apply(this.object.parent, m.leap, up, this.leapFootPitch);
-      if (tap) this.drop += this.leapFeet.applyClick(this.object.parent, tap.side, tap.turn, up, this.tapPitch);
+      if (m.leap) this.drop += this.leapFeet.apply(this.object.parent, m.leap, up, this.leapFootPitch, this.turnFrom, backYaw);
+      if (tap) this.drop += this.leapFeet.applyClick(this.object.parent, tap.side, tap.turn, up, this.tapPitch, this.turnFrom);
     }
     this.reachLow(m);
     this.reachCrouch(m);
@@ -952,25 +1027,79 @@ export class HumanoidBody implements CharacterBody {
     this.model.dispose();
   }
 
-  /** 歩く動き。moved はこのフレームで横に動いた量（CSS ピクセル） */
-  private updateWalk(dt: number, moved: number) {
+  /**
+   * 歩く動き：歩いている度合いと進む向きを決め、腕の振り・腰のひねり・前への傾きを足す。
+   * 足の運びは gait が決める（脚の骨がそろっていない体は、歩く速さに合わせて walkPose で脚を振る）
+   */
+  private updateWalk(dt: number, m: Motion) {
+    const pose = this.pose_;
+    const moved = m.stride;
     const speed = dt > 0 ? Math.abs(moved) / dt / PX_PER_METER : 0; // メートル/秒
-    const target = speed > 0.15 ? 1 : 0;
-    this.walkWeight += (target - this.walkWeight) * Math.min(1, dt * 8);
-    if (Math.abs(moved) > 0.01) this.walkDir = Math.sign(moved);
-    if (this.walkWeight < 0.01) {
-      this.walkWeight = 0;
-      this.stepPhase = 0;
+    const hint = m.walk ?? null;
+    if (hint) {
+      const last = this.walkLeft;
+      if (last === null || Math.sign(last) !== Math.sign(hint.left) || Math.abs(hint.left) > Math.abs(last) + 4) {
+        // 新しい行き先：近ければ向きを変えずに横へ足を運び、遠ければ進む向きへ向いて歩く
+        this.walkFace = THREE.MathUtils.smoothstep(Math.abs(hint.left) / PX_PER_METER, SIDESTEP[0], SIDESTEP[1]);
+        this.walkDir = Math.sign(hint.left) || this.walkDir;
+        if (this.walkWeight === 0) this.walkFrom = this.restYaw;
+        this.stopYaw = this.walkFrom + (this.walkDir * WALK_TURN - this.walkFrom) * this.walkFace;
+        this.restPending = true;
+      }
+    } else if (Math.abs(moved) > 0.01) {
+      // 行き先を決めずに動いている（マウスを追いかける、など）：進む向きへ向いて歩く
+      if (this.walkWeight === 0) this.walkFrom = this.restYaw;
+      this.walkDir = Math.sign(moved);
+      this.walkFace = 1;
+      this.stopYaw = this.walkDir * WALK_TURN;
+      this.restPending = true;
+    }
+    this.walkLeft = hint ? hint.left : null;
+    // 行き先が分かっているときは、動き出す前から進む向きへ向きはじめる
+    this.walkOn = hint ? hint.eta > WALK_ARRIVE : speed > 0.15;
+    this.walkWeight = clamp(this.walkWeight + (this.walkOn ? dt / WALK_IN : -dt / WALK_OUT), 0, 1);
+    // 向きを変えるときは、目と首が先に向く（行き先を見てから、体を向けて歩き出す）
+    const lead = clamp(Math.atan2(Math.sin(this.turnWant - this.yaw), Math.cos(this.turnWant - this.yaw)), -0.8, 0.8);
+    if (this.walkWeight > 0 && !m.look && Math.abs(lead) > 0.02) {
+      addRotation(pose, "head", 0, lead * 0.65, 0);
+      this.eyeX = clamp((lead * 0.8) / EYE_YAW, -1, 1);
+    }
+    if (!this.gait.available) {
+      if (this.walkWeight === 0) {
+        this.stepPhase = 0;
+        return;
+      }
+      // 1歩（STEP メートル）進むごとに、足の運びを π 進める。止まりかけたら、足をそろえる位置へ
+      if (speed > 0.15) {
+        this.stepPhase += (Math.PI * speed * dt) / STEP;
+      } else {
+        const rest = Math.round(this.stepPhase / Math.PI) * Math.PI;
+        this.stepPhase += (rest - this.stepPhase) * Math.min(1, dt * 10);
+      }
+      this.drop += walkPose(pose, this.stepPhase, this.walkWeight);
       return;
     }
-    // 1歩（STEP メートル）進むごとに、足の運びを π 進める。止まりかけたら、足をそろえる位置へ
-    if (target) {
-      this.stepPhase += (Math.PI * speed * dt) / STEP;
-    } else {
-      const rest = Math.round(this.stepPhase / Math.PI) * Math.PI;
-      this.stepPhase += (rest - this.stepPhase) * Math.min(1, dt * 10);
-    }
-    this.drop += walkPose(this.pose_, this.stepPhase, this.walkWeight);
+    const g = this.gait;
+    const w = g.stepping * this.walkFace;
+    if (w <= 0.001) return;
+    const pace = Math.min(1, g.speed / 1.4);
+    // 左足が前にあるとき s はプラス。腕は脚と逆に振る
+    const s = g.stride;
+    const swing = (0.2 + 0.32 * pace) * s * w;
+    addRotation(pose, "leftUpperArm", swing, 0, 0);
+    addRotation(pose, "rightUpperArm", -swing, 0, 0);
+    // ひじは、腕が前へ振れるときに曲がり、後ろへ振れるときに伸びる（右腕は y をプラス、左腕はマイナスに回すと前に曲がる）
+    const bend = 0.16 + 0.2 * pace;
+    addRotation(pose, "leftLowerArm", 0, -(bend + 0.3 * Math.max(0, -s) * pace) * w, 0);
+    addRotation(pose, "rightLowerArm", 0, (bend + 0.3 * Math.max(0, s) * pace) * w, 0);
+    // 骨盤は前に出した脚の側が前へ出て、胸は逆へひねる（y をプラスに回すと体の左へ向く）
+    addRotation(pose, "hips", 0, -0.09 * s * w, 0);
+    addRotation(pose, "spine", 0, 0.09 * s * w, 0);
+    addRotation(pose, "chest", 0, 0.05 * s * w, 0);
+    // 速いほど前へ傾く。速くなるときはさらに前へ、止まるときは体を起こす
+    const lean = (0.04 * pace + 0.03 * clamp(g.accel / 2, -1, 1)) * w;
+    addRotation(pose, "spine", lean, 0, 0);
+    addRotation(pose, "head", -lean * 0.6, 0, 0);
   }
 
   /**
@@ -1137,7 +1266,7 @@ export class HumanoidBody implements CharacterBody {
     const pose = this.pose_;
     const L = this.armLength;
     // 腕は、体が後ろを向ききってから上げる（スクロールと同じ）
-    const arms = clamp((this.yaw / SCROLL_TURN - 0.8) / 0.15, 0, 1);
+    const arms = clamp((Math.abs(this.yaw) / SCROLL_TURN - 0.8) / 0.15, 0, 1);
     const ease = (t: number) => t * t * (3 - 2 * t);
     let press = 0; // 押す腕（右腕）の角度 θ
     let other = 0; // もう片方の腕（左腕）の角度 θ
@@ -1672,7 +1801,7 @@ export class HumanoidBody implements CharacterBody {
     const h = s.high * k + (1 - k) * 0.5;
     // 腕は、体が後ろを向ききってから上げる（回っているあいだに腕を前に出さない）。
     // 体の向き（yaw）は facingScreen を追いかけて遅れて回るので、実際の向きで見る
-    const arms = k * clamp((this.yaw / SCROLL_TURN - 0.8) / 0.15, 0, 1);
+    const arms = k * clamp((Math.abs(this.yaw) / SCROLL_TURN - 0.8) / 0.15, 0, 1);
     // 両腕：手の間を肩幅のまま、体の前（画面のほう）をまっすぐ上下に動かす。
     // 腕を真下に下ろしてから、x で前へ振り上げる（低いときは腰の前、高いときは頭の上）
     const swing = -(0.75 + 2.35 * h);
@@ -1941,13 +2070,16 @@ export class HumanoidBody implements CharacterBody {
       this.restSince = 0;
     };
     this.restSince += dt;
-    if (this.walkWeight > 0.5) {
-      // 歩いているあいだは、止まったときに残す向きを覚えておく（そのまま体もそちらを向いている）
-      this.restYaw = this.restTarget = this.walkDir * WALK_TURN * REST_FROM_WALK;
+    if (this.walkWeight > 0) {
+      // 歩いているあいだ：止まったら、歩いてきた向きのまま立つ（進む向きへ向ききってから、立つ向きを入れ替える）
+      if (this.restPending && (this.walkWeight >= 0.98 || !this.walkOn)) {
+        this.restYaw = this.restTarget = this.stopYaw;
+        this.restPending = false;
+      }
       this.restSince = REST_LAG;
       this.attendT = 0;
       this.wanderT = REST_WANDER[0] + Math.random() * (REST_WANDER[1] - REST_WANDER[0]);
-      return this.walkDir * WALK_TURN;
+      return this.restYaw;
     }
     const free = still > 0.9 && !m.sit && !m.pocket && !m.fly && !m.climb && this.reachK === 0 && this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0;
     const look = m.look && !m.look.screen ? m.look : null;
@@ -1961,14 +2093,18 @@ export class HumanoidBody implements CharacterBody {
     } else if (free && look && this.attendT > ATTEND_TIME) {
       // 見つづけているものへ体も向ける。少し動いたくらいでは向き直さない
       const dx = (look.x - look.feetX) / PX_PER_METER;
-      const want = clamp(Math.atan2(dx, 1.2) * 0.9, -0.8, 0.8);
+      // 見ているものは、NEMU. と同じ画面の上にある：横にあるほど、そちらへ真横に近く向く
+      const want = clamp(Math.atan2(dx, 0.6), -1.4, 1.4);
       if (Math.abs(want - this.restTarget) > 0.3) set(want);
       this.wanderT = REST_WANDER[0];
     } else if (free) {
       this.wanderT -= dt;
       if (this.wanderT <= 0) {
-        const choices = REST_ANGLES.filter((a) => Math.abs(a - this.restTarget) > 0.2);
-        set(choices[Math.floor(Math.random() * choices.length)]);
+        // いまの向きから、右か左へ少し向きを変える（正面へ寄せない）
+        const shift = REST_SHIFT[0] + Math.random() * (REST_SHIFT[1] - REST_SHIFT[0]);
+        let to = this.restTarget + (Math.random() < 0.5 ? -shift : shift);
+        if (Math.abs(to) > REST_LIMIT) to = this.restTarget - Math.sign(to) * shift;
+        set(to);
         this.wanderT = REST_WANDER[0] + Math.random() * (REST_WANDER[1] - REST_WANDER[0]);
       }
     }

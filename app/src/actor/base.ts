@@ -3,8 +3,8 @@ import type { CharacterBody, ClimbStyle, IdleMotion } from "../character";
 import { IdleClock } from "../idle";
 import type { AgentState, Emotion, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, Stage } from "../stage";
-import { EDGE, GRAVITY, TRANSITION_RISE, TRANSITION_TIME, WALK_SPEED } from "./timing";
-import { type LowPress, castShadow } from "./curves";
+import { EDGE, GRAVITY, TRANSITION_RISE, TRANSITION_TIME, WALK_ACCEL, WALK_DECEL, WALK_LEAD, WALK_SPEED } from "./timing";
+import { type LowPress, type WalkPlan, castShadow, planWalk } from "./curves";
 import { PatClock } from "./pat";
 import { type Ledge, SitClock } from "./sit";
 import { ThinkClock } from "./think";
@@ -23,12 +23,16 @@ export class ActorBase {
     to: number;
     t: number;
     time: number;
+    /** 速さの変わり方（歩き出してからの時間で、進んだ距離が決まる） */
+    plan: WalkPlan;
     onArrive?: (interrupted: boolean) => void;
     /** よけるための歩き（ほかの指示の歩きではない） */
     dodge?: boolean;
     /** 着く lead 秒前に一度だけ呼ぶ（歩きの終わりに、次の動きを重ねて始めるため） */
     near?: { lead: number; start: () => void };
   } | null = null;
+  /** 歩いて動いている速さ（CSS ピクセル/秒。プラスで右。歩いていなければ 0） */
+  protected walkV = 0;
   /** ほかのアプリで何かをドラッグしている（NEMU. の外で押したボタンを押したまま） */
   protected outsideDrag = false;
   /** よける動き。notice はカーソルに気づいて見ている、walk は歩いてよけている、rest はよけ終わって一息 */
@@ -350,10 +354,14 @@ export class ActorBase {
   protected startWalk(x: number, onArrive?: (interrupted: boolean) => void) {
     this.atHome = false;
     const to = this.clampX(x);
-    const time = Math.max(0.25, Math.abs(to - this.x) / WALK_SPEED);
+    // 同じ向きへ歩いている途中なら、いまの速さのまま続ける（いったん止まらない）
+    const going = Math.sign(this.walkV) === Math.sign(to - this.x) ? Math.abs(this.walkV) : 0;
+    const plan = planWalk(Math.abs(to - this.x), WALK_SPEED, going, WALK_ACCEL, WALK_DECEL);
     // しゃがんだところから歩き出すときは、立ち上がってから歩く（立ちながら足がすべらないように）
     const rise = this.transition ? Math.max(0, this.transition.heightTime - TRANSITION_TIME) : 0;
-    this.walk = { from: this.x, to, t: -rise, time, onArrive };
+    // 立っているところから歩き出すときは、先に行き先を見て、体を向けはじめる
+    const lead = going > 0 ? 0 : WALK_LEAD;
+    this.walk = { from: this.x, to, t: -rise - lead, time: plan.time, plan, onArrive };
   }
 
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。床より下にはならない */

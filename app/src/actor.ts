@@ -979,14 +979,14 @@ export class Actor extends FollowActor {
     if (this.walk) {
       const w = this.walk;
       w.t += dt;
-      const k = clamp(w.t / w.time, 0, 1);
-      this.x = w.from + (w.to - w.from) * (k * k * (3 - 2 * k)); // 動き始めと止まる前をゆっくりに
+      // だんだん速くなって歩き、だんだん遅くなって止まる
+      this.x = w.t >= w.time ? w.to : w.from + Math.sign(w.to - w.from) * w.plan.at(w.t);
       if (w.near && w.time - w.t <= w.near.lead) {
         const near = w.near;
         w.near = undefined;
         near.start();
       }
-      if (k >= 1) {
+      if (w.t >= w.time) {
         this.walk = null;
         w.onArrive?.(false);
       }
@@ -999,6 +999,7 @@ export class Actor extends FollowActor {
 
     // ---- いま何をしているかを決めて、キャラの体に見せ方を任せる ----
     const moved = this.x - before;
+    this.walkV = this.walk && dt > 0 ? moved / dt : 0;
     this.lift = 0;
     // カーソルになって浮く
     this.lift += this.floatLift;
@@ -1100,6 +1101,7 @@ export class Actor extends FollowActor {
       // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
       stride: this.floating > 0.3 || this.drag || low?.drop || fly ? 0 : moved,
       moved,
+      walk: this.walk ? { left: this.walk.to - this.x, eta: Math.max(0, this.walk.time - this.walk.t) } : null,
       lift: this.lift,
       hop,
       floating: this.floating,

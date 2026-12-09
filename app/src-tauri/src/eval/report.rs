@@ -22,6 +22,9 @@ pub struct Metrics {
     pub timed_out: bool,
     /// 頭脳の費用（Claude Code が教えてくれたときだけ。サブスクでは実際には払わない目安）
     pub cost_usd: f64,
+    /// 頭脳に使ったモデルとエフォート（`RunLog::setup`）
+    #[serde(default)]
+    pub setup: crate::cli::Setup,
 }
 
 pub fn metrics(dir: &Path, run: &RunLog) -> Metrics {
@@ -30,6 +33,7 @@ pub fn metrics(dir: &Path, run: &RunLog) -> Metrics {
         asked: run.turns.iter().filter(|t| t.auto).count(),
         errors: run.turns.iter().filter(|t| t.error.is_some()).count(),
         timed_out: run.timed_out,
+        setup: run.setup.clone(),
         ..Default::default()
     };
     let mut first_say: Option<u64> = None;
@@ -175,6 +179,27 @@ fn previous(brain: &str, this: &str, ids: &[&str]) -> Option<(String, Summary)> 
     })
 }
 
+/// ケースで使ったモデルとエフォート（ふつうは 1 つ。ちがうものが混ざっていれば全部並べる）
+fn setups(cases: &[Graded]) -> String {
+    let mut seen: Vec<String> = Vec::new();
+    for c in cases {
+        let s = &c.metrics.setup;
+        let text = format!(
+            "{} / {}",
+            s.model.as_deref().unwrap_or("記録なし"),
+            s.effort.as_deref().unwrap_or("CLI の既定")
+        );
+        if !seen.contains(&text) {
+            seen.push(text);
+        }
+    }
+    if seen.is_empty() {
+        "記録なし".into()
+    } else {
+        seen.join("、")
+    }
+}
+
 fn yes(b: bool) -> &'static str {
     if b {
         "○"
@@ -206,6 +231,7 @@ pub fn write(run_dir: &Path, brain: &str, tag: Option<&str>, cases: &[Graded]) -
         100.0 * passed as f64 / cases.len().max(1) as f64,
         100.0 * ux_pass as f64 / ux_all.max(1) as f64
     ));
+    md.push_str(&format!("- 頭脳のモデルとエフォート：{}\n", setups(cases)));
     if let Some(m) = median(cases.iter().map(|c| c.metrics.secs).collect()) {
         md.push_str(&format!("- かかった時間（中央値）：{m:.0} 秒\n"));
     }

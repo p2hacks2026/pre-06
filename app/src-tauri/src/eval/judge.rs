@@ -202,10 +202,14 @@ pub fn judge(case: &Case, dir: &Path, run: &RunLog, outputs: &[Output], checks: 
     );
     let _ = std::fs::write(dir.join("judge-prompt.md"), &prompt);
     let model = judge_model();
-    let expected = COMMON.len() + case.rubric.len();
+    let expected: Vec<String> = COMMON
+        .iter()
+        .map(|(id, _)| id.to_string())
+        .chain((1..=case.rubric.len()).map(|i| format!("r{i}")))
+        .collect();
     // 採点役は同じものでも 1 回ごとにぶれる（#359 の Windows の回で 3 回採点して 12→11 件）。何回か採点して、観点ごとに多数決にする
     let votes: Vec<Verdict> = std::thread::scope(|s| {
-        let handles: Vec<_> = (0..judge_votes()).map(|_| s.spawn(|| judge_once(&prompt, dir, &model, expected))).collect();
+        let handles: Vec<_> = (0..judge_votes()).map(|_| s.spawn(|| judge_once(&prompt, dir, &model, &expected))).collect();
         handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Verdict { error: Some("採点役が落ちた".into()), ..Default::default() })).collect()
     });
     majority(votes)
@@ -216,7 +220,7 @@ fn judge_votes() -> usize {
     env("NEMU_EVAL_JUDGE_VOTES").and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(3)
 }
 
-fn judge_once(prompt: &str, dir: &Path, model: &str, expected: usize) -> Verdict {
+fn judge_once(prompt: &str, dir: &Path, model: &str, expected: &[String]) -> Verdict {
     let mut verdict = Verdict::default();
     match claude(prompt, dir, model, "Read,Glob,Grep") {
         Ok((answer, cost)) => {
@@ -227,10 +231,10 @@ fn judge_once(prompt: &str, dir: &Path, model: &str, expected: usize) -> Verdict
                 .unwrap_or("");
             match serde_json::from_str::<Verdict>(json) {
                 Ok(v) => {
-                    verdict.criteria = v.criteria;
                     verdict.comment = v.comment;
-                    if verdict.criteria.len() < expected {
-                        verdict.error = Some(format!("観点が {} しか返ってこなかった", verdict.criteria.len()));
+                    match each_once(v.criteria, expected) {
+                        Ok(criteria) => verdict.criteria = criteria,
+                        Err(e) => verdict.error = Some(e),
                     }
                 }
                 Err(e) => verdict.error = Some(format!("採点役の答えが JSON でない（{e}）：{}", clip(&answer, 300))),
@@ -239,6 +243,26 @@ fn judge_once(prompt: &str, dir: &Path, model: &str, expected: usize) -> Verdict
         Err(e) => verdict.error = Some(e),
     }
     verdict
+}
+
+/// 採点役の答えに、観点がどれもちょうど 1 回ずつあるか確かめ、観点の順に並べて返す。
+/// 足りない・2 回ある観点があれば、その回の採点は使わない（数だけ見ると、r1 が 2 回で r2 がない答えも通ってしまう）。知らない id は捨てる
+fn each_once(criteria: Vec<Criterion>, expected: &[String]) -> Result<Vec<Criterion>, String> {
+    let mut out = Vec::new();
+    let mut wrong = Vec::new();
+    for id in expected {
+        let mut same: Vec<&Criterion> = criteria.iter().filter(|c| c.id == *id).collect();
+        match same.len() {
+            1 => out.push(same.remove(0).clone()),
+            0 => wrong.push(format!("{id} がない")),
+            n => wrong.push(format!("{id} が {n} 回")),
+        }
+    }
+    if wrong.is_empty() {
+        Ok(out)
+    } else {
+        Err(format!("観点の答えがそろっていない（{}）", wrong.join("、")))
+    }
 }
 
 /// 観点ごとの多数決。割れた観点は理由の頭に「（2/3 が通す）」のように書く。採点できた回がなければ、最初のエラーを返す
@@ -271,6 +295,21 @@ fn majority(votes: Vec<Verdict>) -> Verdict {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn c(id: &str, pass: bool) -> Criterion {
+        Criterion { id: id.into(), pass, why: String::new() }
+    }
+
+    #[test]
+    fn each_criterion_must_come_exactly_once() {
+        let want = vec!["done".to_string(), "r1".to_string(), "r2".to_string()];
+        // 数は合っていても、r1 が 2 回で r2 がなければ使わない
+        let twice = each_once(vec![c("done", true), c("r1", true), c("r1", true)], &want).unwrap_err();
+        assert!(twice.contains("r1 が 2 回") && twice.contains("r2 がない"), "{twice}");
+        // 順がちがっても、知らない id が混ざっていても、そろっていれば観点の順に並べる
+        let ok = each_once(vec![c("r2", false), c("x", true), c("done", true), c("r1", true)], &want).unwrap();
+        assert_eq!(ok.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["done", "r1", "r2"]);
+    }
 
     fn v(passes: &[bool]) -> Verdict {
         Verdict {

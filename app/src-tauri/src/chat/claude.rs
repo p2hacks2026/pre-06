@@ -110,6 +110,12 @@ impl Agent {
                     let result = j["result"].as_str().unwrap_or("").trim().to_string();
                     // 止めたときの結果は error_during_execution。本当のエラーと見分ける
                     if sent_interrupt && STOP.load(Ordering::SeqCst) {
+                        // うしろのサブエージェントは止めても動き続け、あとで出す行が次の頼みの返事に混ざる。
+                        // 使う人が止めたので、CLI ごと終わらせる（次の頼みで起動し直す。記憶は NEMU. 側にあるので消えない）
+                        if background > 0 {
+                            crate::ai::kill_tree(&mut self.child);
+                            let _ = self.child.wait();
+                        }
                         return Ok(Reply { text: streamed.trim().to_string(), stopped: true });
                     }
                     if sent_interrupt {

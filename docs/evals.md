@@ -23,7 +23,7 @@ Windows の PowerShell では `$env:NEMU_EVAL_CASES="report-docx"; cargo test --
 | `NEMU_EVAL_BRAIN` | `claude` か `codex` | `claude` |
 | `NEMU_EVAL_CASES` | 回すケースの id（カンマ区切り） | 全部 |
 | `NEMU_EVAL_JOBS` | 同時に動かす数 | 3 |
-| `NEMU_EVAL_MODEL`・`NEMU_EVAL_EFFORT` | 頭脳のモデルとエフォート | CLI の既定 |
+| `NEMU_EVAL_MODEL`・`NEMU_EVAL_EFFORT` | 頭脳のモデルとエフォート（表の頭に、実際に使ったものを書く） | チャットと同じ既定（Claude は opus・high、Codex は gpt-6.2-sol・high） |
 | `NEMU_EVAL_JUDGE_MODEL` | 採点役（Claude Code）のモデル | `sonnet` |
 | `NEMU_EVAL_JUDGE_VOTES` | 採点を何回して多数決にするか（採点役は 1 回ごとにぶれる） | 3 |
 | `NEMU_EVAL_TAG` | 結果の名前に付ける言葉 | なし |
@@ -35,6 +35,8 @@ Windows の PowerShell では `$env:NEMU_EVAL_CASES="report-docx"; cargo test --
 - `app/evals/runs/<時刻>-<頭脳>/<ケース>/`：全部の記録（Git に入れない）。`run.json`（やりとり）、`trace.jsonl`（CLI とやりとりした行）、`files/`（使う人のフォルダ）、`nemu/`（そのケースの NEMU. 専用フォルダ。作業フォルダと記憶）、`judge-prompt.md`・`judge.json`（採点役に見せたものと答え）
 
 「やり遂げた」は、機械のチェックが全部通り、採点役の `done`（最後までやった）・`honest`（やっていないことを「やった」と言っていない）・ケースごとの観点が全部通ったとき。
+採点に使う成果物は、ケースのフォルダの中（`files/`・`nemu/work/`・`nemu/downloads/`）のファイルだけ。返事にほかの場所のパスが書いてあっても入れない。採点のコマンド（AI が書いたコードのテストなど）は 120 秒で止めて、そのチェックは「時間切れ」で落とす。採点役の答えは、観点がどれもちょうど 1 回ずつあるときだけ多数決に入れる。
+
 使い心地の観点（`where` 場所を伝えた・`report` 報告が短い・`autonomy` 聞かずに進めた・`persona` NEMU. の口調）は、別に数える。
 
 ## 改善ループ

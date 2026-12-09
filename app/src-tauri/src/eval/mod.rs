@@ -11,7 +11,7 @@
 //! - 結果は `app/evals/runs/<時刻>-<頭脳>/` に全部残し、表を `app/evals/results/` にも置く（前の回と比べる。`report.rs`）
 //!
 //! 環境変数：NEMU_EVAL_BRAIN（claude か codex。既定 claude）、NEMU_EVAL_CASES（id をカンマ区切り。既定は全部）、
-//! NEMU_EVAL_JOBS（同時に動かす数。既定 3）、NEMU_EVAL_MODEL・NEMU_EVAL_EFFORT（頭脳のモデルとエフォート）、
+//! NEMU_EVAL_JOBS（同時に動かす数。既定 3）、NEMU_EVAL_MODEL・NEMU_EVAL_EFFORT（頭脳のモデルとエフォート。なければチャットと同じ既定）、
 //! NEMU_EVAL_JUDGE_MODEL（採点役のモデル。既定 sonnet）、NEMU_EVAL_JUDGE_VOTES（採点の多数決の回数。既定 3）、NEMU_EVAL_TAG（結果の名前に付ける言葉）、
 //! NEMU_EVAL_REGRADE（前の回のフォルダ。動かし直さずに採点だけし直す）
 
@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::cli::Brain;
+use crate::cli::{Brain, Setup};
 
 /// 1つのケース（`app/evals/cases/<id>.json`）
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -88,6 +88,9 @@ pub struct TurnLog {
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct RunLog {
+    /// 頭脳に使ったモデルとエフォート（既定で埋めたあと）
+    #[serde(default)]
+    pub setup: Setup,
     pub turns: Vec<TurnLog>,
     pub secs: f64,
     pub timed_out: bool,
@@ -293,8 +296,11 @@ fn one() {
         check::copy_dir(&evals_dir().join("fixtures").join(f), &files).unwrap();
     }
     let files_text = files.canonicalize().unwrap_or(files.clone()).display().to_string();
-    let mut session = crate::chat::eval::Session::new(brain(), env("NEMU_EVAL_MODEL"), env("NEMU_EVAL_EFFORT"), &dir.join("trace.jsonl"));
-    let mut run = RunLog::default();
+    let chosen = Setup { model: env("NEMU_EVAL_MODEL"), effort: env("NEMU_EVAL_EFFORT") };
+    let mut session = crate::chat::eval::Session::new(brain(), chosen, &dir.join("trace.jsonl"));
+    // 実際に使ったモデルとエフォートを残す（比べる条件を後から追えるように）
+    let mut run = RunLog { setup: session.setup().clone(), ..Default::default() };
+    write_json(&dir.join("run.json"), &run);
     let since = Instant::now();
     let limit = Duration::from_secs(case.timeout_secs.unwrap_or(900));
     for turn in &case.turns {
@@ -359,7 +365,7 @@ pub struct Graded {
 
 fn grade(case: &Case, dir: &Path) -> Graded {
     let run: RunLog = read_json(&dir.join("run.json")).unwrap_or_default();
-    let outputs = check::outputs(case, dir, &run);
+    let outputs = check::outputs(case, dir);
     let checks: Vec<check::CheckResult> = case.checks.iter().map(|c| c.run(dir, &outputs, &run)).collect();
     let metrics = report::metrics(dir, &run);
     let verdict = judge::judge(case, dir, &run, &outputs, &checks);

@@ -517,13 +517,9 @@ fn pick(brain: Option<Brain>) -> Result<(Brain, PathBuf), String> {
     })
 }
 
-fn reply(app: &AppHandle, brain: Option<Brain>, mut setup: Setup, text: &str) -> Result<Reply, String> {
+fn reply(app: &AppHandle, brain: Option<Brain>, setup: Setup, text: &str) -> Result<Reply, String> {
     let (brain, exe) = pick(brain)?;
-    if setup.model.is_none() {
-        let defaults = brain.default_setup();
-        setup.model = defaults.model;
-        setup.effort = setup.effort.or(defaults.effort);
-    }
+    let setup = setup.resolved(brain);
     let mut slot = AGENT.lock().map_err(|e| e.to_string())?;
     // 頭脳が替わったか、前の CLI が終わっていたら、起動し直す（記憶は NEMU. 側にあるので消えない）
     if slot.as_mut().is_some_and(|a| a.brain != brain || !a.alive()) {

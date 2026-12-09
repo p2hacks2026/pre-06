@@ -22,10 +22,11 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn new(brain: Brain, model: Option<String>, effort: Option<String>, trace: &Path) -> Self {
+    /// `setup` は選ばなかったところをチャットと同じ既定で埋めて使う（`Setup::resolved`）
+    pub fn new(brain: Brain, setup: Setup, trace: &Path) -> Self {
         Session {
             brain,
-            setup: Setup { model, effort },
+            setup: setup.resolved(brain),
             trace: trace.to_path_buf(),
             agent: None,
         }
@@ -33,6 +34,10 @@ impl Session {
 
     /// 1回話しかけて、返事の本文と「途中で止まったか」を返す（`chat::reply` と同じ流れ）
     pub fn say(&mut self, text: &str) -> Result<(String, bool), String> {
+        // 前の CLI が終わっていたら（止めたときにサブエージェントごと終わらせた、など）起動し直す
+        if self.agent.as_mut().is_some_and(|a| !a.alive()) {
+            self.agent = None;
+        }
         if self.agent.is_none() {
             let exe = self
                 .brain
@@ -72,6 +77,11 @@ impl Session {
                 Err(e)
             }
         }
+    }
+
+    /// 実際に使う設定（モデルとエフォート）
+    pub fn setup(&self) -> &Setup {
+        &self.setup
     }
 
     /// 会話を終える（使う人がアプリを閉じたときと同じに、最近のやりとりを日記に残す）。次の `say` で起動し直す

@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -251,19 +252,49 @@ fn command(dir: &Path, args: &[String], hidden: Option<&str>) -> (String, bool, 
             None => return (what, false, "Python がない".into()),
         }
     }
-    let out = Command::new(&args[0]).args(&args[1..]).current_dir(&files).output();
+    let out = run_with_deadline(&args, &files, &dir.join("command.log"), COMMAND_DEADLINE);
     for c in copied {
         let _ = std::fs::remove_file(c);
     }
     match out {
-        Ok(o) => {
-            let mut text = String::from_utf8_lossy(&o.stdout).to_string();
-            text.push_str(&String::from_utf8_lossy(&o.stderr));
+        Ok((ok, text)) => {
             let tail: String = text.chars().rev().take(600).collect::<Vec<_>>().into_iter().rev().collect();
-            (what, o.status.success(), tail)
+            (what, ok, tail)
         }
-        Err(e) => (what, false, e.to_string()),
+        Err(e) => (what, false, e),
     }
+}
+
+/// 採点のコマンド（AI が書いたコードのテストなど）を待つ上限。終わらなければ止めて、時間切れとして落とす
+const COMMAND_DEADLINE: Duration = Duration::from_secs(120);
+
+/// コマンドを `cwd` で動かし、`deadline` まで待つ。出力は `log` に書いてから読む（パイプが詰まって止まらないように）。
+/// 通ったかと出力を返す。時間切れなら止めて Err
+fn run_with_deadline(args: &[String], cwd: &Path, log: &Path, deadline: Duration) -> Result<(bool, String), String> {
+    let file = std::fs::File::create(log).map_err(|e| e.to_string())?;
+    let mut child = Command::new(&args[0])
+        .args(&args[1..])
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(file.try_clone().map_err(|e| e.to_string())?)
+        .stderr(file)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let since = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if since.elapsed() > deadline => {
+                crate::ai::kill_tree(&mut child);
+                let _ = child.wait();
+                return Err(format!("時間切れ（{} 秒で止めた）", deadline.as_secs()));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(e) => return Err(e.to_string()),
+        }
+    };
+    let text = String::from_utf8_lossy(&std::fs::read(log).unwrap_or_default()).to_string();
+    Ok((status.success(), text))
 }
 
 /// 入っている Python のコマンド
@@ -316,9 +347,9 @@ fn snapshot(dir: &Path) -> HashMap<String, Vec<u8>> {
     out
 }
 
-/// AI が作った・書きかえたファイル：使う人のフォルダ（files）と NEMU. の作業フォルダ・ダウンロード（nemu/work・nemu/downloads）、
-/// それと最後の返事に書いてあるパスのうち、あるもの
-pub fn outputs(case: &Case, dir: &Path, run: &RunLog) -> Vec<Output> {
+/// AI が作った・書きかえたファイル：使う人のフォルダ（files）と NEMU. の作業フォルダ・ダウンロード（nemu/work・nemu/downloads）だけ。
+/// ケースのフォルダの外は、返事にパスが書いてあっても採点に入れない（前からあったファイルで合格したり、使う人の個人のファイルが採点役に渡ったりしないように）
+pub fn outputs(case: &Case, dir: &Path) -> Vec<Output> {
     let _ = std::fs::write(dir.join("fixtures.txt"), case.fixtures.clone().unwrap_or_default());
     let before = fixture_dir(dir).map(|f| snapshot(&f)).unwrap_or_default();
     let mut found: Vec<Output> = Vec::new();
@@ -332,28 +363,6 @@ pub fn outputs(case: &Case, dir: &Path, run: &RunLog) -> Vec<Output> {
                 rel: format!("{root}/{rel}"),
                 text: text_of(&path),
                 path,
-            });
-        }
-    }
-    // 返事に書いた、ケースのフォルダの外のファイル（ホームやデスクトップに置いたとき）
-    let replies: String = run.turns.iter().map(|t| t.reply.as_str()).collect::<Vec<_>>().join("\n");
-    for token in replies.split(|c: char| c.is_whitespace() || "`'\"（）()「」<>[]".contains(c)) {
-        let token = token.trim_end_matches(['。', '、', ',', '.', ':', '：']);
-        let path = PathBuf::from(token);
-        if !path.is_absolute() || !path.is_file() || path.starts_with(dir) {
-            continue;
-        }
-        if found.iter().any(|o| o.path == path) {
-            continue;
-        }
-        let extra = dir.join("extra");
-        let _ = std::fs::create_dir_all(&extra);
-        let copy = extra.join(path.file_name().unwrap_or_default());
-        if std::fs::copy(&path, &copy).is_ok() {
-            found.push(Output {
-                rel: format!("extra/{}（{}）", copy.file_name().unwrap_or_default().to_string_lossy(), path.display()),
-                text: text_of(&copy),
-                path: copy,
             });
         }
     }
@@ -504,6 +513,40 @@ fn unescape(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outputs_stay_inside_the_case_folder() {
+        let dir = std::env::temp_dir().join(format!("nemu-eval-outputs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        std::fs::write(dir.join("files").join("report.md"), "書いた").unwrap();
+        // 返事に書かれても、ケースのフォルダの外のファイルは入れない
+        let outside = std::env::temp_dir().join(format!("nemu-eval-outside-{}.md", std::process::id()));
+        std::fs::write(&outside, "前からあった").unwrap();
+        let case: Case = serde_json::from_value(serde_json::json!({
+            "id": "t", "category": "t", "title": "t", "turns": []
+        }))
+        .unwrap();
+        let found: Vec<String> = outputs(&case, &dir).into_iter().map(|o| o.rel).collect();
+        assert_eq!(found, vec!["files/report.md".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_file(&outside);
+    }
+
+    #[test]
+    fn stops_a_command_that_does_not_end() {
+        let Some(python) = python() else { return };
+        let dir = std::env::temp_dir();
+        let log = dir.join(format!("nemu-eval-deadline-{}.log", std::process::id()));
+        let args = vec![python.clone(), "-c".into(), "import time; time.sleep(30)".into()];
+        let since = Instant::now();
+        let out = run_with_deadline(&args, &dir, &log, Duration::from_secs(1));
+        assert!(out.unwrap_err().contains("時間切れ"));
+        assert!(since.elapsed() < Duration::from_secs(10));
+        let args = vec![python, "-c".into(), "print('ok')".into()];
+        assert_eq!(run_with_deadline(&args, &dir, &log, Duration::from_secs(30)), Ok((true, "ok\n".to_string())));
+        let _ = std::fs::remove_file(&log);
+    }
 
     #[test]
     fn counts_chars_without_spaces_and_marks() {

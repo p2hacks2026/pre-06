@@ -32,7 +32,7 @@ impl Agent {
         }
     }
 
-    pub(super) fn claude_turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
+    pub(super) fn claude_turn(&mut self, app: Option<&AppHandle>, text: &str) -> Result<Reply, String> {
         self.write(&json!({ "type": "user", "message": { "role": "user", "content": text } }))?;
         // CLI が最後に何か出したとき（使う人に確認しているあいだも数えない）
         let mut heard = Instant::now();

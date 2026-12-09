@@ -138,9 +138,10 @@ impl Agent {
         Ok(true)
     }
 
-    pub(super) fn codex_turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
+    pub(super) fn codex_turn(&mut self, app: Option<&AppHandle>, text: &str) -> Result<Reply, String> {
         let thread_id = self.thread_id.clone();
-        let full = crate::confirm::full_access(app);
+        // 画面のないとき（eval）は、フルアクセスモードの既定（オン）と同じにする
+        let full = app.is_none_or(crate::confirm::full_access);
         let start_id = self.codex_send(
             "turn/start",
             json!({
@@ -176,7 +177,7 @@ impl Agent {
             }
             let Some(j) = self.next(Duration::from_millis(100))? else { continue };
             heard = Instant::now();
-            if self.codex_answer_server(&j, Some(app))? {
+            if self.codex_answer_server(&j, app)? {
                 // 使う人が確認カードを読んでいたあいだは、Codex が黙っていた時間に数えない
                 heard = Instant::now();
                 continue;

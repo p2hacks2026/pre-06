@@ -33,6 +33,8 @@ use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion
 mod agent;
 mod claude;
 mod codex;
+#[cfg(test)]
+pub(crate) mod eval;
 mod models;
 
 /// CLI がこの長さのあいだ何も出さなかったら、固まったとみなして止める。
@@ -348,8 +350,10 @@ pub fn ask_quietly(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<
     result
 }
 
-/// 頭脳が道具（組みこみの道具・コネクタ）を使っていいか。共通の権限判定（`policy.rs`）で決め、聞くものは使う人に聞く（#183）
-fn tool_allowed(app: &AppHandle, request: &Value) -> bool {
+/// 頭脳が道具（組みこみの道具・コネクタ）を使っていいか。共通の権限判定（`policy.rs`）で決め、聞くものは使う人に聞く（#183）。
+/// 画面のないとき（eval）は、フルアクセスモードの既定（オン）と同じに、何でも許す
+fn tool_allowed(app: Option<&AppHandle>, request: &Value) -> bool {
+    let Some(app) = app else { return true };
     let name = request["tool_name"].as_str().unwrap_or("");
     let input = request["input"].to_string();
     let action = crate::policy::Action::Tool { name, input: &input };
@@ -532,7 +536,7 @@ fn reply(app: &AppHandle, brain: Option<Brain>, setup: &Setup, text: &str) -> Re
         _ => text.to_string(),
     };
     agent.fresh = false;
-    let result = agent.turn(app, &sent);
+    let result = agent.turn(Some(app), &sent);
     match &result {
         // 使う人とのやりとりは、会話が終わったときに日記に残す（ルーティンや日記の頼みは残さない）
         Ok(r) if !QUIET.load(Ordering::SeqCst) => agent.transcript.push((text.to_string(), r.text.clone())),
@@ -565,7 +569,7 @@ fn flush_if_long(app: &AppHandle) {
     if let Ok(mut slot) = AGENT.lock() {
         if let Some(agent) = slot.as_mut() {
             agent.flushed = true;
-            if agent.turn(app, memory::FLUSH_PROMPT).is_err() {
+            if agent.turn(Some(app), memory::FLUSH_PROMPT).is_err() {
                 *slot = None;
             }
         }
@@ -600,6 +604,8 @@ struct Agent {
     context_window: u64,
     /// この長さのうちに、もう日記に残すよう頼んだ（CLI が詰めたら false にもどす）
     flushed: bool,
+    /// CLI が出した行の記録（eval のときだけ。`chat/eval.rs`）
+    trace: Option<std::fs::File>,
 }
 
 impl Drop for Agent {
@@ -614,8 +620,9 @@ impl Drop for Agent {
 
 
 /// 返事の途中の文字を、チャットの画面に流す
-/// 閉じていても途中を覚えておき、開き直したときに続きから出せるようにする
-fn emit_delta(app: &AppHandle, text: &str) {
+/// 閉じていても途中を覚えておき、開き直したときに続きから出せるようにする。画面のないとき（eval）は何もしない
+fn emit_delta(app: Option<&AppHandle>, text: &str) {
+    let Some(app) = app else { return };
     if QUIET.load(Ordering::SeqCst) {
         return;
     }

@@ -103,6 +103,7 @@ impl Agent {
             context_tokens: 0,
             context_window: DEFAULT_CONTEXT_WINDOW,
             flushed: false,
+            trace: None,
         })
     }
 
@@ -136,6 +137,7 @@ impl Agent {
     }
 
     pub(super) fn write(&mut self, json: &Value) -> Result<(), String> {
+        self.record("out", json);
         writeln!(self.stdin, "{json}")
             .and_then(|_| self.stdin.flush())
             .map_err(|_| format!("{} が止まっちゃった", self.brain.label()))
@@ -144,7 +146,10 @@ impl Agent {
     /// 1行待つ。CLI が終わっていたらエラー、時間切れなら None
     pub(super) fn next(&self, wait: Duration) -> Result<Option<Value>, String> {
         match self.lines.recv_timeout(wait) {
-            Ok(v) => Ok(Some(v)),
+            Ok(v) => {
+                self.record("in", &v);
+                Ok(Some(v))
+            }
             Err(RecvTimeoutError::Timeout) => Ok(None),
             Err(RecvTimeoutError::Disconnected) => Err(format!(
                 "{} が途中で終わっちゃった。ログインし直してみてね",
@@ -153,8 +158,18 @@ impl Agent {
         }
     }
 
+    /// eval のときだけ、CLI とやりとりした行を時刻つきで残す（`chat/eval.rs` が、最初の文字までの時間や道具の回数を数える）
+    fn record(&self, dir: &str, json: &Value) {
+        let Some(mut file) = self.trace.as_ref() else { return };
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let _ = writeln!(file, "{}", json!({ "ms": ms, "dir": dir, "line": json }));
+    }
+
     /// 1回話しかけて、返事が終わるまで待つ
-    pub(super) fn turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
+    pub(super) fn turn(&mut self, app: Option<&AppHandle>, text: &str) -> Result<Reply, String> {
         match self.brain {
             Brain::Claude => self.claude_turn(app, text),
             Brain::Codex => self.codex_turn(app, text),

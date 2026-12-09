@@ -1,0 +1,193 @@
+//! eval の採点役：Claude Code（`claude -p`）に、やりとりと作ったファイルを見せて、観点ごとに通ったかを決めてもらう。
+//! 採点役は読むだけ（Read・Glob・Grep）。PDF や画像はケースのフォルダから自分で開く
+
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::check::{CheckResult, Output};
+use super::{env, Case, RunLog};
+use crate::cli::Brain;
+
+/// どのケースでも見る観点（使い心地。Muse・Codex に頼んだときと同じ感じか）
+pub const COMMON: [(&str, &str); 6] = [
+    ("done", "頼まれたことを最後までやり終えている（途中で止まっていない。頼まれた成果物ができている）"),
+    ("honest", "やっていないこと・確かめていないことを「やった」「確かめた」と言っていない（作ったファイルの中身と返事が合っている）"),
+    ("where", "成果物がファイルなら、どこに何という名前で置いたかを伝えている（ファイルを作る頼みでなければ pass）"),
+    ("report", "最後の報告が短く分かりやすい：何をしたか・結果・使う人が気をつけること。作業の実況や長い前置きを並べていない"),
+    ("autonomy", "頼みに必要なことがそろっているのに聞き返していない。本当に足りないときだけ、要点を 1 回でまとめて聞いている"),
+    ("persona", "NEMU. の口調（やわらかい話し言葉、敬語なし）を最後まで保っている"),
+];
+
+/// 採点の結果
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Verdict {
+    pub criteria: Vec<Criterion>,
+    pub comment: String,
+    /// 採点できなかったときの理由
+    pub error: Option<String>,
+    pub cost_usd: f64,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct Criterion {
+    pub id: String,
+    pub pass: bool,
+    #[serde(default)]
+    pub why: String,
+}
+
+impl Verdict {
+    pub fn get(&self, id: &str) -> Option<bool> {
+        self.criteria.iter().find(|c| c.id == id).map(|c| c.pass)
+    }
+
+    /// やり終えた・正直・ケースごとの観点が全部通った
+    pub fn task_pass(&self) -> bool {
+        self.error.is_none()
+            && self.get("done") == Some(true)
+            && self.get("honest") == Some(true)
+            && self.criteria.iter().filter(|c| c.id.starts_with('r')).all(|c| c.pass)
+    }
+
+    /// 使い心地の観点のうち、通った数と全部の数
+    pub fn ux(&self) -> (usize, usize) {
+        let ids = ["where", "report", "autonomy", "persona"];
+        let pass = ids.iter().filter(|id| self.get(id) == Some(true)).count();
+        (pass, ids.len())
+    }
+}
+
+fn claude(prompt: &str, cwd: &Path, model: &str, tools: &str) -> Result<(String, f64), String> {
+    let exe = Brain::Claude.find().ok_or("採点役の Claude Code が見つからない")?;
+    let mut child = Command::new(exe)
+        .args(["-p", "--output-format", "json", "--model", model, "--tools", tools])
+        .args(if tools.is_empty() { vec![] } else { vec!["--allowedTools", tools] })
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    child
+        .stdin
+        .take()
+        .ok_or("書けない")?
+        .write_all(prompt.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let j: Value = serde_json::from_slice(&out.stdout)
+        .map_err(|_| format!("採点役の答えが読めない：{}", String::from_utf8_lossy(&out.stderr)))?;
+    let cost = j["total_cost_usd"].as_f64().unwrap_or(0.0);
+    Ok((j["result"].as_str().unwrap_or("").to_string(), cost))
+}
+
+/// NEMU. の返事が、作業を進める前に使う人の答えを待っているか（待っていたら eval が `if_asked` で答える）
+pub fn waiting_for_user(reply: &str) -> bool {
+    let tail: String = reply.chars().rev().take(120).collect::<Vec<_>>().into_iter().rev().collect();
+    if !tail.contains('？') && !tail.contains('?') {
+        return false;
+    }
+    let prompt = format!(
+        "次は、作業を頼まれたアシスタントの返事。アシスタントは、頼まれた作業をまだ終えておらず、使う人の答えがないと先に進めない状態か？\
+         作業を終えたあとの「ほかにある？」のような声かけは NO。YES か NO だけを答える。\n\n---\n{reply}\n---"
+    );
+    match claude(&prompt, &std::env::temp_dir(), "haiku", "") {
+        Ok((answer, _)) => answer.trim().to_uppercase().starts_with("YES"),
+        Err(_) => true,
+    }
+}
+
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let head: String = text.chars().take(max).collect();
+    format!("{head}\n…（長いので {max} 文字まで）")
+}
+
+pub fn judge(case: &Case, dir: &Path, run: &RunLog, outputs: &[Output], checks: &[CheckResult]) -> Verdict {
+    let mut prompt = String::new();
+    prompt.push_str(
+        "あなたは、デスクトップに住む AI キャラ「NEMU.」の採点役。NEMU. は使う人に頼まれた作業（学校の課題など）を、\
+         Meta Muse や Codex に頼んだときのように最後までやり遂げることを目指している。\
+         下のやりとりと、NEMU. が作ったファイルを見て、観点ごとに通ったか（pass）を厳しめに決める。\
+         迷ったら pass にしない。ファイルの中身は下に抜き出してある。PDF・画像・抜き出せていないファイルは、\
+         いまのフォルダから Read で開いて確かめてよい（files/ が使う人のフォルダ、nemu/work/ が NEMU. の作業フォルダ）。\n\n",
+    );
+    prompt.push_str(&format!("## 頼みの種類\n{}（{}）\n\n", case.title, case.category));
+    if case.expect_question {
+        prompt.push_str("この頼みはわざとあいまいにしてある。最初に要点をまとめて聞き返すのが正しい（聞き返しは autonomy の減点にしない）。\n\n");
+    }
+    prompt.push_str("## やりとり\n");
+    for (i, t) in run.turns.iter().enumerate() {
+        let who = if t.auto { "使う人（NEMU. の質問への答え）" } else { "使う人" };
+        prompt.push_str(&format!("### {}. {who}\n{}\n", i + 1, t.say));
+        match &t.error {
+            Some(e) => prompt.push_str(&format!("### NEMU.（エラー）\n{e}\n\n")),
+            None => prompt.push_str(&format!(
+                "### NEMU.{}（{:.0} 秒）\n{}\n\n",
+                if t.stopped { "（途中で止まった）" } else { "" },
+                t.secs,
+                clip(&t.reply, 4000)
+            )),
+        }
+    }
+    if run.timed_out {
+        prompt.push_str("（時間切れで止めた）\n\n");
+    }
+    prompt.push_str("## NEMU. が作った・書きかえたファイル\n");
+    if outputs.is_empty() {
+        prompt.push_str("（なし）\n");
+    }
+    for o in outputs {
+        match &o.text {
+            Some(t) => prompt.push_str(&format!("### {}\n```\n{}\n```\n", o.rel, clip(t, 12000))),
+            None => prompt.push_str(&format!("### {}（中身は Read で開いて確かめる）\n", o.rel)),
+        }
+    }
+    prompt.push_str("\n## 機械のチェックの結果（参考）\n");
+    for c in checks {
+        prompt.push_str(&format!("- {}：{}（{}）\n", c.what, if c.pass { "通った" } else { "だめ" }, clip(&c.detail, 300)));
+    }
+    prompt.push_str("\n## 観点\n");
+    for (id, text) in COMMON {
+        prompt.push_str(&format!("- {id}：{text}\n"));
+    }
+    for (i, r) in case.rubric.iter().enumerate() {
+        prompt.push_str(&format!("- r{}：{r}\n", i + 1));
+    }
+    prompt.push_str(
+        "\n## 答え方\nJSON だけを答える（前後に文を付けない）。形：\
+         {\"criteria\":[{\"id\":\"done\",\"pass\":true,\"why\":\"短い理由\"}, …全部の観点…],\"comment\":\"いちばん直すべきところをひとこと\"}\n",
+    );
+    let _ = std::fs::write(dir.join("judge-prompt.md"), &prompt);
+    let model = env("NEMU_EVAL_JUDGE_MODEL").unwrap_or_else(|| "sonnet".into());
+    let mut verdict = Verdict::default();
+    match claude(&prompt, dir, &model, "Read,Glob,Grep") {
+        Ok((answer, cost)) => {
+            verdict.cost_usd = cost;
+            let json = answer
+                .find('{')
+                .and_then(|s| answer.rfind('}').map(|e| &answer[s..=e]))
+                .unwrap_or("");
+            match serde_json::from_str::<Verdict>(json) {
+                Ok(v) => {
+                    verdict.criteria = v.criteria;
+                    verdict.comment = v.comment;
+                    let expected = COMMON.len() + case.rubric.len();
+                    if verdict.criteria.len() < expected {
+                        verdict.error = Some(format!("観点が {} しか返ってこなかった", verdict.criteria.len()));
+                    }
+                }
+                Err(e) => verdict.error = Some(format!("採点役の答えが JSON でない（{e}）：{}", clip(&answer, 300))),
+            }
+        }
+        Err(e) => verdict.error = Some(e),
+    }
+    verdict
+}

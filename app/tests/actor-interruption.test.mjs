@@ -37,7 +37,7 @@ function advance(actor, frames) {
 }
 
 for (const raised of [false, true]) {
-  test(`${raised ? "portrait" : "landscape"} cue is picked up edge-on behind the actor and shown in front`, () => {
+  test(`${raised ? "portrait" : "landscape"} cue keeps its orientation as both hands bring it around`, () => {
     const body = createPlaceholderBody();
     // The placeholder ends at the forearm. Give this fixture wrists like a VRM rig.
     for (const [side, direction] of [["left", 1], ["right", -1]]) {
@@ -53,7 +53,8 @@ for (const raised of [false, true]) {
     actor.update(1 / 60, { progress: CUE_PICKUP, raised, flip: 0 });
     const board = actor.cueBoard.object;
     assert.ok(board.getWorldPosition(new Vector3()).z < 0, "pickup should be farther from the viewer than the actor");
-    assert.ok(actor.cueBounds.width < 2, "only the edge should be visible at pickup");
+    assert.ok(Math.cos(board.parent.rotation.y) < -0.99, "the actor should be turned away at pickup");
+    assert.ok(actor.cueBounds.width > 2, "the board should keep its width at pickup");
     const leftWrist = body.rig.bones.leftHand;
     const pickup = { progress: CUE_PICKUP, raised, flip: 0 };
     const pickupGrip = cueGrip(cueBoardLayout(body.height, pickup), 1, pickup);

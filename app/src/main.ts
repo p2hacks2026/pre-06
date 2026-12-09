@@ -752,9 +752,8 @@ function frame(now: number) {
   const cueShown = !cue.mark.hidden;
   const bothShown = routineShown && cueShown;
   notice.place(nemu.x - (bothShown ? 30 : 0), nemu.headY - 12, bubble.shown);
-  // ルーティンとカンペの「！」を離し、状態の印はその右に置く。
-  const stateOffset = bothShown ? 82 : routineShown || cueShown ? 52 : 0;
-  stateMark.place(nemu.x + stateOffset, nemu.headY - 12, bubble.shown, clickThrough.hit);
+  // 画面端で「考え中…」の印がカンペのボタンと重ならないよう、ボタンを優先する。
+  stateMark.place(nemu.x + (routineShown ? 52 : 0), nemu.headY - 12, bubble.shown || cueShown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
   placeZzz();
   placeMotionLabel();

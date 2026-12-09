@@ -409,6 +409,9 @@ body.in-browser #motion-demo {
 }
 
 #cue-mark {
+  z-index: 1;
+  min-width: 48px;
+  min-height: 48px;
   pointer-events: auto;
   cursor: pointer;
 }

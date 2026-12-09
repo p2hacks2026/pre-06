@@ -693,13 +693,13 @@ h2 { font-size: 17px; font-weight: 650; }
 .manual-row { display: flex; gap: 8px; }
 .manual-row .action { min-height: 0; padding: 6px 14px; }
 
-/* ---- 家（箱庭、#383）とチャットを 1 つのウィンドウに。広いときは左に家・右にチャット ---- */
+/* ---- 家（箱庭、#383）とチャットを 1 つのウィンドウに。広いときは左にチャット・右に家 ---- */
 .home {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(340px, 34vw, 440px);
+  grid-template-columns: clamp(340px, 34vw, 440px) minmax(0, 1fr);
   height: 100vh;
 }
-.home > .chat { position: relative; min-width: 0; border-left: 1px solid var(--edge); }
+.home > .chat { position: relative; order: -1; min-width: 0; border-right: 1px solid var(--edge); }
 .house {
   position: relative;
   min-width: 0;
@@ -765,7 +765,7 @@ h2 { font-size: 17px; font-weight: 650; }
 /* せまいとき：家とチャットのどちらか一方を出し、左上の ⌂ と「チャット」で切り替える */
 @media (max-width: 759px) {
   .home { grid-template-columns: minmax(0, 1fr); }
-  .home > .chat { border-left: none; }
+  .home > .chat { border-right: none; }
   .home[data-narrow="chat"] > .house,
   .home[data-narrow="house"] > .chat { display: none; }
   .house-chat-button { display: block; }

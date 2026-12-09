@@ -31,7 +31,7 @@ document.querySelector("#open-debug")!.addEventListener("click", () => showView(
 document.querySelector("#back-from-debug")!.addEventListener("click", () => showView("settings"));
 if (location.hash === "#debug") showView("debug");
 
-// ---- 家（箱庭、#383）。幅が広いときは左に家・右にチャット、せまいときは左上の ⌂ と「チャット」で切り替える（settings.css の .home） ----
+// ---- 家（箱庭、#383）。幅が広いときは左にチャット・右に家、せまいときは左上の ⌂ と「チャット」で切り替える（settings.css の .home） ----
 function showNarrow(which: "house" | "chat") {
   homeView.dataset.narrow = which;
   if (which === "chat") document.querySelector<HTMLTextAreaElement>("#input")!.focus();

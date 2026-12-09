@@ -6,11 +6,12 @@
   ],
   "settings": [
     {"id": "transparency", "kind": "user", "label": "背景の透明度"},
+    {"id": "size", "kind": "user", "label": "NEMU. の大きさ"},
+    {"id": "bubble", "kind": "user", "label": "吹き出しの見た目"},
     {"id": "brain", "kind": "user", "label": "NEMU. の頭脳（AI の CLI）"},
     {"id": "memory", "kind": "user", "label": "NEMU. の記憶"},
     {"id": "ai", "kind": "user", "label": "AI に任せる"},
     {"id": "routine", "kind": "user", "label": "ルーティン（NEMU. から話しかける）"},
-    {"id": "size", "kind": "user", "label": "NEMU. の大きさ"},
     {"id": "cue", "kind": "user", "label": "通話のカンペ"},
     {"id": "look", "kind": "user", "label": "見た目"},
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},

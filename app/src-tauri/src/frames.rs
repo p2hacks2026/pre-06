@@ -10,6 +10,8 @@ pub struct FrameCss {
     pub right: f64,
     pub bottom: f64,
     pub kind: &'static str,
+    /// 名前（ボタンの文字・アイコンの名前など。ないときは空）
+    pub name: String,
 }
 
 /// 画面に見えている、よじ上れそうな枠（デスクトップのアイコン、アプリや Web の中のボタン・アイコン・ラベルなど）。
@@ -32,6 +34,7 @@ pub async fn find_frames(app: AppHandle, window: WebviewWindow) -> Result<Vec<Fr
             right: css(f.right, pos.x),
             bottom: css(f.bottom, pos.y),
             kind: f.kind,
+            name: f.name,
         })
         .collect())
 }

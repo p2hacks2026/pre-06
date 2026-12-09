@@ -1,5 +1,5 @@
 import type { Backend } from "./backend";
-import { dummyLedges } from "./dummy-windows";
+import { dummyDesk, dummyLedges } from "./dummy-windows";
 import type { BodyCommand } from "./messages";
 
 /**
@@ -22,6 +22,10 @@ export function connect(): Backend {
       }),
     // 本物のウィンドウの代わりに、ダミーのウィンドウ（「ダミーのウィンドウ」のボタンで出す）
     ledges: async () => dummyLedges(),
+    // ダミーのウィンドウは通知を出さないので、ときどき地図を作り直して送る
+    async onDesk(handler) {
+      setInterval(() => handler({ windows: dummyDesk(), ledges: dummyLedges() }), 200);
+    },
     async onCommand(handler) {
       toBody = handler;
     },

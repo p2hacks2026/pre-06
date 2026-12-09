@@ -22,6 +22,7 @@ import { setupMotionDemo } from "./motion-demo";
 import { Panel } from "./panel";
 import { pickClimbTarget } from "./climb-target";
 import { PocketView } from "./pocket-view";
+import { setDesk } from "./desk";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 
@@ -143,6 +144,8 @@ function handle(command: BodyCommand) {
   if (command.type !== "setShadow" && command.type !== "motionLabel") stopScript();
   // 指示が来たら、待機の動きはすぐやめる（影を変える・待機を見るは、動きの指示ではないので除く）
   if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle") nemu.wake();
+  // ほかの動きの指示が来たら、ウィンドウの後ろから出てくる（後ろで待っているあいだは歩いていないので、ここで止める）
+  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "hideBehind") nemu.hide.stop(true);
   const id = "id" in command ? command.id : undefined;
   const done = (interrupted: boolean) => {
     if (id != null) void backend.send({ type: "done", id, interrupted });
@@ -159,6 +162,9 @@ function handle(command: BodyCommand) {
       break;
     case "jump":
       nemu.jump(done);
+      break;
+    case "hideBehind":
+      nemu.hide.start(stage.width, done);
       break;
     case "climb":
       void backend.findFrames().then((frames) => {
@@ -766,13 +772,23 @@ function playSample(motion: SampleMotion) {
   }
 }
 
-// ---- 腰かけられるウィンドウの上のふち（sit）。腰かけている・つかまれている・戻って座り直すのを待っているあいだはこまめに、ほかはときどき聞く ----
+// ---- 画面の地図（ウィンドウの枠と重なりの順・腰かけられるふち）。ウィンドウが動くたびにバックエンドが知らせる ----
+// 知らせが来ない（古い版のバックエンド）あいだだけ、腰かけているときはこまめに、ほかはときどき聞き直す
 const LEDGE_EVERY = { near: 0.25, far: 2 };
+/** 知らせがこれだけ（秒）来なければ、聞き直しに戻る（知らせは、何も変わらなくても 2 秒ごとに来ることがある） */
+const DESK_QUIET = 6;
 let ledgeWait = 0;
 let ledgeAsking = false;
+let deskQuiet = Infinity;
+void backend.onDesk((map) => {
+  deskQuiet = 0;
+  setDesk(map.windows);
+  nemu.setLedges(map.ledges);
+});
 function pollLedges(dt: number) {
+  deskQuiet += dt;
   ledgeWait -= dt;
-  if (ledgeWait > 0 || ledgeAsking) return;
+  if (deskQuiet < DESK_QUIET || ledgeWait > 0 || ledgeAsking) return;
   ledgeWait = nemu.sitting || nemu.holding ? LEDGE_EVERY.near : LEDGE_EVERY.far;
   ledgeAsking = true;
   void backend
@@ -797,6 +813,7 @@ function frame(now: number) {
   }
   stage.follow(nemu.x, nemu.topY, nemu.bottomY);
   stage.cut(nemu.footing);
+  stage.occlude(nemu.hide.covers());
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight, nemu.seatWindow, nemu.seatDepth, dt);
   bubble.place(nemu.x, nemu.headY - 12);
   notice.place(nemu.x, nemu.headY - 12, bubble.shown);

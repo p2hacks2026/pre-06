@@ -1,7 +1,9 @@
 import type { Ledge } from "./actor/sit";
+import type { DeskWindow } from "./desk";
 
 // ブラウザだけで開いたとき（npm run dev）の、ダミーのウィンドウ。NEMU. が上のふちに腰かけられるか確かめるのに使う。
 // Tauri のアプリでは、本物のウィンドウの上のふちをバックエンドが知らせる（src-tauri/src/ledges.rs）。
+// いちばん後ろのものは床まで下りていて、NEMU. がその後ろに隠れられる（hideBehind）。
 // タイトルバーをドラッグすると動かせる（腰かけた NEMU. がついてくるか見る）。× で閉じる（NEMU. が落ちるか見る）。
 
 interface Dummy {
@@ -17,6 +19,8 @@ interface Dummy {
 const LAYOUT: [number, number, number, number][] = [
   [0.08, 0.5, 0.3, 0.3],
   [0.45, 0.28, 0.32, 0.42],
+  // 床まで下りている、いちばん後ろのウィンドウ（後ろに隠れる動きを確かめる）
+  [0.6, 0.38, 0.34, 0.62],
 ];
 
 let dummies: Dummy[] = [];
@@ -39,6 +43,20 @@ export function dummyLedges(): Ledge[] {
     }
     return { id: d.id, left, right, y: d.y, bottom: d.y + d.h, open };
   });
+}
+
+/** ダミーのウィンドウの画面の地図（前にあるものから順に） */
+export function dummyDesk(): DeskWindow[] {
+  return dummies.map((d) => ({
+    id: d.id,
+    left: d.x,
+    top: d.y,
+    right: d.x + d.w,
+    bottom: d.y + d.h,
+    title: `ダミーのウィンドウ ${d.id}`,
+    topmost: false,
+    taskbar: false,
+  }));
 }
 
 /** ダミーのウィンドウを出す・しまう。出したら true */

@@ -446,31 +446,30 @@ impl State {
         self.nelka_note(out, t);
     }
 
-    /// ネルカが寝る前に、今日のネムを振り返る
+    /// ネルカが寝る前に、今日のネムのことを思い出す。毎晩ではなく、何かあった日（いちばん目立ったことを 1 つ）と、
+    /// 何もない日のたまに
     fn nelka_night(&mut self, out: &mut Vec<Happening>) {
         let d = self.day.clone();
-        let mut facts = Vec::new();
-        if d.outings > 0 {
-            facts.push("一緒に出かけた".to_string());
+        let list = if d.outings > 0 {
+            c::NIGHT_OUTING
+        } else if d.dev_min >= 120 {
+            c::NIGHT_DEV
+        } else if d.ubers >= 2 {
+            c::NIGHT_UBER
+        } else {
+            c::NIGHT_QUIET
+        };
+        let p = if list == c::NIGHT_OUTING {
+            0.8
+        } else if list == c::NIGHT_QUIET {
+            0.15
+        } else {
+            0.4
+        };
+        if !self.chance(p) {
+            return;
         }
-        if d.ubers > 0 {
-            facts.push(format!("Uber {} 回", d.ubers));
-        }
-        if d.gacha_yen > 0 {
-            facts.push("ガチャの音が聞こえた".to_string());
-        }
-        if d.fights_lost > 0 {
-            facts.push("レスバで負けて静かになってた".to_string());
-        }
-        if d.dev_min >= 60 {
-            facts.push("キーボードの音がずっとしてた".to_string());
-        }
-        facts.push(if self.act == Act::Sleep { "もう寝てた（めずらしい）" } else { "まだ起きてる" }.to_string());
-        // 出かけた日は「明日こそ外に出す」とは言わない
-        let tails: Vec<&str> =
-            c::NELKA_NIGHT_TAIL.iter().copied().filter(|t| d.outings == 0 || !t.contains("外に出す")).collect();
-        let tail = self.pick(&tails);
-        let t = self.fresh(c::NELKA_NIGHT).replace("{facts}", &facts.join("、")).replace("{tail}", tail);
+        let t = self.fresh(list).replace("{n}", &d.ubers.to_string());
         self.nelka_note(out, t);
     }
 

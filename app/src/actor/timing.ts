@@ -84,8 +84,8 @@ export const DROP_LAND = 0.62;
 export const DROP_MIN = 0.1;
 export const DROP_PASS_BELOW = 0.04; // 降りる途中で、押した場所の横を通過する高さ（肩より下のメートル）
 export const DROP_PRONE_SETTLE = 0.16; // 腹ばいになってから手を伸ばすまでの間（秒）
-export const DROP_PRESS_OUT = 0.085;
-export const DROP_PRESS_BACK = 0.10;
+export const DROP_PRESS_OUT = 0.16;
+export const DROP_PRESS_BACK = 0.18;
 export const DROP_DRIFT = 0.25; // 押した場所の横を通りすぎてから、横の速さがゆるむ時間（秒）
 /** release が来なくても、押したまま待つのはここまで（秒） */
 export const PRESS_HOLD_MAX = 5;

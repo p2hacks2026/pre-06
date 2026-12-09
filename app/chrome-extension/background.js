@@ -101,6 +101,9 @@ async function run(m) {
     case "release":
       await release(m.tabId);
       return null;
+    case "version":
+      // NEMU. が、入っている拡張が古くないかを見る（古ければ「再読み込みしてね」と言う）
+      return chrome.runtime.getManifest().version;
     case "nemu_window": {
       // NEMU. 用のウィンドウの場所（新しいタブがそこに出る。#344 で、NEMU. がそこをめがけて投げる）。ない・最小化しているなら null
       const { nemuWindow } = await chrome.storage.session.get("nemuWindow");

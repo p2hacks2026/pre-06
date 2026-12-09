@@ -94,6 +94,7 @@ impl Agent {
             thread_id: String::new(),
             setup: Setup::default(),
             fresh: true,
+            owner: crate::memory::active(),
             transcript: Vec::new(),
             context_tokens: 0,
             context_window: DEFAULT_CONTEXT_WINDOW,

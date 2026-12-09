@@ -25,6 +25,7 @@ fn main() {
             "memory_forget",
             "memory_dreaming",
             "set_memory_dreaming",
+            "life_now",
             "routine_list",
             "routine_save",
             "routine_try",

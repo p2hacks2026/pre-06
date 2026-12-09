@@ -19,6 +19,7 @@ mod front;
 mod glass;
 mod hand;
 mod ledges;
+mod life;
 mod mcp;
 mod memory;
 mod messages;
@@ -68,6 +69,7 @@ pub fn run() {
             chat::memory_list,
             chat::memory_forget,
             memory::memory_dreaming,
+            life::life_now,
             memory::set_memory_dreaming,
             routine::routine_list,
             routine::routine_save,
@@ -111,6 +113,7 @@ pub fn run() {
             app_icon::setup(app.handle());
             tasks::start(app.handle());
             routine::start(app.handle().clone());
+            life::start(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

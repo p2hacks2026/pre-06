@@ -105,9 +105,30 @@ impl Default for Long {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Happening {
     pub at: NaiveDateTime,
+    /// ネムから見た文
     pub text: String,
-    /// 日記に書く（話のタネになる）なら true
+    /// ネムの日記に書く（話のタネになる）なら true
     pub diary: bool,
+    /// ネルカが絡む出来事なら、ネルカから見た文（ネルカの日記に書く、#358）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nelka: Option<String>,
+    /// 共有の出来事ログに書く事実。なければ、ネムの日記に書くものを「ネム：」を付けて書く
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fact: Option<String>,
+}
+
+impl Happening {
+    pub fn new(at: NaiveDateTime, text: String, diary: bool) -> Self {
+        Self { at, text, diary, nelka: None, fact: None }
+    }
+
+    /// 共有の出来事ログに書く文。どちらの日記にも書かないものは None
+    pub fn shared(&self) -> Option<String> {
+        if !self.diary && self.nelka.is_none() {
+            return None;
+        }
+        Some(self.fact.clone().unwrap_or_else(|| format!("ネム：{}", self.text)))
+    }
 }
 
 /// 箱庭の状態。ファイル（`ドキュメント\NEMU\life\state.json`）にそのまま残す
@@ -244,7 +265,30 @@ impl State {
 
     pub(super) fn say(&mut self, out: &mut Vec<Happening>, template: &str, diary: bool) {
         let text = self.fill(template);
-        out.push(Happening { at: self.clock, text, diary });
+        out.push(Happening::new(self.clock, text, diary));
+    }
+
+    /// ネルカも絡む出来事：`list` から選んだ文をネムの日記に、同じ番号のネルカの見方の文（`catalog::nelka_self`）を
+    /// ネルカの日記に、`fact` を共有の出来事ログに書く。`{dish}` などは、3 つとも同じ言葉で埋める
+    pub(super) fn say_both(&mut self, out: &mut Vec<Happening>, list: &[&str], fact: &str) {
+        let t = self.fresh(list);
+        let view = c::nelka_self(list, t).unwrap_or("");
+        self.push_both(out, t, view, fact);
+    }
+
+    /// ネムの見方 `ours`・ネルカの見方 `theirs`（空なら書かない）・事実 `fact` を、同じ言葉で埋めて足す
+    pub(super) fn push_both(&mut self, out: &mut Vec<Happening>, ours: &str, theirs: &str, fact: &str) {
+        let [text, view, fact] = self.fill_all([ours, theirs, fact]);
+        out.push(Happening { at: self.clock, text, diary: true, nelka: (!view.is_empty()).then_some(view), fact: Some(fact) });
+    }
+
+    /// いくつかの文の `{game}` などを、同じ言葉で埋める
+    pub(super) fn fill_all<const N: usize>(&mut self, parts: [&str; N]) -> [String; N] {
+        const SEP: char = '\u{1f}';
+        let joined = parts.join(&SEP.to_string());
+        let filled = self.fill(&joined);
+        let mut pieces = filled.split(SEP).map(str::to_string);
+        std::array::from_fn(|_| pieces.next().unwrap_or_default())
     }
 
     /// 文の `{game}` などを埋める
@@ -331,7 +375,7 @@ impl State {
                 self.fresh(c::UBER_OK)
             };
             let text = template.replace("{food}", &food).replace("{min}", &order.late.to_string());
-            out.push(Happening { at: self.clock, text, diary: true });
+            out.push(Happening::new(self.clock, text, true));
             if !asleep {
                 self.finish(out);
                 self.start(Act::Eat, 0);
@@ -356,7 +400,7 @@ impl State {
             let wrong = self.chance(0.08);
             let wait = self.range(30, 50) + late;
             self.order = Some(Order { food: food.clone(), arrive: self.clock + minutes(wait), late, wrong });
-            out.push(Happening { at: self.clock, text: format!("Uber で{food}を頼んだ"), diary: false });
+            out.push(Happening::new(self.clock, format!("Uber で{food}を頼んだ"), false));
         }
 
         // 日付が変わったら、アプリの使う人の数を進める
@@ -367,7 +411,7 @@ impl State {
             let doing = c::act_doing(self.act);
             let text = self.fresh(c::DOZE).replace("{act}", doing);
             let text = self.fill(&text);
-            out.push(Happening { at: self.clock, text, diary: true });
+            out.push(Happening::new(self.clock, text, true));
             self.blanket(out);
             self.start_sleep(out);
             return;
@@ -388,7 +432,7 @@ impl State {
             Act::Sleep => {
                 if self.main_sleep {
                     let text = format!("{} 時に起きた。完全に昼夜逆転", self.clock.hour());
-                    out.push(Happening { at: self.clock, text, diary: true });
+                    out.push(Happening::new(self.clock, text, true));
                     self.on_wake(out);
                 }
             }
@@ -447,7 +491,7 @@ impl State {
     fn choose(&mut self, out: &mut Vec<Happening>) {
         if self.stash.is_some() {
             let food = self.stash.take().expect("直前に見た");
-            out.push(Happening { at: self.clock, text: format!("{food}を食べる"), diary: false });
+            out.push(Happening::new(self.clock, format!("{food}を食べる"), false));
             self.start(Act::Eat, 0);
             return;
         }
@@ -559,7 +603,7 @@ impl State {
             let length = (wake - self.clock).num_minutes().max(60);
             // その日のまとめを日記に書いて、次の日の記録を始める
             if let Some(summary) = summary(&self.day) {
-                out.push(Happening { at: self.clock, text: summary, diary: true });
+                out.push(Happening::new(self.clock, summary, true));
             }
             self.day = Day::default();
             self.start(Act::Sleep, length);
@@ -765,6 +809,12 @@ mod print {
             for h in s.advance(start + minutes(step + 1)) {
                 if h.diary {
                     println!("    日記 {} {}", h.at.format("%d日 %H:%M"), h.text);
+                }
+                if let Some(view) = &h.nelka {
+                    println!("    ネルカの日記 {} {view}", h.at.format("%d日 %H:%M"));
+                }
+                if let Some(fact) = h.shared() {
+                    println!("    共有 {} {fact}", h.at.format("%d日 %H:%M"));
                 }
             }
             if s.act != act {

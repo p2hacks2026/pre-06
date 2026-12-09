@@ -311,3 +311,170 @@ pub const GENERATE_PROMPT: &str = "あなたは、生活シミュレーション
 - 8 個のうち 3 個以上は、ネルカが外から持ち込む出来事にする\n\
 - 実在の人・会社・サービスの名前（X・Uber・YouTube は除く）や、実在のゲーム・アニメの名前は書かない\n\
 - 暴力・性的なこと・人を傷つける冗談は書かない。説明や前置きは書かず、8 行だけを返す";
+
+// ---- ネルカから見た文（#358）：ネルカの日記に書く。上の一覧の同じ番号の文と、同じ出来事をネルカの見方で書いたもの ----
+// `{dish}` などは、ネムの文に同じものがあるときだけ使う（同じ言葉で埋まる）。
+
+const NELKA_SCHOOL_SELF: &[&str] = &[
+    "小テストで満点だった。ちょっとうれしい",
+    "席替えで、いちばんうしろの端の席を引いた",
+    "購買のパン争奪戦に負けた。明日は早めに並ぶ",
+    "先生に頼まれて、委員会の仕事を手伝ってきた。断れなかった",
+    "クラスで{trend}が流行ってる。ネムは知らなそう",
+    "体育のバスケで突き指した。地味に痛い",
+    "後輩に勉強を教えてたら、帰りが遅くなった",
+    "友だちが{app}を使ってた。作ったのが妹だとは言えなかった",
+    "学校で「妹さん元気？」って聞かれた。元気だよって答えた（部屋からは出てないけど）",
+    "調理実習でクッキーを作った。ネムの分も持って帰る",
+    "進路の面談があった。自分のよりネムの将来のほうが心配になった",
+    "宿題のプリントを手紙みたいに渡された。なんだったんだろう",
+];
+const NELKA_FRIENDS_SELF: &[&str] = &[
+    "友だちとカラオケに行った。ついネムの好きな曲を入れてしまった",
+    "友だちとゲーセンでぬいぐるみを取った。ネムの部屋に置いておく",
+    "友だちとファミレスで勉強会。ドリンクバーで 3 時間ねばった",
+    "友だちの家の猫がかわいすぎて、写真を 40 枚撮った。ネムにも見せる",
+    "友だちに「妹さんに会ってみたい」って言われた。たぶん無理",
+];
+const NELKA_SHOPPING_SELF: &[&str] = &[
+    "{snack}を買った。ネムと半分こする",
+    "ドラッグストアでエナドリを箱で買った。ネムが飲むので。甘いのは分かってる",
+    "本屋で、ネムの読んでる漫画の新刊を見つけたので買った",
+    "100 均で収納ボックスを買った。ネムの部屋を片づけるために",
+    "スーパーで半額シールの弁当を集めた。今日は勝ち",
+    "家電量販店でゲーミングマウスを見てきた。ネムのより高いやつがあった",
+];
+const NELKA_TOWN_SELF: &[&str] = &[
+    "近所に新しいラーメン屋ができてた。ネムは Uber に来るまで行かないと思う",
+    "近所の猫に「ねむ」って名前をつけた。妹には内緒",
+    "回覧板が来た。町内会の掃除は自分が行く",
+    "駅前で配ってたティッシュを大量にもらった",
+    "近所のコンビニの店員さんに、妹さんのことを聞かれた。Uber で有名らしい",
+];
+const NELKA_RAIN_SELF: &[&str] =
+    &["雨でびしょ濡れで帰った。ネムがタオルを投げてくれた", "外は雨がすごかった。ネムは部屋にいて関係なさそう"];
+const NELKA_SNOW_SELF: &[&str] = &["雪だるまを見つけたので、写真をネムに送った", "雪で靴がびしょびしょになった"];
+const NELKA_HOT_SELF: &[&str] = &["外が暑すぎて溶けそうだった。ネムにアイスを買って帰った"];
+const NELKA_SPRING_SELF: &[&str] = &["桜がきれいだったので、写真をネムに見せた。反応はうすい"];
+
+const VISIT_GACHA_SELF: &[&str] = &[
+    "ネムがまたガチャを回してたので止めた。でも結局「1 回だけな」って許してしまった",
+    "ネムのガチャの画面をのぞいて、値段を聞いたら目をそらされた",
+];
+const VISIT_IDLE_SELF: &[&str] = &[
+    "ショートばかり見てるネムに「外の空気吸え」って言ったら、カーテンを 5 cm だけ開けた",
+    "ネムの部屋の Uber の袋を片づけた。小言を言いつつ、お菓子を置いてきた",
+    "ネムと「{anime}」を一緒に見た。泣いたのはこっちだけだった",
+    "なんとなくネムの部屋に行って、ベッドに座ってスマホを見てた",
+];
+const VISIT_FIGHT_SELF: &[&str] = &[
+    "ネムがまたレスバしてた。「またか」って顔をしたのがばれた",
+    "ネムのレスバの画面を見たら、相手の方が正しかった。正直に言ったらすねた",
+];
+const VISIT_DEV_SELF: &[&str] = &[
+    "開発してるネムに夜食を置いてきた",
+    "{app}のバグを見つけたのでネムに報告した。身内からの星 1 だって",
+    "ネムの開発中の画面を見て「すげー」って言った。本当にすごい",
+];
+const VISIT_EAT_SELF: &[&str] = &["ネムがまた Uber を食べてた。「また Uber？」って言ったら黙った"];
+const NELKA_COOK_SELF: &[&str] = &[
+    "{dish}を作った。ネムは何も言わないけど、全部食べてた",
+    "{dish}を作った。つい、ネムの好物に寄せてしまう",
+    "ネムに「Uber やめろ」って言って{dish}を作った。おかわりしてた",
+];
+const NELKA_COOK_TWICE_SELF: &[&str] = &["{dish}を作ったら、ネムがもう Uber を頼んでた。両方食べてた"];
+const NELKA_GOODNIGHT_SELF: &[&str] = &[
+    "ネムに「はよ寝ろ」って言った。たぶん寝ない",
+    "寝る前にネムの部屋をのぞいて「夜ふかしすんなよ」と言った",
+    "ネムにおやすみを言いに行った",
+];
+const NELKA_NOTE_SELF: &[&str] = &[
+    "出かける前に、ネムの机に「ちゃんと昼ごはん食べろ」のメモとおにぎりを置いた",
+    "ネムに「洗濯物取り込んどいて」と LINE した。既読だけついた",
+];
+const NELKA_BLANKET_SELF: &[&str] = &["ネムがまた寝落ちしてたので、毛布をかけた"];
+
+/// ネムの見方の一覧と、ネルカの見方の一覧の組
+const SELF_VIEWS: &[(&[&str], &[&str])] = &[
+    (NELKA_SCHOOL, NELKA_SCHOOL_SELF),
+    (NELKA_FRIENDS, NELKA_FRIENDS_SELF),
+    (NELKA_SHOPPING, NELKA_SHOPPING_SELF),
+    (NELKA_TOWN, NELKA_TOWN_SELF),
+    (NELKA_RAIN, NELKA_RAIN_SELF),
+    (NELKA_SNOW, NELKA_SNOW_SELF),
+    (NELKA_HOT, NELKA_HOT_SELF),
+    (NELKA_SPRING, NELKA_SPRING_SELF),
+    (VISIT_GACHA, VISIT_GACHA_SELF),
+    (VISIT_IDLE, VISIT_IDLE_SELF),
+    (VISIT_FIGHT, VISIT_FIGHT_SELF),
+    (VISIT_DEV, VISIT_DEV_SELF),
+    (VISIT_EAT, VISIT_EAT_SELF),
+    (NELKA_COOK, NELKA_COOK_SELF),
+    (NELKA_COOK_TWICE, NELKA_COOK_TWICE_SELF),
+    (NELKA_GOODNIGHT, NELKA_GOODNIGHT_SELF),
+    (NELKA_NOTE, NELKA_NOTE_SELF),
+    (NELKA_BLANKET, NELKA_BLANKET_SELF),
+];
+
+/// `list`（ネムの見方の一覧）から選んだ `chosen` を、ネルカの見方で書いた文。組がなければ None
+pub fn nelka_self(list: &[&str], chosen: &str) -> Option<&'static str> {
+    let (_, views) = SELF_VIEWS.iter().find(|(l, _)| *l == list)?;
+    let i = list.iter().position(|t| *t == chosen)?;
+    views.get(i).copied()
+}
+
+/// ネルカの続きもの（`nelka.rs` の `STORIES` の id）の各段を、ネルカの見方で書いた文
+pub fn nelka_story(id: &str, step: usize) -> Option<&'static str> {
+    let steps: &[&str] = match id {
+        "nelka_test" => &[
+            "テスト期間に入った。リビングで勉強する",
+            "ネムに「テスト中だから静かにしろ」って言った。ガチャの音が消えた",
+            "テストが終わった。ぐったり",
+            "テストの結果が学年 {rank} 位だった。ネムにプリンをおごった。なんでこっちがおごるんだろう",
+        ],
+        "nelka_festival" => &[
+            "文化祭の準備が始まった。帰りが遅くなる",
+            "ネムを文化祭に誘った。来ないと思う",
+            "文化祭の日。クラスのたこ焼きをネムに持って帰った",
+            "文化祭の片づけでくたくた。ネムが Uber でこっちの分まで頼んでくれた",
+        ],
+        "nelka_cold" => &[
+            "風邪をひいた。学校を休む",
+            "ネムがおかゆを Uber で頼んでくれた。泣きそう",
+            "風邪が治った。ネムに「ありがとな」って言った",
+        ],
+        "room_cleanup" => &[
+            "ネムの部屋を片づけると決めた",
+            "ネムの部屋の段ボールを半分片づけた。なくしたイヤホンと、未開封のフィギュアが出てきた",
+            "片づけたネムの部屋が、もう元に戻りつつある",
+        ],
+        "go_outside" => &[
+            "ネムをコンビニに誘ったら、行くって言った。約束した",
+            "ネムとコンビニまで行った。往復 10 分で限界らしい。でも行けた",
+        ],
+        _ => return None,
+    };
+    steps.get(step).copied()
+}
+
+#[cfg(test)]
+mod self_view_tests {
+    use super::*;
+
+    #[test]
+    fn every_line_has_a_nelka_view() {
+        const KEYS: [&str; 7] = ["{game}", "{fight}", "{trend}", "{snack}", "{dish}", "{anime}", "{app}"];
+        for (list, views) in SELF_VIEWS {
+            assert_eq!(list.len(), views.len(), "{}", list[0]);
+            for (ours, theirs) in list.iter().zip(views.iter()) {
+                // ネルカの文の言葉は、ネムの文にもあるもの（同じ言葉で埋めるため）
+                for key in KEYS {
+                    assert!(!theirs.contains(key) || ours.contains(key), "{theirs}");
+                }
+                assert_eq!(nelka_self(list, ours), Some(*theirs));
+            }
+        }
+        assert_eq!(nelka_self(NELKA_SCHOOL, "ない文"), None);
+        assert_eq!(nelka_self(GAMES, GAMES[0]), None);
+    }
+}

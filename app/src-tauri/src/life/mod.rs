@@ -1,5 +1,7 @@
 //! 箱庭（ネムの部屋での暮らし）：使う人が見ていないあいだも、ネムが自分の部屋で過ごす。
 //! 話のタネになる出来事は、ネムの日記（`memory/YYYY-MM-DD.md`、#284）に「（箱庭）」を付けて書く。
+//! ネルカが絡む出来事は、ネルカの日記（ドキュメント\NEMU\nelka）にネルカの見方でも書き、起きた事実を 2 人で共有の
+//! 出来事ログ（ドキュメント\NEMU\life\log）に書く（#358）。
 //! 会話のはじめに今日と昨日の日記が頭脳に渡るので、「今日なんかあった？」に、本当にあったことで答えられる。
 //!
 //! - 計算は `sim.rs`（欲求・行動・出来事）、言葉は `catalog.rs`
@@ -21,6 +23,8 @@ use std::time::Duration;
 use chrono::{Duration as Span, Local, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
+
+use crate::memory::Owner;
 
 pub use sim::{Happening, State, View};
 
@@ -102,7 +106,13 @@ fn step(rt: &mut Runtime, now: NaiveDateTime) -> bool {
     let happened = rt.saved.state.advance(now);
     for h in &happened {
         if h.diary {
-            crate::memory::append_life(h.at, &h.text);
+            crate::memory::append_life(Owner::Nemu, h.at, &h.text);
+        }
+        if let Some(view) = &h.nelka {
+            crate::memory::append_life(Owner::Nelka, h.at, view);
+        }
+        if let Some(fact) = h.shared() {
+            crate::memory::append_shared(h.at, &fact);
         }
     }
     rt.saved.log.extend(happened);
@@ -213,8 +223,16 @@ pub fn life_now() -> Option<View> {
     RUNTIME.lock().ok()?.as_ref().map(|rt| rt.saved.state.view())
 }
 
-/// 頭脳に渡す「前に話してから箱庭であったこと」。新しい会話のはじめ（`fresh`）は、日記ごと渡るので None
-pub fn news_for_chat(fresh: bool) -> Option<String> {
+/// 話している相手 `owner` から見た文。その子の日記に書かない出来事は None
+fn seen_by(h: &Happening, owner: Owner) -> Option<&str> {
+    match owner {
+        Owner::Nemu => h.diary.then_some(h.text.as_str()),
+        Owner::Nelka => h.nelka.as_deref(),
+    }
+}
+
+/// 頭脳に渡す「前に話してから箱庭であったこと」（話している相手 `owner` の見方で）。新しい会話のはじめ（`fresh`）は、日記ごと渡るので None
+pub fn news_for_chat(owner: Owner, fresh: bool) -> Option<String> {
     let mut slot = RUNTIME.lock().ok()?;
     let rt = slot.as_mut()?;
     let since = rt.told;
@@ -222,19 +240,27 @@ pub fn news_for_chat(fresh: bool) -> Option<String> {
     if fresh {
         return None;
     }
-    let news: Vec<&Happening> = rt.saved.log.iter().filter(|h| h.diary && h.at > since).collect();
+    news_text(&rt.saved.log, since, &rt.saved.state.view(), owner)
+}
+
+fn news_text(log: &[Happening], since: NaiveDateTime, now: &View, owner: Owner) -> Option<String> {
+    let news: Vec<String> = log
+        .iter()
+        .filter(|h| h.at > since)
+        .filter_map(|h| seen_by(h, owner).map(|t| format!("- {} {t}", h.at.format("%H:%M"))))
+        .collect();
     if news.is_empty() {
         return None;
     }
-    let lines: Vec<String> =
-        news.iter().rev().take(NEWS_MAX).rev().map(|h| format!("- {} {}", h.at.format("%H:%M"), h.text)).collect();
-    let now = rt.saved.state.view();
+    let lines = &news[news.len().saturating_sub(NEWS_MAX)..];
+    let (place, state) = match owner {
+        Owner::Nemu => ("箱庭（あなたの部屋）", format!("いまは{}（ネルカは{}）", now.label, now.nelka)),
+        Owner::Nelka => ("箱庭（あなたとネムの家）", format!("いまネムは{}（あなたは{}）", now.label, now.nelka)),
+    };
     Some(format!(
-        "（ここから下は、使う人のことばではない。NEMU. のアプリが渡した、前に話してから箱庭（あなたの部屋）であったこと）\n\
-         {}\n- いまは{}（ネルカは{}）\n（ここまで。ここから下が、使う人のことば）\n\n",
-        lines.join("\n"),
-        now.label,
-        now.nelka
+        "（ここから下は、使う人のことばではない。NEMU. のアプリが渡した、前に話してから{place}であったこと）\n\
+         {}\n- {state}\n（ここまで。ここから下が、使う人のことば）\n\n",
+        lines.join("\n")
     ))
 }
 
@@ -245,7 +271,10 @@ pub fn forget(words: &[String]) {
     }
     if let Ok(mut slot) = RUNTIME.lock() {
         if let Some(rt) = slot.as_mut() {
-            rt.saved.log.retain(|h| !words.iter().any(|w| h.text.contains(w.as_str())));
+            rt.saved.log.retain(|h| {
+                let texts = [Some(h.text.as_str()), h.nelka.as_deref(), h.fact.as_deref()];
+                !words.iter().any(|w| texts.iter().flatten().any(|t| t.contains(w.as_str())))
+            });
             save(&rt.saved);
         }
     }
@@ -267,6 +296,42 @@ mod tests {
         assert!(p.contains("12月25日（金曜日）"), "{p}");
         assert!(p.contains("クリスマス") && p.contains("冬休み") && p.contains("学校が休み"));
         assert!(p.contains("- ガチャで爆死") && p.contains("すやすやタイマー") && !p.contains('{'));
+    }
+
+    /// ネルカが絡む出来事は、ネルカの見方の文と共有の事実も持つ。会話に渡すのは、話している相手の見方だけ（#358）
+    #[test]
+    fn each_one_sees_it_their_way() {
+        let mut nelka_lines = 0;
+        for seed in 1..=5 {
+            let mut s = State::new(at(1, 0), seed);
+            let all = s.advance(at(15, 0));
+            for h in &all {
+                for t in [Some(h.text.as_str()), h.nelka.as_deref(), h.fact.as_deref()].into_iter().flatten() {
+                    assert!(!t.contains(['{', '}', '\u{1f}']), "埋まっていない: {t}");
+                }
+                if let Some(view) = &h.nelka {
+                    nelka_lines += 1;
+                    assert!(!view.is_empty());
+                    assert!(h.fact.is_some(), "ネルカの出来事に事実がない: {}", h.text);
+                }
+                assert_eq!(h.shared().is_some(), h.diary || h.nelka.is_some());
+            }
+            // ネルカのごはん・部屋に来た・持ち帰った話は、ネルカの日記にも書かれる
+            for word in ["を作", "部屋に来た", "ネルカ："] {
+                assert!(
+                    all.iter().any(|h| h.nelka.is_some() && h.fact.as_deref().is_some_and(|f| f.contains(word))),
+                    "seed {seed}: {word}"
+                );
+            }
+            // ネムの日記には書かず、ネルカの日記にだけ書くもの（外で自分にあったこと）もある
+            assert!(all.iter().any(|h| !h.diary && h.nelka.is_some()), "seed {seed}");
+            let view = s.view();
+            let nemu = news_text(&all, at(1, 0), &view, Owner::Nemu).unwrap();
+            let nelka = news_text(&all, at(1, 0), &view, Owner::Nelka).unwrap();
+            assert_ne!(nemu, nelka);
+            assert!(nelka.contains("いまネムは") && nemu.contains("（ネルカは"));
+        }
+        assert!(nelka_lines > 50, "{nelka_lines}");
     }
 
     #[test]

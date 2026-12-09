@@ -323,6 +323,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             }
             id => {
                 if let Some(character) = id.strip_prefix("character-") {
+                    // 話す相手の記憶も、そのキャラのものにする（#358）
+                    crate::memory::set_character(character);
                     send_to_body(
                         app,
                         BodyCommand::SetCharacter {

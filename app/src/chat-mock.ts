@@ -11,8 +11,8 @@ const replies = [
 
 export function mockBrains(): BrainInfo[] {
   return [
-    { id: "claude", label: "Claude Code", installed: true },
-    { id: "codex", label: "Codex", installed: false },
+    { id: "claude", label: "Claude Code", installed: true, defaultSetup: { model: "opus", effort: "high" } },
+    { id: "codex", label: "Codex", installed: false, defaultSetup: { model: "gpt-6.2-sol", effort: "high" } },
   ];
 }
 
@@ -22,7 +22,7 @@ export async function mockModels(brain: string): Promise<ModelInfo[]> {
   const efforts = ["low", "medium", "high", "xhigh", "max"];
   if (brain === "codex") {
     return [
-      { id: "gpt-a", label: "GPT-A", description: "ふだん使い", efforts, defaultEffort: "low", isDefault: true },
+      { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", description: "ふだん使い", efforts, defaultEffort: "low", isDefault: true },
       { id: "gpt-b", label: "GPT-B", description: "むずかしいこと向け", efforts, defaultEffort: "medium", isDefault: false },
     ];
   }

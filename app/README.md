@@ -40,6 +40,7 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 
 デスクトップ上の NEMU. を右クリックすると、NEMU. とのチャットの画面が開く。開いているときに NEMU. をクリック（右クリックでも）すると閉じる。話しかけると、NEMU. の返事がチャットの画面と NEMU. の吹き出しに出る。Enter で送り、Shift＋Enter で改行。
 返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが ■ のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory/`。下の「NEMU. の記憶」）。どれを使うかは、右上の設定マーク（⚙）→「NEMU. の頭脳」で選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
+チャットと PC 操作の既定は、Codex が GPT-6.2 Sol、Claude Code が Opus で、エフォートは high。チャット右下でモデルやエフォートを選ぶと、その会話から任せた PC 操作にも引き継ぐ。「自動」を選ぶとエフォートは CLI に任せる。
 `npm run dev`（ブラウザ）で http://localhost:1420/settings.html を開くと、ダミーの返事（`src/chat-mock.ts`）で画面を試せる。「エラー」を含めて送ると、失敗したときの見え方になる。
 
 ## NEMU. 専用フォルダ（ドキュメント\NEMU）

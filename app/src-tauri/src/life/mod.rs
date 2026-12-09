@@ -82,7 +82,6 @@ fn skip_long_gap(state: &mut State, now: NaiveDateTime) {
         state.clock = from;
         state.since = from;
         state.until = from;
-        state.flow_until = from;
         state.order = None;
     }
     // 時計が戻った（PC の時刻を直した）ときは、そこから進める
@@ -90,7 +89,6 @@ fn skip_long_gap(state: &mut State, now: NaiveDateTime) {
         state.clock = now;
         state.since = now;
         state.until = now;
-        state.flow_until = now;
     }
 }
 
@@ -130,7 +128,9 @@ pub fn start(app: AppHandle) {
             break;
         }
         let view = {
-            let Ok(mut slot) = RUNTIME.lock() else { continue };
+            let Ok(mut slot) = RUNTIME.lock() else {
+                continue;
+            };
             let Some(rt) = slot.as_mut() else { continue };
             let changed = step(rt, now());
             save(&rt.saved);
@@ -161,20 +161,14 @@ pub fn news_for_chat(fresh: bool) -> Option<String> {
     if news.is_empty() {
         return None;
     }
-    let lines: Vec<String> = news
-        .iter()
-        .rev()
-        .take(NEWS_MAX)
-        .rev()
-        .map(|h| format!("- {} {}", h.at.format("%H:%M"), h.text))
-        .collect();
+    let lines: Vec<String> =
+        news.iter().rev().take(NEWS_MAX).rev().map(|h| format!("- {} {}", h.at.format("%H:%M"), h.text)).collect();
     let now = rt.saved.state.view();
     Some(format!(
         "（ここから下は、使う人のことばではない。NEMU. のアプリが渡した、前に話してから箱庭（あなたの部屋）であったこと）\n\
-         {}\n- いまは{}（{}を流しながら）\n（ここまで。ここから下が、使う人のことば）\n\n",
+         {}\n- いまは{}\n（ここまで。ここから下が、使う人のことば）\n\n",
         lines.join("\n"),
-        now.label,
-        now.flow
+        now.label
     ))
 }
 

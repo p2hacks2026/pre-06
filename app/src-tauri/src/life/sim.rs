@@ -5,7 +5,8 @@
 //! - 行動：いちばん満たしたい欲求に合う行動を、点数で選ぶ（同じ点なら乱数で揺らす）
 //! - 眠気は昼夜逆転（朝 3〜9 時に寝はじめると、昼の 11 時半〜14 時半まで寝る）
 //! - おなかがすくと Uber を頼み、30〜50 分で届く（遅れる・違うものが来ることもある）
-//! - 流しもの：行動とは別に、いつも何かを流している（マルチタスク）
+//! - マンネリ対策：同じ文を続けて使わない、日をまたいで続く数（ガチャの連敗・アプリの使う人の数）、
+//!   たまにしか起きないこと（1 日 1 回あるかないか。全部出るまで同じものは出ない）
 
 use chrono::{Duration, NaiveDateTime, NaiveTime, Timelike};
 use serde::{Deserialize, Serialize};
@@ -58,6 +59,27 @@ pub struct Day {
     pub dev_min: i64,
 }
 
+/// 日をまたいで続くこと（毎日同じにならないように、前の日の続きがある）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Long {
+    /// ガチャの連敗
+    pub gacha_losses: u32,
+    /// 個人開発のアプリを使っている人の数。毎日少しずつ増える
+    pub app_users: i64,
+    /// アプリの人数が増えたのを最後に数えた日
+    pub users_day: Option<chrono::NaiveDate>,
+    /// たまにしか起きないことで、もう出たもの（全部出たら空にする）
+    pub rare_seen: Vec<String>,
+    /// たまにしか起きないことが最後に起きた日
+    pub rare_day: Option<chrono::NaiveDate>,
+}
+
+impl Default for Long {
+    fn default() -> Self {
+        Self { gacha_losses: 0, app_users: 48_200, users_day: None, rare_seen: Vec::new(), rare_day: None }
+    }
+}
+
 /// 起きたこと
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Happening {
@@ -78,9 +100,6 @@ pub struct State {
     /// いまの眠りが、夜（朝）の本眠りなら true（寝落ち・昼寝なら false）
     #[serde(default)]
     pub main_sleep: bool,
-    /// 流しているもの
-    pub flow: String,
-    pub flow_until: NaiveDateTime,
     pub needs: Needs,
     pub order: Option<Order>,
     /// 寝ているあいだに置き配された食べもの（起きたら食べる）
@@ -91,6 +110,9 @@ pub struct State {
     /// 最近使った出来事の文（同じ文を続けて使わない）
     #[serde(default)]
     pub recent: Vec<String>,
+    /// 日をまたいで続くこと
+    #[serde(default)]
+    pub long: Long,
     pub rng: u64,
 }
 
@@ -99,7 +121,6 @@ pub struct State {
 pub struct View {
     pub act: Act,
     pub label: &'static str,
-    pub flow: String,
     pub since: String,
     pub until: String,
     /// Uber を待っているなら、頼んだもの
@@ -125,24 +146,20 @@ fn next(seed: &mut u64) -> u64 {
 impl State {
     /// はじめて起動したとき：`start`（その日の 0 時）から過ごしていたことにする
     pub fn new(start: NaiveDateTime, seed: u64) -> Self {
-        let mut s = Self {
+        Self {
             clock: start,
             act: Act::Shorts,
             since: start,
             until: start + minutes(20),
             main_sleep: false,
-            flow: String::new(),
-            flow_until: start,
             needs: Needs { dopamine: 40.0, hunger: 30.0, sleepy: 45.0, approval: 30.0, gacha: 30.0, dev: 40.0 },
             order: None,
             stash: None,
             day: Day::default(),
             recent: Vec::new(),
+            long: Long::default(),
             rng: seed,
-        };
-        s.flow = s.pick(c::FLOWS).to_string();
-        s.flow_until = start + minutes(s.range(40, 120));
-        s
+        }
     }
 
     fn unit(&mut self) -> f32 {
@@ -177,7 +194,6 @@ impl State {
         View {
             act: self.act,
             label: c::act_label(self.act),
-            flow: self.flow.clone(),
             since: self.since.format("%Y-%m-%dT%H:%M").to_string(),
             until: self.until.format("%Y-%m-%dT%H:%M").to_string(),
             waiting: self.order.as_ref().map(|o| o.food.clone()),
@@ -210,8 +226,9 @@ impl State {
             let fight = self.pick(c::FIGHTS);
             text = text.replace("{fight}", fight);
         }
-        if text.contains("{flow}") {
-            text = text.replace("{flow}", &self.flow.clone());
+        if text.contains("{anime}") {
+            let anime = self.pick(c::ANIMES);
+            text = text.replace("{anime}", anime);
         }
         let spent = (self.clock - self.since).num_minutes();
         text = text.replace("{min}", &spent.to_string());
@@ -227,7 +244,13 @@ impl State {
             n.dopamine += 14.0 * h;
             n.hunger += if asleep { 3.0 } else { 9.0 } * h;
             // 夜中は眠気が早くたまる（昼夜逆転なので、眠くなるのは明け方）
-            n.sleepy += if asleep { 0.0 } else if hour < 6 { 12.0 } else { 6.0 } * h;
+            n.sleepy += if asleep {
+                0.0
+            } else if hour < 6 {
+                12.0
+            } else {
+                6.0
+            } * h;
             n.approval += 5.0 * h;
             n.gacha += 4.0 * h;
             n.dev += 5.0 * h;
@@ -288,18 +311,11 @@ impl State {
             out.push(Happening { at: self.clock, text: format!("Uber で{food}を頼んだ"), diary: false });
         }
 
-        // 流しものを替える
-        if !asleep && self.clock >= self.flow_until {
-            self.flow = self.pick(c::FLOWS).to_string();
-            self.flow_until = self.clock + minutes(self.range(40, 120));
-        }
+        // 日付が変わったら、アプリの使う人の数を進める
+        self.count_users(out);
 
         // 眠すぎると、だらだらしているうちに寝落ちする
-        if !asleep
-            && self.needs.sleepy > 90.0
-            && matches!(self.act, Act::Shorts | Act::Anime | Act::Laze)
-            && self.chance(0.03)
-        {
+        if !asleep && self.needs.sleepy > 90.0 && matches!(self.act, Act::Shorts | Act::Anime | Act::Laze) && self.chance(0.03) {
             let doing = c::act_doing(self.act);
             let text = self.fresh(c::DOZE).replace("{act}", doing);
             let text = self.fill(&text);
@@ -335,8 +351,15 @@ impl State {
                 let win = self.chance(0.25);
                 let yen = if win { self.range(1, 3) * 3000 } else { self.range(3, 10) * 3000 };
                 self.day.gacha_yen += yen;
-                let t = self.fresh(if win { c::GACHA_WIN } else { c::GACHA_LOSS });
-                let t = t.replace("{yen}", &yen_text(yen));
+                let streak = self.long.gacha_losses;
+                self.long.gacha_losses = if win { 0 } else { streak + 1 };
+                let list = match (win, streak >= 3) {
+                    (true, true) => c::GACHA_COMEBACK,
+                    (true, false) => c::GACHA_WIN,
+                    _ => c::GACHA_LOSS,
+                };
+                let t = self.fresh(list);
+                let t = t.replace("{yen}", &yen_text(yen)).replace("{streak}", &streak.to_string());
                 self.needs.dopamine = if win { 0.0 } else { self.needs.dopamine };
                 self.say(out, &t, true);
             }
@@ -378,6 +401,10 @@ impl State {
             self.start(Act::Eat, 0);
             return;
         }
+        // たまにしか起きないこと（その日まだ起きていなければ、行動の切り替わりごとに 4%）
+        if self.long.rare_day != Some(self.clock.date()) && self.chance(0.04) {
+            self.rare(out);
+        }
         let hour = self.clock.hour();
         let n = self.needs.clone();
         // 眠気の重み：明け方ほど寝たい、夕方〜夜はまだ寝たくない
@@ -410,6 +437,39 @@ impl State {
             self.start_sleep(out);
         } else {
             self.start(best, 0);
+        }
+    }
+
+    /// たまにしか起きないことを 1 つ起こす。全部出るまで同じものは出さない
+    fn rare(&mut self, out: &mut Vec<Happening>) {
+        if self.long.rare_seen.len() >= c::RARE.len() {
+            self.long.rare_seen.clear();
+        }
+        let unseen: Vec<&str> = c::RARE.iter().copied().filter(|t| !self.long.rare_seen.iter().any(|s| s == t)).collect();
+        let t = self.pick(&unseen);
+        self.long.rare_seen.push(t.to_string());
+        self.long.rare_day = Some(self.clock.date());
+        self.say(out, t, true);
+    }
+
+    /// 日付が変わったら、アプリの使う人を増やす（たまに減る）。1000 人ごとのきりのいい数を超えたら日記に書く
+    fn count_users(&mut self, out: &mut Vec<Happening>) {
+        let today = self.clock.date();
+        if self.long.users_day == Some(today) {
+            return;
+        }
+        let first = self.long.users_day.is_none();
+        self.long.users_day = Some(today);
+        if first {
+            return;
+        }
+        let before = self.long.app_users;
+        let change = if self.chance(0.15) { -self.range(20, 120) } else { self.range(80, 400) };
+        self.long.app_users = (before + change).max(0);
+        let mark = self.long.app_users / 1000 * 1000;
+        if mark > before {
+            let t = self.fresh(c::APP_USERS).replace("{users}", &ja_num(mark));
+            self.say(out, &t, true);
         }
     }
 
@@ -458,14 +518,19 @@ impl State {
     }
 }
 
+/// 「1万8000」の形
+fn ja_num(n: i64) -> String {
+    let (man, rest) = (n / 10_000, n % 10_000);
+    match (man, rest) {
+        (0, _) => format!("{rest}"),
+        (_, 0) => format!("{man}万"),
+        _ => format!("{man}万{rest}"),
+    }
+}
+
 /// 「1万8000円」の形
 fn yen_text(yen: i64) -> String {
-    let (man, rest) = (yen / 10_000, yen % 10_000);
-    match (man, rest) {
-        (0, _) => format!("{rest}円"),
-        (_, 0) => format!("{man}万円"),
-        _ => format!("{man}万{rest}円"),
-    }
+    format!("{}円", ja_num(yen))
 }
 
 fn hm(min: i64) -> String {
@@ -555,6 +620,31 @@ mod tests {
             // 埋め忘れの {…} が残っていない
             assert!(all.iter().all(|h| !h.text.contains('{')), "seed {seed}: {:?}", all.iter().find(|h| h.text.contains('{')));
         }
+    }
+
+    #[test]
+    fn stays_fresh() {
+        let mut s = State::new(at(1, 0, 0), 7);
+        let all: Vec<Happening> = s.advance(at(1, 0, 0) + Duration::days(30)).into_iter().filter(|h| h.diary).collect();
+        let rares: Vec<&str> =
+            all.iter().map(|h| h.text.as_str()).filter(|t| c::RARE.iter().any(|r| r.replace("{app}", c::APP) == *t)).collect();
+        // たまにしか起きないことは、30 日で何回か起きて、全部出るまで同じものは出ない
+        assert!((3..=20).contains(&rares.len()), "たまに起きること {} 回", rares.len());
+        let first: Vec<&str> = rares.iter().copied().take(c::RARE.len()).collect();
+        let mut uniq = first.clone();
+        uniq.sort();
+        uniq.dedup();
+        assert_eq!(uniq.len(), first.len(), "{first:?}");
+        // 1 日に 2 回以上は起きない
+        let mut days: Vec<_> = all.iter().filter(|h| rares.contains(&h.text.as_str())).map(|h| h.at.date()).collect();
+        let n = days.len();
+        days.dedup();
+        assert_eq!(days.len(), n);
+        // アプリの使う人の数が増えて、きりのいい数を何度か日記に書く
+        assert!(s.long.app_users > Long::default().app_users);
+        assert!(all.iter().filter(|h| h.text.contains("人を超えた") || h.text.contains("人に使われてる")).count() >= 2);
+        // 同じ文が続かない：となりの 2 行がまったく同じことはない
+        assert!(all.windows(2).all(|w| w[0].text != w[1].text || w[0].text.starts_with("寝る")));
     }
 
     #[test]

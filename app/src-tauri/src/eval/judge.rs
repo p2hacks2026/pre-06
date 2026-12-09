@@ -169,6 +169,18 @@ pub fn judge(case: &Case, dir: &Path, run: &RunLog, outputs: &[Output], checks: 
             None => prompt.push_str(&format!("### {}（中身は Read で開いて確かめる）\n", o.rel)),
         }
     }
+    let tools = super::report::tool_log(dir);
+    if !tools.is_empty() {
+        prompt.push_str("\n## NEMU. が使った道具（記録から、順に。長いものは切ってある）\n");
+        let shown: Vec<&String> = tools.iter().take(120).collect();
+        for t in &shown {
+            prompt.push_str(&format!("- {t}\n"));
+        }
+        if tools.len() > shown.len() {
+            prompt.push_str(&format!("- …ほか {} 回\n", tools.len() - shown.len()));
+        }
+        prompt.push_str("「確かめた」「数えた」と言っていて、ここに確かめたコマンドがあれば、確かめたとみなす。\n");
+    }
     prompt.push_str("\n## 機械のチェックの結果（参考）\n");
     for c in checks {
         prompt.push_str(&format!("- {}：{}（{}）\n", c.what, if c.pass { "通った" } else { "だめ" }, clip(&c.detail, 300)));

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::{evals_dir, read_json, trace_lines, write_json, Graded, RunLog};
 
@@ -82,6 +83,60 @@ pub fn metrics(dir: &Path, run: &RunLog) -> Metrics {
     m.tools = names.iter().map(|(_, c)| c).sum();
     m.tool_names = names;
     m
+}
+
+/// 使った道具を順に 1 行ずつ（採点役に渡す。「確かめた」と言ったときに、本当にコマンドを動かしたかを見られるように）。
+/// 使う人の発言の区切りは「--- n 回目の頼み」
+pub fn tool_log(dir: &Path) -> Vec<String> {
+    let short = |v: &Value| -> String {
+        let text = match v {
+            Value::String(s) => s.clone(),
+            _ => v.to_string(),
+        };
+        let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if one.chars().count() > 160 {
+            format!("{}…", one.chars().take(160).collect::<String>())
+        } else {
+            one
+        }
+    };
+    let mut out = Vec::new();
+    let mut turn = 0;
+    for row in trace_lines(dir) {
+        let line = &row["line"];
+        match row["dir"].as_str() {
+            Some("say") => {
+                turn += 1;
+                out.push(format!("--- {turn} 回目の頼み"));
+            }
+            Some("in") if line["type"] == "assistant" => {
+                for c in line["message"]["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "tool_use") {
+                    let input = &c["input"];
+                    let key = ["command", "file_path", "path", "url", "query", "pattern", "notebook_path", "description"]
+                        .iter()
+                        .find_map(|k| input.get(*k).filter(|v| !v.is_null()));
+                    out.push(format!("{}: {}", c["name"].as_str().unwrap_or("?"), short(key.unwrap_or(input))));
+                }
+            }
+            Some("in") if line["method"] == "item/started" => {
+                let item = &line["params"]["item"];
+                let kind = item["type"].as_str().unwrap_or("");
+                let what = match kind {
+                    "agentMessage" | "reasoning" | "userMessage" => continue,
+                    "commandExecution" => short(&item["command"]),
+                    "fileChange" => short(&Value::String(
+                        item["changes"].as_array().into_iter().flatten().filter_map(|c| c["path"].as_str()).collect::<Vec<_>>().join(", "),
+                    )),
+                    "webSearch" => short(&item["query"]),
+                    _ => short(&item["arguments"]),
+                };
+                let name = item["tool"].as_str().unwrap_or(kind);
+                out.push(format!("{name}: {what}"));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -228,3 +283,28 @@ pub fn write(run_dir: &Path, brain: &str, tag: Option<&str>, cases: &[Graded]) -
     path
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_tools_from_both_brains() {
+        let dir = std::env::temp_dir().join(format!("nemu-eval-tools-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let rows = [
+            serde_json::json!({"ms": 1, "dir": "say", "line": "解いて"}),
+            serde_json::json!({"ms": 2, "dir": "in", "line": {"type": "assistant", "message": {"content": [
+                {"type": "text", "text": "やるね"},
+                {"type": "tool_use", "name": "Bash", "input": {"command": "python -I -c 'print(1+1)'", "description": "検算"}}
+            ]}}}),
+            serde_json::json!({"ms": 3, "dir": "in", "line": {"method": "item/started", "params": {"item": {"type": "commandExecution", "command": "dir"}}}}),
+            serde_json::json!({"ms": 4, "dir": "in", "line": {"method": "item/started", "params": {"item": {"type": "reasoning"}}}}),
+        ];
+        let text: String = rows.iter().map(|r| format!("{r}\n")).collect();
+        std::fs::write(dir.join("trace.jsonl"), text).unwrap();
+        let log = tool_log(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(log, ["--- 1 回目の頼み", "Bash: python -I -c 'print(1+1)'", "commandExecution: dir"]);
+    }
+}

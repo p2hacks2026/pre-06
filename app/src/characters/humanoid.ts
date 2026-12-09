@@ -207,8 +207,6 @@ const CROUCH = { thigh: 2.15, shin: 0.62, spine: 0.35, chest: 0.3, head: -0.5 };
 const CROUCH_HANDS = { front: 0.2, down: -0.05 };
 /** 居眠りでしゃがむとき、手を置く場所：ひざより前へ（front）、上へ（up）ずらす長さと、内へ（in）寄せる長さ（メートル） */
 const DOZE_HANDS = { front: 0.1, up: 0.03, in: 0.02 };
-/** しゃがんで押すとき、押す場所のほうを向く角度（ラジアン。π/2 で真横）。顔とひざが見えるよう、真横の手前で止める */
-const SQUAT_YAW = 1.0;
 /** 押す場所が高めのときは、浅くしゃがむ：この高さ（メートル）より上で浅くしはじめ、手を下ろした高さでいちばん浅い（SQUAT_SHALLOW 倍） */
 const SQUAT_FULL_BELOW = 0.42;
 const SQUAT_SHALLOW = 0.6;
@@ -217,7 +215,7 @@ const SQUAT_SHALLOW = 0.6;
  * 足もとより depth 下でいちばん深い。背中（spine・chest）を前へ倒し、首（head）は押す場所を見下ろす。
  * おしりは後ろへ引いて（back。メートル）、つりあいをとる
  */
-const SQUAT_BOW = { from: 0.22, depth: 0.2, spine: 0.5, chest: 0.45, head: 0.6, back: 0.05, turn: 0.4 };
+const SQUAT_BOW = { from: 0.22, depth: 0.2, spine: 0.5, chest: 0.45, head: 0.6, back: 0.05 };
 /** しゃがんで押すとき、押す場所を、つま先からこれだけ前（体の真ん中から。メートル）より近くにしない（手が足に重なって見えないように） */
 const SQUAT_CLEAR = 0.17;
 /** 押す場所の上で、指先をいったん止める高さ（メートル）。そこから下へ、つんと押す */
@@ -341,6 +339,8 @@ export class HumanoidBody implements CharacterBody {
   private eyeY = 0;
   /** 押す動きの進み（0 = 立っている、1 = 手が押す場所に届いている） */
   private reachK = 0;
+  /** 低いところを押しはじめる前の体の向き（押し終えたら、この向きへ戻る） */
+  private lowFrom = 0;
   private tappingHand: "left" | "right" | null = null;
   /** 後ろを向いてジャンプで押すとき、伸ばした指先の高さ（足もとから、浮いた分を除く。メートル） */
   private leapHand = 0;
@@ -1526,9 +1526,10 @@ export class HumanoidBody implements CharacterBody {
       const hand = l.side > 0 ? "rightHand" : "leftHand";
       addRotation(pose, hand, 0, 0, 0.55 * Math.sin(time * 38) * l.flutter);
     }
-    // 前へかがむときは、押す場所のほうへ、もう少し向く（かがんだ肩が、押す場所の上へ出るように）
-    const turn = l.kind === "squat" ? SQUAT_YAW + SQUAT_BOW.turn * this.squatBow(l.above) : Math.PI / 2;
-    return { drop, slide, yaw: l.side * turn * Math.min(1, l.squat * 1.6) };
+    // 押す場所のほうへ、まっすぐ向く（真横）。しゃがむ前の向き（lowFrom）から回り、立つときはその向きへ戻る。
+    // 顔やひざを使う人に見せるために、正面寄りへ向き直ったりはしない
+    const k = Math.min(1, l.squat * 1.6);
+    return { drop, slide, yaw: this.lowFrom + (l.side * (Math.PI / 2) - this.lowFrom) * k };
   }
 
   /**
@@ -1541,7 +1542,10 @@ export class HumanoidBody implements CharacterBody {
   private poseLow(m: Motion): number | null {
     const l = m.low;
     this.slide = 0;
-    if (!l) return null;
+    if (!l) {
+      this.lowFrom = this.yaw;
+      return null;
+    }
     const pose = this.pose_;
     const d = l.drop;
     if (d && d.phase !== "crouch") {

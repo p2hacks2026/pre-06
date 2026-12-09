@@ -237,3 +237,16 @@ export function scalePixels(size: number) {
   DODGE_CLEAR = BASE_PIXELS.DODGE_CLEAR * size;
   DODGE_SPEED = BASE_PIXELS.DODGE_SPEED * size;
 }
+
+// ---- よじ上る（climbTo） ----
+/** 壁のほう（画面の奥）へ向きを変える時間と、上りきってから正面へ向き直る時間（秒） */
+export const CLIMB_TURN = 0.45;
+/**
+ * 上る高さ（背の高さとの比）で、よじ上る形を分けるさかい。これより低ければ step（片足をかけて上がる）、
+ * LEDGE までは ledge（立ったまま手をかけて上がる）、それより上は hang（跳んでぶら下がってから上がる）。
+ * CLIMB_MIN より低い段は ani_ジャンプ で跳び乗り、CLIMB_MAX より高いところへは上らない
+ */
+export const CLIMB_MIN = 0.12;
+export const CLIMB_STEP = 0.6;
+export const CLIMB_LEDGE = 1.2;
+export const CLIMB_MAX = 1.9;

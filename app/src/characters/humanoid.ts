@@ -1,12 +1,14 @@
 import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
-import type { CharacterBody, IdleAct, Low, LowReach, Motion } from "../character";
+import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion } from "../character";
+import { ClimbPoser } from "./climb-pose";
 import { LeapFeet } from "./leap-feet";
 import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
 import { poseGroove } from "./groove-pose";
 import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, swingBody } from "./sit-pose";
 import { poseThink } from "./think-pose";
+import { Phone } from "./phone";
 import { PocketCardProp } from "./pocket-card";
 import { posePocketFold, type PocketCard } from "./pocket-fold-pose";
 import { posePocket } from "./pocket-pose";
@@ -140,8 +142,9 @@ const TANK_R = 0.056;
 /** 髪や服のゆれをタンクからはなしておく、すきま（メートル） */
 const TANK_GAP = 0.025;
 /**
- * スマホ：出し始める度合い（0〜1。両手が体の前でそろうころ）、傾ける角度（ラジアン）、
- * 両方の手首の真ん中から上・前へずらす長さ（メートル。idle-pose.ts の PHONE_ARM の持ち方で、指のすぐ後ろにスマホが来る長さ）。
+ * スマホ：出し始める度合い（0〜1。両手が体の前でそろうころ）、画面を顔のほうへ傾ける角度（ラジアン）、
+ * 両方の手首の真ん中から上・前へずらす長さ（メートル。idle-pose.ts の PHONE_ARM・PHONE_FINGERS・PHONE_THUMB の持ち方で、
+ * 4 本の指が裏に、親指が画面に添う長さ。指がスマホに入らない）。
  * 手首の骨がない体は、指先の真ん中から PHONE_UP_TIP だけ上に置く
  */
 const PHONE_SHOW = 0.75;
@@ -151,9 +154,11 @@ const POUCH_AT = new THREE.Vector3(-0.07, 0.02, 0.1);
 const CARD_UP = 0.03;
 const CARD_FRONT = 0.06;
 const PHONE_TILT = 0.7;
-const PHONE_UP = 0.072;
-const PHONE_FRONT = 0.045;
+const PHONE_UP = 0.0783;
+const PHONE_FRONT = 0.0495;
 const PHONE_UP_TIP = 0.05;
+/** スマホ：親指を 1 回すべらせたとき（idle-pose.ts の swipe の 0.06）に、タイムラインが進む量（画面の高さを 1 とする） */
+const PHONE_SCROLL = 0.35 / 0.06;
 /**
  * 低いところを押す（Motion.low）ときの、しゃがむ形：ももを前へ thigh、すねを前へ shin 傾けて、かかとの上に腰を落とす。
  * 背中を丸め（spine・chest）、顔は起こす（head）。角度はラジアン
@@ -296,10 +301,13 @@ export class HumanoidBody implements CharacterBody {
   private readonly leapTip: THREE.Vector2;
   readonly leapOffset: number;
   readonly leapReach: number;
-  /** 待機の動きで持つスマホ。右の前腕の先につける */
-  private readonly phone: THREE.Mesh;
+  /** 待機の動きで持つスマホ。両手のあいだに置く */
+  private readonly phone = new Phone();
   /** スマホを出している度合い（0〜1） */
   private phoneShow = 0;
+  /** スマホの画面をすべらせている量（idle-pose.ts の swipe）と、タイムラインを送った位置 */
+  private phoneSwipe = 0;
+  private phoneScroll = 0;
   /** ani_たたんでしまう でたたむ紙と、いまの様子・紙のタブに書く名前 */
   private readonly card = new PocketCardProp();
   private cardState: PocketCard | null = null;
@@ -323,6 +331,8 @@ export class HumanoidBody implements CharacterBody {
   private slide = 0;
   /** 立っているときの、腰の骨の高さ（メートル） */
   private readonly hipsY: number;
+  /** よじ上る形（Mixamo の動き） */
+  private readonly climbs: ClimbPoser;
 
   constructor(private readonly model: HumanoidModel) {
     this.object.add(model.object);
@@ -350,31 +360,17 @@ export class HumanoidBody implements CharacterBody {
     this.leapTip = this.measureLeapTip();
     this.leapOffset = this.leapTip.x;
     this.leapReach = this.leapTip.y;
-    this.phone = this.makePhone();
+    this.object.add(this.phone.object);
     this.object.add(this.card.object);
     this.jetpack = this.makeJetpack();
     this.hipsY = this.rig.bones.hips?.getWorldPosition(new THREE.Vector3()).y ?? model.height * 0.5;
+    this.climbs = new ClimbPoser(this.hipsY);
     this.low = this.measureLow();
     // 腰かける高さ：脚のつけ根の骨から、お尻の厚みの分だけ下。脚はふちから、すねの長さと少しだけ下がる
     const legRoot = this.rig.bones.leftUpperLeg?.getWorldPosition(new THREE.Vector3()).y ?? this.hipsY;
     this.seatHeight = legRoot - SEAT_PAD;
     this.seatHang = this.rig.shin + this.rig.thigh * 0.15 + soleOf(this.rig).ankle;
     this.seatDepth = seatDepthOf(this.rig);
-  }
-
-  /** スマホを作る。両手のあいだに置く（placePhone） */
-  private makePhone(): THREE.Mesh {
-    const mat = [
-      new THREE.MeshStandardMaterial({ color: 0x2a2a35, roughness: 0.4 }),
-      new THREE.MeshStandardMaterial({ color: 0x9fd8ff, emissive: 0x4aa8ff, emissiveIntensity: 0.6 }),
-    ];
-    const geo = new THREE.BoxGeometry(0.075, 0.14, 0.012);
-    // 画面は +z 側の面（BoxGeometry の面の順で 4 番目）
-    geo.groups.forEach((g, i) => (g.materialIndex = i === 4 ? 1 : 0));
-    const phone = new THREE.Mesh(geo, mat);
-    phone.visible = false;
-    this.object.add(phone);
-    return phone;
   }
 
   /**
@@ -387,13 +383,15 @@ export class HumanoidBody implements CharacterBody {
     const wrists = rightHand && leftHand;
     const right = wrists ? rightHand.getWorldPosition(new THREE.Vector3()) : this.fingertip("right");
     const left = wrists ? leftHand.getWorldPosition(new THREE.Vector3()) : this.fingertip("left");
-    this.phone.visible = size > 0 && !!right && !!left;
-    if (!this.phone.visible || !right || !left) return;
+    const phone = this.phone.object;
+    phone.visible = size > 0 && !!right && !!left;
+    if (!phone.visible || !right || !left) return;
     this.object.updateWorldMatrix(true, false);
     const at = this.object.worldToLocal(right.add(left).multiplyScalar(0.5));
-    this.phone.position.set(at.x, at.y + (wrists ? PHONE_UP : PHONE_UP_TIP), at.z + (wrists ? PHONE_FRONT : 0));
-    this.phone.rotation.set(-PHONE_TILT, 0, 0);
-    this.phone.scale.setScalar(size);
+    phone.position.set(at.x, at.y + (wrists ? PHONE_UP : PHONE_UP_TIP), at.z + (wrists ? PHONE_FRONT : 0));
+    // 画面を NEMU. の顔のほうへ向ける（裏を見ている人に向け、上の端を前へ傾ける）
+    phone.rotation.set(PHONE_TILT, Math.PI, 0);
+    phone.scale.setScalar(size);
   }
 
   /**
@@ -586,6 +584,10 @@ export class HumanoidBody implements CharacterBody {
   }
 
   /** ポーズを組み立てる：腕を下ろした形に、歩く・しゃがむ・ジャンプ・押す動きを重ねる */
+  climbTime(style: ClimbStyle): number | null {
+    return this.climbs.time(style);
+  }
+
   resetMotion() {
     this.walkWeight = this.turnWeight = 0;
     this.handsFront = this.facingScreen = 0;
@@ -629,6 +631,12 @@ export class HumanoidBody implements CharacterBody {
       addRotation(pose, "head", CROUCH.head * k, 0, 0);
     }
     this.poseJump(m);
+    // よじ上る：壁のほう（画面の奥）を向いて、Mixamo の動きで上る。腰の高さは段の高さに合わせる
+    const climb = m.climb ? this.climbs.apply(pose, this.rig, m.climb) : null;
+    if (climb) {
+      this.rise += climb.rise;
+      this.drop += climb.drop;
+    }
     this.poseFly(m);
     this.posePress(m);
     const back = this.poseLeap(m);
@@ -648,6 +656,10 @@ export class HumanoidBody implements CharacterBody {
     this.drop += idle.drop;
     this.rise += idle.rise;
     this.phoneShow = idle.phone;
+    // 親指を上へすべらせているあいだだけ、タイムラインを送る（戻すときは送らない）
+    if (idle.swipe > this.phoneSwipe) this.phoneScroll += (idle.swipe - this.phoneSwipe) * PHONE_SCROLL;
+    this.phoneSwipe = idle.swipe;
+    this.phone.scroll = this.phoneScroll;
     // 頭を撫でられる（ほかの動きをしていないときだけ来る）
     const pat = posePat(pose, this.rig, m);
     this.drop += pat.drop;
@@ -675,13 +687,15 @@ export class HumanoidBody implements CharacterBody {
               idle.yaw * (1 - (m.sit?.k ?? 0)) + (m.sit ? SIT_YAW * m.sit.face * m.sit.k * (1 - m.sit.tuck) : 0)) * still +
             (m.fly ? m.fly.dir * FLY_TURN * m.fly.face : 0);
     const yawBefore = this.yaw;
-    this.yaw = tap
+    this.yaw = m.climb
+      ? Math.PI * m.climb.turn
+      : tap
       ? tap.side * Math.PI / 2 * tap.turn
       : m.leap ? SCROLL_TURN * back : this.yaw + THREE.MathUtils.clamp((turn - this.yaw) * Math.min(1, dt * 10), -YAW_SPEED * dt, YAW_SPEED * dt);
     // 足踏みは、後ろを向く・向き直るときと、しゃがむ前に向きを変える・立ってから向き直るとき。
     // 手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ。しゃがんでいるあいだは足を上げない
     // ani_クリックで横を向くときの足の位置は、アニメーションの進みに合わせて解く
-    const about = tap ? 0 : this.facingScreen > 0.005 ? 1 : m.crouchTurn > 0.005 ? 1 - m.crouch : 0;
+    const about = m.climb ? (climb && climb.w > 0.01 ? 0 : 1) : tap ? 0 : this.facingScreen > 0.005 ? 1 : m.crouchTurn > 0.005 ? 1 - m.crouch : 0;
     if (m.leap || tap) {
       this.turnWeight = this.turnPhase = 0; // ジャンプと ani_クリックの足踏みは段階の進みに合わせる
     } else {
@@ -724,7 +738,7 @@ export class HumanoidBody implements CharacterBody {
       this.slide *= 1 - sit.k;
     }
     this.applyLean();
-    if (this.model.idleSway && !m.leap && !tap) {
+    if (this.model.idleSway && !m.leap && !tap && !m.climb) {
       this.object.rotation.y +=
         Math.sin(m.time * 0.7) *
         0.15 *
@@ -747,7 +761,7 @@ export class HumanoidBody implements CharacterBody {
     this.reachPoke(m);
 
     const hand = this.reachK > 0 ? this.shoulder + this.armLength * this.reachK : 0;
-    this.top = Math.max(this.height, hand, this.leapHand,
+    this.top = Math.max(this.height, hand, this.leapHand, m.climb ? this.height + 0.5 : 0,
       tap && m.tap ? this.shoulder + (Math.min(tap.above, this.reach) - this.shoulder) * m.tap.k : 0);
   }
 
@@ -891,14 +905,13 @@ export class HumanoidBody implements CharacterBody {
   }
 
   dispose() {
+    this.phone.dispose();
     this.card.dispose();
-    this.phone.geometry.dispose();
     const { parts, flames } = this.jetpack;
     for (const mesh of [...parts, ...flames]) {
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
     }
-    for (const m of this.phone.material as THREE.Material[]) m.dispose();
     this.model.dispose();
   }
 

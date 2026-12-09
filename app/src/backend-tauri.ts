@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Ledge } from "./actor/sit";
-import type { Backend, Music, StageInfo } from "./backend";
+import type { Backend, FrameRect, Music, StageInfo } from "./backend";
 import type { BodyCommand } from "./messages";
 
 /** Rust のバックエンド（src-tauri/）につなぐ */
@@ -26,5 +26,6 @@ export function connect(): Backend {
       await listen<Music>("music", ({ payload }) => handler(payload));
     },
     setClickThrough: (through) => win.setIgnoreCursorEvents(through),
+    findFrames: () => invoke<FrameRect[]>("find_frames"),
   };
 }

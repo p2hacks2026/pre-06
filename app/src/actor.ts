@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { CharacterBody, IdleAct, IdleMotion, Low, Motion, Sit } from "./character";
+import type { CharacterBody, ClimbStyle, IdleAct, IdleMotion, Low, Motion, Sit } from "./character";
 import type { AgentState, Emotion, PressStyle } from "./messages";
 import { clamp, PX_PER_METER, SIZE } from "./stage";
 import {
@@ -25,6 +25,11 @@ import {
   JUMP_CROUCH,
   JUMP_HEIGHT,
   JUMP_LAND,
+  CLIMB_LEDGE,
+  CLIMB_MAX,
+  CLIMB_MIN,
+  CLIMB_STEP,
+  CLIMB_TURN,
   KEY_INTERVAL,
   LEAP_MIN,
   LOW_MARGIN,
@@ -648,6 +653,7 @@ export class Actor extends FollowActor {
    */
   moveTo(x: number, y: number, onDone?: (interrupted: boolean) => void, headroom = this.body.height) {
     const leap = () => {
+      this.standOn = null;
       const from = this.groundY;
       // 頭が画面の上に出ない高さまで（腰かけに戻るときは、腰かけたときの頭の高さで見る）
       const to = clamp(y, headroom * PX_PER_METER + 10, this.stage.floorY);
@@ -659,6 +665,63 @@ export class Actor extends FollowActor {
       this.jumping = { t: 0, fromY: from, toY: to, air: JUMP_AIR + 0.2 * Math.sqrt(meters), onDone };
     };
     this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : leap()));
+  }
+
+  /**
+   * 枠のあるもの（アイコン・ラベル・ウィンドウなど）の上へよじ上る。いまの高さのまま x まで歩き、壁のほう（画面の奥）を向いて、
+   * 上の端 top（CSS ピクセル）まで上る。上る高さ（背の高さとの比）で、3 つの形（ClimbStyle）を使い分ける。
+   * 上りきって正面へ向き直ったら onDone(false)。よじ上れない体・低すぎる段は ani_ジャンプ で跳び乗る（moveTo）。
+   * 高すぎる（CLIMB_MAX より上）・いまより低いところへは上らず、onDone(true)
+   */
+  climbTo(x: number, top: number, onDone?: (interrupted: boolean) => void, span?: { left: number; right: number }) {
+    if (!this.onSameSurface(x)) {
+      // いまよじ上っている枠の外へ行くときは、宙を歩かないよう、先にその場で床へ下りる
+      this.moveTo(this.x, this.stage.floorY, (interrupted) =>
+        interrupted ? onDone?.(true) : this.climbTo(x, top, onDone, span),
+      );
+      return;
+    }
+    const style = this.climbStyle(top);
+    if (style === "too-high") {
+      onDone?.(true);
+      return;
+    }
+    const total = style && this.body.climbTime?.(style);
+    if (!style || !total) {
+      this.moveTo(x, top, onDone);
+      return;
+    }
+    this.walkTo(x, (interrupted) => {
+      if (interrupted) {
+        onDone?.(true);
+        return;
+      }
+      // 歩いているあいだに上る高さが変わることはないが、床が動いた（タスクバーの大きさが変わった）ときのために測り直す
+      const rise = (this.groundY - top) / PX_PER_METER;
+      this.climbing = { t: -CLIMB_TURN, style, rise, total, toY: top, span: span ?? null, onDone };
+    });
+  }
+
+  /** 床（タスクバーの上の端）の高さ（ウィンドウの上からの CSS ピクセル） */
+  get floorY(): number {
+    return this.stage.floorY;
+  }
+
+  /** x へ、いまの高さのまま歩いて行けるか（床にいる、またはよじ上った枠の上で、x がその枠の中） */
+  onSameSurface(x: number): boolean {
+    if (this.groundY >= this.stage.floorY - 1) return true;
+    const s = this.standOn;
+    return s !== null && x >= s.left && x <= s.right;
+  }
+
+  /**
+   * from（足もと。省くといまの高さ）から top（CSS ピクセル）へ上るときの形。上らない（低すぎる）なら null、高すぎるなら "too-high"
+   */
+  climbStyle(top: number, from = this.groundY): ClimbStyle | null | "too-high" {
+    const r = (from - top) / PX_PER_METER / this.body.height;
+    if (r > CLIMB_MAX) return "too-high";
+    if (r < CLIMB_MIN) return null;
+    return r < CLIMB_STEP ? "step" : r < CLIMB_LEDGE ? "ledge" : "hang";
   }
 
   /**
@@ -679,6 +742,7 @@ export class Actor extends FollowActor {
       // ふくらませた道でも、頭が画面の上に出ない高さまで
       const room = (Math.min(fromY, toY) - 10) / PX_PER_METER - this.body.height - FLY_HOVER;
       const arc = clamp(Math.min(FLY_ARC * meters, FLY_ARC_MAX), 0, Math.max(0, room));
+      this.standOn = null;
       this.flying = { t: 0, fromX, fromY, toX, toY, cruise, arc, onDone };
     });
   }
@@ -739,6 +803,8 @@ export class Actor extends FollowActor {
       return true;
     }
     if (this.stage.floorY - this.groundY < 12) this.ground = null;
+    // はなした場所は、よじ上った枠の上とはかぎらない
+    this.standOn = null;
     this.beginTransition();
     // 着地して、ひざで受けとめる
     this.jumping = { t: JUMP_CROUCH + JUMP_AIR, air: JUMP_AIR };
@@ -823,6 +889,7 @@ export class Actor extends FollowActor {
       names.add("ani_歩く");
     }
     if (this.jumping) names.add("ani_ジャンプ");
+    if (this.climbing) names.add("ani_よじ上る");
     if (this.flying) names.add("ani_ジェットパックで飛ぶ");
     if (this.crouching) names.add("ani_しゃがむ");
     if (this.hopT >= 0) names.add("ani_はねる");
@@ -922,6 +989,7 @@ export class Actor extends FollowActor {
     this.lift += this.floatLift;
     this.updateCrouch(dt);
     const jump = this.updateJump(dt);
+    const climb = this.updateClimb(dt);
     const fly = this.updateFly(dt);
     const leap = this.press?.style ? this.updateLeap(dt) : null;
     const low = this.press?.low ? this.updateLow(dt) : null;
@@ -1025,6 +1093,7 @@ export class Actor extends FollowActor {
       crouch: this.crouchAmount,
       crouchTurn: this.crouchTurn,
       jump,
+      climb,
       fly,
       press,
       leap,
@@ -1054,7 +1123,7 @@ export class Actor extends FollowActor {
       spin: this.spin,
     };
     const busy =
-      !!(this.walk || jump || fly || press || leap || low || tap || typing || pocket || scroll || hop || pat) ||
+      !!(this.walk || jump || climb || fly || press || leap || low || tap || typing || pocket || scroll || hop || pat) ||
       this.held > 0.01 ||
       this.floating > 0.01 ||
       this.crouchAmount > 0.01 ||
@@ -1167,6 +1236,27 @@ export class Actor extends FollowActor {
       return null;
     }
     return { phase: "land", k };
+  }
+
+  /**
+   * よじ上る：壁のほうを向く → 体が決めた形で上る（体の rise で足もとごと上がる）→ 上りきったら足もとを上の端に移し、正面へ向き直る
+   */
+  private updateClimb(dt: number): Motion["climb"] {
+    const c = this.climbing;
+    if (!c) return null;
+    c.t += dt;
+    if (c.t >= c.total && this.ground !== c.toY) {
+      // 上りきった。体が足した高さ（rise）を、足もとの高さに移す
+      this.ground = c.toY >= this.stage.floorY - 1 ? null : c.toY;
+      this.standOn = c.span;
+    }
+    if (c.t >= c.total + CLIMB_TURN) {
+      this.climbing = null;
+      c.onDone?.(false);
+      return null;
+    }
+    const turn = c.t < 0 ? smooth(1 + c.t / CLIMB_TURN) : c.t > c.total ? 1 - smooth((c.t - c.total) / CLIMB_TURN) : 1;
+    return { style: c.style, t: c.t, rise: c.rise, turn };
   }
 
   /**

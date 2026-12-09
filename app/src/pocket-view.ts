@@ -1,4 +1,5 @@
 import type { Actor } from "./actor";
+import type { OpenTabPop } from "./characters/open-tab-pose";
 import { CARD_H, CARD_W } from "./characters/pocket-card";
 import { PX_PER_METER } from "./stage";
 
@@ -95,14 +96,46 @@ export class PocketView {
     this.card.style.borderRadius = "12px";
   }
 
+  /**
+   * openTab（#344）：ポーチから出た光る粒が、弧を描いて新しいタブの場所（to）へ飛び、着いたらぽんっとはじけて紙のタブに広がる。
+   * ani_ポケットにしまう の逆の向き
+   */
+  private throwOut(out: OpenTabPop, to: { x: number; y: number; width: number; height: number }, pouch: { x: number; y: number }) {
+    this.setBurst(this.pouchBurst, out.pouchBurst, pouch.x, pouch.y, POUCH_RADIUS);
+    this.setBurst(this.burst, out.burst, to.x, to.y, RADIUS);
+    this.card.hidden = out.show <= 0;
+    if (this.card.hidden) return;
+    const w = Math.max(1, to.width);
+    const h = Math.max(1, to.height);
+    const k = out.speck;
+    // 広がった紙は、一度少し大きくなってから落ち着く
+    const grow = 1 + 0.1 * out.squash;
+    const sw = w * (1 - k) * grow + SPECK * k;
+    const sh = h * (1 - k) * grow + SPECK * k;
+    const x = pouch.x + (to.x - pouch.x) * out.fly;
+    const y = pouch.y + (to.y - pouch.y) * out.fly - Math.sin(Math.PI * out.fly) * ARC;
+    const turn = (1 - out.fly) * -360 + k * 90 * out.fly;
+    this.card.style.width = `${w}px`;
+    this.card.style.height = `${h}px`;
+    this.card.style.transform =
+      `translate(${x - w / 2}px, ${y - h / 2}px) rotate(${turn}deg) scale(${sw / w}, ${sh / h})`;
+    this.card.style.opacity = `${out.show}`;
+    this.card.style.setProperty("--speck", `${k}`);
+    this.card.style.borderRadius = `calc(${12 * (1 - k)}px + ${50 * k * k}%)`;
+  }
+
   update(nemu: Actor) {
     const v = nemu.pocketView;
     this.root.hidden = !v;
     if (!v) return;
-    const { pop, fold, from, pouch } = v;
+    const { pop, fold, out, from, pouch } = v;
     this.title.textContent = v.title || "タブ";
     if (fold) {
       this.flyToHands(fold.fly, from, fold.hands);
+      return;
+    }
+    if (out) {
+      this.throwOut(out, from, pouch);
       return;
     }
     if (!pop) return;

@@ -39,6 +39,12 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
             "read_screen",
             match window {
                 Some(0) => open_chrome(screen),
+                // ふだんの Chrome に新しいタブを開くときは、NEMU. がポーチから出して投げる動きをし、はじけたときに開く（#344）。
+                // 裏操作モードで NEMU. を隠しているあいだは、動きなしで開く
+                Some(id) if !behind && screen.opens_new_tab(id) => {
+                    let blocked = confirm::blocked_apps(performer.app());
+                    performer.open_tab(None, || screen.switch(id, &blocked))
+                }
                 Some(id) => screen.switch(id, &confirm::blocked_apps(performer.app())),
                 None => Ok(()),
             }

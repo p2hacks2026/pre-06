@@ -299,6 +299,11 @@ impl Screen {
         Ok(windows)
     }
 
+    /// `windows` の一覧の `id` が「ふだんの Chrome に新しいタブを開く」なら true（`switch` でタブが開く）
+    pub fn opens_new_tab(&self, id: usize) -> bool {
+        self.tab_choices.iter().any(|(i, tab)| *i == id && tab.is_none())
+    }
+
     /// `windows` の一覧の `id` のウィンドウを、これから読む・操作する
     pub fn switch(&mut self, id: usize, blocked: &[String]) -> Result<(), String> {
         if let Some((_, tab)) = self.tab_choices.iter().find(|(i, _)| *i == id).copied() {

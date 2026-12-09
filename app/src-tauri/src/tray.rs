@@ -440,6 +440,17 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 style: Some(PocketStyle::Pop),
             },
         ),
+        "motion-open-tab" => send_to_body(
+            app,
+            BodyCommand::OpenTab {
+                id: None,
+                x: None,
+                y: None,
+                width: None,
+                height: None,
+                title: Some("明日の天気".into()),
+            },
+        ),
         "motion-fold" => send_to_body(
             app,
             BodyCommand::Pocket {

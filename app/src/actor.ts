@@ -1074,7 +1074,8 @@ export class Actor extends FollowActor {
     // 考え中・作業中は、待機の動き（あくび・スマホなど）をしない。立って待つ体重の乗せかえだけは続ける
     const quiet = this.state === "thinking" || this.state === "working" || think !== null;
     const idlePose = this.idleClock.update(dt, idleBusy, idleActs, quiet);
-    this.idle = this.commandActive || this.drag ? null : idlePose;
+    // 指示の動きが始まったら、待機の動きは idleClock が短い時間で消していく（いきなり消すと、上げていた手が 1 コマで落ちる）
+    this.idle = this.drag ? null : idlePose;
     // 立って待っている度合い。止まって少ししてからゆっくり上がり、何か始まったらすぐ下がる
     // 腰かけているあいだは、足に体重を乗せかえない
     if (idleBusy || seatedIdle) this.rest = Math.max(0, this.rest - dt / REST_OUT);

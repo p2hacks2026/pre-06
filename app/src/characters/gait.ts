@@ -61,6 +61,9 @@ const SOFT_KNEE = 0.985;
 /** ほかの動きに切り替わったとき、足の場所をもとのポーズへ戻す時間（秒） */
 const FADE = 0.12;
 
+/** 振り出した足の高さの形 k^1.5 (1-k)^4 のいちばん大きい値（k = 1.5 / 5.5 のとき）。これで割って 0〜1 にする */
+const SWING_PEAK = Math.pow(1.5 / 5.5, 1.5) * Math.pow(4 / 5.5, 4);
+
 const UP = new THREE.Vector3(0, 1, 0);
 const X = new THREE.Vector3(1, 0, 0);
 const smooth = (x: number) => {
@@ -497,12 +500,15 @@ export class Gait {
   /** 床についている足の傾き（プラスでかかとが上がる）：着いた直後はつま先が上がっていて、体から遅れるとかかとが上がる */
   private pitchOf(index: number, yaw: number): number {
     const foot = this.feet[index];
-    const at = this.home(index, yaw, tmp_);
-    // 足が向いているほうへ、体がどれだけ先に行ったか
-    const lag = (at.x - foot.x) * Math.sin(foot.yaw) + (at.z - foot.z) * Math.cos(foot.yaw);
-    const off = HEEL_OFF * smooth((lag - HEEL_OFF_LAG[0]) / (HEEL_OFF_LAG[1] - HEEL_OFF_LAG[0]));
     const strike = foot.strike * (1 - smooth(foot.age / STRIKE_TIME));
-    return off - strike;
+    return this.heelOff(index, yaw, foot.x, foot.z, foot.yaw) - strike;
+  }
+
+  /** (x, z) に footYaw 向きで置いた足の、かかとを上げる角度：足が向いているほうへ体が先に行くほど、かかとが上がる */
+  private heelOff(index: number, yaw: number, x: number, z: number, footYaw: number): number {
+    const at = this.home(index, yaw, tmp_);
+    const lag = (at.x - x) * Math.sin(footYaw) + (at.z - z) * Math.cos(footYaw);
+    return HEEL_OFF * smooth((lag - HEEL_OFF_LAG[0]) / (HEEL_OFF_LAG[1] - HEEL_OFF_LAG[0]));
   }
 
   /** いまの足の場所（床に置いたときの足首の場所。振り出している足は、その途中） */
@@ -523,9 +529,12 @@ export class Gait {
     out.x = sw.fromX + (sw.toX - sw.fromX) * h;
     out.z = sw.fromZ + (sw.toZ - sw.fromZ) * h;
     out.yaw = sw.fromYaw + (sw.toYaw - sw.fromYaw) * h;
-    // 上げた直後がいちばん高く、置く前は低く運ぶ
-    out.up = sw.lift * Math.sin(Math.PI * Math.pow(k, 0.8));
-    out.pitch = sw.fromPitch + (-sw.strike - sw.fromPitch) * smooth((k - 0.1) / 0.75);
+    // 上げた直後（かかとが上がるところ）がいちばん高く、体の下を通るときは低く、置く前は床すれすれに運ぶ
+    out.up = sw.lift * (0.65 * (Math.pow(k, 1.5) * Math.pow(1 - k, 4)) / SWING_PEAK + 0.35 * Math.sin(Math.PI * k));
+    // 置くときの足の傾き：前へ踏み出すときは、つま先を上げてかかとから。後ろへ下がるときは、かかとを上げてつま先から
+    // （置いたあとの傾き pitchOf と同じ決め方にして、置いた瞬間に傾きが変わらないようにする）
+    const end = (this.input ? this.heelOff(index, this.input.yaw, sw.toX, sw.toZ, sw.toYaw) : 0) - sw.strike;
+    out.pitch = sw.fromPitch + (end - sw.fromPitch) * smooth((k - 0.1) / 0.75);
     return out;
   }
 

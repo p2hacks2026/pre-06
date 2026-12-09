@@ -41,8 +41,13 @@ const STEP = 0.5;
  */
 /** 歩くとき、進む向きへ体を回す角度（ラジアン。π/2 で真横）。進む向きへまっすぐ向く */
 const WALK_TURN = Math.PI / 2;
-/** 歩く距離（メートル）がこの範囲より短ければ、体の向きを変えずに横へ足を運ぶ。長ければ、進む向きへ向いて歩く（あいだは、その中間） */
-const SIDESTEP = [0.12, 0.5] as const;
+/**
+ * 歩く距離（メートル）がこれより短ければ、いまの向きのまま足を運ぶ（横へ 1〜2 歩、後ろへ 1〜2 歩）。長ければ、進む向きへ向いて歩く。
+ * 人は、すぐそばへ動くだけなら向きを変えない。中間の向き（斜め）で歩くことはしない
+ */
+const SIDESTEP = 0.45;
+/** いまの向きが進む向きにこれだけ近ければ（向きの sin）、近くても進む向きへ向いて歩く */
+const SIDESTEP_ALONG = 0.6;
 /** 歩き出すとき進む向きへ向ききるまでの時間と、止まるとき歩く形から立つ形へ戻る時間、着く何秒前から戻りはじめるか（秒） */
 const WALK_IN = 0.4;
 const WALK_OUT = 0.3;
@@ -1039,10 +1044,11 @@ export class HumanoidBody implements CharacterBody {
     if (hint) {
       const last = this.walkLeft;
       if (last === null || Math.sign(last) !== Math.sign(hint.left) || Math.abs(hint.left) > Math.abs(last) + 4) {
-        // 新しい行き先：近ければ向きを変えずに横へ足を運び、遠ければ進む向きへ向いて歩く
-        this.walkFace = THREE.MathUtils.smoothstep(Math.abs(hint.left) / PX_PER_METER, SIDESTEP[0], SIDESTEP[1]);
+        // 新しい行き先：近ければ向きを変えずに足を運び（横へ・後ろへ）、遠いか、もう進む向きを向いていれば、進む向きへ向いて歩く
         this.walkDir = Math.sign(hint.left) || this.walkDir;
         if (this.walkWeight === 0) this.walkFrom = this.restYaw;
+        const along = Math.sin(this.walkFrom) * this.walkDir;
+        this.walkFace = along > SIDESTEP_ALONG || Math.abs(hint.left) / PX_PER_METER >= SIDESTEP ? 1 : 0;
         this.stopYaw = this.walkFrom + (this.walkDir * WALK_TURN - this.walkFrom) * this.walkFace;
         this.restPending = true;
       }

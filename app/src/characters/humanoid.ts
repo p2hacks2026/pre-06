@@ -285,6 +285,8 @@ export class HumanoidBody implements CharacterBody {
   private walkDir = 0;
   /** 歩き終えたあとも残している、歩いてきた向き（ラジアン）と、止まってからの時間 */
   private restYaw = 0;
+  /** 体の向きのうち、待機の動き（きょろきょろ）でひねっている分（ラジアン） */
+  private idleYaw = 0;
   /** 次に向きたい向きと、それが決まってからの時間・見つづけている時間・次に向きを変えるまでの時間 */
   private restTarget = 0;
   private restSince = 0;
@@ -716,6 +718,9 @@ export class HumanoidBody implements CharacterBody {
     const yawBefore = this.yaw;
     // 歩きだすときは進む向きへすばやく、それ以外はゆっくり向きを変える
     const rate = this.walkWeight > 0.05 ? 10 : this.restSince < 3 ? REST_RATE : 5;
+    // 待機の動きで体をひねっている分（足を床に残す分）。体の向き（yaw）と同じ速さで追わせて、立つ向き（rest）の分と分けておく
+    const idleTurn = low !== null || this.reachK > 0 || tap || m.leap || m.climb ? 0 : idle.yaw * (1 - (m.sit?.k ?? 0)) * still;
+    this.idleYaw += (idleTurn - this.idleYaw) * Math.min(1, dt * rate);
     this.yaw = m.climb
       ? Math.PI * m.climb.turn
       : tap
@@ -754,7 +759,8 @@ export class HumanoidBody implements CharacterBody {
     this.eyeX += (e.x - this.eyeX) * e.w;
     this.eyeY += (e.y - this.eyeY) * e.w;
     // 待機：体の向きを変えても、足は床の元の場所に残す。腰は横へずらす（足を残してあるので、画面の横へそのまま動かす）
-    const planted = this.yaw * idle.plant;
+    // 足を残すのは、待機の動きでひねった分だけ（立つ向きの分は、足もその向きに置いてある）
+    const planted = this.idleYaw * idle.plant;
     if (idle.plant > 0) {
       this.drop += plantFeet(pose, this.rig, this.hipHalf, this.hipFront, planted, (pose.hips?.y ?? 0) * idle.plant);
     }

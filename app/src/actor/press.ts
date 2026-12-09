@@ -3,12 +3,16 @@ import type { LowSample, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, SIZE } from "../stage";
 import {
   DROP_DRIFT,
+  DROP_GETUP_START,
   DROP_LAND,
+  DROP_LOWER,
   DROP_MIN,
   DROP_PASS_BELOW,
   DROP_PRESS_BACK,
   DROP_PRESS_OUT,
+  DROP_PRONE_LEAN,
   DROP_PRONE_SETTLE,
+  DROP_PRONE_START,
   DROP_READY,
   EDGE_BACK,
   EDGE_FLOP,
@@ -223,7 +227,9 @@ export class PressActor extends ActorBase {
   sampleLow(how: LowSample): { x: number; y: number } {
     const reach = this.body.low;
     const side = this.x < this.stage.width / 2 ? 1 : -1;
-    const x = this.x + side * SAMPLE_LOW_AWAY;
+    // とびおりる見本では、上の足場に着いた場所からそのまま手をつける
+    const away = how === "drop" && reach ? reach.edgeAt * PX_PER_METER : SAMPLE_LOW_AWAY;
+    const x = this.x + side * away;
     const [near, far] = reach?.edgeReach ?? [0.2, 0.3];
     if (how === "squat") {
       // 足もとのボタンと、足もとの少し下（しゃがんで届くところ）を、かわるがわる押す
@@ -295,8 +301,7 @@ export class PressActor extends ActorBase {
       ];
     } else if (drops) {
       steps = [
-        ["kneel", EDGE_KNEEL],
-        ["flop", EDGE_FLOP],
+        ["dropLower", DROP_LOWER],
         ["dropSettle", DROP_PRONE_SETTLE],
         ["dropTap", DROP_PRESS_OUT],
         ["dropTapBack", DROP_PRESS_BACK],
@@ -418,14 +423,21 @@ export class PressActor extends ActorBase {
       case "flop":
         low.prone = smooth(k);
         break;
+      case "dropLower":
+        low.squat = smooth(lp.t / EDGE_KNEEL);
+        low.prone = smooth((lp.t - DROP_PRONE_START) / (DROP_LOWER - DROP_PRONE_START));
+        break;
       case "dropSettle":
-        // 腹ばいの姿勢で両手をつき、押す前に一拍おく
+        // 腹ばいになってから手を出すまで、支える手に体重を移す
+        low.lean = DROP_PRONE_LEAN * smooth(k);
         break;
       case "dropTap":
-        low.lean = low.reach = smooth(k);
+        low.reach = smooth(k);
+        low.lean = DROP_PRONE_LEAN + (1 - DROP_PRONE_LEAN) * low.reach;
         break;
       case "dropTapBack":
         low.lean = low.reach = 1 - smooth(k);
+        low.prone = 1 - DROP_GETUP_START * smooth((k - 0.5) * 2);
         break;
       case "poke":
         low.reach = 1 - (1 - k) ** 2;
@@ -470,7 +482,7 @@ export class PressActor extends ActorBase {
         low.lean = p.touched ? lp.lean * (1 - smooth(k)) : 0;
         break;
       case "getup":
-        low.prone = 1 - smooth(k);
+        low.prone = (1 - smooth(k)) * (lp.kind === "drop" ? 1 - DROP_GETUP_START : 1);
         break;
       case "up":
         // ぴょこんと立つ：立ち上がるはずみで、少し浮く

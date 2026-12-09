@@ -1493,21 +1493,27 @@ export class HumanoidBody implements CharacterBody {
       if (d.phase === "air") {
         // 少しひざをたたみ、両腕を上げてバランスをとる。体は正面へ向き直る
         const k = d.k;
-        bendLegs(pose, this.rig, 0.3 * Math.sin(Math.PI * Math.min(1, k * 1.6)) + 0.12);
+        const push = 1 - ease(Math.min(1, k / 0.2));
+        const shape = this.lowShape(pose, { ...l, squat: 0.5 * push }, m.time);
+        this.drop += shape.drop;
+        this.slide = shape.slide;
+        bendLegs(pose, this.rig, (0.3 * Math.sin(Math.PI * Math.min(1, k * 1.6)) + 0.12) * (1 - push));
         const up = ease(Math.min(1, k / 0.25));
-        addRotation(pose, "rightUpperArm", 0, 0, -1.9 * up);
-        addRotation(pose, "leftUpperArm", 0, 0, 1.9 * up);
+        addRotation(pose, "rightUpperArm", 0.6 * push, 0, -1.9 * up);
+        addRotation(pose, "leftUpperArm", 0.6 * push, 0, 1.9 * up);
         addRotation(pose, "spine", -0.08 * up, 0, 0);
         return l.side * (Math.PI / 2) * (1 - ease(Math.min(1, k / 0.4)));
       }
       // 着地：ひざを大きめに曲げて受けとめ（高いところから落ちたほど深く）、ゆっくり立つ。腕は下ろす
       const k = d.k;
       const depth = clamp(0.55 + 0.25 * d.fall, 0.6, 1);
-      const bend = depth * (k < 0.35 ? Math.sin((k / 0.35) * (Math.PI / 2)) : 1 - ease((k - 0.35) / 0.65));
-      this.drop += bendLegs(pose, this.rig, bend);
+      const impact = Math.sin(Math.min(1, k / 0.35) * (Math.PI / 2));
+      const bend = k < 0.35 ? 0.12 + (depth - 0.12) * impact : depth * (1 - ease((k - 0.35) / 0.65));
+      this.drop += bendLegs(pose, this.rig, bend) * impact;
       const arms = 1 - ease(Math.min(1, k / 0.5));
       addRotation(pose, "rightUpperArm", 0, 0, -1.9 * arms);
       addRotation(pose, "leftUpperArm", 0, 0, 1.9 * arms);
+      addRotation(pose, "spine", -0.08 * arms, 0, 0);
       return 0;
     }
     const shape = this.lowShape(pose, l, m.time);

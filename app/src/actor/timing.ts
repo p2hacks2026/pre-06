@@ -83,7 +83,11 @@ export const DROP_LAND = 0.62;
 /** とびおりるのは、床からこれ以上高いところに立っているときだけ */
 export const DROP_MIN = 0.1;
 export const DROP_PASS_BELOW = 0.04; // 降りる途中で、押した場所の横を通過する高さ（肩より下のメートル）
+export const DROP_LOWER = 0.62;
+export const DROP_PRONE_START = 0.18; // しゃがみきる前に、上体を前に倒し始める（秒）
 export const DROP_PRONE_SETTLE = 0.16; // 腹ばいになってから手を伸ばすまでの間（秒）
+export const DROP_PRONE_LEAN = 0.22; // 手をついてから、押すほうへ体重を移す度合い
+export const DROP_GETUP_START = 0.18; // 手を戻しながら、上体を起こし始める度合い
 export const DROP_PRESS_OUT = 0.16;
 export const DROP_PRESS_BACK = 0.18;
 export const DROP_DRIFT = 0.25; // 押した場所の横を通りすぎてから、横の速さがゆるむ時間（秒）

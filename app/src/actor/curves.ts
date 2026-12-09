@@ -30,6 +30,7 @@ export type LowStep =
   | "up"
   | "kneel"
   | "flop"
+  | "dropLower"
   | "dropSettle"
   | "dropTap"
   | "dropTapBack"

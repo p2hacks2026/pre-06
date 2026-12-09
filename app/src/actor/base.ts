@@ -39,6 +39,7 @@ export class ActorBase {
   /** ジャンプ。t はジャンプを始めてからの時間（秒） */
   protected jumping: {
     t: number;
+    finishOnLanding?: boolean;
     /** 別の高さへ跳び移るとき：跳ぶ前と着く先の、足もとの高さ（CSS ピクセル）。跳んでいる時間（秒） */
     fromY?: number;
     toY?: number;

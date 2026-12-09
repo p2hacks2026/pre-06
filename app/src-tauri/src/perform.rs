@@ -246,6 +246,14 @@ impl Performer {
     }
 
     /// 画面の物理ピクセルを、NEMU. のウィンドウの左上からの CSS ピクセルにする（決定 005）
+    /// NEMU. のウィンドウの拡大率（CSS ピクセル 1 つが、画面の物理ピクセルいくつか）
+    pub fn scale(&self) -> f64 {
+        self.app
+            .get_webview_window("main")
+            .and_then(|w| w.scale_factor().ok())
+            .unwrap_or(1.0)
+    }
+
     fn to_css(&self, at: Point) -> Result<(f64, f64), String> {
         let window = self
             .app

@@ -101,6 +101,19 @@ async function run(m) {
     case "release":
       await release(m.tabId);
       return null;
+    case "nemu_window": {
+      // NEMU. 用のウィンドウの場所（新しいタブがそこに出る。#344 で、NEMU. がそこをめがけて投げる）。ない・最小化しているなら null
+      const { nemuWindow } = await chrome.storage.session.get("nemuWindow");
+      if (nemuWindow === undefined) {
+        return null;
+      }
+      try {
+        const win = await chrome.windows.get(nemuWindow);
+        return win.state === "minimized" ? null : { left: win.left, top: win.top, width: win.width, height: win.height };
+      } catch {
+        return null;
+      }
+    }
     default:
       throw new Error(`知らない頼み「${m.cmd}」`);
   }

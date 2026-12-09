@@ -58,8 +58,8 @@ export type ArmShape = readonly [number, number, number, number, number, number,
 const SHADE_ARM: ArmShape = [-1.16, -1.46, 1.18, -0.3, 0.6, 0, 0.76, 0.03];
 /** あくび：手で口をおさえる */
 const YAWN_ARM: ArmShape = [-0.92, -0.17, 1.67, 0.3, 0.65, -0.2, 0.3, 0.18];
-/** 頭をかく：指先を頭の横の上のほうに当てる */
-const SCRATCH_ARM: ArmShape = [-0.17, -1.76, 0.3, 0.8, 0.24, 0.02, 0.14, -0.74];
+/** 頭をかく：手のひらを頭に向けて、指先を頭の横の上のほうに当てる（手首を返して、手の甲が外を向く） */
+const SCRATCH_ARM: ArmShape = [0, -2.06, 0.38, 0.93, -0.8, -3.18, 0.68, 0.25];
 /** スマホ：両手を胸の前でそろえて、スマホの下半分を左右から持つ */
 export const PHONE_ARM: ArmShape = [0.6, -0.69, 1.51, 0.51, 0.84, 0.04, 0.72, -0.07];
 /**

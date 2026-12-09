@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import type { CuePose } from "./cue-board";
 import type { Emotion } from "./messages";
 
 // キャラの決まり。アプリ（actor.ts）は「いつ・どこへ・何をしているか」を決め、
@@ -115,6 +116,8 @@ export interface Motion {
   } | null;
   /** スクロール：構えている度合いと、手の高さ（0 = ひざの前、1 = 頭の上） */
   scroll: { k: number; high: number } | null;
+  /** カンペを両手で取り出し、持っている形 */
+  cue: CuePose | null;
   /**
    * 見る場所（画面の CSS ピクセル）と、足もとの位置。マウスを追いかけているときはカーソル。
    * 後ろを向いて跳んで押すときは、近づくところから押し終わるまで押す場所（screen：画面の中、体の後ろ側にある）。
@@ -416,6 +419,8 @@ export interface CharacterBody {
   /** ani_たたんでしまう で、飛んできた紙を受け取る両手のあいだ（ワールド座標）。なければポーチへ飛ばす */
   holdSpot?(): THREE.Vector3 | null;
   fingertip(): THREE.Vector3 | null;
+  /** カンペを持つ右手首の位置（アプリ側の体の入れ物から見た座標） */
+  cueWrist?(): THREE.Vector3 | null;
   /** 体を替えるときに呼ぶ。GPU のメモリを返す */
   dispose(): void;
 }

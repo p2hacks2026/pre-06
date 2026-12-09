@@ -7,6 +7,8 @@
   "permissions": [
     "allow-play-motion",
     "allow-set-shadow",
+    "allow-configure-cue",
+    "allow-cue-status",
     "allow-glass-backdrop",
     "allow-app-icon",
     "allow-set-app-icon",

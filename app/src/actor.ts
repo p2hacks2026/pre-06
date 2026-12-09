@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { CharacterBody, ClimbStyle, IdleAct, IdleMotion, Low, Motion, Sit } from "./character";
+import { CueBoard, cueFacing, type CuePose } from "./cue-board";
 import type { AgentState, Emotion, PressStyle } from "./messages";
 import { clamp, PX_PER_METER, SIZE } from "./stage";
 import {
@@ -57,6 +58,7 @@ import {
   POKE_OVERSHOOT,
   TAP_HOLD,
   TRANSITION_TIME,
+  TRANSITION_TURN,
   TYPE_READY,
 } from "./actor/timing";
 import { castShadow, easeClick, smooth } from "./actor/curves";
@@ -121,6 +123,7 @@ const STATE_NAMES: Partial<Record<AgentState, string>> = {
 };
 
 export class Actor extends FollowActor {
+  private readonly cueBoard = new CueBoard();
   /** 近くのカーソルを見る度合い */
   private readonly watch = new CursorWatch();
   /** 曲に合わせて揺れる（groove）の時間割 */
@@ -128,6 +131,7 @@ export class Actor extends FollowActor {
 
   constructor(...args: ConstructorParameters<typeof FollowActor>) {
     super(...args);
+    this.root.add(this.cueBoard.object);
     // 曲が鳴り始めたら、待機の動きをやめる（スマホ・居眠り中なら、はっと気づく）
     this.grooveClock.onSongStart = () => this.idleClock.wake(true);
   }
@@ -217,6 +221,10 @@ export class Actor extends FollowActor {
   /** 体の前の手より少し下の高さ（ウィンドウの上からの CSS ピクセル）。打った文字などを手もとに出すのに使う */
   get handY(): number {
     return this.groundY - (this.body.handHeight - this.body.drop + this.lift) * PX_PER_METER;
+  }
+
+  get cueBounds() {
+    return this.cueBoard.bounds(this.stage.height);
   }
 
   /**
@@ -792,7 +800,7 @@ export class Actor extends FollowActor {
     const d = this.drag;
     if (!d) return false;
     this.drag = null;
-    this.held = 0;
+    // つかまれていた度合い（held）は、すぐ 0 にせず、ゆっくり下げて腕を下ろす（updateFollow が下げる）
     if (d.moved < DRAG_START) {
       this.ground = d.originalGround;
       this.beginTransition();
@@ -965,7 +973,7 @@ export class Actor extends FollowActor {
     return bob * a;
   }
 
-  update(dt: number) {
+  update(dt: number, cue: CuePose | null = null) {
     this.time += dt;
     const before = this.x;
     // 頭の場所は、前のコマで描いた高さで測る
@@ -975,7 +983,7 @@ export class Actor extends FollowActor {
     if (this.walk) {
       const w = this.walk;
       w.t += dt;
-      const k = Math.min(w.t / w.time, 1);
+      const k = clamp(w.t / w.time, 0, 1);
       this.x = w.from + (w.to - w.from) * (k * k * (3 - 2 * k)); // 動き始めと止まる前をゆっくりに
       if (k >= 1) {
         this.walk = null;
@@ -1012,10 +1020,12 @@ export class Actor extends FollowActor {
       hop = Math.max(0, Math.sin((this.hopT / HOP_TIME) * Math.PI)) * HOP_HEIGHT;
       if (this.hopT > HOP_TIME) this.hopT = -1;
     }
+    const activeCue = this.headBumpTime !== null || this.drag || this.held > 0.15 || this.floating > 0.15 ||
+      jump || climb || fly || press || low || leap || tap || poke || typing || pocket || scroll ? null : cue;
     // 頭を撫でられる。ほかの動きをしているあいだは始めない（つかむ・回す・押すなどが先）
     const c = this.cursor;
     const patOk =
-      this.headBumpTime === null && !this.busy && !this.dodge && !this.outsideDrag && !this.spinDrag &&
+      this.headBumpTime === null && !activeCue && !this.busy && !this.dodge && !this.outsideDrag && !this.spinDrag &&
       this.chase.phase === "idle" && this.floating <= 0.01 && this.held <= 0.01;
     if (!patOk) this.patClock.stop();
     // 腰かける・立ち上がる途中は、撫でられない（腰かけきったら、座ったまま撫でられる）
@@ -1042,6 +1052,7 @@ export class Actor extends FollowActor {
     if (groove) groove.legs = this.sitClock.seated ? 0 : 1;
     // ほかの動きをしていなければ、待機の動きをする。何か始まったら、すぐやめる（重ねない。#146）
     const idleBusy =
+      activeCue !== null ||
       this.busy ||
       this.headBumpTime !== null ||
       pat !== null ||
@@ -1065,7 +1076,7 @@ export class Actor extends FollowActor {
     // 考え中・作業中は、待機の動き（あくび・スマホなど）をしない。立って待つ体重の乗せかえだけは続ける
     const quiet = this.state === "thinking" || this.state === "working" || think !== null;
     const idlePose = this.idleClock.update(dt, idleBusy, idleActs, quiet);
-    this.idle = this.commandActive || this.drag ? null : idlePose;
+    this.idle = this.commandActive || this.drag || activeCue ? null : idlePose;
     // 立って待っている度合い。止まって少ししてからゆっくり上がり、何か始まったらすぐ下がる
     // 腰かけているあいだは、足に体重を乗せかえない
     if (idleBusy || seatedIdle) this.rest = Math.max(0, this.rest - dt / REST_OUT);
@@ -1082,7 +1093,8 @@ export class Actor extends FollowActor {
     const watch = this.watch.update(
       dt,
       c,
-      { x: this.x, y: this.groundY - this.lift * PX_PER_METER - bodyHeight * 0.6 },
+      // 体の真ん中より少し上。腰かけている・しゃがんでいるあいだは、体が下がった分だけ下
+      { x: this.x, y: this.groundY - (this.lift - this.body.drop) * PX_PER_METER - bodyHeight * 0.6 },
       bodyHeight,
       watchOk,
     );
@@ -1110,6 +1122,7 @@ export class Actor extends FollowActor {
       typing,
       pocket,
       scroll,
+      cue: activeCue,
       look:
         c && !this.drag && !this.commandActive &&
           // 撫でる手が離れたあとは、手を目で追う
@@ -1131,12 +1144,13 @@ export class Actor extends FollowActor {
       spin: this.spin,
     };
     const busy =
-      !!(this.walk || jump || climb || fly || press || leap || low || tap || typing || pocket || scroll || hop || pat) ||
+      !!(activeCue || this.walk || jump || climb || fly || press || leap || low || tap || typing || pocket || scroll || hop || pat) ||
       this.held > 0.01 ||
       this.floating > 0.01 ||
       this.crouchAmount > 0.01 ||
       this.crouchTurn > 0.01;
     const stateBob = this.updateState(dt, busy) * (this.sitClock.active ? 0 : 1);
+    this.root.rotation.y = this.spin + cueFacing(activeCue);
     const body = this.body;
     body.pose(m);
     this.lift = this.lift + body.rise + hop + stateBob;
@@ -1147,7 +1161,13 @@ export class Actor extends FollowActor {
     const transition = this.transition;
     if (transition) {
       transition.elapsed += dt;
-      const k = smooth(transition.elapsed / TRANSITION_TIME);
+      // 体の向きが大きく変わるとき（後ろ向きのスクロールから前向きの動きへなど）は、ゆっくり向き直る
+      // しゃがんだところから立つときは、脚の形も腰を上げるのと同じ時間をかけて変える
+      transition.time ??= Math.max(
+        TRANSITION_TIME + TRANSITION_TURN * transition.pose[0].rotation.angleTo(transition.pose[0].object.quaternion) / Math.PI,
+        transition.offsetY < 0 ? transition.heightTime : 0,
+      );
+      const k = smooth(Math.min(1, transition.elapsed / transition.time));
       const heightK = smooth(transition.elapsed / transition.heightTime);
       offsetY = THREE.MathUtils.lerp(transition.offsetY, offsetY, heightK);
       for (const { object, position, rotation, scale } of transition.pose) {
@@ -1155,7 +1175,7 @@ export class Actor extends FollowActor {
         object.quaternion.slerp(rotation, 1 - k);
         object.scale.lerp(scale, 1 - k);
       }
-      if (heightK === 1) this.transition = null;
+      if (heightK === 1 && k === 1) this.transition = null;
     }
     // いま描くポーズの頭の先で判定する。押すために伸ばした手や吹き出しは含めない。
     const approachesCeiling = !!(this.drag || jump || climb || fly || hop);
@@ -1188,8 +1208,8 @@ export class Actor extends FollowActor {
     }
     this.lift = offsetY + body.drop;
     this.root.position.set(feet.x, feet.y + offsetY, 0);
-    this.root.rotation.y = this.spin;
     body.settle(m, this.root.position.x - lastX, this.root.position.y - lastY, offsetY);
+    this.cueBoard.update(m.cue, body.height, m.cue ? body.cueWrist?.() : undefined);
     // 指さしが完成したフレームを描いてから、指先が届いたと知らせる
     const pointing = this.tapping;
     if (pointing?.target && !pointing.touched && pointing.t >= POINT_CONTACT) {

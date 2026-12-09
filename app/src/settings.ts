@@ -1,6 +1,7 @@
 import "./fonts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { setupCueSettings } from "./cue-settings";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
 import { setupMemoryView } from "./memory-view";
@@ -13,6 +14,7 @@ import UI_LIST from "./ui.json";
 const chatView = document.querySelector<HTMLElement>("#chat")!;
 const settingsView = document.querySelector<HTMLElement>("#settings")!;
 const debugView = document.querySelector<HTMLElement>("#debug")!;
+void setupCueSettings(isTauri());
 function showView(view: "chat" | "settings" | "debug") {
   chatView.hidden = view !== "chat";
   settingsView.hidden = view !== "settings";

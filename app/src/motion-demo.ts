@@ -91,6 +91,7 @@ export function setupMotionDemo(
     { key: "n", label: "はねる", command: () => ({ type: "sample", motion: "hop" }) },
     { key: "a", label: "立って押す", command: () => ({ type: "sample", motion: "press" }) },
     { key: "b", label: "つかまれる", command: () => ({ type: "sample", motion: "grab" }) },
+    { key: "[", label: "画面上端に頭をぶつける", command: () => ({ type: "sample", motion: "headBump" }) },
     { key: "r", label: "回される", command: () => ({ type: "sample", motion: "spin" }) },
     { key: "d", label: "撫でられる", command: () => ({ type: "sample", motion: "pat" }) },
     { key: "0", label: "曲に合わせて揺れる", command: () => ({ type: "sample", motion: "groove" }) },

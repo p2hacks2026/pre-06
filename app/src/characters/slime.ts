@@ -363,6 +363,9 @@ class SlimeBody implements CharacterBody {
       this.wobble = clamp(this.wobble + this.wobbleV * dt, -0.35, 0.35);
     }
     this.squash.rotation.z += this.wobble;
+    const flinch = m.headBump?.flinch ?? 0;
+    this.squash.scale.y *= 1 - 0.15 * flinch;
+    this.squash.rotation.z -= 0.18 * flinch;
     this.updateFace(m);
   }
 
@@ -385,9 +388,10 @@ class SlimeBody implements CharacterBody {
   private updateFace(m: Motion) {
     // 撫でられているあいだは、その気分の顔にする
     const mood = patFace(m) ? m.pat!.mood : null;
-    const e: Emotion = mood ? PAT_EMOTIONS[mood] : m.emotion;
+    const pain = (m.headBump?.pain ?? 0) > 0.32;
+    const e: Emotion = pain ? "sad" : mood ? PAT_EMOTIONS[mood] : m.emotion;
     const t = m.time - this.nextBlink;
-    const blink = (t > 0 && t < BLINK_TIME) || idleFace(m).closed > 0.6;
+    const blink = pain || (t > 0 && t < BLINK_TIME) || idleFace(m).closed > 0.6;
     if (t > BLINK_TIME) this.nextBlink = m.time + 2 + Math.random() * 3;
 
     // 笑う・ゆるむときは、目を「^」と「‿」に

@@ -40,6 +40,48 @@ function advanceUntil(actor, predicate, message) {
   assert.ok(predicate(), message);
 }
 
+test("the head bump reacts on contact, raises the hand, and rearms after leaving the ceiling", (t) => {
+  // ポケットの小道具を作るためのキャンバス。ここでは描画しない。
+  if (!globalThis.document) {
+    globalThis.document = { createElement: () => ({ getContext: () => null }) };
+    t.after(() => { delete globalThis.document; });
+  }
+  const body = createPlaceholderBody();
+  const actor = makeActor(body);
+  const { head, rightShoulder, rightIndexDistal } = body.rig.bones;
+  const x = actor.x;
+  const grip = actor.groundY - 100;
+  const crown = grip - actor.groundY + body.height * PX_PER_METER;
+  const bumping = () => actor.motionNames.includes("ani_画面上端に頭をぶつける");
+  const handFromHead = () => rightIndexDistal.getWorldPosition(new Vector3())
+    .distanceTo(head.getWorldPosition(new Vector3()));
+
+  actor.grab(x, grip);
+  actor.dragTo(x, crown + 25);
+  advance(actor, 15);
+  assert.equal(bumping(), false);
+
+  actor.dragTo(x, crown - 20);
+  advance(actor, 1);
+  assert.equal(bumping(), true);
+  assert.ok(head.rotation.x > 0.18);
+  assert.ok(rightShoulder.rotation.z < -0.15);
+  const beforeReach = handFromHead();
+  advance(actor, 21);
+  assert.ok(handFromHead() < beforeReach);
+
+  for (let frame = 0; frame < 85; frame++) {
+    actor.dragTo(x, crown - 20);
+    advance(actor, 1);
+  }
+  assert.equal(bumping(), false);
+  actor.dragTo(x, crown + 30);
+  advance(actor, 1);
+  actor.dragTo(x, crown - 20);
+  advance(actor, 1);
+  assert.equal(bumping(), true);
+});
+
 for (const side of [-1, 1]) {
   test(`standing press uses the index finger on screen side ${side} and waits for the click`, () => {
     const body = createPlaceholderBody();

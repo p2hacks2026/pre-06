@@ -318,6 +318,7 @@ export class HumanoidBody implements CharacterBody {
   private slide = 0;
   /** 立っているときの、腰の骨の高さ（メートル） */
   private readonly hipsY: number;
+  private readonly crownToHead: number;
   /** よじ上る形（Mixamo の動き） */
   private readonly climbs: ClimbPoser;
 
@@ -341,6 +342,8 @@ export class HumanoidBody implements CharacterBody {
     };
     this.handHeight = model.shoulder * 0.55;
     this.head = model.head;
+    const headY = this.rig.bones.head?.getWorldPosition(new THREE.Vector3()).y ?? model.height;
+    this.crownToHead = model.height - headY;
     this.hipHalf = this.measureHipHalf();
     this.hipDown = this.measureHipDown();
     this.hipFront = this.measureHipFront();
@@ -761,13 +764,44 @@ export class HumanoidBody implements CharacterBody {
       tap && m.tap ? this.shoulder + (Math.min(tap.above, this.reach) - this.shoulder) * m.tap.k : 0);
   }
 
+  get crownHeight(): number {
+    const { head } = this.rig.bones;
+    if (!head) return this.height;
+    const root = this.object.parent ?? this.object;
+    const headY = root.worldToLocal(head.getWorldPosition(new THREE.Vector3())).y;
+    return headY + this.crownToHead;
+  }
+
   settle(m: Motion, dx: number, dy: number, offsetY: number) {
+    this.poseHeadBump(m.headBump);
     this.placePhone();
     this.cardTitle = m.pocket?.title ?? "";
     this.placeCard();
     this.model.eyes?.(this.eyeX, this.eyeY);
     this.placeJetpack(m);
     this.model.settle?.(m, dx, dy, -offsetY);
+  }
+
+  /** 衝撃で首を曲げ、肩をすくめる。少し遅れて、曲げた頭の位置へ右手を持っていく */
+  private poseHeadBump(bump: Motion["headBump"]) {
+    if (!bump) return;
+    const { head, neck, leftShoulder, rightShoulder } = this.rig.bones;
+    neck?.rotateX(0.22 * bump.flinch);
+    head?.rotateX((neck ? 0.12 : 0.34) * bump.flinch);
+    head?.rotateZ(-0.14 * bump.flinch);
+    leftShoulder?.rotateZ(0.22 * bump.flinch);
+    rightShoulder?.rotateZ(-0.26 * bump.flinch);
+    if (!head || bump.hold <= 0) return;
+    const root = this.object.parent ?? this.object;
+    const at = root.worldToLocal(head.getWorldPosition(new THREE.Vector3()));
+    const front = new THREE.Vector3(0, 0, 1).applyQuaternion(this.object.quaternion);
+    const out = new THREE.Vector3(-1, 0, 0).applyQuaternion(this.object.quaternion);
+    const radius = this.head?.r ?? this.crownToHead / 2;
+    const tip = at.addScaledVector(out, radius * 0.72).addScaledVector(front, radius * 0.24);
+    tip.y += this.crownToHead * 0.78;
+    const direction = new THREE.Vector3(0, 1, 0).addScaledVector(out, -0.38).normalize();
+    const pole = out.clone().addScaledVector(front, -0.25);
+    this.aimIndex("right", tip, direction, out, pole, 0.06, bump.hold, 0);
   }
 
   reset() {

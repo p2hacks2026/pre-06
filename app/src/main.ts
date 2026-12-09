@@ -656,6 +656,28 @@ function playSample(motion: SampleMotion) {
       );
       break;
     }
+    case "headBump": {
+      // 見本でもドラッグと同じ経路で頭を上端まで運ぶ。
+      const x = nemu.x;
+      const y = (nemu.groundY + nemu.headY) / 2;
+      const nearTop = Math.max(0, 40 * SIZE - nemu.topY);
+      const bottom = y + Math.min(nearTop, stage.floorY - nemu.groundY);
+      const top = y - Math.max(0, nemu.topY) - 30 * SIZE;
+      nemu.grab(x, y);
+      runScript(
+        2.8,
+        (k) => {
+          const to = k < 0.15 ? y + (bottom - y) * ease(k / 0.15)
+            : k < 0.8 ? bottom + (top - bottom) * ease((k - 0.15) / 0.31)
+            : top + (y - top) * ease((k - 0.8) / 0.2);
+          nemu.dragTo(x, to);
+        },
+        () => {
+          if (nemu.holding) nemu.letGo();
+        },
+      );
+      break;
+    }
     case "spin": {
       // Ctrl＋ドラッグの代わり：後ろが見えるまで半周回して少し止め、そのまま同じ向きに回って正面へ戻る
       const turn = (Math.PI * 2) / SPIN_PER_PX;

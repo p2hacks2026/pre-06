@@ -1511,9 +1511,9 @@ export class Actor extends FollowActor {
     const spread = this.pokeQuick ? 0.25 : 1;
     const base = this.pokeQuick ? this.pokeAim : { x: 0, y: 0, z: 0 };
     this.pokeTo = {
-      x: base.x * (1 - spread) + (Math.random() - 0.5) * 0.03 * spread,
-      y: base.y * (1 - spread) + (Math.random() - 0.5) * 0.15 * spread,
-      z: base.z * (1 - spread) + (Math.random() - 0.5) * 0.1 * spread,
+      x: base.x * (1 - spread) + (this.random() - 0.5) * 0.03 * spread,
+      y: base.y * (1 - spread) + (this.random() - 0.5) * 0.15 * spread,
+      z: base.z * (1 - spread) + (this.random() - 0.5) * 0.1 * spread,
     };
   }
 
@@ -1570,7 +1570,7 @@ export class Actor extends FollowActor {
     }
     this.panelNext -= dt;
     if (this.panelNext > 0) return;
-    this.panelNext = Math.random() < 0.35 ? 0.04 : 0.35 + Math.random() * 0.8;
+    this.panelNext = this.random() < 0.35 ? 0.04 : 0.35 + this.random() * 0.8;
     this.tapInFront(() => this.onPanelPoke?.());
   }
 
@@ -1584,7 +1584,7 @@ export class Actor extends FollowActor {
       p.shown++;
       p.hand = 1 - p.hand;
       p.lastKey = p.t;
-      p.next = p.t + KEY_INTERVAL * (0.7 + Math.random() * 0.6);
+      p.next = p.t + KEY_INTERVAL * (0.7 + this.random() * 0.6);
       p.onKey?.(chars.slice(0, p.shown).join(""));
     }
     // 打ち終わったら（最後の文字から1文字分たったら）、手を戻す

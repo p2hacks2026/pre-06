@@ -1478,7 +1478,7 @@ export class HumanoidBody implements CharacterBody {
    * 低いところを押す（Motion.low）：
    * - squat：押す場所のほうを向いて、ちょこんとしゃがむ。奥の腕でひざを抱え、手前の腕の指先で、つんと押す
    * - edge：しゃがんで両手をつき、足を後ろへ出して腹ばいになる。ふちから下をのぞいて、手前の腕を押す場所へ伸ばす
-   * - drop：ふちでかがんで、とびおりる。落ちながら正面を向き、押す場所のほうの腕を伸ばして、通りすぎるときにタッチする
+   * - drop：腹ばいで一度押してから、とびおりる
    * 体の向き（ラジアン）を返す。していなければ null
    */
   private poseLow(m: Motion): number | null {
@@ -1491,14 +1491,13 @@ export class HumanoidBody implements CharacterBody {
       // 宙に浮いているあいだと、着地
       const ease = (t: number) => t * t * (3 - 2 * t);
       if (d.phase === "air") {
-        // 少しひざをたたみ、両腕を上げてバランスをとる（押すほうの腕は、reachLow が押す場所へ向ける）。体は正面へ向き直る
+        // 少しひざをたたみ、両腕を上げてバランスをとる。体は正面へ向き直る
         const k = d.k;
         bendLegs(pose, this.rig, 0.3 * Math.sin(Math.PI * Math.min(1, k * 1.6)) + 0.12);
         const up = ease(Math.min(1, k / 0.25));
         addRotation(pose, "rightUpperArm", 0, 0, -1.9 * up);
         addRotation(pose, "leftUpperArm", 0, 0, 1.9 * up);
         addRotation(pose, "spine", -0.08 * up, 0, 0);
-        this.posePointingFingers(l.side > 0 ? "right" : "left", l.reach, 0);
         return l.side * (Math.PI / 2) * (1 - ease(Math.min(1, k / 0.4)));
       }
       // 着地：ひざを大きめに曲げて受けとめ（高いところから落ちたほど深く）、ゆっくり立つ。腕は下ろす
@@ -1512,6 +1511,9 @@ export class HumanoidBody implements CharacterBody {
       return 0;
     }
     const shape = this.lowShape(pose, l, m.time);
+    if (l.kind === "drop" && l.reach > 0) {
+      this.posePointingFingers(l.side > 0 ? "right" : "left", l.reach, 0);
+    }
     if (d) {
       // ふちでかがむ：腕を後ろへ引いて、はずみをつける
       addRotation(pose, "rightUpperArm", 0.6 * d.k, 0, 0);
@@ -1578,7 +1580,7 @@ export class HumanoidBody implements CharacterBody {
    */
   private reachLow(m: Motion) {
     const l = m.low;
-    if (!l) return;
+    if (!l || (l.drop && l.drop.phase !== "crouch")) return;
     const { up, at } = this.boneFinder(m);
     const near = l.side > 0 ? "right" : "left";
     const far = l.side > 0 ? "left" : "right";
@@ -1589,15 +1591,6 @@ export class HumanoidBody implements CharacterBody {
     const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
     const target = v(l.dx, l.above, sNear.z + 0.03);
 
-    if (l.drop && l.drop.phase !== "crouch") {
-      if (l.reach <= 0) return;
-      // 通過時に押す側の腕を使い、伸ばしているあいだは指の向きをそろえる
-      this.tappingHand = near;
-      const tip = v(l.dx, l.above, sNear.z + 0.02);
-      const direction = v(-l.side, -0.15, 0).normalize();
-      this.aimIndex(near, tip, direction, v(0, 0, 1), v(0, -1, -0.4), 0.6, l.reach, up);
-      return;
-    }
     if (l.kind === "squat") {
       const kNear = at(`${near}LowerLeg`);
       const fFar = at(`${far}Foot`);
@@ -1622,6 +1615,16 @@ export class HumanoidBody implements CharacterBody {
     const ahead = 0.22 * (1 - l.prone) + 0.06 * l.prone; // 肩より前に手をつく長さ
     const ground = (s: THREE.Vector3, z: number) => v(s.x, 0.03, s.z + z).addScaledVector(front, ahead);
     this.reachArm(far, ground(sFar, -0.03), v(0, 0.8, -0.3).addScaledVector(front, -0.6), w, up);
+    if (l.kind === "drop") {
+      const pole = v(0, 0.5, 0.8).addScaledVector(front, -0.6);
+      this.reachArm(near, ground(sNear, 0.04), pole, w, up);
+      if (l.reach > 0) {
+        this.tappingHand = near;
+        const direction = target.clone().sub(sNear).normalize();
+        this.aimIndex(near, target, direction, v(0, 0, 1), pole, 0.6, l.reach, up);
+      }
+      return;
+    }
     const hand = ground(sNear, 0.04).lerp(target, l.reach);
     this.reachArm(near, hand, v(0, 0.5, 0.5).addScaledVector(front, -0.6).multiplyScalar(1 - l.reach).add(v(0, 0, 0.3)), w, up);
   }
@@ -1727,7 +1730,7 @@ export class HumanoidBody implements CharacterBody {
     const leaned = shoulderAt({ kind: "edge", prone: 1, lean: 1 });
     const edgeAt = prone.x + 0.05;
     const down = (s: THREE.Vector3) => Math.sqrt(Math.max(0, r * r - (edgeAt - s.x) ** 2)) - s.y;
-    // 落ちながら押すとき：腕をほぼ横へ伸ばしきったところに押す場所が来るよう、押す場所からこれだけ横を落ちる
+    // 降りる途中で、押した場所の横を通りすぎる位置
     const dropSide = 0.85 * L;
     return {
       hand: this.shoulder - L,

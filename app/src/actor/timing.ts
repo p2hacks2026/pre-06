@@ -42,7 +42,7 @@ export const SAMPLE_ABOVE = { stretch: 0.21, leap: 0.85 };
 /** 見本で低いところを押す場所：いま立っているところから横へこれだけ（CSS ピクセル） */
 export let SAMPLE_LOW_AWAY = 150;
 /** とびおりる見本で押す場所：腹ばいでいっぱいにのりだして届く深さより、これだけ下（メートル） */
-export const SAMPLE_DROP_BELOW = 0.25;
+export const SAMPLE_DROP_BELOW = 0.035;
 export const GRAVITY = 9.8; // 跳ぶ・落ちる速さは重力に合わせる（メートル/秒²）
 /**
  * 低いところを押す（押す場所が、手を下ろした高さより低いとき）。時間は秒、高さはメートル。
@@ -75,7 +75,6 @@ export const LEAN_EASY = 0.12;
 /**
  * とびおりる：ふちでかがむ → 小さく跳んで落ちる → 着地してひざで受けとめ、立つ。
  * 落ちる速さは重力に合わせるが、コートが広がって空気を受けるので、DROP_SPEED（メートル/秒）より速くはならない
- * （速すぎると、通りすぎるときに手でタッチするのが見えない）
  */
 export const DROP_READY = 0.24;
 export const DROP_HOP = 0.12; // とびおりるとき、いったん跳び上がる高さ
@@ -83,10 +82,10 @@ export const DROP_SPEED = 3.2;
 export const DROP_LAND = 0.62;
 /** とびおりるのは、床からこれ以上高いところに立っているときだけ */
 export const DROP_MIN = 0.1;
-export const DROP_TOUCH_BELOW = 0.04; // 落ちながら押すのは、押す場所が肩よりこれだけ下に来たとき（メートル）
+export const DROP_PASS_BELOW = 0.04; // 降りる途中で、押した場所の横を通過する高さ（肩より下のメートル）
 export const DROP_PRESS_OUT = 0.085;
 export const DROP_PRESS_BACK = 0.10;
-export const DROP_DRIFT = 0.25; // 押したあと、横の速さがゆるむ時間（秒）
+export const DROP_DRIFT = 0.25; // 押した場所の横を通りすぎてから、横の速さがゆるむ時間（秒）
 /** release が来なくても、押したまま待つのはここまで（秒） */
 export const PRESS_HOLD_MAX = 5;
 /** release が来てから、最低これだけは押したままにする（秒）。すぐ戻ると押したように見えない */

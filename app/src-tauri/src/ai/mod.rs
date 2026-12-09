@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
+pub use launch::Outcome;
 use crate::confirm;
 use crate::hand::{self, Request};
 use crate::messages::{show_state, AgentState, Emotion};
@@ -33,10 +34,12 @@ use crate::perform::{self, Performer};
 use crate::preview;
 use crate::tasks::TaskState;
 use crate::screen::Screen;
-use crate::cli::Brain;
+use crate::cli::{Brain, Setup};
 
 mod act;
 mod launch;
+#[cfg(test)]
+mod model_eval;
 mod look;
 
 use act::{act, behind};
@@ -92,14 +95,25 @@ pub fn stop() {
     }
 }
 
-/// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。
-/// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory/`）、結果は「！」で知らせる。false なら（タスクトレイから）すぐ吹き出しで言う
-pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
-    start_as(app, brain, task, task, notify)
+/// 任せた作業が終わったとき、結果をどこへ届けるか
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Report {
+    /// その場で吹き出しで言い、チャットの記録に足す（タスクトレイから頼んだとき）
+    Bubble,
+    /// 「！」で知らせる（作業の一覧の「AI に戻す」「続ける」）
+    Notice,
+    /// チャットの頭脳に返して、使う人への報告と頼みの続きを考えてもらう（`use_pc`、#373）。
+    /// 数は頼んだときの会話の番号（`chat::conversation`）。チャットの記録を消して会話が替わっていたら、頭脳には返さない
+    Chat(u64),
+}
+
+/// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。結果の届け先は `report`
+pub fn start(app: &AppHandle, brain: Brain, task: &str, report: Report) -> bool {
+    start_as(app, brain, brain.default_setup(), task, task, report)
 }
 
 /// `start` と同じ。作業の一覧（`tasks.rs`）には、AI に渡す `task` ではなく `title`（使う人が頼んだこと）を残す（続きを頼むとき）
-pub fn start_as(app: &AppHandle, brain: Brain, task: &str, title: &str, notify: bool) -> bool {
+pub fn start_as(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title: &str, report: Report) -> bool {
     let Some(performer) = Performer::begin(app) else {
         perform::say(app, "いま操作しているところだよ", Emotion::Relaxed);
         return false;
@@ -116,52 +130,63 @@ pub fn start_as(app: &AppHandle, brain: Brain, task: &str, title: &str, notify: 
     }
     show_state(&app, AgentState::Working, Some(&doing));
     // 頼みごとを残す（NEMU. が途中で終わっても、次の起動で続けられるように。`tasks.rs`）
-    let id = crate::tasks::begin(&app, title, brain);
+    let id = crate::tasks::begin(&app, title, brain, setup.clone());
     std::thread::spawn(move || {
         // AI の答えの最後の「結果：できた／できなかった」を読む（#373。答えが返ってきても、頼みができたとはかぎらない）
-        let result = run(&performer, brain, &task).map(|answer| launch::outcome(&answer));
+        let result = run(&performer, brain, &setup, &task).map(|answer| launch::outcome(&answer));
         hand::disconnect();
         RUNNING.store(false, Ordering::Relaxed);
         let stopped = STOP.load(Ordering::Relaxed);
-        let state = match &result {
+        let outcome = match &result {
+            Ok((outcome, _)) => *outcome,
+            Err(_) => Outcome::NotDone,
+        };
+        let state = match outcome {
             _ if stopped && preview::taken_over() => TaskState::TakenOver,
             _ if stopped => TaskState::Stopped,
-            Ok((true, _)) => TaskState::Done,
-            Ok((false, _)) | Err(_) => TaskState::Trouble,
+            Outcome::Done => TaskState::Done,
+            Outcome::NotDone => TaskState::Trouble,
+            Outcome::Unknown => TaskState::Unconfirmed,
         };
         let said = match &result {
             Ok((_, answer)) => answer.as_str(),
             Err(e) => e.as_str(),
         };
         let forgotten = crate::tasks::finish(&app, id, state, said);
-        match &result {
+        match outcome {
             _ if stopped => show_state(&app, AgentState::Idle, None),
-            Ok((true, _)) => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
-            Ok((false, _)) => show_state(&app, AgentState::Trouble, Some("任された作業がうまくいかなかった")),
-            Err(e) => show_state(&app, AgentState::Trouble, Some(e)),
+            Outcome::Done => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
+            Outcome::NotDone => show_state(&app, AgentState::Trouble, Some("任された作業がうまくいかなかった")),
+            Outcome::Unknown => show_state(&app, AgentState::Trouble, Some("任された作業ができたか、確かめられなかった")),
         }
-        let done = matches!(result, Ok((true, _)));
-        let (line, emotion) = match result {
-            Ok((true, answer)) => (answer, Emotion::Happy),
-            Ok((false, answer)) => (answer, Emotion::Sad),
-            Err(e) => (format!("うまくいかなかった…（{e}）"), Emotion::Sad),
+        let emotion = if outcome == Outcome::Done { Emotion::Happy } else { Emotion::Sad };
+        let line = match result {
+            Ok((_, answer)) => answer,
+            Err(e) => format!("うまくいかなかった…（{e}）"),
         };
         if forgotten {
             // 操作している途中に「忘れて」と言われた作業は、答えも「！」やチャットの記録に残さない
-        } else if notify && !STOP.load(Ordering::Relaxed) {
-            // チャットの頭脳が任せた作業：結果を頭脳に渡し、使う人への報告と頼みの続きを考えてもらう（#373）。
-            // 使う人はほかのことをしているかもしれないので、頭脳の返事は「！」で知らせる
-            drop(performer);
-            crate::chat::follow_up(&app, &task, done, &line);
-        } else {
-            performer.say(&crate::chat::bubble_text(&line), emotion);
-            crate::chat::add_to_history(&app, &line);
+            return;
+        }
+        // 使う人が止めた・引き取った作業は、その場で言うだけ（使う人がそばにいる）
+        let report = if stopped { Report::Bubble } else { report };
+        match report {
+            Report::Chat(conversation) => {
+                // チャットの頭脳が任せた作業：結果を頭脳に渡し、使う人への報告と頼みの続きを考えてもらう（#373）
+                drop(performer);
+                crate::chat::follow_up(&app, conversation, brain, setup, &task, outcome, &line);
+            }
+            Report::Notice => crate::tasks::notify(&app, &line),
+            Report::Bubble => {
+                performer.say(&crate::chat::bubble_text(&line), emotion);
+                crate::chat::add_to_history(&app, &line);
+            }
         }
     });
     true
 }
 
-fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String> {
+fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str) -> Result<String, String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -184,7 +209,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     // CLI の出力と設定ファイルを置くフォルダ（作業するのは `folder::work`）
     let work = crate::folder::logs()?.join(format!("nemu-ai-{stamp}"));
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let mut child = launch(brain, &url, task, &work, confirm::full_access(performer.app()))?;
+    let mut child = launch(brain, setup, &url, &launch::prompt(task), &work, confirm::full_access(performer.app()))?;
     log.write("ai_started", "");
     performer.say("考えるね…", Emotion::Relaxed);
     // ここからは、道具を行っているあいだだけ「作業中」。AI が次の手を考えているあいだは「考え中」

@@ -7,10 +7,10 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use crate::chrome::hidden;
-use crate::cli::Brain;
+use crate::cli::{Brain, Setup};
 
 /// AI に渡す頼み方
-fn prompt(task: &str) -> String {
+pub(super) fn prompt(task: &str) -> String {
     format!(
         "あなたは NEMU.。使う人のデスクトップに住んでいるキャラクターで、使う人のかわりにパソコンを操作する。\n\
          画面の操作（ウィンドウを選ぶ・押す・文字を入れる・キーを押す・スクロール・アプリやファイルを開く）は、nemu の道具（list_windows・open_app・read_screen・see・click・click_at・type_text・type_here・press_key・scroll・find_files・open_files）で行う。NEMU. がその操作を体で演じて使う人に見せるので、画面でできることはシェルで済ませない。\n\
@@ -19,8 +19,9 @@ fn prompt(task: &str) -> String {
          やること：{task}\n\
          \n\
          進め方：\n\
+         - 頼まれた条件を押さえ、操作のあとは画面や成果物を見て満たせたかを確かめる。足りない条件があれば続ける。うまくいかなければ現在の状態を読み直し、許可された範囲の別の手順を試す。送信や購入などは結果が不明でもくり返さない。完了を確認できなかった部分は答えに明記する。\n\
          - スタートから操作するよう頼まれたときは、最初に click_start でタスクバーのスタートボタンを押す。スタートメニューでアプリ名を type_here で打ち、検索結果のアプリをクリックする。開いたブラウザは list_windows と read_screen で選ぶ。\n\
-         - それ以外は、最初に list_windows で開いているウィンドウを見て、やることに合うアプリのウィンドウを選び、read_screen の window に番号を入れて読む。\n\
+         - それ以外で画面の操作が必要なときは、最初に list_windows で開いているウィンドウを見て、やることに合うアプリのウィンドウを選び、read_screen の window に番号を入れて読む。\n\
          - やることに名前が出てくるアプリ（MusicBee・メモ帳など）は、そのアプリを使う。一覧になければ open_app で開く。\n\
          - Web のページを見る・操作するときは、一覧に「ふだんの Chrome」のタブがあれば、そちらを使う（使う人がログインしたままなので、ログインが要るサイトもそのまま使える）。開いているタブがやることに合えばそのタブを、合わなければ「新しいタブを開く」を選ぶ。「ふだんの Chrome」がなければ、0 番の NEMU. 専用の Chrome を選ぶ（選ぶと開く）。アプリでできることに Chrome を使わない。\n\
          - 番号を選んで click・type_text・press_key・scroll で1つずつ操作する。どれも操作のあとの画面の一覧を返すので、それを見て次を決める（ふつうは読み直さなくてよい）。\n\
@@ -42,27 +43,41 @@ fn prompt(task: &str) -> String {
 const DONE: &str = "結果：できた";
 const NOT_DONE: &str = "結果：できなかった";
 
-/// AI の答えから、最後の行の「結果：できた／できなかった」を読んで外す。印がなければ、できたとみなす（前の形の答え）
-pub(super) fn outcome(answer: &str) -> (bool, String) {
+/// 任された AI が、頼まれたことを全部できたか（答えの最後の行の印で決める）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// 最後の行がちょうど「結果：できた」
+    Done,
+    /// 最後の行がちょうど「結果：できなかった」
+    NotDone,
+    /// 印がない・形が違う（「結果：できたか不明」など）。できたとみなさない
+    Unknown,
+}
+
+/// AI の答えから、最後の行の「結果：できた／できなかった」を読む。
+/// 最後の行が印とぴったり同じときだけ印として読み、外した本文を返す。印がない・形が違うときは `Unknown` で、答えはまるごと返す
+pub(super) fn outcome(answer: &str) -> (Outcome, String) {
     let trimmed = answer.trim_end();
     let (body, last) = match trimmed.rfind('\n') {
         Some(i) => (&trimmed[..i], trimmed[i + 1..].trim()),
         None => ("", trimmed.trim()),
     };
-    let last = last.trim_matches(|c: char| c == '*' || c == '`' || c == '「' || c == '」');
-    if last.starts_with(NOT_DONE) {
-        (false, body.trim_end().to_string())
-    } else if last.starts_with(DONE) {
-        (true, body.trim_end().to_string())
+    // 太字・コード・かぎかっこで囲んでいても読む（中身は変えない）
+    let last = last.trim_matches(|c: char| c == '*' || c == '`' || c == '「' || c == '」').trim();
+    let result = if last == DONE {
+        Outcome::Done
+    } else if last == NOT_DONE {
+        Outcome::NotDone
     } else {
-        (true, trimmed.to_string())
-    }
+        return (Outcome::Unknown, trimmed.to_string());
+    };
+    (result, body.trim_end().to_string())
 }
 
 /// AI を起動する。頼み方は標準入力で渡す（引数で渡すと、日本語や記号の扱いが Windows で崩れやすいため）
 /// `full` はフルアクセスモード：オンなら、どの道具も聞かずに使わせる。オフなら、nemu の道具と読むだけの道具だけ
 /// （`claude -p` も `codex exec` も途中で使う人に聞けないので、ほかは使えない）
-pub(super) fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: bool) -> Result<Child, String> {
+pub(super) fn launch(brain: Brain, setup: &Setup, url: &str, input: &str, work: &Path, full: bool) -> Result<Child, String> {
     let out = File::create(work.join("out.txt")).map_err(|e| e.to_string())?;
     let err = File::create(work.join("stderr.txt")).map_err(|e| e.to_string())?;
     let mut command = match brain {
@@ -78,6 +93,7 @@ pub(super) fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: boo
             // 出力は1行ずつの JSON にする。作業が進むたびに out.txt が増えるので、シェルだけで作業していても止まっていないと分かる
             command.args(["-p", "--output-format", "stream-json", "--verbose", "--mcp-config"]);
             command.arg(&config);
+            setup.apply_cli_args(&mut command, brain);
             if full {
                 command.args(["--permission-mode", "bypassPermissions"]);
             } else {
@@ -105,6 +121,7 @@ pub(super) fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: boo
             command.args(["-c", "mcp_servers.nemu.default_tools_approval_mode=approve"]);
             command.args(["-c", "mcp_servers.nemu.required=true"]);
             command.arg("-o").arg(work.join("answer.txt"));
+            setup.apply_cli_args(&mut command, brain);
             command.arg("-");
             command
         }
@@ -118,7 +135,7 @@ pub(super) fn launch(brain: Brain, url: &str, task: &str, work: &Path, full: boo
         .map_err(|e| format!("{} を起動できなかった: {e}", brain.label()))?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin
-            .write_all(prompt(task).as_bytes())
+            .write_all(input.as_bytes())
             .map_err(|e| e.to_string())?;
     }
     Ok(child)
@@ -132,7 +149,7 @@ pub(super) fn answer(brain: Brain, task: &str, work: &Path, success: bool) -> Re
     };
     let text = std::fs::read_to_string(file).unwrap_or_default();
     let text = match brain {
-        Brain::Claude => claude_result(&text),
+        Brain::Claude => claude_result(&text)?,
         Brain::Codex => text,
     };
     let text = text.trim();
@@ -146,13 +163,18 @@ pub(super) fn answer(brain: Brain, task: &str, work: &Path, success: bool) -> Re
 }
 
 /// Claude Code の stream-json の出力から、最後の答え（`result`）を取り出す
-fn claude_result(out: &str) -> String {
-    out.lines()
+fn claude_result(out: &str) -> Result<String, String> {
+    let result = out.lines()
         .rev()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .find(|j| j["type"] == "result")
-        .and_then(|j| j["result"].as_str().map(str::to_string))
-        .unwrap_or_default()
+        .find(|j| j["type"] == "result");
+    let Some(result) = result else { return Ok(String::new()) };
+    let text = result["result"].as_str().unwrap_or("").trim();
+    if crate::cli::claude_result_is_error(&result) {
+        let detail = if text.is_empty() { result["subtype"].as_str().unwrap_or("error") } else { text };
+        return Err(format!("Claude Code が作業を終えられなかった（{}）", detail.chars().take(180).collect::<String>()));
+    }
+    Ok(text.to_string())
 }
 
 /// ログインが切れて止まったか。AI の出力とエラー出力の最後のほうに、ログインのエラーが出ているかで見る。
@@ -211,14 +233,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn delegated_model_and_effort_match_the_chat_selection() {
+        let args = |brain, setup: Setup| {
+            let mut cmd = Command::new("test");
+            setup.apply_cli_args(&mut cmd, brain);
+            cmd.get_args().map(|s| s.to_str().unwrap().to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(args(Brain::Codex, Brain::Codex.default_setup()), ["--model", "gpt-6.2-sol", "-c", "model_reasoning_effort=high"]);
+        assert_eq!(args(Brain::Claude, Brain::Claude.default_setup()), ["--model", "opus", "--effort", "high"]);
+        let custom = Setup { model: Some("sonnet".into()), effort: None };
+        assert_eq!(args(Brain::Claude, custom), ["--model", "sonnet"]);
+    }
+
+    #[test]
     fn claude_result_takes_the_last_result_line() {
         let out = concat!(
             "{\"type\":\"system\",\"subtype\":\"init\"}\n",
             "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"途中\"}]}}\n",
             "{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"曲をかけたよ\"}\n"
         );
-        assert_eq!(claude_result(out), "曲をかけたよ");
-        assert_eq!(claude_result("壊れた出力"), "");
+        assert_eq!(claude_result(out).unwrap(), "曲をかけたよ");
+        assert_eq!(claude_result("壊れた出力").unwrap(), "");
+        let limit = r#"{"type":"result","subtype":"success","is_error":true,"result":"5-hour limit"}"#;
+        assert!(claude_result(limit).unwrap_err().contains("5-hour limit"));
     }
 
     #[test]
@@ -235,14 +272,17 @@ mod tests {
 
 #[cfg(test)]
 mod outcome_tests {
-    use super::outcome;
+    use super::{outcome, Outcome};
 
     #[test]
-    fn reads_the_result_line() {
-        assert_eq!(outcome("ダウンロードできなかった…\n結果：できなかった"), (false, "ダウンロードできなかった…".into()));
-        assert_eq!(outcome("落としたよ。C:\\a.pdf\n\n**結果：できた**\n"), (true, "落としたよ。C:\\a.pdf".into()));
-        // 印のない答え（前の形）は、できたとみなしてそのまま
-        assert_eq!(outcome("かけたよ"), (true, "かけたよ".into()));
-        assert_eq!(outcome("結果：できなかった"), (false, "".into()));
+    fn reads_only_the_exact_result_line() {
+        assert_eq!(outcome("ダウンロードできなかった…\n結果：できなかった"), (Outcome::NotDone, "ダウンロードできなかった…".into()));
+        assert_eq!(outcome("落としたよ。C:\\a.pdf\n\n**結果：できた**\n"), (Outcome::Done, "落としたよ。C:\\a.pdf".into()));
+        assert_eq!(outcome("結果：できなかった"), (Outcome::NotDone, "".into()));
+        // 印がない・形が違うときは、できたとみなさず、答えはまるごと残す
+        assert_eq!(outcome("かけたよ"), (Outcome::Unknown, "かけたよ".into()));
+        assert_eq!(outcome("保存した\n結果：できたか不明"), (Outcome::Unknown, "保存した\n結果：できたか不明".into()));
+        assert_eq!(outcome("開いた\n保存できなかった"), (Outcome::Unknown, "開いた\n保存できなかった".into()));
+        assert_eq!(outcome("結果：できた。ただし保存はまだ"), (Outcome::Unknown, "結果：できた。ただし保存はまだ".into()));
     }
 }

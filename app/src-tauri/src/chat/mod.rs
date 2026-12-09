@@ -16,7 +16,7 @@
 
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -25,7 +25,8 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter};
 
-use crate::cli::Brain;
+use crate::ai::Outcome;
+use crate::cli::{Brain, Setup};
 use crate::cli::BRAINS;
 use crate::memory;
 use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
@@ -65,6 +66,8 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 static FORGOT: Mutex<Option<Vec<String>>> = Mutex::new(None);
 /// 止めてと言われたら true
 static STOP: AtomicBool = AtomicBool::new(false);
+/// いまの会話の番号。チャットの記録を消すと替わる（`chat_forget`）。任せた作業の結果を、頼んだ会話にだけ返すのに使う（#373）
+static CONVERSATION: AtomicU64 = AtomicU64::new(0);
 /// ルーティン（#162）のひとことや、日記に残す頼み（`FLUSH_PROMPT`）を作っているあいだ true。途中の文字をチャットの画面に流さない
 static QUIET: AtomicBool = AtomicBool::new(false);
 
@@ -96,7 +99,9 @@ static MODELS: Mutex<Vec<(Brain, Vec<ModelInfo>)>> = Mutex::new(Vec::new());
 
 /// チャットの画面に見せる、頭脳の候補
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BrainInfo {
+    default_setup: Setup,
     id: Brain,
     label: &'static str,
     installed: bool,
@@ -116,13 +121,6 @@ pub struct ModelInfo {
     default_effort: Option<String>,
     /// 選ばないときに使われるモデル
     is_default: bool,
-}
-
-/// 使う人が選んだモデルとエフォート。None は CLI の既定のまま
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Setup {
-    model: Option<String>,
-    effort: Option<String>,
 }
 
 /// 頭脳からの、1回の返事
@@ -169,6 +167,7 @@ pub async fn chat_brains() -> Vec<BrainInfo> {
             .map(|&id| BrainInfo {
                 id,
                 label: id.label(),
+                default_setup: id.default_setup(),
                 installed: id.find().is_some(),
             })
             .collect()
@@ -233,7 +232,7 @@ pub async fn chat_send(
     }
     let worker = app.clone();
     let setup = Setup { model, effort };
-    let result = tauri::async_runtime::spawn_blocking(move || reply(&worker, brain, &setup, &text))
+    let result = tauri::async_runtime::spawn_blocking(move || reply(&worker, brain, setup, &text))
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r);
@@ -335,8 +334,8 @@ pub fn ask_quietly(app: &AppHandle, brain: Option<Brain>, text: &str) -> Result<
         .ok()
         .and_then(|a| a.as_ref().map(|a| (a.brain, a.setup.clone())));
     let brain = brain.or(current.as_ref().map(|(b, _)| *b));
-    let setup = current.map(|(_, s)| s).unwrap_or_default();
-    let result = reply(app, brain, &setup, text).and_then(|r| {
+    let setup = current.filter(|(b, _)| Some(*b) == brain).map(|(_, s)| s).unwrap_or_default();
+    let result = reply(app, brain, setup, text).and_then(|r| {
         if r.stopped {
             Err("途中で止めたよ".into())
         } else {
@@ -359,30 +358,65 @@ fn tool_allowed(app: &AppHandle, request: &Value) -> bool {
     crate::policy::allowed(app, &action, AgentState::Thinking, || STOP.load(Ordering::SeqCst))
 }
 
-/// AI に任せた作業（`use_pc`）が終わったとき（#373）：結果を頭脳に渡して、使う人への報告と、頼みの続きを考えてもらう。
-/// 返事はチャットの画面に流して記録に残し、「！」でも知らせる（使う人はほかのことをしているかもしれないので）。
-/// 頭脳がほかの返事を考えているあいだは、終わるまで待つ。頭脳が答えられなければ、任された AI の答えをそのまま知らせる
-pub fn follow_up(app: &AppHandle, task: &str, done: bool, result: &str) {
-    let app = app.clone();
-    let text = format!(
+/// いまの会話の番号（`use_pc` で任せるときに覚えておき、`follow_up` で比べる）
+pub fn conversation() -> u64 {
+    CONVERSATION.load(Ordering::SeqCst)
+}
+
+/// 任せた作業の結果を、頭脳に渡す文
+fn follow_up_prompt(task: &str, outcome: Outcome, result: &str) -> String {
+    let said = match outcome {
+        Outcome::Done => "できた",
+        Outcome::NotDone => "できなかった（一部でもできなかったことがある）",
+        Outcome::Unknown => "できたか分からない（任された AI が、全部できたかを書かなかった。答えを読み、できたことと、できたか分からないことを分けて伝える）",
+    };
+    format!(
         "（NEMU. から：use_pc で任せた作業が終わった。これは使う人のことばではない）\n\
          任せたこと：{task}\n\
-         結果：{}\n\
+         結果：{said}\n\
          任された AI の答え：\n{result}\n\n\
          この結果を、使う人に短く伝えて。使う人の頼みにまだ続きがあれば、聞き返さずにそのまま続けて最後までやる。\
-         できなかったときは、できたふりをせずにそう言い、代わりにできることがあれば言う。",
-        if done { "できた" } else { "できなかった（一部でもできなかったことがある）" }
-    );
+         できなかったときは、できたふりをせずにそう言い、代わりにできることがあれば言う。"
+    )
+}
+
+/// 頭脳が続きを考えられなかったときに、使う人に見せる文：どこまで済んで、何が残っているか
+fn follow_up_failed(outcome: Outcome, result: &str, error: &str) -> String {
+    let head = match outcome {
+        Outcome::Done => "任せた作業はできたよ。",
+        Outcome::NotDone => "任せた作業は、うまくいかなかったところがあるよ。",
+        Outcome::Unknown => "任せた作業が終わったけど、全部できたかは確かめられなかったよ。",
+    };
+    format!(
+        "{head}\n{result}\n\n\
+         そのあと、頼みの続きを考えようとしたけど、できなかった（{error}）。続きはまだやっていないので、もう一度頼んでね。"
+    )
+}
+
+/// AI に任せた作業（`use_pc`）が終わったとき（#373）：結果を頭脳に渡して、使う人への報告と、頼みの続きを考えてもらう。
+/// 返事はチャットの画面に流して記録に残し、「！」でも知らせる（使う人はほかのことをしているかもしれないので）。
+/// 頭脳がほかの返事を考えているあいだは、終わるまで待つ。
+/// 頼んだあとにチャットの記録を消して会話が替わっていたら（`conversation`）、頭脳には返さず「！」で知らせるだけにする。
+/// 頭脳が答えられなければ、どこまで済んで何が残っているかを知らせる（「できた」にしない）
+pub fn follow_up(app: &AppHandle, conversation: u64, brain: Brain, setup: Setup, task: &str, outcome: Outcome, result: &str) {
+    let app = app.clone();
+    let text = follow_up_prompt(task, outcome, result);
     let result = result.to_string();
     std::thread::spawn(move || {
         // チャットの返事・日記・ルーティンが終わるのを待つ
         let since = std::time::Instant::now();
         while BUSY.swap(true, Ordering::SeqCst) {
             if since.elapsed() > FOLLOW_UP_WAIT {
-                crate::tasks::notify(&app, &result);
+                crate::tasks::notify(&app, &follow_up_failed(outcome, &result, "チャットがずっと考え中だった"));
                 return;
             }
             std::thread::sleep(Duration::from_millis(500));
+        }
+        // 頼んだ会話はもう消された：新しい会話には返さない（BUSY を取ってから比べる。消すのは BUSY でないときだけなので）
+        if CONVERSATION.load(Ordering::SeqCst) != conversation {
+            BUSY.store(false, Ordering::SeqCst);
+            crate::tasks::notify_in_chat(&app, &result);
+            return;
         }
         STOP.store(false, Ordering::SeqCst);
         if let Ok(mut inbox) = INBOX.lock() {
@@ -391,26 +425,36 @@ pub fn follow_up(app: &AppHandle, task: &str, done: bool, result: &str) {
         show_state(&app, AgentState::Thinking, Some("任せた作業の結果を見ているよ"));
         // チャットの画面に「考え中」を出してもらう（chat_status の busy が true になる）
         let _ = app.emit_to("settings", "chat-done", ());
-        let current = AGENT.lock().ok().and_then(|a| a.as_ref().map(|a| (a.brain, a.setup.clone())));
-        let brain = current.as_ref().map(|(b, _)| *b);
-        let setup = current.map(|(_, s)| s).unwrap_or_default();
-        let answer = reply(&app, brain, &setup, &text);
-        let line = match &answer {
-            Ok(r) if !r.text.is_empty() => r.text.clone(),
-            _ => result,
+        // 頼んだときの頭脳と設定で続ける（いまの頭脳が替わっていても、頼んだ会話の続きなので）
+        let answer = reply(&app, Some(brain), setup, &text).and_then(|r| {
+            if r.stopped {
+                Err("途中で止めた".into())
+            } else if r.text.trim().is_empty() {
+                Err("返事が空っぽだった".into())
+            } else {
+                Ok(r.text)
+            }
+        });
+        let (line, failed) = match &answer {
+            Ok(text) => (text.clone(), false),
+            Err(e) => (follow_up_failed(outcome, &result, e), true),
         };
         if let Ok(mut inbox) = INBOX.lock() {
             inbox.partial.clear();
             inbox.done.push(Answer {
                 text: line.clone(),
-                stopped: answer.as_ref().is_ok_and(|r| r.stopped),
-                failed: false,
+                stopped: false,
+                failed,
             });
         }
         BUSY.store(false, Ordering::SeqCst);
         let _ = app.emit_to("settings", "chat-done", ());
         settle_forgotten(&app);
-        show_state(&app, AgentState::Done, Some("任せた作業の結果を伝えたよ"));
+        if failed {
+            show_state(&app, AgentState::Trouble, Some("任せた作業の続きを考えられなかった"));
+        } else {
+            show_state(&app, AgentState::Done, Some("任せた作業の結果を伝えたよ"));
+        }
         crate::tasks::notify_in_chat(&app, &line);
     });
 }
@@ -473,6 +517,8 @@ pub fn chat_forget(app: AppHandle) -> Result<(), String> {
         }
     }
     shutdown();
+    // 消す前の会話で任せた作業の結果は、新しい会話には返さない（`follow_up`）
+    CONVERSATION.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut inbox) = INBOX.lock() {
         inbox.partial.clear();
         inbox.done.clear();
@@ -568,23 +614,28 @@ fn pick(brain: Option<Brain>) -> Result<(Brain, PathBuf), String> {
     })
 }
 
-fn reply(app: &AppHandle, brain: Option<Brain>, setup: &Setup, text: &str) -> Result<Reply, String> {
+fn reply(app: &AppHandle, brain: Option<Brain>, mut setup: Setup, text: &str) -> Result<Reply, String> {
     let (brain, exe) = pick(brain)?;
+    if setup.model.is_none() {
+        let defaults = brain.default_setup();
+        setup.model = defaults.model;
+        setup.effort = setup.effort.or(defaults.effort);
+    }
     let mut slot = AGENT.lock().map_err(|e| e.to_string())?;
     // 頭脳が替わったか、前の CLI が終わっていたら、起動し直す（記憶は NEMU. 側にあるので消えない）
     if slot.as_mut().is_some_and(|a| a.brain != brain || !a.alive()) {
         *slot = None;
     }
     // モデルやエフォートが替わったら、会話を続けたまま替える。替えられなければ起動し直す
-    if slot.as_mut().is_some_and(|a| a.setup != *setup && a.change(setup).is_err()) {
+    if slot.as_mut().is_some_and(|a| a.setup != setup && a.change(&setup).is_err()) {
         *slot = None;
     }
     if slot.is_none() {
         let url = memory::serve()?;
-        *slot = Some(Agent::start(brain, &exe, &url, setup)?);
+        *slot = Some(Agent::start(brain, &exe, &url, &setup)?);
     }
     let agent = slot.as_mut().expect("直前に入れた");
-    memory::set_chat(app, agent.brain == Brain::Codex);
+    memory::set_chat(app, agent.brain, agent.setup.clone());
     // 会話の最初のひとことの前に、今日と昨日の日記を入れる（OpenClaw の startup context）
     let sent = match (agent.fresh, memory::startup_context()) {
         (true, Some(context)) => format!("{context}{text}"),
@@ -728,5 +779,28 @@ mod answer_tests {
         assert!(elicitation_question(&form).contains("gmail"));
         let url = json!({ "serverName": "github", "message": "ログインして", "mode": "url", "url": "https://example.com/login", "elicitationId": "1" });
         assert!(elicitation_question(&url).contains("https://example.com/login"));
+    }
+}
+
+/// 任せた作業の結果の渡し方（#373）
+#[cfg(test)]
+mod follow_up_tests {
+    use super::*;
+
+    #[test]
+    fn says_what_the_hand_could_not_confirm() {
+        let unknown = follow_up_prompt("資料を落とす", Outcome::Unknown, "開いた");
+        assert!(unknown.contains("できたか分からない"));
+        assert!(!unknown.contains("結果：できた\n"));
+        assert!(follow_up_prompt("資料を落とす", Outcome::Done, "落とした").contains("結果：できた\n"));
+    }
+
+    #[test]
+    fn failed_follow_up_keeps_the_result_and_says_the_rest_is_left() {
+        let text = follow_up_failed(Outcome::Done, "C:\\a.pdf に落とした", "返事が空っぽだった");
+        assert!(text.contains("C:\\a.pdf に落とした"));
+        assert!(text.contains("続きはまだやっていない"));
+        assert!(text.contains("返事が空っぽだった"));
+        assert!(follow_up_failed(Outcome::Unknown, "開いた", "x").contains("確かめられなかった"));
     }
 }

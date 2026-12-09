@@ -388,8 +388,8 @@ impl State {
             14..=23 => 0.2,
             _ => 0.6,
         };
-        let late_night_dev = if hour >= 22 || hour < 4 { 1.3 } else { 1.0 };
-        let mut scores = vec![
+        let late_night_dev = if (4..22).contains(&hour) { 1.0 } else { 1.3 };
+        let mut scores = [
             // 明け方の本眠りは眠気 55 から、それ以外（昼寝・仮眠）は 75 から
             (Act::Sleep, if n.sleepy > if (1..10).contains(&hour) { 55.0 } else { 75.0 } { n.sleepy * night } else { 0.0 }),
             (Act::Shorts, n.dopamine * 1.3),

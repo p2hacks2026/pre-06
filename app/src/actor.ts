@@ -402,6 +402,8 @@ export class Actor extends FollowActor {
     const p = this.press;
     const low = p?.low;
     if (!p || !low) return null;
+    // 空中に置いた見本の足場は、ウィンドウのように体を隠すものではない
+    if (low.kind === "drop" && !this.standOn) return null;
     const step = low.steps[low.at]?.[0];
     if (step === "air" || step === "land") return null;
     if (low.kind === "squat" && p.y <= this.groundY) return { floor: this.groundY };

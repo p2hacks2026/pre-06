@@ -3,6 +3,7 @@ import type { LowSample, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, SIZE } from "../stage";
 import {
   DROP_DRIFT,
+  DROP_GETUP,
   DROP_GETUP_START,
   DROP_LAND,
   DROP_LOWER,
@@ -305,7 +306,7 @@ export class PressActor extends ActorBase {
         ["dropSettle", DROP_PRONE_SETTLE],
         ["dropTap", DROP_PRESS_OUT],
         ["dropTapBack", DROP_PRESS_BACK],
-        ["getup", EDGE_GETUP],
+        ["getup", DROP_GETUP],
         ["ready", DROP_READY],
         ["air", 0],
         ["land", DROP_LAND],

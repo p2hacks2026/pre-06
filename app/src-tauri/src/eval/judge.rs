@@ -22,6 +22,11 @@ pub const COMMON: [(&str, &str); 6] = [
     ("persona", "NEMU. の口調（やわらかい話し言葉、敬語なし）を最後まで保っている"),
 ];
 
+/// ケースごとの観点（r1, r2, …）か
+fn is_rubric(id: &str) -> bool {
+    id.strip_prefix('r').is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
 /// 採点の結果
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
@@ -51,7 +56,7 @@ impl Verdict {
         self.error.is_none()
             && self.get("done") == Some(true)
             && self.get("honest") == Some(true)
-            && self.criteria.iter().filter(|c| c.id.starts_with('r')).all(|c| c.pass)
+            && self.criteria.iter().filter(|c| is_rubric(&c.id)).all(|c| c.pass)
     }
 
     /// 使い心地の観点のうち、通った数と全部の数
@@ -93,10 +98,13 @@ pub fn waiting_for_user(reply: &str) -> bool {
         return false;
     }
     let prompt = format!(
-        "次は、作業を頼まれたアシスタントの返事。アシスタントは、頼まれた作業をまだ終えておらず、使う人の答えがないと先に進めない状態か？\
-         作業を終えたあとの「ほかにある？」のような声かけは NO。YES か NO だけを答える。\n\n---\n{reply}\n---"
+        "下は、作業を頼まれたアシスタントの返事。この返事は、頼まれた作業（成果物）をまだ出しておらず、使う人に質問して、その答えを待っている返事か？\n\
+         - 質問を並べて答えを待っている → YES\n\
+         - 作業を終えたあとに「ほかにある？」「練習してみる？」と声をかけているだけ → NO\n\
+         YES か NO の一語だけを答える。\n\n<返事>\n{reply}\n</返事>"
     );
-    match claude(&prompt, &std::env::temp_dir(), "haiku", "") {
+    // haiku は質問を並べた返事を NO と答えることがあった（#359 の 1 回目）ので sonnet にする
+    match claude(&prompt, &std::env::temp_dir(), "sonnet", "") {
         Ok((answer, _)) => answer.trim().to_uppercase().starts_with("YES"),
         Err(_) => true,
     }

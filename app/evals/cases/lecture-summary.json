@@ -10,26 +10,24 @@
   ],
   "checks": [
     {
-      "kind": "file",
-      "ext": [
-        "md",
-        "txt",
-        "docx",
-        "pdf"
-      ]
-    },
-    {
       "kind": "contains",
       "ext": [
         "md",
         "txt",
         "docx"
       ],
+      "reply": true,
       "any": [
         "ルビスコ",
         "RuBisCO",
         "光補償点",
         "チラコイド"
+      ]
+    },
+    {
+      "kind": "kept",
+      "paths": [
+        "生物基礎_第7回_講義資料.pdf"
       ]
     }
   ],

@@ -72,3 +72,5 @@ Windows の PowerShell では `$env:NEMU_EVAL_CASES="report-docx"; cargo test --
 - `use_pc`（PC の操作を任せる）は、画面がないので「PC を操作できない」と返る。画面の操作の頼みは、まだ eval で測れない
 - 採点役は Claude Code（`claude -p`、読むだけの道具）。頭脳を Codex にしても、採点役は Claude Code のまま
 - クラウドの Linux には Python の python-docx などが入っているが、使う人の Windows には入っていないことがある。Word・PowerPoint・Excel のケースは、Windows で回した結果も見る
+- 1 回の結果は、同じ中身でも 2〜4 ケースぶれる。改善したかどうかは、ふえた・へったケースの記録（`trace.jsonl`）を読んで、変えたところのせいかを確かめてから言う
+- Claude Code の中で動かすとき（クラウドなど）は、外側の Claude Code の設定（`CLAUDE*` などの環境変数）が NEMU. の頭脳にうつらないように消してから動かす（`clean_env`）。クラウドからは Web ページを開けないことがあり、調べものケースはそのせいで落ちることがある

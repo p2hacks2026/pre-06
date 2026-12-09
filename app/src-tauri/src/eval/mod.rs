@@ -158,10 +158,25 @@ fn brain_name(b: Brain) -> &'static str {
     }
 }
 
+/// eval を Claude Code の中から動かしたとき（クラウドのセッションなど）に、その Claude Code の環境変数が
+/// NEMU.の頭脳の CLI に伝わらないようにする。伝わると、使う人の PC にはない道具（ファイルを送るなど）が出てくる。
+/// ログイン（~/.claude の認証）と、ANTHROPIC_ で始まるもの・プロキシはそのまま
+fn clean_env() {
+    let host: Vec<String> = std::env::vars()
+        .map(|(k, _)| k)
+        .filter(|k| k.starts_with("CLAUDE") || k.starts_with("CCR_") || k == "AI_AGENT" || k == "SESSION_INGRESS_URL" || k == "DOCUMENTS_MCP_SCRATCH_ROOT")
+        .collect();
+    for k in host {
+        std::env::remove_var(k);
+    }
+}
+
 /// 全部のケースを回して、採点し、表を作る
 #[test]
 #[ignore]
 fn run() {
+    // スレッドを作る前に（環境変数を消すのは、ほかのスレッドが読んでいないときだけ）
+    clean_env();
     let brain = brain();
     let run_dir = match env("NEMU_EVAL_REGRADE") {
         Some(dir) => PathBuf::from(dir),

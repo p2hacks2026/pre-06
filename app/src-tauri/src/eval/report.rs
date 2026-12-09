@@ -78,7 +78,7 @@ pub fn metrics(dir: &Path, run: &RunLog) -> Metrics {
             _ => {}
         }
     }
-    names.sort_by(|a, b| b.1.cmp(&a.1));
+    names.sort_by_key(|n| std::cmp::Reverse(n.1));
     m.tools = names.iter().map(|(_, c)| c).sum();
     m.tool_names = names;
     m
@@ -100,8 +100,8 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
     Some(v[v.len() / 2])
 }
 
-/// いちばん新しい、同じ頭脳の前の結果
-fn previous(brain: &str, this: &str) -> Option<(String, Summary)> {
+/// くらべる相手：同じ頭で、今回のケースを全部ふくむ回のうち、いちばん新しいもの（一部だけ流した回は飛ばす）
+fn previous(brain: &str, this: &str, ids: &[&str]) -> Option<(String, Summary)> {
     let dir = evals_dir().join("results");
     let mut names: Vec<PathBuf> = std::fs::read_dir(&dir)
         .ok()?
@@ -111,8 +111,13 @@ fn previous(brain: &str, this: &str) -> Option<(String, Summary)> {
         .filter(|p| p.file_stem().is_some_and(|n| n.to_string_lossy() != this))
         .collect();
     names.sort();
-    let last = names.pop()?;
-    Some((last.file_stem()?.to_string_lossy().to_string(), read_json(&last)?))
+    names.into_iter().rev().find_map(|p| {
+        let s: Summary = read_json(&p)?;
+        if !ids.iter().all(|id| s.cases.iter().any(|c| c.id == *id)) {
+            return None;
+        }
+        Some((p.file_stem()?.to_string_lossy().to_string(), s))
+    })
 }
 
 fn yes(b: bool) -> &'static str {
@@ -131,7 +136,8 @@ pub fn write(run_dir: &Path, brain: &str, tag: Option<&str>, cases: &[Graded]) -
         run_dir.file_name().unwrap_or_default().to_string_lossy().split('-').take(2).collect::<Vec<_>>().join("-"),
         tag.map(|t| format!("-{t}")).unwrap_or_default()
     );
-    let prev = previous(brain, &name);
+    let ids: Vec<&str> = cases.iter().map(|c| c.id.as_str()).collect();
+    let prev = previous(brain, &name, &ids);
     let passed = cases.iter().filter(|c| c.passed).count();
     let (ux_pass, ux_all) = cases.iter().fold((0, 0), |(p, a), c| {
         let (x, y) = c.judge.ux();

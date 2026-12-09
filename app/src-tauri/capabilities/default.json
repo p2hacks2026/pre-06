@@ -12,6 +12,7 @@
     "allow-find-frames",
     "allow-window-ledges",
     "allow-toggle-settings",
-    "allow-cue-status"
+    "allow-cue-status",
+    "allow-life-now"
   ]
 }

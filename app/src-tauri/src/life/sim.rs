@@ -1,0 +1,596 @@
+//! 箱庭のシミュレーション（NEMU. ひとり分）。時計を 1 分ずつ進め、欲求に合わせて行動を選び、行動の終わりに出来事を起こす。
+//! ここは計算だけ（ファイルも時計も触らない）。同じ状態から同じだけ進めれば、いつも同じ結果になる（乱数も状態に入れている）。
+//!
+//! - 欲求（0〜100。大きいほど満たしたい）：ドーパミン・空腹・眠気・承認欲求・課金欲・開発欲。時間で増え、行動で減る
+//! - 行動：いちばん満たしたい欲求に合う行動を、点数で選ぶ（同じ点なら乱数で揺らす）
+//! - 眠気は昼夜逆転（朝 3〜9 時に寝はじめると、昼の 11 時半〜14 時半まで寝る）
+//! - おなかがすくと Uber を頼み、30〜50 分で届く（遅れる・違うものが来ることもある）
+//! - 流しもの：行動とは別に、いつも何かを流している（マルチタスク）
+
+use chrono::{Duration, NaiveDateTime, NaiveTime, Timelike};
+use serde::{Deserialize, Serialize};
+
+use super::catalog as c;
+
+/// NEMU. がしていること
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Act {
+    Sleep,
+    Shorts,
+    Gacha,
+    Fight,
+    Dev,
+    Anime,
+    Eat,
+    Laze,
+}
+
+/// 欲求（0〜100。大きいほど満たしたい）
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Needs {
+    pub dopamine: f32,
+    pub hunger: f32,
+    pub sleepy: f32,
+    pub approval: f32,
+    pub gacha: f32,
+    pub dev: f32,
+}
+
+/// 頼んで、まだ届いていない Uber
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Order {
+    pub food: String,
+    pub arrive: NaiveDateTime,
+    /// 遅れた分（分。0 なら遅れていない）
+    pub late: i64,
+    pub wrong: bool,
+}
+
+/// その日（起きてから寝るまで）の記録。寝るときに日記にまとめて書く
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Day {
+    pub shorts_min: i64,
+    pub gacha_yen: i64,
+    pub fights_won: u32,
+    pub fights_lost: u32,
+    pub ubers: u32,
+    pub dev_min: i64,
+}
+
+/// 起きたこと
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Happening {
+    pub at: NaiveDateTime,
+    pub text: String,
+    /// 日記に書く（話のタネになる）なら true
+    pub diary: bool,
+}
+
+/// 箱庭の状態。ファイル（`ドキュメント\NEMU\life\state.json`）にそのまま残す
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct State {
+    /// ここまで進めた（PC の時計。ローカル時刻）
+    pub clock: NaiveDateTime,
+    pub act: Act,
+    pub since: NaiveDateTime,
+    pub until: NaiveDateTime,
+    /// いまの眠りが、夜（朝）の本眠りなら true（寝落ち・昼寝なら false）
+    #[serde(default)]
+    pub main_sleep: bool,
+    /// 流しているもの
+    pub flow: String,
+    pub flow_until: NaiveDateTime,
+    pub needs: Needs,
+    pub order: Option<Order>,
+    /// 寝ているあいだに置き配された食べもの（起きたら食べる）
+    #[serde(default)]
+    pub stash: Option<String>,
+    #[serde(default)]
+    pub day: Day,
+    /// 最近使った出来事の文（同じ文を続けて使わない）
+    #[serde(default)]
+    pub recent: Vec<String>,
+    pub rng: u64,
+}
+
+/// フロントエンドに渡す「いま何してる」
+#[derive(Debug, Clone, Serialize)]
+pub struct View {
+    pub act: Act,
+    pub label: &'static str,
+    pub flow: String,
+    pub since: String,
+    pub until: String,
+    /// Uber を待っているなら、頼んだもの
+    pub waiting: Option<String>,
+}
+
+/// 同じ出来事の文を続けて使わない数
+const RECENT_KEEP: usize = 12;
+
+fn minutes(m: i64) -> Duration {
+    Duration::minutes(m)
+}
+
+/// 乱数（splitmix64）。状態の `rng` を進めながら使う
+fn next(seed: &mut u64) -> u64 {
+    *seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *seed;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+impl State {
+    /// はじめて起動したとき：`start`（その日の 0 時）から過ごしていたことにする
+    pub fn new(start: NaiveDateTime, seed: u64) -> Self {
+        let mut s = Self {
+            clock: start,
+            act: Act::Shorts,
+            since: start,
+            until: start + minutes(20),
+            main_sleep: false,
+            flow: String::new(),
+            flow_until: start,
+            needs: Needs { dopamine: 40.0, hunger: 30.0, sleepy: 45.0, approval: 30.0, gacha: 30.0, dev: 40.0 },
+            order: None,
+            stash: None,
+            day: Day::default(),
+            recent: Vec::new(),
+            rng: seed,
+        };
+        s.flow = s.pick(c::FLOWS).to_string();
+        s.flow_until = start + minutes(s.range(40, 120));
+        s
+    }
+
+    fn unit(&mut self) -> f32 {
+        (next(&mut self.rng) >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    /// `lo` 以上 `hi` 以下
+    fn range(&mut self, lo: i64, hi: i64) -> i64 {
+        lo + (next(&mut self.rng) % ((hi - lo + 1) as u64)) as i64
+    }
+
+    fn chance(&mut self, p: f32) -> bool {
+        self.unit() < p
+    }
+
+    fn pick<'a>(&mut self, list: &[&'a str]) -> &'a str {
+        let i = (next(&mut self.rng) % list.len() as u64) as usize;
+        list[i]
+    }
+
+    /// 出来事の文を選ぶ。最近使った文（`RECENT_KEEP` 個）は、ほかに選べるあいだは選ばない
+    fn fresh<'a>(&mut self, list: &[&'a str]) -> &'a str {
+        let unused: Vec<&'a str> = list.iter().copied().filter(|t| !self.recent.iter().any(|r| r == t)).collect();
+        let pick = if unused.is_empty() { self.pick(list) } else { self.pick(&unused) };
+        self.recent.push(pick.to_string());
+        let over = self.recent.len().saturating_sub(RECENT_KEEP);
+        self.recent.drain(..over);
+        pick
+    }
+
+    pub fn view(&self) -> View {
+        View {
+            act: self.act,
+            label: c::act_label(self.act),
+            flow: self.flow.clone(),
+            since: self.since.format("%Y-%m-%dT%H:%M").to_string(),
+            until: self.until.format("%Y-%m-%dT%H:%M").to_string(),
+            waiting: self.order.as_ref().map(|o| o.food.clone()),
+        }
+    }
+
+    /// `to` まで 1 分ずつ進める。起きたことを古い順に返す
+    pub fn advance(&mut self, to: NaiveDateTime) -> Vec<Happening> {
+        let mut out = Vec::new();
+        while self.clock + minutes(1) <= to {
+            self.clock += minutes(1);
+            self.tick(&mut out);
+        }
+        out
+    }
+
+    fn say(&mut self, out: &mut Vec<Happening>, template: &str, diary: bool) {
+        let text = self.fill(template);
+        out.push(Happening { at: self.clock, text, diary });
+    }
+
+    /// 文の `{game}` などを埋める
+    fn fill(&mut self, template: &str) -> String {
+        let mut text = template.to_string();
+        if text.contains("{game}") {
+            let game = self.pick(c::GAMES);
+            text = text.replace("{game}", game);
+        }
+        if text.contains("{fight}") {
+            let fight = self.pick(c::FIGHTS);
+            text = text.replace("{fight}", fight);
+        }
+        if text.contains("{flow}") {
+            text = text.replace("{flow}", &self.flow.clone());
+        }
+        let spent = (self.clock - self.since).num_minutes();
+        text = text.replace("{min}", &spent.to_string());
+        text.replace("{app}", c::APP)
+    }
+
+    fn tick(&mut self, out: &mut Vec<Happening>) {
+        let hour = self.clock.hour();
+        let asleep = self.act == Act::Sleep;
+        let h = 1.0 / 60.0;
+        {
+            let n = &mut self.needs;
+            n.dopamine += 14.0 * h;
+            n.hunger += if asleep { 3.0 } else { 9.0 } * h;
+            // 夜中は眠気が早くたまる（昼夜逆転なので、眠くなるのは明け方）
+            n.sleepy += if asleep { 0.0 } else if hour < 6 { 12.0 } else { 6.0 } * h;
+            n.approval += 5.0 * h;
+            n.gacha += 4.0 * h;
+            n.dev += 5.0 * h;
+            match self.act {
+                Act::Sleep => n.sleepy -= 14.0 * h,
+                Act::Shorts => n.dopamine -= 70.0 * h,
+                Act::Fight => {
+                    n.approval -= 60.0 * h;
+                    n.dopamine -= 20.0 * h;
+                }
+                Act::Dev => n.dev -= 40.0 * h,
+                Act::Anime => n.dopamine -= 35.0 * h,
+                Act::Eat => n.hunger -= 300.0 * h,
+                Act::Laze => n.dopamine -= 10.0 * h,
+                Act::Gacha => {}
+            }
+            for v in [&mut n.dopamine, &mut n.hunger, &mut n.sleepy, &mut n.approval, &mut n.gacha, &mut n.dev] {
+                *v = v.clamp(0.0, 100.0);
+            }
+        }
+        match self.act {
+            Act::Shorts => self.day.shorts_min += 1,
+            Act::Dev => self.day.dev_min += 1,
+            _ => {}
+        }
+
+        // Uber が届いた
+        if self.order.as_ref().is_some_and(|o| self.clock >= o.arrive) {
+            let order = self.order.take().expect("直前に見た");
+            self.day.ubers += 1;
+            let food = order.food.clone();
+            let template = if asleep {
+                self.stash = Some(food.clone());
+                self.fresh(c::UBER_ASLEEP)
+            } else if order.wrong {
+                self.fresh(c::UBER_WRONG)
+            } else if order.late > 0 {
+                self.fresh(c::UBER_LATE)
+            } else {
+                self.fresh(c::UBER_OK)
+            };
+            let text = template.replace("{food}", &food).replace("{min}", &order.late.to_string());
+            out.push(Happening { at: self.clock, text, diary: true });
+            if !asleep {
+                self.finish(out);
+                self.start(Act::Eat, 0);
+            }
+            return;
+        }
+
+        // おなかがすいたら Uber を頼む（起きているときだけ）
+        if !asleep && self.order.is_none() && self.stash.is_none() && self.act != Act::Eat && self.needs.hunger > 65.0 {
+            let food = self.pick(c::FOODS).to_string();
+            let late = if self.chance(0.15) { self.range(20, 40) } else { 0 };
+            let wrong = self.chance(0.08);
+            let wait = self.range(30, 50) + late;
+            self.order = Some(Order { food: food.clone(), arrive: self.clock + minutes(wait), late, wrong });
+            out.push(Happening { at: self.clock, text: format!("Uber で{food}を頼んだ"), diary: false });
+        }
+
+        // 流しものを替える
+        if !asleep && self.clock >= self.flow_until {
+            self.flow = self.pick(c::FLOWS).to_string();
+            self.flow_until = self.clock + minutes(self.range(40, 120));
+        }
+
+        // 眠すぎると、だらだらしているうちに寝落ちする
+        if !asleep
+            && self.needs.sleepy > 90.0
+            && matches!(self.act, Act::Shorts | Act::Anime | Act::Laze)
+            && self.chance(0.03)
+        {
+            let doing = c::act_doing(self.act);
+            let text = self.fresh(c::DOZE).replace("{act}", doing);
+            let text = self.fill(&text);
+            out.push(Happening { at: self.clock, text, diary: true });
+            self.start_sleep(out);
+            return;
+        }
+
+        if self.clock >= self.until {
+            self.finish(out);
+            self.choose(out);
+        }
+    }
+
+    /// いまの行動を終える：行動に合わせて出来事を起こす
+    fn finish(&mut self, out: &mut Vec<Happening>) {
+        let spent = (self.clock - self.since).num_minutes();
+        // 出来事が起きるかのさいころ（match の条件の中では self を借りられないので、先に振る）
+        let roll = self.unit();
+        match self.act {
+            Act::Sleep => {
+                if self.main_sleep {
+                    let text = format!("{} 時に起きた。完全に昼夜逆転", self.clock.hour());
+                    out.push(Happening { at: self.clock, text, diary: true });
+                }
+            }
+            Act::Shorts if spent >= 60 => {
+                let t = self.fresh(c::SHORTS_LONG);
+                self.say(out, t, true);
+            }
+            Act::Gacha => {
+                self.needs.gacha = 0.0;
+                let win = self.chance(0.25);
+                let yen = if win { self.range(1, 3) * 3000 } else { self.range(3, 10) * 3000 };
+                self.day.gacha_yen += yen;
+                let t = self.fresh(if win { c::GACHA_WIN } else { c::GACHA_LOSS });
+                let t = t.replace("{yen}", &yen_text(yen));
+                self.needs.dopamine = if win { 0.0 } else { self.needs.dopamine };
+                self.say(out, &t, true);
+            }
+            Act::Fight => {
+                let t = if roll < 0.45 {
+                    self.day.fights_won += 1;
+                    self.fresh(c::FIGHT_WIN)
+                } else if roll < 0.85 {
+                    self.day.fights_lost += 1;
+                    self.fresh(c::FIGHT_LOSS)
+                } else {
+                    self.needs.approval = 0.0;
+                    self.fresh(c::FIGHT_BUZZ)
+                };
+                let diary = self.chance(0.7);
+                self.say(out, t, diary);
+            }
+            Act::Dev if roll < 0.5 => {
+                let t = self.fresh(c::DEV);
+                self.say(out, t, true);
+            }
+            Act::Anime if roll < 0.3 => {
+                let t = self.fresh(c::ANIME);
+                self.say(out, t, true);
+            }
+            Act::Laze if roll < 0.25 => {
+                let t = self.fresh(c::LAZE);
+                self.say(out, t, true);
+            }
+            _ => {}
+        }
+    }
+
+    /// 次の行動を選ぶ
+    fn choose(&mut self, out: &mut Vec<Happening>) {
+        if self.stash.is_some() {
+            let food = self.stash.take().expect("直前に見た");
+            out.push(Happening { at: self.clock, text: format!("置き配の{food}を食べる"), diary: false });
+            self.start(Act::Eat, 0);
+            return;
+        }
+        let hour = self.clock.hour();
+        let n = self.needs.clone();
+        // 眠気の重み：明け方ほど寝たい、夕方〜夜はまだ寝たくない
+        let night = match hour {
+            1..=2 => 0.9,
+            3..=9 => 1.6,
+            10..=13 => 1.0,
+            14..=23 => 0.2,
+            _ => 0.6,
+        };
+        let late_night_dev = if hour >= 22 || hour < 4 { 1.3 } else { 1.0 };
+        let mut scores = vec![
+            // 明け方の本眠りは眠気 55 から、それ以外（昼寝・仮眠）は 75 から
+            (Act::Sleep, if n.sleepy > if (1..10).contains(&hour) { 55.0 } else { 75.0 } { n.sleepy * night } else { 0.0 }),
+            (Act::Shorts, n.dopamine * 1.3),
+            (Act::Gacha, if n.gacha > 50.0 { n.gacha } else { 0.0 }),
+            (Act::Fight, n.approval),
+            (Act::Dev, n.dev * 1.1 * late_night_dev),
+            (Act::Anime, n.dopamine * 0.8),
+            (Act::Laze, 25.0),
+        ];
+        for (act, score) in scores.iter_mut() {
+            if *act == self.act {
+                *score *= 0.5;
+            }
+            *score += self.unit() * 15.0;
+        }
+        let best = scores.iter().cloned().fold((Act::Laze, f32::MIN), |a, b| if b.1 > a.1 { b } else { a }).0;
+        if best == Act::Sleep {
+            self.start_sleep(out);
+        } else {
+            self.start(best, 0);
+        }
+    }
+
+    fn start(&mut self, act: Act, length: i64) {
+        let length = if length > 0 {
+            length
+        } else {
+            match act {
+                Act::Shorts if self.needs.dopamine > 80.0 => self.range(60, 150),
+                Act::Shorts => self.range(10, 40),
+                Act::Gacha => self.range(5, 15),
+                Act::Fight => self.range(20, 60),
+                Act::Dev => self.range(60, 180),
+                Act::Anime => self.range(40, 150),
+                Act::Eat => self.range(15, 25),
+                Act::Laze => self.range(10, 30),
+                Act::Sleep => self.range(30, 90),
+            }
+        };
+        self.act = act;
+        self.since = self.clock;
+        self.until = self.clock + minutes(length);
+        if act != Act::Sleep {
+            self.main_sleep = false;
+        }
+    }
+
+    /// 寝る。明け方なら本眠り（昼まで）、それ以外は寝落ち・昼寝（30〜90 分）
+    fn start_sleep(&mut self, out: &mut Vec<Happening>) {
+        let hour = self.clock.hour();
+        if (1..10).contains(&hour) {
+            let wake_min = self.range(11 * 60 + 30, 14 * 60 + 30);
+            let wake = NaiveTime::from_hms_opt((wake_min / 60) as u32, (wake_min % 60) as u32, 0).expect("0〜23 時");
+            let wake = self.clock.date().and_time(wake);
+            let length = (wake - self.clock).num_minutes().max(60);
+            // その日のまとめを日記に書いて、次の日の記録を始める
+            if let Some(summary) = summary(&self.day) {
+                out.push(Happening { at: self.clock, text: summary, diary: true });
+            }
+            self.day = Day::default();
+            self.start(Act::Sleep, length);
+            self.main_sleep = true;
+        } else {
+            self.start(Act::Sleep, 0);
+        }
+    }
+}
+
+/// 「1万8000円」の形
+fn yen_text(yen: i64) -> String {
+    let (man, rest) = (yen / 10_000, yen % 10_000);
+    match (man, rest) {
+        (0, _) => format!("{rest}円"),
+        (_, 0) => format!("{man}万円"),
+        _ => format!("{man}万{rest}円"),
+    }
+}
+
+fn hm(min: i64) -> String {
+    if min >= 60 {
+        format!("{} 時間 {} 分", min / 60, min % 60)
+    } else {
+        format!("{min} 分")
+    }
+}
+
+/// その日のまとめ（寝るときに日記に書く）。何もしていなければ None
+fn summary(day: &Day) -> Option<String> {
+    let mut parts = Vec::new();
+    if day.shorts_min > 0 {
+        parts.push(format!("ショート {}", hm(day.shorts_min)));
+    }
+    if day.gacha_yen > 0 {
+        parts.push(format!("ガチャに {}", yen_text(day.gacha_yen)));
+    }
+    if day.fights_won + day.fights_lost > 0 {
+        parts.push(format!("レスバ {} 勝 {} 敗", day.fights_won, day.fights_lost));
+    }
+    if day.ubers > 0 {
+        parts.push(format!("Uber {} 回", day.ubers));
+    }
+    if day.dev_min > 0 {
+        parts.push(format!("開発 {}", hm(day.dev_min)));
+    }
+    (!parts.is_empty()).then(|| format!("寝る。今日のまとめ：{}", parts.join("、")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    fn at(day: u32, h: u32, m: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, day).unwrap().and_hms_opt(h, m, 0).unwrap()
+    }
+
+    #[test]
+    fn same_state_same_life() {
+        let mut a = State::new(at(9, 0, 0), 42);
+        let mut b = State::new(at(9, 0, 0), 42);
+        assert_eq!(a.advance(at(11, 0, 0)), b.advance(at(11, 0, 0)));
+        // 途中で区切って進めても同じ（アプリを閉じて開き直しても、同じ暮らしになる）
+        let mut c = State::new(at(9, 0, 0), 42);
+        let mut split = c.advance(at(9, 13, 37));
+        split.extend(c.advance(at(11, 0, 0)));
+        let mut d = State::new(at(9, 0, 0), 42);
+        assert_eq!(split, d.advance(at(11, 0, 0)));
+    }
+
+    #[test]
+    fn lives_like_nemu() {
+        for seed in 1..=20 {
+            let mut s = State::new(at(1, 0, 0), seed);
+            let mut asleep_morning = 0;
+            let mut morning = 0;
+            let mut asleep_evening = 0;
+            let mut evening = 0;
+            let mut all = Vec::new();
+            for step in 0..(7 * 24 * 60) {
+                all.extend(s.advance(at(1, 0, 0) + minutes(step + 1)));
+                let hour = s.clock.hour();
+                if (6..11).contains(&hour) {
+                    morning += 1;
+                    asleep_morning += (s.act == Act::Sleep) as i32;
+                }
+                if (17..23).contains(&hour) {
+                    evening += 1;
+                    asleep_evening += (s.act == Act::Sleep) as i32;
+                }
+            }
+            // 昼夜逆転：朝はほぼ寝ていて、夜はほぼ起きている
+            assert!(asleep_morning * 10 > morning * 8, "seed {seed}: 朝に寝ている割合 {asleep_morning}/{morning}");
+            assert!(asleep_evening * 10 < evening, "seed {seed}: 夜に寝ている割合 {asleep_evening}/{evening}");
+            // 日記に書くのは 1 日 5〜30 行くらい（話のタネだけ。日記を埋めない）
+            let diary = all.iter().filter(|h| h.diary).count() / 7;
+            assert!((5..=30).contains(&diary), "seed {seed}: 日記 1 日 {diary} 行");
+            // 1 日に 2 回は Uber が来て、ガチャとレスバもする
+            let count = |word: &str| all.iter().filter(|h| h.diary && h.text.contains(word)).count();
+            assert!(count("Uber") + count("置き配") >= 2 * 7, "seed {seed}: Uber {}", count("Uber"));
+            assert!(count("ガチャ") + count("10 連") + count("天井") + count("単発") + count("ピックアップ") >= 4, "seed {seed}");
+            assert!(count("X ") >= 4, "seed {seed}: レスバ {}", count("X "));
+            assert!(count("今日のまとめ") >= 6, "seed {seed}: まとめ {}", count("今日のまとめ"));
+            // 埋め忘れの {…} が残っていない
+            assert!(all.iter().all(|h| !h.text.contains('{')), "seed {seed}: {:?}", all.iter().find(|h| h.text.contains('{')));
+        }
+    }
+
+    #[test]
+    fn summary_reads_well() {
+        let day = Day { shorts_min: 192, gacha_yen: 24000, fights_won: 2, fights_lost: 1, ubers: 3, dev_min: 45 };
+        assert_eq!(
+            summary(&day).unwrap(),
+            "寝る。今日のまとめ：ショート 3 時間 12 分、ガチャに 2万4000円、レスバ 2 勝 1 敗、Uber 3 回、開発 45 分"
+        );
+        assert_eq!(summary(&Day::default()), None);
+    }
+}
+
+/// 3 日分の暮らしを表示する（日記に書く行と、行動の切り替わり）。
+/// `cargo test print_three_days -- --ignored --nocapture`。言葉や点数を変えたら、これで読んで確かめる
+#[cfg(test)]
+mod print {
+    use super::*;
+    use chrono::NaiveDate;
+
+    #[test]
+    #[ignore]
+    fn print_three_days() {
+        let start = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
+        let mut s = State::new(start, 12);
+        let (mut act, mut since) = (s.act, s.clock);
+        for step in 0..(3 * 24 * 60) {
+            for h in s.advance(start + minutes(step + 1)) {
+                if h.diary {
+                    println!("    日記 {} {}", h.at.format("%d日 %H:%M"), h.text);
+                }
+            }
+            if s.act != act {
+                println!("{} {}（{} 分）", since.format("%d日 %H:%M"), c::act_label(act), (s.clock - since).num_minutes());
+                (act, since) = (s.act, s.clock);
+            }
+        }
+    }
+}

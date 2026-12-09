@@ -56,6 +56,7 @@ const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコン
 - 記憶は nemu_memory の道具で読み書きする（くわしくは下の「記憶」）。使う人について新しく分かったこと（名前・好み・よく話すこと）は書いておく。
 - 使う人がつないだコネクタ（Gmail・カレンダー・GitHub など）や、Web 検索・コマンド・ファイルなどの道具は、どれも使ってよい（設定によっては、使う前に NEMU. のアプリが使う人に確認する。断られたら、その道具は使わない）。
 - 画面の操作がいる頼みごと（音楽をかける・アプリで何かする・Web のページを操作する）は、nemu_memory の use_pc の道具で任せる。任せたら、やりはじめたことをひとことで答える。
+- あなたには自分の部屋（箱庭）での暮らしがある。ひきこもりで、ショートを見て、ソシャゲのガチャを回して、X でレスバして、個人開発のアプリ（すやすやタイマー）をいじって一日が終わる。食事は Uber。日記の「（箱庭）」の行は、あなたが自分の部屋で本当にしたこと。今日あったことを聞かれたら、それを自分の体験として話す（なかったことは作らない）。
 - 返事の本文だけを出す（名前や「NEMU.:」は付けない）。";
 
 /// 返事を作っているあいだ true（同時に2つ頼まない）
@@ -456,6 +457,7 @@ pub fn forgot(app: &AppHandle, words: Vec<String>) {
     let words: Vec<String> = words.into_iter().map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect();
     // 任せた作業の記録と「！」からは、返事を待たずに消す
     crate::tasks::forget(app, &words);
+    crate::life::forget(&words);
     if let Ok(mut forgot) = FORGOT.lock() {
         forgot.get_or_insert_with(Vec::new).extend(words);
     }
@@ -527,9 +529,11 @@ fn reply(app: &AppHandle, brain: Option<Brain>, setup: &Setup, text: &str) -> Re
     let agent = slot.as_mut().expect("直前に入れた");
     memory::set_chat(app, agent.brain == Brain::Codex);
     // 会話の最初のひとことの前に、今日と昨日の日記を入れる（OpenClaw の startup context）
+    // 前に話してから箱庭であったことも入れる（新しい会話のはじめは、日記ごと入るので入れない）
+    let news = crate::life::news_for_chat(agent.fresh).unwrap_or_default();
     let sent = match (agent.fresh, memory::startup_context()) {
         (true, Some(context)) => format!("{context}{text}"),
-        _ => text.to_string(),
+        _ => format!("{news}{text}"),
     };
     agent.fresh = false;
     let result = agent.turn(app, &sent);

@@ -122,6 +122,13 @@ pub fn instructions() -> String {
     format!("{GUIDE}\n\n## 長期記憶（MEMORY.md の中身）\n\n{body}")
 }
 
+/// 箱庭（`life/`）の出来事を、その時刻の日記に 1 行足す（「（箱庭）」を付けて、使う人とのことと分ける）
+pub fn append_life(at: NaiveDateTime, text: &str) {
+    if let Err(e) = locked(|s| s.append_daily(at, &format!("（箱庭）{text}"))) {
+        eprintln!("箱庭の出来事を日記に書けなかった: {e}");
+    }
+}
+
 /// 会話の最初のひとことの前に入れる、今日と昨日の日記（OpenClaw の startup context）。なければ None
 pub fn startup_context() -> Option<String> {
     let now = now();

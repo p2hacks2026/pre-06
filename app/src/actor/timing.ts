@@ -13,6 +13,12 @@ export const HOP_HEIGHT = 0.18;
 export const LEAP_SETTLE = 0.35;
 /** 割り込み前の表示から次のポーズへ移る時間（秒） */
 export const TRANSITION_TIME = 0.12;
+/** 動きを途中で切り替えるとき、体の向きが半回転（π）変わるなら、ポーズを切り替える時間をこれだけ足す（秒） */
+export const TRANSITION_TURN = 0.3;
+/** 動きを途中で切り替えて、しゃがんだところから立つときに、腰を上げる速さ（メートル/秒） */
+export const TRANSITION_RISE = 1.2;
+// つかまれていたのを離してから、腕を下ろしきるまでの時間（秒）
+export const HELD_RELEASE = 0.45;
 /** 押すときの、手を伸ばす（ジャンプする）時間と着地する時間（秒）。#85 のモックと同じ */
 export const PRESS_RISE = 0.58;
 /** 押す場所へ歩いて着く何秒前から、押す動きを重ねて始めるか（PRESS_RISE より短く、手が届くのは着いたあとにする。跳んで押すときは重ねず、LEAP_SETTLE だけ待つ） */

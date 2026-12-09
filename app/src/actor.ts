@@ -57,6 +57,7 @@ import {
   POKE_OVERSHOOT,
   TAP_HOLD,
   TRANSITION_TIME,
+  TRANSITION_TURN,
   TYPE_READY,
 } from "./actor/timing";
 import { castShadow, easeClick, smooth } from "./actor/curves";
@@ -796,7 +797,7 @@ export class Actor extends FollowActor {
     const d = this.drag;
     if (!d) return false;
     this.drag = null;
-    this.held = 0;
+    // つかまれていた度合い（held）は、すぐ 0 にせず、ゆっくり下げて腕を下ろす（updateFollow が下げる）
     if (d.moved < DRAG_START) {
       this.ground = d.originalGround;
       this.beginTransition();
@@ -978,7 +979,7 @@ export class Actor extends FollowActor {
     if (this.walk) {
       const w = this.walk;
       w.t += dt;
-      const k = Math.min(w.t / w.time, 1);
+      const k = clamp(w.t / w.time, 0, 1);
       this.x = w.from + (w.to - w.from) * (k * k * (3 - 2 * k)); // 動き始めと止まる前をゆっくりに
       if (w.near && w.time - w.t <= w.near.lead) {
         const near = w.near;
@@ -1154,7 +1155,13 @@ export class Actor extends FollowActor {
     const transition = this.transition;
     if (transition) {
       transition.elapsed += dt;
-      const k = smooth(transition.elapsed / TRANSITION_TIME);
+      // 体の向きが大きく変わるとき（後ろ向きのスクロールから前向きの動きへなど）は、ゆっくり向き直る
+      // しゃがんだところから立つときは、脚の形も腰を上げるのと同じ時間をかけて変える
+      transition.time ??= Math.max(
+        TRANSITION_TIME + TRANSITION_TURN * transition.pose[0].rotation.angleTo(transition.pose[0].object.quaternion) / Math.PI,
+        transition.offsetY < 0 ? transition.heightTime : 0,
+      );
+      const k = smooth(Math.min(1, transition.elapsed / transition.time));
       const heightK = smooth(transition.elapsed / transition.heightTime);
       offsetY = THREE.MathUtils.lerp(transition.offsetY, offsetY, heightK);
       for (const { object, position, rotation, scale } of transition.pose) {
@@ -1162,7 +1169,7 @@ export class Actor extends FollowActor {
         object.quaternion.slerp(rotation, 1 - k);
         object.scale.lerp(scale, 1 - k);
       }
-      if (heightK === 1) this.transition = null;
+      if (heightK === 1 && k === 1) this.transition = null;
     }
     this.lift = offsetY + body.drop;
     this.root.position.set(feet.x, feet.y + offsetY, 0);

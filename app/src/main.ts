@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
 import { JUMP_AIR, JUMP_CROUCH, JUMP_LAND, SPIN_PER_PX } from "./actor/timing";
 import { connectBackend } from "./backend";
+import { RESOLUTIONS, RESOLUTION_KEY, readAntialias, readResolution } from "./graphics";
 import { StateMark } from "./agent-state";
 import { Bubble, Notice, Typed } from "./bubble";
 import { BUBBLE_STYLE_KEY, BUBBLE_TRANSPARENCY_KEY, readBubbleAppearance } from "./bubble-appearance";
@@ -42,7 +43,7 @@ const statusEl = document.querySelector<HTMLDivElement>("#status")!;
 const backend = await connectBackend();
 document.body.classList.toggle("in-browser", backend.name === "browser");
 
-const stage = new Stage(canvas);
+const stage = new Stage(canvas, readAntialias());
 // キャラを読むまでは仮の体
 const nemu = new Actor(stage, createPlaceholderBody());
 const shadow = new Shadow(stage);
@@ -152,6 +153,15 @@ function useSize(value: string | null) {
 useSize(localStorage.getItem(SIZE_KEY));
 window.addEventListener("storage", (event) => {
   if (event.key === SIZE_KEY) useSize(event.newValue);
+});
+
+// ---- 解像度（#346）。設定画面が同じ localStorage を書きかえるので、storage のイベントで合わせる（アンチエイリアスは Stage を作るときに読む） ----
+function useResolution(value: string | null) {
+  stage.setResolution(RESOLUTIONS[readResolution(value)]);
+}
+useResolution(localStorage.getItem(RESOLUTION_KEY));
+window.addEventListener("storage", (event) => {
+  if (event.key === RESOLUTION_KEY) useResolution(event.newValue);
 });
 
 // ---- バックエンドからの指示 ----

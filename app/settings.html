@@ -195,6 +195,30 @@
         </details>
       </section>
 
+      <section class="panel" data-ui="graphics" aria-labelledby="graphics-title">
+        <details class="settings-category">
+          <summary><h2 id="graphics-title">グラフィック</h2></summary>
+          <div class="settings-category-content">
+            <div class="bubble-style-heading">
+              <label for="resolution">解像度</label>
+              <select id="resolution">
+                <option value="high">高い（きれい）</option>
+                <option value="middle">ふつう</option>
+                <option value="low">低い（軽い）</option>
+              </select>
+            </div>
+            <small class="size-note">下げると NEMU. の絵が少しぼやけるかわりに、パソコンが軽くなります。すぐ変わります。</small>
+            <label class="toggle">
+              <span class="toggle-text">
+                <span>アンチエイリアス</span>
+                <small>NEMU. のふちのギザギザをなめらかにします。オフにすると少し軽くなります。次に NEMU. を起動したときから変わります。</small>
+              </span>
+              <input id="antialias" type="checkbox" role="switch" />
+            </label>
+          </div>
+        </details>
+      </section>
+
       <footer class="settings-footer">
         <p id="motion-status" role="status"></p>
         <button id="open-debug" class="text-button" type="button">デバッグ用の画面</button>

@@ -17,6 +17,8 @@ import {
 import { createPlaceholderBody } from "./characters/placeholder";
 import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
+import { CueView } from "./cue-view";
+import { shuffleTopics } from "./cue-topics";
 import type { BodyCommand, SampleMotion } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
 import { Panel } from "./panel";
@@ -28,7 +30,7 @@ import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 declare global {
   interface Window {
     /** 開発者ツールのコンソールから、体に指示を送って試す。例：nemu.send({ type: "say", text: "やあ" }) */
-    nemu: { send(command: BodyCommand): void };
+    nemu: { send(command: BodyCommand): void; previewCue?(raised?: boolean): void };
   }
 }
 
@@ -43,7 +45,8 @@ const stage = new Stage(canvas);
 // キャラを読むまでは仮の体
 const nemu = new Actor(stage, createPlaceholderBody());
 const shadow = new Shadow(stage);
-const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
+const bubbleElement = document.querySelector<HTMLDivElement>("#bubble")!;
+const bubble = new Bubble(bubbleElement);
 const stateMark = new StateMark(document.querySelector<HTMLDivElement>("#agent-state")!, () => {
   nemu.setState("idle");
   if (!bubble.shown) nemu.setEmotion("neutral");
@@ -53,11 +56,14 @@ const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const pocketView = new PocketView(document.body);
 const panel = new Panel(document.querySelector<HTMLDivElement>("#panel")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
+const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLButtonElement>("#cue-card")!);
+if (backend.name === "tauri") await cue.connect().catch(console.error);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let opening: Animation | undefined;
 let quitting = false;
 
 async function fadeOut() {
+  cue.stop();
   await canvas.animate([{ opacity: 1 }, { opacity: 0 }], {
     duration: reducedMotion.matches ? 0 : 300,
     easing: "ease-in",
@@ -319,6 +325,7 @@ function handle(command: BodyCommand) {
 }
 await backend.onCommand(handle);
 window.nemu = { send: handle };
+if (import.meta.env.DEV) window.nemu.previewCue = (raised = false) => cue.preview(shuffleTopics(), raised);
 setupMotionDemo(
   document.querySelector<HTMLDivElement>("#motion-demo")!,
   handle,
@@ -411,13 +418,14 @@ canvas.addEventListener("pointermove", (e) => {
   if (nemu.spinning) nemu.spinTo(e.clientX);
   else if (nemu.holding) nemu.dragTo(e.clientX, e.clientY);
 });
-const release = () => {
+const release = (event: PointerEvent) => {
   if (nemu.spinning) {
     nemu.endSpin();
     return;
   }
   if (!nemu.holding) return;
   if (!nemu.letGo()) {
+    if (event.type === "pointerup" && (!notice.shown || bubble.shown) && cue.request()) return;
     nemu.hop();
     void backend.send({ type: "clicked" });
   }
@@ -788,7 +796,8 @@ function frame(now: number) {
   last = now;
   stepScript(dt);
   pollLedges(dt);
-  nemu.update(dt);
+  const cuePose = cue.pose(now);
+  nemu.update(dt, cuePose);
   if (nemu.typedThisFrame) {
     for (const side of ["left", "right"] as const) {
       const tip = nemu.typingTip(side);
@@ -799,18 +808,23 @@ function frame(now: number) {
   stage.cut(nemu.footing);
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight, nemu.seatWindow, nemu.seatDepth, dt);
   bubble.place(nemu.x, nemu.headY - 12);
-  notice.place(nemu.x, nemu.headY - 12, bubble.shown);
-  // 「！」が出ているときは、状態の印をその右にずらす
-  stateMark.place(nemu.x + (notice.shown ? 52 : 0), nemu.headY - 12, bubble.shown, clickThrough.hit);
+  const routineShown = notice.shown && !bubble.shown;
+  const cueShown = !cue.mark.hidden;
+  const bothShown = routineShown && cueShown;
+  notice.place(nemu.x - (bothShown ? 30 : 0), nemu.headY - 12, bubble.shown);
+  // 画面端で「考え中…」の印がカンペのボタンと重ならないよう、ボタンを優先する。
+  stateMark.place(nemu.x + (routineShown ? 52 : 0), nemu.headY - 12, bubble.shown || cueShown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
   pocketView.update(nemu);
   placeZzz();
   placeMotionLabel();
   showHandCursor();
   panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
+  const cueHeadY = bubble.shown ? Math.min(nemu.headY, bubbleElement.getBoundingClientRect().top + 6) : nemu.headY;
+  cue.place(nemu.x + (bothShown ? 30 : 0), cueHeadY, nemu.cueBounds, cuePose);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
-  clickThrough.update(!quitting && opening?.playState === "finished");
+  clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card);
   if (import.meta.env.DEV) renderStatus(now);
   requestAnimationFrame(frame);
 }
@@ -820,6 +834,7 @@ useShadow(localStorage.getItem(SHADOW_KEY) !== "off");
 await clickThrough.start();
 await backend.onCursor((x, y, inside, button) => {
   if (!fakeCursor) nemu.setCursor(inside ? { x, y } : null);
+  if (!quitting && backend.name === "tauri") cue.desktopPointer(x, y, inside, button);
   watchOutsideDrag(x, y, button);
 });
 // 使う人が曲を聞いていたら、それに合わせて揺れる（#204）

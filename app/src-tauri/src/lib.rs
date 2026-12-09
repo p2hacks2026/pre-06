@@ -7,6 +7,7 @@ mod chat;
 mod chrome;
 mod cli;
 mod confirm;
+mod cue;
 mod cursor;
 mod demo;
 mod extension;
@@ -41,6 +42,7 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(cue::Cue::default())
         // フロントエンドから呼べるコマンド。足すときは build.rs と capabilities/default.json にも足す
         .invoke_handler(tauri::generate_handler![
             brain::body_event,
@@ -50,6 +52,8 @@ pub fn run() {
             settings::toggle_settings,
             settings::play_motion,
             settings::set_shadow,
+            cue::configure_cue,
+            cue::cue_status,
             glass::glass_backdrop,
             app_icon::app_icon,
             app_icon::set_app_icon,

@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Scene, Vector3 } from "three";
+import { Group, Scene, Vector3 } from "three";
 import { createServer } from "vite";
 
 const vite = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
   configFile: false,
-  server: { middlewareMode: true },
+  server: { middlewareMode: true, ws: false },
   appType: "custom",
 });
 after(() => vite.close());
 
 const { Actor } = await vite.ssrLoadModule("/src/actor.ts");
+const { CUE_PICKUP, cueBoardLayout, cueGrip } = await vite.ssrLoadModule("/src/cue-board.ts");
 const { createPlaceholderBody } = await vite.ssrLoadModule("/src/characters/placeholder.ts");
 const { createSlimeBody } = await vite.ssrLoadModule("/src/characters/slime.ts");
 const { PX_PER_METER } = await vite.ssrLoadModule("/src/stage.ts");
@@ -33,6 +34,46 @@ function makeActor(body) {
 
 function advance(actor, frames) {
   for (let frame = 0; frame < frames; frame++) actor.update(1 / 60);
+}
+
+for (const raised of [false, true]) {
+  test(`${raised ? "portrait" : "landscape"} cue keeps its orientation as both hands bring it around`, () => {
+    const body = createPlaceholderBody();
+    // The placeholder ends at the forearm. Give this fixture wrists like a VRM rig.
+    for (const [side, direction] of [["left", 1], ["right", -1]]) {
+      const wrist = new Group();
+      wrist.position.x = direction * 0.26;
+      body.rig.bones[`${side}LowerArm`].add(wrist);
+      body.rig.bones[`${side}Hand`] = wrist;
+    }
+    const actor = makeActor(body);
+    actor.update(1 / 60, { progress: CUE_PICKUP - 0.01, raised, flip: 0 });
+    assert.equal(actor.cueBounds, null);
+
+    actor.update(1 / 60, { progress: CUE_PICKUP, raised, flip: 0 });
+    const board = actor.cueBoard.object;
+    assert.ok(board.getWorldPosition(new Vector3()).z < 0, "pickup should be farther from the viewer than the actor");
+    assert.ok(Math.cos(board.parent.rotation.y) < -0.99, "the actor should be turned away at pickup");
+    assert.ok(actor.cueBounds.width > 2, "the board should keep its width at pickup");
+    const leftWrist = body.rig.bones.leftHand;
+    const pickup = { progress: CUE_PICKUP, raised, flip: 0 };
+    const pickupGrip = cueGrip(cueBoardLayout(body.height, pickup), 1, pickup);
+    assert.ok(leftWrist.getWorldPosition(new Vector3())
+      .distanceTo(board.parent.localToWorld(pickupGrip.offset.add(board.position))) < 0.015);
+
+    actor.update(1 / 60, { progress: 0.69, raised, flip: 0 });
+    assert.ok(Math.abs(Math.cos(board.parent.rotation.y)) < 0.01, "the actor should be in profile on the way back");
+    assert.ok(actor.cueBounds.width < 2, "the board should turn with the actor in profile");
+
+    actor.update(1 / 60, { progress: 1, raised, flip: 0 });
+    assert.ok(board.getWorldPosition(new Vector3()).z > 0, "the board should finish between the viewer and the actor");
+    assert.ok(actor.cueBounds.width > 2, "the front of the board should be visible");
+    const wrist = board.worldToLocal(board.parent.localToWorld(body.cueWrist()));
+    assert.ok(Math.abs(wrist.x) > 0.5 && wrist.z < -0.05, "the wrist belongs outside the edge and behind the face");
+    const left = board.worldToLocal(leftWrist.getWorldPosition(new Vector3()));
+    assert.ok(Math.abs(left.x + wrist.x) < 0.015 && Math.abs(left.y - wrist.y) < 0.015,
+      "both wrists should hold the sides at the same height");
+  });
 }
 
 function advanceUntil(actor, predicate, message) {

@@ -47,10 +47,13 @@ def pack(items, width=2048, pad=2):
 
 # ---- 手前の家具：NB3 に塗り分けてもらったマスク ----
 # 入力は家の絵を 16:9（1824x1026）に余白で広げたもの（左に 144・上に 1）。NB3 は手前の壁・家具をマゼンタ、ほかを白で返す
-mimg = Image.open(ART / "nb3" / "house-day-occluder-mask-01.png").convert("RGB")
-mimg = mimg.resize((1824, 1026), Image.LANCZOS).crop((144, 1, 144 + W, 1 + H))
-ma = np.asarray(mimg).astype(int)
-mask = (ma[..., 0] > 170) & (ma[..., 2] > 170) & (ma[..., 1] < 120)
+# 01 は壁・ソファ・食卓・台所・冷蔵庫・げた箱、02 は照明・テレビ台・植物・ローテーブル・椅子・ビーズクッション・かさ立て
+mask = np.zeros((H, W), bool)
+for name in ("house-day-occluder-mask-01.png", "house-day-occluder-mask-02.jpg"):
+    mimg = Image.open(ART / "nb3" / name).convert("RGB")
+    mimg = mimg.resize((1824, 1026), Image.LANCZOS).crop((144, 1, 144 + W, 1 + H))
+    ma = np.asarray(mimg).astype(int)
+    mask |= (ma[..., 0] > 170) & (ma[..., 2] > 170) & (ma[..., 1] < 120)
 mask &= np.asarray(day)[:, :, 3] > 20
 mask = ndimage.binary_opening(mask, iterations=1)
 soft = ndimage.gaussian_filter(mask.astype(np.float32), 0.7)

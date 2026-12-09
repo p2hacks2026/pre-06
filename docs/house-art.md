@@ -22,7 +22,8 @@
 | nb3/nelka-walk-01.png | Nano Banana 3 | ネルカの歩き（上の段が右手前向き、下の段が左奥向き） |
 | scene/in-*.png・crops.json | （切り抜き） | 家の絵（昼）の 16:9 の切り抜き。crops.json は中心の x・y と幅 |
 | scene/out/<キャラ>-<場所>.png | Nano Banana 3 | 切り抜きにキャラを描き込んだもの（2720x1530）。ネム：desk・sleep・phone・beanbag・sofa・eat、ネルカ：desk・sleep・cook・eat、2 人：both-eat。プロンプトは scene/prompts.txt |
-| nb3/house-day-occluder-mask-01.png | Nano Banana 3 | 家の絵のうち、キャラの手前に来る壁・家具をマゼンタ、ほかを白に塗り分けたマスク |
+| nb3/house-day-occluder-mask-01.png | Nano Banana 3 | 家の絵のうち、キャラの手前に来る壁・家具をマゼンタ、ほかを白に塗り分けたマスク（壁・ソファ・食卓・台所・冷蔵庫・げた箱） |
+| nb3/house-day-occluder-mask-02.jpg | Nano Banana 3 | 同じ形のマスクの 2 枚目（テレビ横の照明・テレビ台・植物・ローテーブル・椅子・ビーズクッション・かさ立て）。組み立てでは 2 枚を足し合わせる |
 
 マスクは、家の絵を 16:9（1824x1026、左に 144px・上に 1px の灰色の余白）に広げてから Nano Banana 3 に渡す。Flow の出力は 16:9 なので、こうすると位置がずれない（家の絵を 3:2 のまま渡して、手前の家具だけを描き直してもらうと、位置がずれて使えなかった）。
 

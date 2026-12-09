@@ -807,7 +807,8 @@ export class HumanoidBody implements CharacterBody {
       // 足の運びを gait が決める体は、ここでは足踏みしない（会話のきっかけの動きと、よじ上るときだけ）
       const about = m.cue ? 1 : m.climb ? (climb && climb.w > 0.01 ? 0 : 1) : this.gait.available ? 0
         : m.crouchTurn > 0.005 ? 1 - m.crouch : returning ? 1 : 0;
-      const step = m.cue ? TURN_STEP : CROUCH_TURN / 2;
+      // しゃがむ前の向き替えは小さいので、左右 1 歩ずつ踏んで回る。よじ上る前後の半回りは、後ろを向くときと同じ歩幅
+      const step = m.cue || m.climb ? TURN_STEP : CROUCH_TURN / 2;
       this.stepTurn(dt, this.yaw - yawBefore + cueTurn, about * (1 - this.walkWeight) * (1 - m.floating) * (1 - m.held), step);
     }
     // 待機：体の向きを変えても、足は床の元の場所に残す。腰は横へずらす（足を残してあるので、画面の横へそのまま動かす）

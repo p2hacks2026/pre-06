@@ -156,6 +156,9 @@ fn codex_models(answer: &Value) -> Vec<ModelInfo> {
 #[cfg(test)]
 mod tests {
     use std::io::Write;
+    use std::sync::atomic::Ordering;
+
+    use crate::chat::STOP;
 
     use super::*;
 
@@ -168,6 +171,26 @@ mod tests {
         for line in std::io::stdin().lines() {
             let Ok(line) = line else { break };
             let Ok(j) = serde_json::from_str::<Value>(&line) else { continue };
+            // うしろでサブエージェントを動かす Claude Code：止められても、あとからサブエージェントの結果を出す
+            if kind == "claude-bg" {
+                let said = |v: Value| {
+                    let mut out = std::io::stdout();
+                    let _ = writeln!(out, "{v}");
+                    let _ = out.flush();
+                };
+                if j["type"] == "user" && j["message"]["content"] == "1" {
+                    said(json!({ "type": "system", "subtype": "background_tasks_changed", "tasks": [{ "id": "sub" }] }));
+                } else if j["request"]["subtype"] == "interrupt" {
+                    said(json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "result": "" }));
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        said(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "古い結果" }));
+                    });
+                } else if j["type"] == "user" {
+                    said(json!({ "type": "result", "subtype": "success", "is_error": false, "result": "新しい返事" }));
+                }
+                continue;
+            }
             let answer = match kind.as_str() {
                 "claude" if j["request"]["subtype"] == "initialize" => json!({
                     "type": "control_response",
@@ -199,6 +222,19 @@ mod tests {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command.args(["--exact", "chat::models::tests::fake_cli", "--quiet", "--test-threads=1"]).env("NEMU_FAKE_CLI", kind);
         command
+    }
+
+    /// 止める→別の頼み：止めた頼みのサブエージェントの結果が、次の頼みの返事に混ざらない（#362 のレビュー）。
+    /// うしろでサブエージェントが動いているときに止めたら、CLI ごと終わらせる（次の頼みで起動し直す）
+    #[test]
+    fn stopping_with_a_background_subagent_ends_the_cli() {
+        let mut agent = Agent::spawn(Brain::Claude, fake("claude-bg"), work_dir().unwrap()).unwrap();
+        STOP.store(true, Ordering::SeqCst);
+        let first = agent.claude_turn(None, "1");
+        STOP.store(false, Ordering::SeqCst);
+        assert!(first.unwrap().stopped);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert!(!agent.alive(), "サブエージェントの結果を出す前に、CLI が終わっている");
     }
 
     /// Claude Code にモデルの候補を聞くと、一覧が返る（#195 のように「読み込み中…」のままにならない）

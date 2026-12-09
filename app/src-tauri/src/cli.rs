@@ -33,6 +33,17 @@ pub fn claude_result_is_error(result: &serde_json::Value) -> bool {
 }
 
 impl Setup {
+    /// 実際に使う設定：モデルを選んでいなければ、その頭脳の既定（`Brain::default_setup`）のモデルとエフォートで埋める。
+    /// チャット（`chat::reply`）と eval（`chat/eval.rs`）で同じものを使う
+    pub fn resolved(mut self, brain: Brain) -> Setup {
+        if self.model.is_none() {
+            let defaults = brain.default_setup();
+            self.model = defaults.model;
+            self.effort = self.effort.or(defaults.effort);
+        }
+        self
+    }
+
     /// Claude Code と codex exec に、同じ選択を各 CLI の引数で渡す。
     pub fn apply_cli_args(&self, command: &mut Command, brain: Brain) {
         if let Some(model) = &self.model {

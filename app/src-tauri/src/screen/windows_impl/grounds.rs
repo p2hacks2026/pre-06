@@ -53,7 +53,15 @@ pub fn find_grounds(own: u32, blocked: &[String], scale: f64) -> Result<Vec<Grou
         if started.elapsed().as_secs_f64() > BUDGET {
             break;
         }
-        if window.pid == own || (!own_name.is_empty() && process_name(window.pid).eq_ignore_ascii_case(&own_name)) {
+        if window.body {
+            continue;
+        }
+        // NEMU. のチャットと設定のウィンドウは読まないが、後ろの地面を隠すものには数える
+        if window.pid == own {
+            front.push(window.rect);
+            continue;
+        }
+        if !own_name.is_empty() && process_name(window.pid).eq_ignore_ascii_case(&own_name) {
             continue;
         }
         if !window.taskbar && read < MAX_WINDOWS {

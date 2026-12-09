@@ -825,7 +825,10 @@ function useGroundMode() {
   groundMode = localStorage.getItem(GROUND_MODE_KEY) === "on";
   nemu.groundMode = groundMode;
   groundView.shown = groundMode && localStorage.getItem(GROUND_VIEW_KEY) === "on";
-  if (!groundMode) groundLedges = [];
+  if (!groundMode) {
+    groundLedges = [];
+    nemu.groundReady = false;
+  }
   groundWait = 0;
   useLedges();
 }
@@ -845,6 +848,7 @@ function pollGrounds(dt: number) {
         if (!groundMode) return;
         groundLedges = grounds;
         useLedges();
+        nemu.groundReady = true;
       })
       .finally(() => (groundAsking = false));
   }

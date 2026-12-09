@@ -678,6 +678,8 @@ body.click-through #stage {
   transform: translateY(-1.5px);
 }
 .ground-line.ground-part { border-top-color: rgb(255 153 51 / 0.9); }
+/* ウィンドウの中の地面の札は、線の右の端の下に出す（ウィンドウのふちの札は左の端の上。重ならないように） */
+.ground-line.ground-part span { left: auto; right: 4px; bottom: auto; top: 4px; }
 .ground-line.ground-floor { border-top-color: rgb(80 200 120 / 0.85); }
 .ground-line.ground-here { border-top-width: 5px; box-shadow: 0 0 8px rgb(255 255 255 / 0.9); }
 .ground-line span {

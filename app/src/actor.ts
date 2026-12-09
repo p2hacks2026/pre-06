@@ -132,6 +132,11 @@ export class Actor extends FollowActor {
    * 真下のいちばん近い地面（ウィンドウのふち・ウィンドウの中の地面・床）へ落ちる。乗っている地面が動いたら、いっしょに動く
    */
   groundMode = false;
+  /**
+   * 地面認識モードで、ウィンドウの中の地面を 1 回は読み終えたか（main.ts が入れる）。
+   * 読み終える前に落とすと、途中のツールバーなどを素通りして床まで落ちるので、それまでは落とさない
+   */
+  groundReady = false;
   /** 地面認識モードで、いま立っている地面（床・よじ上った枠の上では null） */
   private foot: Ledge | null = null;
 
@@ -350,6 +355,7 @@ export class Actor extends FollowActor {
       this.foot = null;
       return;
     }
+    if (!this.groundReady) return;
     if (this.drag || this.spinDrag || this.jumping || this.climbing || this.flying || this.press || this.sitClock.active) return;
     const y = this.groundY;
     if (y >= this.stage.floorY - 1) {

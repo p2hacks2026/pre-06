@@ -703,25 +703,6 @@ export class HumanoidBody implements CharacterBody {
       const step = this.facingScreen > 0.005 ? TURN_STEP : CROUCH_TURN / 2;
       this.stepTurn(dt, this.yaw - yawBefore, about * (1 - this.walkWeight) * (1 - m.floating) * (1 - m.held), step);
     }
-    if (tap) {
-      const want = Math.atan2(tap.dx, -0.16) - this.yaw - m.spin;
-      const yaw = Math.atan2(Math.sin(want), Math.cos(want));
-      const look = Math.max(Math.min(1, tap.turn * 1.25), tap.weight);
-      addRotation(pose, "head", -clamp(Math.atan2(tap.above - this.height + 0.12, GAZE_DEPTH), -0.55, 0.55) * look,
-        clamp(yaw, -0.65, 0.65) * look, 0);
-    } else if (m.poke) {
-      // つつく指先を見る：つつく側へ向き、少し下を見る。触れたときに小さくうなずく
-      const p = m.poke;
-      addRotation(pose, "head", (0.14 + 0.07 * p.bend) * p.ready, p.side * 0.42 * p.ready, 0);
-      this.eyeX = p.side * 0.7 * p.ready;
-      this.eyeY = -0.35 * p.ready;
-    } else {
-      this.lookAtCursor(m);
-    }
-    // 考え中は、目を上のほう・横へ泳がせる
-    const e = think.eyes;
-    this.eyeX += (e.x - this.eyeX) * e.w;
-    this.eyeY += (e.y - this.eyeY) * e.w;
     // 待機：体の向きを変えても、足は床の元の場所に残す。腰は横へずらす（足を残してあるので、画面の横へそのまま動かす）
     const planted = this.yaw * idle.plant;
     if (idle.plant > 0) {
@@ -737,6 +718,26 @@ export class HumanoidBody implements CharacterBody {
       this.shift *= 1 - sit.k;
       this.slide *= 1 - sit.k;
     }
+    // 顔と目を向ける（腰かけて体が下がった高さと、顔を戻すのに回した胸と頭の角度が決まってから）
+    if (tap) {
+      const want = Math.atan2(tap.dx, -0.16) - this.yaw - m.spin;
+      const yaw = Math.atan2(Math.sin(want), Math.cos(want));
+      const look = Math.max(Math.min(1, tap.turn * 1.25), tap.weight);
+      addRotation(pose, "head", -clamp(Math.atan2(tap.above - this.height + 0.12, GAZE_DEPTH), -0.55, 0.55) * look,
+        clamp(yaw, -0.65, 0.65) * look, 0);
+    } else if (m.poke) {
+      // つつく指先を見る：つつく側へ向き、少し下を見る。触れたときに小さくうなずく
+      const p = m.poke;
+      addRotation(pose, "head", (0.14 + 0.07 * p.bend) * p.ready, p.side * 0.42 * p.ready, 0);
+      this.eyeX = p.side * 0.7 * p.ready;
+      this.eyeY = -0.35 * p.ready;
+    } else {
+      this.lookAtCursor(m, sit?.turn ?? 0);
+    }
+    // 考え中は、目を上のほう・横へ泳がせる
+    const e = think.eyes;
+    this.eyeX += (e.x - this.eyeX) * e.w;
+    this.eyeY += (e.y - this.eyeY) * e.w;
     this.applyLean();
     if (this.model.idleSway && !m.leap && !tap && !m.climb) {
       this.object.rotation.y +=
@@ -1893,8 +1894,11 @@ export class HumanoidBody implements CharacterBody {
     return k;
   }
 
-  /** 追いかけているとき・近くのカーソルを見るときは、頭と目をカーソルのほうへ向ける */
-  private lookAtCursor(m: Motion) {
+  /**
+   * 追いかけているとき・近くのカーソルを見るときは、頭と目をカーソルのほうへ向ける。
+   * turned は、ほかの動きがもう胸と頭を回した角度（腰かけて顔を使う人のほうへ戻した分）。その分は差し引く
+   */
+  private lookAtCursor(m: Motion, turned = 0) {
     const c = m.look;
     if (!c) return;
     const headY = c.groundY - (this.height - this.drop + (m.lift + this.rise + m.hop)) * PX_PER_METER;
@@ -1916,7 +1920,7 @@ export class HumanoidBody implements CharacterBody {
       return;
     }
     // 体が回っている分（使う人が回した分も）は差し引く
-    const yaw = clamp(Math.atan2(dx, 1.2), -0.9, 0.9) - this.yaw - m.spin;
+    const yaw = clamp(Math.atan2(dx, 1.2), -0.9, 0.9) - this.yaw - m.spin - turned;
     const w = c.weight ?? 1;
     const pitch = clamp(Math.atan2(dy, 1.5), -0.5, 0.6);
     addRotation(this.pose_, "head", -pitch * w, clamp(yaw, -0.9, 0.9) * w, 0);

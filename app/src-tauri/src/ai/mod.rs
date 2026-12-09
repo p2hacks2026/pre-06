@@ -33,10 +33,12 @@ use crate::perform::{self, Performer};
 use crate::preview;
 use crate::tasks::TaskState;
 use crate::screen::Screen;
-use crate::cli::Brain;
+use crate::cli::{Brain, Setup};
 
 mod act;
 mod launch;
+#[cfg(test)]
+mod model_eval;
 mod look;
 
 use act::{act, behind};
@@ -95,11 +97,11 @@ pub fn stop() {
 /// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。
 /// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory/`）、結果は「！」で知らせる。false なら（タスクトレイから）すぐ吹き出しで言う
 pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
-    start_as(app, brain, task, task, notify)
+    start_as(app, brain, brain.default_setup(), task, task, notify)
 }
 
 /// `start` と同じ。作業の一覧（`tasks.rs`）には、AI に渡す `task` ではなく `title`（使う人が頼んだこと）を残す（続きを頼むとき）
-pub fn start_as(app: &AppHandle, brain: Brain, task: &str, title: &str, notify: bool) -> bool {
+pub fn start_as(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title: &str, notify: bool) -> bool {
     let Some(performer) = Performer::begin(app) else {
         perform::say(app, "いま操作しているところだよ", Emotion::Relaxed);
         return false;
@@ -116,9 +118,9 @@ pub fn start_as(app: &AppHandle, brain: Brain, task: &str, title: &str, notify: 
     }
     show_state(&app, AgentState::Working, Some(&doing));
     // 頼みごとを残す（NEMU. が途中で終わっても、次の起動で続けられるように。`tasks.rs`）
-    let id = crate::tasks::begin(&app, title, brain);
+    let id = crate::tasks::begin(&app, title, brain, setup.clone());
     std::thread::spawn(move || {
-        let result = run(&performer, brain, &task);
+        let result = run(&performer, brain, &setup, &task);
         hand::disconnect();
         RUNNING.store(false, Ordering::Relaxed);
         let stopped = STOP.load(Ordering::Relaxed);
@@ -156,7 +158,7 @@ pub fn start_as(app: &AppHandle, brain: Brain, task: &str, title: &str, notify: 
     true
 }
 
-fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String> {
+fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str) -> Result<String, String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -179,7 +181,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     // CLI の出力と設定ファイルを置くフォルダ（作業するのは `folder::work`）
     let work = crate::folder::logs()?.join(format!("nemu-ai-{stamp}"));
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let mut child = launch(brain, &url, task, &work, confirm::full_access(performer.app()))?;
+    let mut child = launch(brain, setup, &url, &launch::prompt(task), &work, confirm::full_access(performer.app()))?;
     log.write("ai_started", "");
     performer.say("考えるね…", Emotion::Relaxed);
     // ここからは、道具を行っているあいだだけ「作業中」。AI が次の手を考えているあいだは「考え中」

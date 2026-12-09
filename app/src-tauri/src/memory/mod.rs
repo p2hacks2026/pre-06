@@ -16,7 +16,7 @@ mod files;
 mod recall;
 mod search;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::cli::{Brain, Setup};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -59,8 +59,8 @@ static LOCK: Mutex<()> = Mutex::new(());
 static URL: OnceLock<String> = OnceLock::new();
 /// `use_pc` で操作を任せるためのアプリ
 static APP: OnceLock<AppHandle> = OnceLock::new();
-/// いまのチャットの頭脳が Codex か（`use_pc` で同じ頭脳に操作を任せる）
-static CODEX: AtomicBool = AtomicBool::new(false);
+/// use_pc は現在のターンと同じ頭脳・設定で作業を始める。
+static CHAT_SETUP: Mutex<Option<(Brain, Setup)>> = Mutex::new(None);
 
 fn store() -> Store {
     Store::new(crate::folder::root())
@@ -93,9 +93,9 @@ pub fn init(app: &AppHandle) {
 }
 
 /// `use_pc` で使うアプリと、いまのチャットの頭脳を知らせる（返事を作る前に呼ぶ）
-pub fn set_chat(app: &AppHandle, codex: bool) {
+pub fn set_chat(app: &AppHandle, brain: Brain, setup: Setup) {
     let _ = APP.set(app.clone());
-    CODEX.store(codex, Ordering::Relaxed);
+    *CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()) = Some((brain, setup));
 }
 
 /// 記憶の MCP サーバーを立てて（2回目からは立てたもの）、つなぐ URL を返す（立て方は `mcp.rs`）
@@ -413,8 +413,10 @@ fn use_pc(task: &str) -> String {
     let Some(app) = APP.get() else {
         return "PC を操作できない".into();
     };
-    let brain = if CODEX.load(Ordering::Relaxed) { crate::cli::Brain::Codex } else { crate::cli::Brain::Claude };
-    if crate::ai::start(app, brain, task, true) {
+    let Some((brain, setup)) = CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        return "チャットの頭脳がまだ決まっていない".into();
+    };
+    if crate::ai::start_as(app, brain, setup, task, task, true) {
         "任せた。いま NEMU. が操作している。終わったら NEMU. が「！」で使う人に知らせるので、ここでは待たずに、やりはじめたことだけをひとことで答える。".into()
     } else {
         "いまほかの操作をしているところなので、任せられなかった。終わってからもう一度頼んでと答える。".into()

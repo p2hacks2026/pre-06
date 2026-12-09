@@ -1,10 +1,12 @@
 import "./fonts";
 import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
-import { SPIN_PER_PX } from "./actor/timing";
+import { JUMP_AIR, JUMP_CROUCH, JUMP_LAND, SPIN_PER_PX } from "./actor/timing";
 import { connectBackend } from "./backend";
+import { readAntialias } from "./graphics";
 import { StateMark } from "./agent-state";
 import { Bubble, Notice, Typed } from "./bubble";
+import { BUBBLE_STYLE_KEY, BUBBLE_TRANSPARENCY_KEY, readBubbleAppearance } from "./bubble-appearance";
 import type { CharacterBody, CharacterDef, PatLines } from "./character";
 import {
   CHARACTERS,
@@ -17,6 +19,8 @@ import {
 import { createPlaceholderBody } from "./characters/placeholder";
 import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
+import { CueView } from "./cue-view";
+import { shuffleTopics } from "./cue-topics";
 import type { BodyCommand, SampleMotion } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
 import { Panel } from "./panel";
@@ -31,7 +35,7 @@ import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 declare global {
   interface Window {
     /** 開発者ツールのコンソールから、体に指示を送って試す。例：nemu.send({ type: "say", text: "やあ" }) */
-    nemu: { send(command: BodyCommand): void };
+    nemu: { send(command: BodyCommand): void; previewCue?(raised?: boolean): void };
   }
 }
 
@@ -42,11 +46,23 @@ const statusEl = document.querySelector<HTMLDivElement>("#status")!;
 const backend = await connectBackend();
 document.body.classList.toggle("in-browser", backend.name === "browser");
 
-const stage = new Stage(canvas);
+const stage = new Stage(canvas, readAntialias());
 // キャラを読むまでは仮の体
 const nemu = new Actor(stage, createPlaceholderBody());
 const shadow = new Shadow(stage);
-const bubble = new Bubble(document.querySelector<HTMLDivElement>("#bubble")!);
+const bubbleElement = document.querySelector<HTMLDivElement>("#bubble")!;
+const bubble = new Bubble(bubbleElement);
+function applyBubbleAppearance() {
+  const { style, transparency } = readBubbleAppearance();
+  bubbleElement.dataset.style = style;
+  bubbleElement.style.setProperty("--bubble-transparency", String(transparency / 100));
+}
+applyBubbleAppearance();
+window.addEventListener("storage", (event) => {
+  if (event.key === BUBBLE_STYLE_KEY || event.key === BUBBLE_TRANSPARENCY_KEY || event.key === null) {
+    applyBubbleAppearance();
+  }
+});
 const stateMark = new StateMark(document.querySelector<HTMLDivElement>("#agent-state")!, () => {
   nemu.setState("idle");
   if (!bubble.shown) nemu.setEmotion("neutral");
@@ -56,11 +72,14 @@ const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const pocketView = new PocketView(document.body);
 const panel = new Panel(document.querySelector<HTMLDivElement>("#panel")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
+const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLButtonElement>("#cue-card")!);
+if (backend.name === "tauri") await cue.connect().catch(console.error);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let opening: Animation | undefined;
 let quitting = false;
 
 async function fadeOut() {
+  cue.stop();
   await canvas.animate([{ opacity: 1 }, { opacity: 0 }], {
     duration: reducedMotion.matches ? 0 : 300,
     easing: "ease-in",
@@ -138,7 +157,6 @@ useSize(localStorage.getItem(SIZE_KEY));
 window.addEventListener("storage", (event) => {
   if (event.key === SIZE_KEY) useSize(event.newValue);
 });
-
 // ---- バックエンドからの指示 ----
 function handle(command: BodyCommand) {
   if (quitting) return;
@@ -249,7 +267,7 @@ function handle(command: BodyCommand) {
         );
       };
       const start = nemu.sampleLowStart(command.how);
-      if (start) nemu.moveTo(start.x, start.y, (interrupted) => (interrupted ? done(true) : press()));
+      if (start) nemu.moveTo(start.x, start.y, (interrupted) => (interrupted ? done(true) : press()), undefined, true);
       else press();
       break;
     }
@@ -327,6 +345,7 @@ function handle(command: BodyCommand) {
 }
 await backend.onCommand(handle);
 window.nemu = { send: handle };
+if (import.meta.env.DEV) window.nemu.previewCue = (raised = false) => cue.preview(shuffleTopics(), raised);
 setupMotionDemo(
   document.querySelector<HTMLDivElement>("#motion-demo")!,
   handle,
@@ -343,6 +362,11 @@ const PAT_LINE_GAP = 6000;
 let patLineAt = -Infinity;
 let lastPatLine: string | undefined;
 const patHand = document.querySelector<HTMLDivElement>("#pat-hand")!;
+/** 頭をぶつけたときに吹き出しを出してから、次のセリフを出せるまで（ミリ秒） */
+const HEAD_BUMP_LINE_GAP = 4000;
+const HEAD_BUMP_LINES = ["いたっ！", "きをつけてね…"] as const;
+let headBumpLineAt = -Infinity;
+let headBumpBubble = false;
 
 function heart(x: number, y: number, kind: "heart" | "spark" = "heart") {
   const el = document.createElement("div");
@@ -361,11 +385,24 @@ function patLine(kind: keyof PatLines) {
   if (bubble.shown || quitting) return;
   lastPatLine = chooseLine((activeCharacter?.patLines ?? GENERIC_PAT_LINES)[kind], lastPatLine);
   patLineAt = performance.now();
+  showReactionLine(lastPatLine);
+}
+
+function showReactionLine(line: string, besideHead = false) {
   nemu.talking = true;
-  bubble.show(lastPatLine, (interrupted) => {
+  bubble.show(line, (interrupted) => {
+    headBumpBubble = false;
     if (!interrupted) nemu.talking = false;
   });
+  headBumpBubble = besideHead;
 }
+
+nemu.onHeadBump = () => {
+  const now = performance.now();
+  if (quitting || bubble.shown || now - headBumpLineAt < HEAD_BUMP_LINE_GAP) return;
+  headBumpLineAt = now;
+  showReactionLine(chooseLine(HEAD_BUMP_LINES, undefined), true);
+};
 
 nemu.onPat = (event) => {
   switch (event.type) {
@@ -419,13 +456,14 @@ canvas.addEventListener("pointermove", (e) => {
   if (nemu.spinning) nemu.spinTo(e.clientX);
   else if (nemu.holding) nemu.dragTo(e.clientX, e.clientY);
 });
-const release = () => {
+const release = (event: PointerEvent) => {
   if (nemu.spinning) {
     nemu.endSpin();
     return;
   }
   if (!nemu.holding) return;
   if (!nemu.letGo()) {
+    if (event.type === "pointerup" && (!notice.shown || bubble.shown) && cue.request()) return;
     nemu.hop();
     void backend.send({ type: "clicked" });
   }
@@ -553,7 +591,7 @@ window.addEventListener("storage", (event) => {
 let exiting = false;
 function placeMotionLabel() {
   const names = motionLabelOn ? nemu.motionNames : [];
-  if (opening?.playState === "running") names.unshift("ani_登場");
+  if (opening && opening.playState !== "finished") names.unshift("ani_登場");
   if (exiting || quitting) names.unshift("ani_退場");
   const show = motionLabelOn && names.length > 0;
   if (motionLabel.hidden === show) motionLabel.hidden = !show;
@@ -583,16 +621,25 @@ function playOpening() {
   opening?.cancel();
   const rise = Math.max(0, stage.floorY - nemu.topY) + 8;
   viewport.classList.add("opening");
+  const duration = JUMP_CROUCH + JUMP_AIR + JUMP_LAND;
+  // 踏み切るまでは床の下に隠し、頂点までに表示位置を体の座標に戻す。
   const animation = canvas.animate(
     [
-      { translate: `0 ${rise}px`, easing: "ease-out" },
-      { translate: "0 -18px", offset: 0.72, easing: "ease-in" },
+      { translate: `0 ${rise}px` },
+      { translate: `0 ${rise}px`, offset: JUMP_CROUCH / duration, easing: "ease-out" },
+      { translate: "0 0", offset: (JUMP_CROUCH + JUMP_AIR / 2) / duration },
       { translate: "0 0" },
     ],
-    { duration: reducedMotion.matches ? 0 : 620 },
+    { duration: reducedMotion.matches ? 0 : duration * 1000 },
   );
-  animation.onfinish = () => viewport.classList.remove("opening");
+  animation.onfinish = () => {
+    if (opening === animation) viewport.classList.remove("opening");
+  };
   opening = animation;
+  if (!reducedMotion.matches) {
+    animation.pause();
+    nemu.jump(() => animation.finish(), "opening");
+  }
 }
 
 // ---- 見本（sample）：ふだんは決まった場面でしか出ない動きを、今すぐ見せる（設定の画面とタスクトレイの「動きを見る」から） ----
@@ -657,6 +704,28 @@ function playSample(motion: SampleMotion) {
           const up = k < 0.25 ? ease(k / 0.25) : k > 0.8 ? ease((1 - k) / 0.2) : 1;
           const swing = k > 0.25 && k < 0.8 ? Math.sin((Math.PI * 4 * (k - 0.25)) / 0.55) : 0;
           nemu.dragTo(x0 + side * 90 * swing, y0 - 150 * up);
+        },
+        () => {
+          if (nemu.holding) nemu.letGo();
+        },
+      );
+      break;
+    }
+    case "headBump": {
+      // 見本でもドラッグと同じ経路で頭を上端まで運ぶ。
+      const x = nemu.x;
+      const y = (nemu.groundY + nemu.headY) / 2;
+      const nearTop = Math.max(0, 40 * SIZE - nemu.crownY);
+      const bottom = y + Math.min(nearTop, stage.floorY - nemu.groundY);
+      const top = y - Math.max(0, nemu.crownY) - 30 * SIZE;
+      nemu.grab(x, y);
+      runScript(
+        3.7,
+        (k) => {
+          const to = k < 0.1 ? y + (bottom - y) * ease(k / 0.1)
+            : k < 0.74 ? bottom + (top - bottom) * ease((k - 0.1) / 0.16)
+            : top + (y - top) * ease((k - 0.74) / 0.26);
+          nemu.dragTo(x, to);
         },
         () => {
           if (nemu.holding) nemu.letGo();
@@ -911,7 +980,12 @@ function frame(now: number) {
   stepScript(dt);
   pollLedges(dt);
   pollGrounds(dt);
-  nemu.update(dt);
+  // 描画が遅れた場合も、体と登場位置を同じ時間だけ進める。
+  if (opening?.playState === "paused") {
+    opening.currentTime = Number(opening.currentTime) + dt * 1000;
+  }
+  const cuePose = cue.pose(now);
+  nemu.update(dt, cuePose);
   if (nemu.typedThisFrame) {
     for (const side of ["left", "right"] as const) {
       const tip = nemu.typingTip(side);
@@ -922,19 +996,25 @@ function frame(now: number) {
   stage.cut(nemu.footing);
   stage.occlude(nemu.hide.covers());
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight, nemu.seatWindow, nemu.seatDepth, dt);
-  bubble.place(nemu.x, nemu.headY - 12);
-  notice.place(nemu.x, nemu.headY - 12, bubble.shown);
-  // 「！」が出ているときは、状態の印をその右にずらす
-  stateMark.place(nemu.x + (notice.shown ? 52 : 0), nemu.headY - 12, bubble.shown, clickThrough.hit);
+  if (headBumpBubble) bubble.place(nemu.x, nemu.crownY - 12, nemu.headSpot.r + 26 * SIZE);
+  else bubble.place(nemu.x, nemu.headY - 12);
+  const routineShown = notice.shown && !bubble.shown;
+  const cueShown = !cue.mark.hidden;
+  const bothShown = routineShown && cueShown;
+  notice.place(nemu.x - (bothShown ? 30 : 0), nemu.headY - 12, bubble.shown);
+  // 画面端で「考え中…」の印がカンペのボタンと重ならないよう、ボタンを優先する。
+  stateMark.place(nemu.x + (routineShown ? 52 : 0), nemu.headY - 12, bubble.shown || cueShown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
   pocketView.update(nemu);
   placeZzz();
   placeMotionLabel();
   showHandCursor();
   panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
+  const cueHeadY = bubble.shown ? Math.min(nemu.headY, bubbleElement.getBoundingClientRect().top + 6) : nemu.headY;
+  cue.place(nemu.x + (bothShown ? 30 : 0), cueHeadY, nemu.cueBounds, cuePose);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
-  clickThrough.update(!quitting && opening?.playState === "finished");
+  clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card);
   if (import.meta.env.DEV) renderStatus(now);
   requestAnimationFrame(frame);
 }
@@ -944,6 +1024,7 @@ useShadow(localStorage.getItem(SHADOW_KEY) !== "off");
 await clickThrough.start();
 await backend.onCursor((x, y, inside, button) => {
   if (!fakeCursor) nemu.setCursor(inside ? { x, y } : null);
+  if (!quitting && backend.name === "tauri") cue.desktopPointer(x, y, inside, button);
   watchOutsideDrag(x, y, button);
 });
 // 使う人が曲を聞いていたら、それに合わせて揺れる（#204）

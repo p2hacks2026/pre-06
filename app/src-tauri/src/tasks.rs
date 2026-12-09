@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
-use crate::cli::Brain;
+use crate::cli::{Brain, Setup};
 use crate::messages::{send_to_body, BodyCommand};
 
 /// 残しておく作業の数（古いものから消す）
@@ -46,6 +46,8 @@ pub struct Task {
     /// 頼まれたこと
     pub ask: String,
     pub brain: Brain,
+    #[serde(default)]
+    setup: Option<Setup>,
     pub state: TaskState,
     /// 始めた・変わったとき（UNIX 秒）
     pub started: u64,
@@ -154,7 +156,7 @@ fn mark_interrupted(book: &mut Book) -> usize {
 }
 
 /// 任せた作業を記録し、番号を返す
-pub fn begin(app: &AppHandle, ask: &str, brain: Brain) -> u64 {
+pub fn begin(app: &AppHandle, ask: &str, brain: Brain, setup: Setup) -> u64 {
     let id = with(|book| {
         book.next_id += 1;
         let id = book.next_id;
@@ -163,6 +165,7 @@ pub fn begin(app: &AppHandle, ask: &str, brain: Brain) -> u64 {
             id,
             ask: ask.to_string(),
             brain,
+            setup: Some(setup),
             state: TaskState::Working,
             started: at,
             updated: at,
@@ -335,7 +338,7 @@ pub fn task_again(app: AppHandle, id: u64) -> Result<(), String> {
     }
     let ask = if task.state == TaskState::Interrupted { resume_prompt(&task) } else { task.ask.clone() };
     update(&app, id, |t| t.closed = true)?;
-    if !crate::ai::start_as(&app, task.brain, &ask, &task.ask, true) {
+    if !crate::ai::start_as(&app, task.brain, task.setup.unwrap_or_else(|| task.brain.default_setup()), &ask, &task.ask, true) {
         return Err("いまほかの操作をしているところだよ".into());
     }
     Ok(())
@@ -372,6 +375,7 @@ mod tests {
             id,
             ask: format!("頼みごと{id}"),
             brain: Brain::Claude,
+            setup: None,
             state,
             started: 0,
             updated: 0,
@@ -379,6 +383,19 @@ mod tests {
             result: String::new(),
             closed: false,
         }
+    }
+
+    #[test]
+    fn old_tasks_resume_with_defaults_and_new_tasks_retain_their_selection() {
+        let mut data = serde_json::to_value(task(1, TaskState::Interrupted)).unwrap();
+        data.as_object_mut().unwrap().remove("setup");
+        let old: Task = serde_json::from_value(data).unwrap();
+        assert_eq!(old.setup.unwrap_or_else(|| old.brain.default_setup()), Brain::Claude.default_setup());
+        let mut saved = task(2, TaskState::Interrupted);
+        let setup = Setup { model: Some("sonnet".into()), effort: None };
+        saved.setup = Some(setup.clone());
+        let restored: Task = serde_json::from_slice(&serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert_eq!(restored.setup, Some(setup));
     }
 
     /// 忘れたことばが入った作業と知らせを消し、その作業を続けるかの知らせも消す。いま操作している作業は残す

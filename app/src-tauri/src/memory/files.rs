@@ -3,6 +3,8 @@
 //! - `memory/YYYY-MM-DD.md`：日記（短期記憶）。その日あったことの生のメモ。今日と昨日の分を、会話の最初のひとことに渡す。
 //!   会話が終わったときのやりとりは `memory/YYYY-MM-DD-HHMM.md` に残す（OpenClaw の session-memory と同じ）
 //! - `DREAMS.md`：Dreaming（`dreaming.rs`）が何をしたかを、使う人が読むための記録
+//! - `life/YYYY-MM-DD.md`：箱庭で起きた事実の、ネムとネルカで共有のログ（#358）。ファイルはドキュメント\NEMU\life\log に
+//!   1 か所だけ置き、どちらのキャラの記憶からも同じ名前で読める
 //!
 //! ここに書くのはファイルの読み書きだけ。いつ読み書きするかは `mod.rs`
 
@@ -17,6 +19,8 @@ pub const LONG: &str = "MEMORY.md";
 pub const DREAMS: &str = "DREAMS.md";
 /// 日記のフォルダ
 pub const DAILY_DIR: &str = "memory";
+/// 共有の出来事ログを、記憶のファイルとして読むときの名前（`life/2026-12-09.md`）
+pub const SHARED_DIR: &str = "life";
 /// Dreaming が昇格させた行の目印（`<!-- nemu-memory-promotion:<key> -->`）
 pub const PROMOTION_MARKER: &str = "nemu-memory-promotion:";
 
@@ -36,15 +40,23 @@ pub fn is_daily_path(rel: &str) -> bool {
     rel.strip_prefix("memory/").is_some_and(|name| !name.contains('/') && daily_date(name).is_some())
 }
 
-/// 記憶のファイルの置き場所（ドキュメント\NEMU）
+/// 記憶のファイルの置き場所（ネムはドキュメント\NEMU、ネルカはドキュメント\NEMU\nelka）
 #[derive(Debug, Clone)]
 pub struct Store {
     root: PathBuf,
+    /// 共有の出来事ログのフォルダ（なければ読まない）
+    shared: Option<PathBuf>,
 }
 
 impl Store {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self { root: root.into(), shared: None }
+    }
+
+    /// 共有の出来事ログも読む
+    pub fn with_shared(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.shared = Some(dir.into());
+        self
     }
 
     #[cfg(test)]
@@ -59,6 +71,10 @@ impl Store {
         let rel = rel.trim_start_matches("./");
         if rel == LONG || rel == DREAMS {
             return Some(self.root.join(rel));
+        }
+        if let Some(name) = rel.strip_prefix("life/") {
+            let shared = self.shared.as_ref()?;
+            return (!name.contains('/') && daily_date(name).is_some()).then(|| shared.join(name));
         }
         let name = rel.strip_prefix("memory/")?;
         if name.is_empty() || name.contains('/') || name.starts_with('.') || !name.ends_with(".md") {
@@ -103,14 +119,46 @@ impl Store {
         files
     }
 
-    /// 記憶のファイル全部（`MEMORY.md` と日記）。検索するもの
+    /// 共有の出来事ログのファイル（新しい日から）。`"life/<名前>"`
+    pub fn shared_files(&self) -> Vec<String> {
+        let Some(Ok(entries)) = self.shared.as_ref().map(std::fs::read_dir) else {
+            return Vec::new();
+        };
+        let mut files: Vec<(NaiveDate, String)> = entries
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().to_string();
+                daily_date(&name).map(|d| (d, format!("{SHARED_DIR}/{name}")))
+            })
+            .collect();
+        files.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        files.into_iter().map(|(_, rel)| rel).collect()
+    }
+
+    /// 記憶のファイル全部（`MEMORY.md` と日記と共有の出来事ログ）。検索するもの
     pub fn searchable(&self) -> Vec<String> {
         let mut all = Vec::new();
         if self.long_path().exists() {
             all.push(LONG.to_string());
         }
         all.extend(self.daily_files().into_iter().map(|(_, rel)| rel));
+        all.extend(self.shared_files());
         all
+    }
+
+    /// 共有の出来事ログに1行足す（`- 21:00 ネムとネルカでカレーを食べた`）。足したファイルの相対パスを返す
+    pub fn append_shared(&self, now: NaiveDateTime, text: &str) -> Result<String, String> {
+        let day = now.date();
+        let rel = format!("{SHARED_DIR}/{}.md", day.format("%Y-%m-%d"));
+        let path = self.resolve(&rel).ok_or("共有の出来事ログの場所がない")?;
+        let mut body = read(&path)?;
+        if body.trim().is_empty() {
+            body = format!("# {} 箱庭の出来事（ネムとネルカで共有）\n\n", day.format("%Y-%m-%d"));
+        }
+        push_line(&mut body, &format!("- {} {}", now.format("%H:%M"), one_line(text)));
+        write(&path, &body)?;
+        Ok(rel)
     }
 
     /// 今日の日記に1行足す（`- 23:15 プリンを買った`）。足したファイルの相対パスを返す
@@ -172,10 +220,16 @@ impl Store {
         write(&path, &next)
     }
 
-    /// `query` をふくむ行を、記憶のファイル全部（長期・日記・DREAMS.md）から消す。消した行（印や時刻を取ったもの）を返す
+    /// `query` をふくむ行を、記憶のファイル全部（長期・日記・DREAMS.md・共有の出来事ログ）から消す。消した行（印や時刻を取ったもの）を返す
     pub fn forget(&self, query: &str) -> Result<Vec<String>, String> {
+        self.forget_if(query, |_| true)
+    }
+
+    /// `query` をふくみ、`only` に当てはまる行だけを消す（もう一方のキャラの日記の「聞いた」行など）
+    pub fn forget_if(&self, query: &str, only: impl Fn(&str) -> bool) -> Result<Vec<String>, String> {
         let mut files = vec![LONG.to_string(), DREAMS.to_string()];
         files.extend(self.daily_files().into_iter().map(|(_, rel)| rel));
+        files.extend(self.shared_files());
         let mut gone = Vec::new();
         for rel in files {
             let Some(path) = self.resolve(&rel) else { continue };
@@ -186,7 +240,7 @@ impl Store {
             let mut kept = Vec::new();
             let lines: Vec<&str> = body.lines().collect();
             for (i, line) in lines.iter().enumerate() {
-                if line.contains(query) {
+                if line.contains(query) && only(line) {
                     gone.push(display_text(line));
                     // 昇格の目印だけが残らないように、すぐ上の目印も消す
                     if kept.last().is_some_and(|l: &&str| l.contains(PROMOTION_MARKER)) && i > 0 {

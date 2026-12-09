@@ -118,6 +118,10 @@ const HAND_DEPTH = 0.4;
 
 /** VRM を読んで、人型の体にする。url か、ドラッグ＆ドロップされたファイル */
 export async function loadVrmBody(source: string | File): Promise<HumanoidBody> {
+  return (await loadVrmCharacter(source)).body;
+}
+
+export async function loadVrmCharacter(source: string | File, random = Math.random) {
   const loader = new GLTFLoader();
   loader.register((parser) => new VRMLoaderPlugin(parser));
   const gltf =
@@ -126,7 +130,7 @@ export async function loadVrmBody(source: string | File): Promise<HumanoidBody> 
       : await loader.parseAsync(await source.arrayBuffer(), "");
   const vrm = (gltf.userData as { vrm?: VRM }).vrm;
   if (!vrm) throw new Error("VRM ではないファイルです");
-  return new HumanoidBody(vrmModel(vrm));
+  return { vrm, body: new HumanoidBody(vrmModel(vrm, random), random) };
 }
 
 /**
@@ -158,7 +162,7 @@ function measureSole(loaded: VRM, ankle: THREE.Vector3): Rig["sole"] {
   return { toe: box.max.z - ankle.z, heel: ankle.z - box.min.z, ankle: ankle.y - box.min.y };
 }
 
-function vrmModel(loaded: VRM): HumanoidModel {
+function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
   VRMUtils.removeUnnecessaryVertices(loaded.scene);
   VRMUtils.combineSkeletons(loaded.scene);
   VRMUtils.rotateVRM0(loaded); // VRM 0.x は向きが逆なので合わせる
@@ -288,11 +292,14 @@ function vrmModel(loaded: VRM): HumanoidModel {
     const thinking = think && (em.getExpression(think.expression) ? think.expression : think.fallback);
     // 曲に乗って目を細めているときは、その顔（しゃべっている・考え中・待機の表情があれば、そちらが先）
     const groove = m.emotion === "neutral" && !thinking && !idle.expression ? grooveFace(m) : null;
-    const wanted = pat
+    const inPain = (m.headBump?.pain ?? 0) > 0.32;
+    const wanted = inPain
+      ? (em.getExpression("teary") ? "teary" : "sad")
+      : pat
       ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback)
       : thinking ?? idle.expression ?? groove?.expression;
     const expression = wanted && em.getExpression(wanted) ? wanted : null;
-    const emotion = pat ? "neutral" : m.emotion;
+    const emotion = pat || inPain ? "neutral" : m.emotion;
     for (const name of EMOTIONS) em.setValue(name, name === emotion || name === expression ? 1 : 0);
     for (const name of EXTRA_EXPRESSIONS) em.setValue(name, name === expression ? 1 : 0);
     const ownBlush = CLOSED_EYE_BLUSH.includes(expression ?? emotion);
@@ -300,7 +307,7 @@ function vrmModel(loaded: VRM): HumanoidModel {
 
     const t = m.time - nextBlink; // まばたきを始めてからの時間
     const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
-    if (t > BLINK_TIME) nextBlink = m.time + 2 + Math.random() * 3;
+    if (t > BLINK_TIME) nextBlink = m.time + 2 + random() * 3;
     const closed = Math.max(blink, expression && expression !== MOUTH_ONLY ? 0 : pat ? 0 : Math.max(idle.closed, groove?.closed ?? 0));
     if (!flatFace) {
       em.setValue("blink", closed);
@@ -327,6 +334,7 @@ function vrmModel(loaded: VRM): HumanoidModel {
       eyeWant.y = y;
     },
     head: headZone(loaded, height),
+    crownOffset: measureCrown(loaded, bones.head),
     settle(m, dx, dy, floorY) {
       updateFace(m);
       // しゃがむ・腹ばいになるあいだは、コートを腕に合わせない（形は立った姿勢で作ってある）
@@ -413,6 +421,25 @@ function headZone(loaded: VRM, height: number): { y: number; r: number } | undef
   const neck = new THREE.Vector3().setFromMatrixPosition(head.matrixWorld).y;
   const r = (height - neck) / 2;
   return r > 0 ? { y: neck + r, r } : undefined;
+}
+
+/** 顔メッシュのいちばん高い頂点を、頭の骨から見た位置で保存する。髪やフードは測らない */
+function measureCrown(loaded: VRM, head?: THREE.Object3D): THREE.Vector3 | undefined {
+  if (!head) return undefined;
+  const top = new THREE.Vector3(0, -Infinity, 0);
+  const vertex = new THREE.Vector3();
+  loaded.scene.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh || ![mesh.material].flat().some((material) => material.name === "M_Face")) return;
+    const skinned = mesh as THREE.SkinnedMesh;
+    if (skinned.isSkinnedMesh) skinned.skeleton.update();
+    const positions = mesh.geometry.getAttribute("position");
+    for (let i = 0; i < positions.count; i++) {
+      mesh.getVertexPosition(i, vertex).applyMatrix4(mesh.matrixWorld);
+      if (vertex.y > top.y) top.copy(vertex);
+    }
+  });
+  return Number.isFinite(top.y) ? head.worldToLocal(top) : undefined;
 }
 
 /** VRM の大きさを変える。髪や服のゆれ（spring bone）の長さ・力は倍率が自動でかからないので、いっしょに変える */

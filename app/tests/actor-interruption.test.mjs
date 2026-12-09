@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Scene, Vector3 } from "three";
+import { Group, Scene, Vector3 } from "three";
 import { createServer } from "vite";
 
 const vite = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
   configFile: false,
-  server: { middlewareMode: true },
+  server: { middlewareMode: true, ws: false },
   appType: "custom",
 });
 after(() => vite.close());
 
 const { Actor } = await vite.ssrLoadModule("/src/actor.ts");
+const { CUE_PICKUP, cueBoardLayout, cueGrip } = await vite.ssrLoadModule("/src/cue-board.ts");
 const { createPlaceholderBody } = await vite.ssrLoadModule("/src/characters/placeholder.ts");
 const { createSlimeBody } = await vite.ssrLoadModule("/src/characters/slime.ts");
 const { PX_PER_METER } = await vite.ssrLoadModule("/src/stage.ts");
@@ -35,10 +36,115 @@ function advance(actor, frames) {
   for (let frame = 0; frame < frames; frame++) actor.update(1 / 60);
 }
 
+for (const raised of [false, true]) {
+  test(`${raised ? "portrait" : "landscape"} cue keeps its orientation as both hands bring it around`, () => {
+    const body = createPlaceholderBody();
+    // The placeholder ends at the forearm. Give this fixture wrists like a VRM rig.
+    for (const [side, direction] of [["left", 1], ["right", -1]]) {
+      const wrist = new Group();
+      wrist.position.x = direction * 0.26;
+      body.rig.bones[`${side}LowerArm`].add(wrist);
+      body.rig.bones[`${side}Hand`] = wrist;
+    }
+    const actor = makeActor(body);
+    actor.update(1 / 60, { progress: CUE_PICKUP - 0.01, raised, flip: 0 });
+    assert.equal(actor.cueBounds, null);
+
+    actor.update(1 / 60, { progress: CUE_PICKUP, raised, flip: 0 });
+    const board = actor.cueBoard.object;
+    assert.ok(board.getWorldPosition(new Vector3()).z < 0, "pickup should be farther from the viewer than the actor");
+    assert.ok(Math.cos(board.parent.rotation.y) < -0.99, "the actor should be turned away at pickup");
+    assert.ok(actor.cueBounds.width > 2, "the board should keep its width at pickup");
+    const leftWrist = body.rig.bones.leftHand;
+    const pickup = { progress: CUE_PICKUP, raised, flip: 0 };
+    const pickupGrip = cueGrip(cueBoardLayout(body.height, pickup), 1, pickup);
+    assert.ok(leftWrist.getWorldPosition(new Vector3())
+      .distanceTo(board.parent.localToWorld(pickupGrip.offset.add(board.position))) < 0.015);
+
+    actor.update(1 / 60, { progress: 0.69, raised, flip: 0 });
+    assert.ok(Math.abs(Math.cos(board.parent.rotation.y)) < 0.01, "the actor should be in profile on the way back");
+    assert.ok(actor.cueBounds.width < 2, "the board should turn with the actor in profile");
+
+    actor.update(1 / 60, { progress: 1, raised, flip: 0 });
+    assert.ok(board.getWorldPosition(new Vector3()).z > 0, "the board should finish between the viewer and the actor");
+    assert.ok(actor.cueBounds.width > 2, "the front of the board should be visible");
+    const wrist = board.worldToLocal(board.parent.localToWorld(body.cueWrist()));
+    assert.ok(Math.abs(wrist.x) > 0.5 && wrist.z < -0.05, "the wrist belongs outside the edge and behind the face");
+    const left = board.worldToLocal(leftWrist.getWorldPosition(new Vector3()));
+    assert.ok(Math.abs(left.x + wrist.x) < 0.015 && Math.abs(left.y - wrist.y) < 0.015,
+      "both wrists should hold the sides at the same height");
+  });
+}
+
 function advanceUntil(actor, predicate, message) {
   for (let frame = 0; frame < 360 && !predicate(); frame++) advance(actor, 1);
   assert.ok(predicate(), message);
 }
+
+test("the head bump cups both hands around the head, holds the grip, and slowly releases it", () => {
+  const body = createPlaceholderBody();
+  const actor = makeActor(body);
+  const { head, leftShoulder, rightShoulder } = body.rig.bones;
+  // 頭頂より上に髪があるモデルと同じ寸法にする。
+  body.model.crownOffset = new Vector3(0, body.crownToHead - 0.15, 0);
+  const sides = ["left", "right"];
+  const x = actor.x;
+  const grip = actor.groundY - 100;
+  const hair = grip - actor.groundY + body.height * PX_PER_METER;
+  const crown = grip - actor.crownY;
+  let contacts = 0;
+  actor.onHeadBump = () => { contacts++; };
+  const bumping = () => actor.motionNames.includes("ani_画面上端に頭をぶつける");
+  const handsFromHead = () => sides.map((side) => body.rig.bones[`${side}Hand`]
+    .getWorldPosition(new Vector3()).distanceTo(head.getWorldPosition(new Vector3())));
+  const fingerBends = () => sides.flatMap((side) => [
+    "ThumbDistal", "IndexIntermediate", "MiddleIntermediate", "RingIntermediate", "LittleIntermediate",
+  ].map((joint) => Math.abs(body.rig.bones[`${side}${joint}`].rotation.z)));
+  let bump;
+  const settle = body.settle.bind(body);
+  body.settle = (motion, ...args) => {
+    bump = motion.headBump;
+    settle(motion, ...args);
+  };
+
+  actor.grab(x, grip);
+  actor.dragTo(x, (hair + crown) / 2);
+  advance(actor, 15);
+  assert.equal(bumping(), false);
+  assert.equal(contacts, 0);
+
+  actor.dragTo(x, crown - 20);
+  advance(actor, 1);
+  assert.equal(bumping(), true);
+  assert.equal(contacts, 1);
+  assert.ok(head.rotation.x > 0.18);
+  assert.ok(leftShoulder.rotation.z > 0.12);
+  assert.ok(rightShoulder.rotation.z < -0.15);
+  const beforeReach = handsFromHead();
+  advance(actor, 24);
+  assert.ok(handsFromHead().every((distance, index) => distance < beforeReach[index]));
+  assert.ok(fingerBends().every((bend) => bend > 0.2));
+  advance(actor, 39); // 衝突から約 1 秒たっても、両手を離さず痛そうな顔を続ける。
+  assert.equal(bump.hold, 1);
+  assert.equal(bump.pain, 1);
+  advance(actor, 35);
+  assert.ok(bump.hold > 0.2 && bump.hold < 0.8);
+  assert.ok(fingerBends().every((bend) => bend > 0 && bend < 0.4));
+
+  for (let frame = 0; frame < 70; frame++) {
+    actor.dragTo(x, crown - 20);
+    advance(actor, 1);
+  }
+  assert.equal(bumping(), false);
+  assert.equal(contacts, 1);
+  assert.ok(fingerBends().every((bend) => bend === 0));
+  actor.dragTo(x, crown + 30);
+  advance(actor, 1);
+  actor.dragTo(x, crown - 20);
+  advance(actor, 1);
+  assert.equal(bumping(), true);
+  assert.equal(contacts, 2);
+});
 
 for (const side of [-1, 1]) {
   test(`standing press uses the index finger on screen side ${side} and waits for the click`, () => {

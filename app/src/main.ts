@@ -1062,6 +1062,13 @@ function pollGrounds(dt: number) {
 // ---- 毎フレーム ----
 let last = performance.now();
 function frame(now: number) {
+  // 早すぎるフレームは飛ばす。飛ばした時間は、次に描くフレームの dt に入る。
+  // ほとんど動いていないあいだは 30 回、動いているあいだは 75 回までしか描かない（要望35。PC を重くしない）
+  const cap = nemu.calm && !bubble.shown && opening?.playState !== "running" ? 30 : 75;
+  if (now - last < 1000 / cap - 1) {
+    requestAnimationFrame(frame);
+    return;
+  }
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   stepScript(dt);

@@ -921,6 +921,12 @@ export class Actor extends FollowActor {
     return this.drag !== null;
   }
 
+  /** 呼吸くらいしか動いていない。カーソルが近くにあるあいだは false（クリックの受け取りを遅らせない） */
+  get calm(): boolean {
+    return this.still && !(this.cursor && this.isNear(this.cursor.x, this.cursor.y));
+  }
+  private still = false;
+
   /** (x, y)（CSS ピクセル）で NEMU. をつかむ。空中なら、表示されている高さで受け止める */
   grab(x: number, y: number) {
     if (this.drag) return;
@@ -1351,6 +1357,10 @@ export class Actor extends FollowActor {
       this.held > 0.01 ||
       this.floating > 0.01 ||
       this.crouchAmount > 0.01;
+    // 呼吸と体重移動くらいしか動いていない（描く回数を減らしてよい。要望35）
+    this.still = !busy && !this.transition && !this.drag && !this.spinDrag && !this.talking && !groove && !think && !pat &&
+      !sitMoving && !poke && this.headBumpTime === null && !this.gaze && (this.state === "idle" || this.state === "done") &&
+      (!idle || idle.act === "shift" || idle.act === "doze");
     const stateBob = this.updateState(dt, busy) * (this.sitClock.active ? 0 : 1);
     this.root.rotation.y = this.spin + cueFacing(activeCue);
     const body = this.body;

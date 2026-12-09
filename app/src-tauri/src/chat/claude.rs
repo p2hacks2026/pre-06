@@ -38,6 +38,11 @@ impl Agent {
         let mut heard = Instant::now();
         let mut sent_interrupt = false;
         let mut streamed = String::new();
+        // うしろで動いているサブエージェントの数。0 でない間の result は「途中の返事」で、
+        // 終わると Claude Code が自分で次の返事を始めるので、それも待ってから返す
+        let mut background = 0;
+        let mut parts: Vec<String> = Vec::new();
+        let mut part_from = 0;
         loop {
             if !sent_interrupt && (STOP.load(Ordering::SeqCst) || heard.elapsed() > QUIET_LIMIT) {
                 sent_interrupt = true;
@@ -90,6 +95,9 @@ impl Agent {
                 }
                 // Claude Code が会話を詰めた。次に長くなったら、また日記に残してもらう
                 Some("system") if j["subtype"] == "compact_boundary" => self.flushed = false,
+                Some("system") if j["subtype"] == "background_tasks_changed" => {
+                    background = j["tasks"].as_array().map_or(0, Vec::len);
+                }
                 Some("result") => {
                     if let Some(window) = j["modelUsage"]
                         .as_object()
@@ -108,8 +116,13 @@ impl Agent {
                         return Err(format!("{} から返事が来なくなったので、やめたよ", self.brain.label()));
                     }
                     if ok {
-                        let text = if result.is_empty() { streamed.trim().to_string() } else { result };
-                        return Ok(Reply { text, stopped: false });
+                        let text = if result.is_empty() { streamed[part_from..].trim().to_string() } else { result };
+                        parts.push(text);
+                        part_from = streamed.len();
+                        if background > 0 {
+                            continue;
+                        }
+                        return Ok(Reply { text: parts.join("\n\n"), stopped: false });
                     }
                     return Err(explain(self.brain, &format!("{} {result}", j["subtype"])));
                 }

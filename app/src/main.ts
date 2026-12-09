@@ -665,11 +665,11 @@ function playSample(motion: SampleMotion) {
       const top = y - Math.max(0, nemu.topY) - 30 * SIZE;
       nemu.grab(x, y);
       runScript(
-        2.8,
+        3.7,
         (k) => {
-          const to = k < 0.15 ? y + (bottom - y) * ease(k / 0.15)
-            : k < 0.8 ? bottom + (top - bottom) * ease((k - 0.15) / 0.31)
-            : top + (y - top) * ease((k - 0.8) / 0.2);
+          const to = k < 0.1 ? y + (bottom - y) * ease(k / 0.1)
+            : k < 0.74 ? bottom + (top - bottom) * ease((k - 0.1) / 0.16)
+            : top + (y - top) * ease((k - 0.74) / 0.26);
           nemu.dragTo(x, to);
         },
         () => {

@@ -111,7 +111,7 @@ const SIT_MARGIN = 0.18;
 /** タスクが終わってから、もとのふちへ戻って座り直すまで（秒） */
 const RETURN_DELAY = 1.6;
 /** 頭をぶつけた反応の時間割（秒） */
-const HEAD_BUMP = { flinch: 0.06, reach: 0.28, release: 0.68, end: 1.04 };
+const HEAD_BUMP = { flinch: 0.06, reach: 0.32, release: 1.25, end: 2.05 };
 /** 状態ごとの体のゆれ。できたは ani_はねる で見せるので、ここには入れない */
 const STATE_NAMES: Partial<Record<AgentState, string>> = {
   thinking: "ani_考え中",

@@ -342,6 +342,11 @@ const PAT_LINE_GAP = 6000;
 let patLineAt = -Infinity;
 let lastPatLine: string | undefined;
 const patHand = document.querySelector<HTMLDivElement>("#pat-hand")!;
+/** 頭をぶつけたときに吹き出しを出してから、次のセリフを出せるまで（ミリ秒） */
+const HEAD_BUMP_LINE_GAP = 4000;
+const HEAD_BUMP_LINES = ["いたっ！", "きをつけてね…"] as const;
+let headBumpLineAt = -Infinity;
+let headBumpBubble = false;
 
 function heart(x: number, y: number, kind: "heart" | "spark" = "heart") {
   const el = document.createElement("div");
@@ -360,11 +365,24 @@ function patLine(kind: keyof PatLines) {
   if (bubble.shown || quitting) return;
   lastPatLine = chooseLine((activeCharacter?.patLines ?? GENERIC_PAT_LINES)[kind], lastPatLine);
   patLineAt = performance.now();
+  showReactionLine(lastPatLine);
+}
+
+function showReactionLine(line: string, besideHead = false) {
   nemu.talking = true;
-  bubble.show(lastPatLine, (interrupted) => {
+  bubble.show(line, (interrupted) => {
+    headBumpBubble = false;
     if (!interrupted) nemu.talking = false;
   });
+  headBumpBubble = besideHead;
 }
+
+nemu.onHeadBump = () => {
+  const now = performance.now();
+  if (quitting || bubble.shown || now - headBumpLineAt < HEAD_BUMP_LINE_GAP) return;
+  headBumpLineAt = now;
+  showReactionLine(chooseLine(HEAD_BUMP_LINES, undefined), true);
+};
 
 nemu.onPat = (event) => {
   switch (event.type) {
@@ -664,6 +682,28 @@ function playSample(motion: SampleMotion) {
       );
       break;
     }
+    case "headBump": {
+      // 見本でもドラッグと同じ経路で頭を上端まで運ぶ。
+      const x = nemu.x;
+      const y = (nemu.groundY + nemu.headY) / 2;
+      const nearTop = Math.max(0, 40 * SIZE - nemu.crownY);
+      const bottom = y + Math.min(nearTop, stage.floorY - nemu.groundY);
+      const top = y - Math.max(0, nemu.crownY) - 30 * SIZE;
+      nemu.grab(x, y);
+      runScript(
+        3.7,
+        (k) => {
+          const to = k < 0.1 ? y + (bottom - y) * ease(k / 0.1)
+            : k < 0.74 ? bottom + (top - bottom) * ease((k - 0.1) / 0.16)
+            : top + (y - top) * ease((k - 0.74) / 0.26);
+          nemu.dragTo(x, to);
+        },
+        () => {
+          if (nemu.holding) nemu.letGo();
+        },
+      );
+      break;
+    }
     case "spin": {
       // Ctrl＋ドラッグの代わり：後ろが見えるまで半周回して少し止め、そのまま同じ向きに回って正面へ戻る
       const turn = (Math.PI * 2) / SPIN_PER_PX;
@@ -807,7 +847,8 @@ function frame(now: number) {
   stage.follow(nemu.x, nemu.topY, nemu.bottomY);
   stage.cut(nemu.footing);
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight, nemu.seatWindow, nemu.seatDepth, dt);
-  bubble.place(nemu.x, nemu.headY - 12);
+  if (headBumpBubble) bubble.place(nemu.x, nemu.crownY - 12, nemu.headSpot.r + 26 * SIZE);
+  else bubble.place(nemu.x, nemu.headY - 12);
   const routineShown = notice.shown && !bubble.shown;
   const cueShown = !cue.mark.hidden;
   const bothShown = routineShown && cueShown;

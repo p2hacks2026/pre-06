@@ -17,6 +17,7 @@ export const BONES = [
   "hips",
   "spine",
   "chest",
+  "neck",
   "head",
   "leftShoulder",
   "rightShoulder",

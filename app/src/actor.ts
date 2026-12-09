@@ -112,6 +112,8 @@ const SIT_SNAP_BELOW = 0.2;
 const SIT_MARGIN = 0.18;
 /** タスクが終わってから、もとのふちへ戻って座り直すまで（秒） */
 const RETURN_DELAY = 1.6;
+/** 頭をぶつけた反応の時間割（秒） */
+const HEAD_BUMP = { flinch: 0.06, reach: 0.32, release: 1.25, end: 2.05 };
 /** 状態ごとの体のゆれ。できたは ani_はねる で見せるので、ここには入れない */
 const STATE_NAMES: Partial<Record<AgentState, string>> = {
   thinking: "ani_考え中",
@@ -146,10 +148,16 @@ export class Actor extends FollowActor {
   private returnQuiet = 0;
   /** 腰かけきったら見せる待機の動き（座り専用の動きを、立っているときに頼まれた） */
   private idleAfterSit: IdleAct | null = null;
+  private headBumpTime: number | null = null;
+  private headAtCeiling = false;
+  /** 頭頂が新しく画面上端に触れたコマで呼ぶ */
+  onHeadBump?: () => void;
 
   /** キャラの体を替える。前の体は捨てる。動きの途中でも、そのまま新しい体で続ける */
   setBody(body: CharacterBody) {
     this.transition = null;
+    this.headBumpTime = null;
+    this.headAtCeiling = false;
     this.root.remove(this.body.object);
     this.body.dispose();
     this.body = body;
@@ -781,8 +789,9 @@ export class Actor extends FollowActor {
     if (!d) return 0;
     const nx = this.clampX(x - d.offX);
     // 床（タスクバーの上の端）より下へは動かさない。どこまで下へ押しこんだか（wantY）は、腰かけるかどうかに使う
-    d.wantY = Math.max(y - d.offY, this.body.height * PX_PER_METER);
-    const ny = Math.min(d.wantY, this.stage.floorY);
+    d.wantY = y - d.offY;
+    const crown = this.body.crownHeight ?? this.body.height;
+    const ny = clamp(d.wantY, crown * PX_PER_METER, this.stage.floorY);
     d.moved += Math.hypot(nx - this.x, ny - this.groundY);
     this.x = nx;
     this.ground = ny;
@@ -876,6 +885,12 @@ export class Actor extends FollowActor {
     };
   }
 
+  /** 頭頂の画面上の高さ。アホ毛などモデルのいちばん上とは別に、衝突の見本で使う */
+  get crownY(): number {
+    const crown = this.body.crownHeight ?? this.body.height;
+    return this.groundY - (crown + this.lift - this.body.drop) * PX_PER_METER;
+  }
+
   /** いまの待機の動き（居眠りの「Zzz」を出すのに使う） */
   get idleMotion(): IdleMotion | null {
     return this.idle;
@@ -898,6 +913,7 @@ export class Actor extends FollowActor {
     if (this.jumping) names.add("ani_ジャンプ");
     if (this.climbing) names.add("ani_よじ上る");
     if (this.flying) names.add("ani_ジェットパックで飛ぶ");
+    if (this.headBumpTime !== null) names.add("ani_画面上端に頭をぶつける");
     if (this.crouching) names.add("ani_しゃがむ");
     if (this.hopT >= 0) names.add("ani_はねる");
     // 透明なパネルを押すのは、ani_クリック のくり返し
@@ -1013,12 +1029,12 @@ export class Actor extends FollowActor {
       hop = Math.max(0, Math.sin((this.hopT / HOP_TIME) * Math.PI)) * HOP_HEIGHT;
       if (this.hopT > HOP_TIME) this.hopT = -1;
     }
-    const activeCue = this.drag || this.held > 0.15 || this.floating > 0.15 ||
+    const activeCue = this.headBumpTime !== null || this.drag || this.held > 0.15 || this.floating > 0.15 ||
       jump || climb || fly || press || low || leap || tap || poke || typing || pocket || scroll ? null : cue;
     // 頭を撫でられる。ほかの動きをしているあいだは始めない（つかむ・回す・押すなどが先）
     const c = this.cursor;
     const patOk =
-      !activeCue && !this.busy && !this.dodge && !this.outsideDrag && !this.spinDrag &&
+      this.headBumpTime === null && !activeCue && !this.busy && !this.dodge && !this.outsideDrag && !this.spinDrag &&
       this.chase.phase === "idle" && this.floating <= 0.01 && this.held <= 0.01;
     if (!patOk) this.patClock.stop();
     // 腰かける・立ち上がる途中は、撫でられない（腰かけきったら、座ったまま撫でられる）
@@ -1047,6 +1063,7 @@ export class Actor extends FollowActor {
     const idleBusy =
       activeCue !== null ||
       this.busy ||
+      this.headBumpTime !== null ||
       pat !== null ||
       // 揺れているあいだと、揺れ始めるのを待っているあいだは、待機の動きを始めない
       this.grooveClock.moving ||
@@ -1128,6 +1145,7 @@ export class Actor extends FollowActor {
       emotion: this.emotion,
       idle,
       pat,
+      headBump: null,
       groove,
       sit,
       think,
@@ -1167,6 +1185,38 @@ export class Actor extends FollowActor {
         object.scale.lerp(scale, 1 - k);
       }
       if (heightK === 1 && k === 1) this.transition = null;
+    }
+    // いま描くポーズの頭頂で判定する。
+    const approachesCeiling = !!(this.drag || jump || climb || fly || hop);
+    if (approachesCeiling || this.headAtCeiling) {
+      const crown = body.crownHeight ?? body.height;
+      // ドラッグでは上端で止める前の希望位置を使い、前のコマの反応で頭が下がっても衝突を繰り返さない。
+      const wantedY = Math.min(this.drag?.wantY ?? this.groundY, this.stage.floorY);
+      const gap = wantedY - (offsetY + crown) * PX_PER_METER;
+      if (gap > 12 * SIZE) this.headAtCeiling = false;
+      if (approachesCeiling && gap <= 0) {
+        if (!this.headAtCeiling) {
+          this.headBumpTime = 0;
+          this.onHeadBump?.();
+        }
+        this.headAtCeiling = true;
+        offsetY = this.groundY / PX_PER_METER - crown;
+      } else if (this.drag) {
+        offsetY += (this.groundY - wantedY) / PX_PER_METER;
+      }
+    }
+    const t = this.headBumpTime;
+    if (t !== null) {
+      // 押す・文字を打つなどの指示が来たら、手が目標からずれないようにそちらへ譲る。
+      if (press || leap || low || tap || poke || typing || pocket || scroll || this.follow === "become") {
+        this.headBumpTime = null;
+      } else {
+        const recovery = 1 - smooth((t - HEAD_BUMP.release) / (HEAD_BUMP.end - HEAD_BUMP.release));
+        const recoil = 1 - smooth((t - HEAD_BUMP.flinch) / 0.22);
+        const hold = smooth((t - HEAD_BUMP.flinch) / (HEAD_BUMP.reach - HEAD_BUMP.flinch)) * recovery;
+        m.headBump = { flinch: 0.8 * recoil + 0.2 * hold, hold, pain: recovery };
+        this.headBumpTime = t + dt < HEAD_BUMP.end ? t + dt : null;
+      }
     }
     this.lift = offsetY + body.drop;
     this.root.position.set(feet.x, feet.y + offsetY, 0);

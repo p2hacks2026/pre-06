@@ -221,6 +221,8 @@ export interface HumanoidModel {
   shoulderX: number;
   /** 撫でられる頭の場所（立っているとき）：真ん中の高さと半径（メートル）。省くと、背の高さからの目安 */
   head?: { y: number; r: number };
+  /** 髪や飾りを除いた頭頂の位置（頭の骨のローカル座標） */
+  crownOffset?: THREE.Vector3;
   /** 止まっているとき、ゆっくり左右に向きを変える（顔の表情がない仮の体を、生きているように見せる） */
   idleSway?: boolean;
   /**
@@ -333,6 +335,7 @@ export class HumanoidBody implements CharacterBody {
   private slide = 0;
   /** 立っているときの、腰の骨の高さ（メートル） */
   private readonly hipsY: number;
+  private readonly crownToHead: number;
   /** よじ上る形（Mixamo の動き） */
   private readonly climbs: ClimbPoser;
 
@@ -356,6 +359,8 @@ export class HumanoidBody implements CharacterBody {
     };
     this.handHeight = model.shoulder * 0.55;
     this.head = model.head;
+    const headY = this.rig.bones.head?.getWorldPosition(new THREE.Vector3()).y ?? model.height;
+    this.crownToHead = model.height - headY;
     this.hipHalf = this.measureHipHalf();
     this.hipDown = this.measureHipDown();
     this.hipFront = this.measureHipFront();
@@ -772,13 +777,70 @@ export class HumanoidBody implements CharacterBody {
       tap && m.tap ? this.shoulder + (Math.min(tap.above, this.reach) - this.shoulder) * m.tap.k : 0);
   }
 
+  get crownHeight(): number {
+    const { head } = this.rig.bones;
+    if (!head) return this.height;
+    const root = this.object.parent ?? this.object;
+    const crown = this.model.crownOffset;
+    if (crown) return root.worldToLocal(head.localToWorld(crown.clone())).y;
+    const headY = root.worldToLocal(head.getWorldPosition(new THREE.Vector3())).y;
+    return headY + this.crownToHead;
+  }
+
   settle(m: Motion, dx: number, dy: number, offsetY: number) {
+    this.poseHeadBump(m.headBump);
     this.placePhone();
     this.cardTitle = m.pocket?.title ?? "";
     this.placeCard();
     this.model.eyes?.(this.eyeX, this.eyeY);
     this.placeJetpack(m);
     this.model.settle?.(m, dx, dy, -offsetY);
+  }
+
+  /** 衝撃で首を曲げて肩をすくめ、指を丸めた両手で頭を抱える */
+  private poseHeadBump(bump: Motion["headBump"]) {
+    if (!bump) return;
+    const { head, neck, leftShoulder, rightShoulder } = this.rig.bones;
+    neck?.rotateX(0.22 * bump.flinch);
+    head?.rotateX((neck ? 0.12 : 0.34) * bump.flinch);
+    head?.rotateZ(-0.14 * bump.flinch);
+    leftShoulder?.rotateZ(0.22 * bump.flinch);
+    rightShoulder?.rotateZ(-0.26 * bump.flinch);
+    if (!head || bump.hold <= 0) return;
+    const root = this.object.parent ?? this.object;
+    const at = root.worldToLocal(head.getWorldPosition(new THREE.Vector3()));
+    const headRotation = root.getWorldQuaternion(new THREE.Quaternion()).invert()
+      .multiply(head.getWorldQuaternion(new THREE.Quaternion()));
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(headRotation);
+    const front = new THREE.Vector3(0, 0, 1).applyQuaternion(headRotation);
+    const radius = this.head?.r ?? this.crownToHead / 2;
+    for (const arm of ["left", "right"] as const) {
+      const sign = arm === "left" ? 1 : -1;
+      const wrist = this.rig.bones[`${arm}Hand`];
+      const middle = this.rig.bones[`${arm}MiddleProximal`];
+      const out = new THREE.Vector3(sign, 0, 0).applyQuaternion(headRotation);
+      const direction = up.clone().addScaledVector(out, -0.3).normalize();
+      const pole = out.clone().addScaledVector(up, -0.7).addScaledVector(front, 0.2);
+      // 手のひらをこめかみの横に置き、指を頭の丸みに沿わせる。ひじは肩より外で少し下に向ける。
+      const target = at.clone().addScaledVector(out, radius * 0.98)
+        .addScaledVector(up, this.crownToHead * 0.66).addScaledVector(front, radius * 0.12);
+      if (wrist && middle) {
+        const palm = wrist.getWorldPosition(new THREE.Vector3()).distanceTo(middle.getWorldPosition(new THREE.Vector3()));
+        target.addScaledVector(direction, -palm * 0.6);
+      }
+      this.reachArm(arm, target, pole, bump.hold, 0, wrist);
+      if (wrist) this.orientHand(arm, wrist, new THREE.Vector3(sign, 0, 0), direction, out, bump.hold);
+      FINGER_CHAINS.forEach((chain, finger) => {
+        // 親指を向かい合わせ、残りの指は軽く開いたまま、付け根から指先まで丸める。
+        const bend = finger === 0 ? [0.22, 0.35, 0.28] : [0.48, 0.62, 0.36];
+        chain.forEach((name, joint) => {
+          const bone = this.rig.bones[`${arm}${name}`];
+          if (!bone) return;
+          if (joint === 0) bone.rotateY(sign * (finger === 0 ? 0.38 : (2.5 - finger) * 0.10) * bump.hold);
+          bone.rotateZ(-sign * bend[joint] * bump.hold);
+        });
+      });
+    }
   }
 
   reset() {
@@ -1934,7 +1996,6 @@ export class HumanoidBody implements CharacterBody {
     arm: "left" | "right", tip: THREE.Vector3, direction: THREE.Vector3, out: THREE.Vector3, pole: THREE.Vector3,
     roll: number, k: number, up: number,
   ) {
-    const root = this.object.parent ?? this.object;
     const wrist = this.rig.bones[`${arm}Hand`];
     // 人差し指は、まっすぐ伸ばしたときの先で合わせる（指を曲げても、手首は動かさない）
     const finger = this.indexReach(arm);
@@ -1943,13 +2004,21 @@ export class HumanoidBody implements CharacterBody {
       this.reachArm(arm, tip, pole, k, up);
       return;
     }
-    // 手首から見た、人差し指の先の向きと手の甲の向き（T ポーズで手の甲は上）
-    const axis = finger.normalize();
-    const backOfHand = new THREE.Vector3(0, 1, 0).addScaledVector(axis, -axis.y).normalize();
     this.reachArm(arm, tip.clone().addScaledVector(direction, -length), pole, k, up, wrist);
-    // 手の向き：人差し指を direction へ、手の甲を back へ向ける
     const back = out.clone().multiplyScalar(Math.cos(roll));
     back.y = Math.sin(roll);
+    this.orientHand(arm, wrist, finger.normalize(), direction, back, k);
+  }
+
+  /** 指を direction に、手の甲を back に向ける。axis は手首のローカル座標での指の向き */
+  private orientHand(
+    arm: "left" | "right", wrist: THREE.Object3D, axis: THREE.Vector3, direction: THREE.Vector3,
+    back: THREE.Vector3, k: number,
+  ) {
+    const parent = wrist.parent;
+    if (!parent) return;
+    const root = this.object.parent ?? this.object;
+    const backOfHand = new THREE.Vector3(0, 1, 0).addScaledVector(axis, -axis.y).normalize();
     back.addScaledVector(direction, -back.dot(direction)).normalize();
     const basis = (x: THREE.Vector3, y: THREE.Vector3) =>
       new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y)));
@@ -1957,10 +2026,10 @@ export class HumanoidBody implements CharacterBody {
       .getWorldQuaternion(new THREE.Quaternion())
       .multiply(basis(direction, back))
       .multiply(basis(axis, backOfHand).invert());
-    wrist.parent.updateWorldMatrix(true, false);
-    const local = wrist.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(want);
+    parent.updateWorldMatrix(true, false);
+    const local = parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(want);
     const forearm = this.rig.bones[`${arm}LowerArm`];
-    if (forearm && wrist.parent === forearm && wrist.position.lengthSq() > 1e-8) {
+    if (forearm && parent === forearm && wrist.position.lengthSq() > 1e-8) {
       // 手の向きのうち、前腕の長軸まわりの回転は、前腕を回して受け持つ（手首だけでねじらない）
       const along = wrist.position.clone().normalize();
       const d = along.x * local.x + along.y * local.y + along.z * local.z;

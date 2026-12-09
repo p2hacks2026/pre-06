@@ -130,6 +130,8 @@ export interface Motion {
   idle: IdleMotion | null;
   /** 使う人がマウスで頭を撫でている（`pat`）。撫でられていなければ null */
   pat: Pat | null;
+  /** 画面上端に頭が当たった反応。衝撃、手で押さえる動き、痛そうな顔の度合い（0〜1） */
+  headBump: { flinch: number; hold: number; pain: number } | null;
   /** 曲に合わせて揺れている（`groove`。#204）。揺れていなければ null */
   groove: Groove | null;
   /** ふち（ウィンドウの上のふち・タスクバーの上の端）に腰かけている（`sit`）。座っていなければ null */
@@ -380,6 +382,8 @@ export interface CharacterBody {
    * なければ、体のいちばん上のあたりを頭とみなす
    */
   readonly head?: { y: number; r: number };
+  /** いまのポーズでの頭の先の高さ（体の原点から、メートル。腕などは含めない） */
+  readonly crownHeight?: number;
   /**
    * ふちに腰かけるとき、お尻をのせる高さ（立っているときの足もとから。メートル）。腰かけると、体はこの分だけ下がる。
    * なければ、背の高さの 0.45 倍

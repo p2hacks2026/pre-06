@@ -138,6 +138,11 @@ export function setupMotionDemo(
     button.addEventListener("click", () => send(m.command()));
     el.append(button);
   }
+  const headBump = document.createElement("button");
+  headBump.textContent = "画面上端に頭をぶつける";
+  headBump.addEventListener("click", () => send({ type: "sample", motion: "headBump" }));
+  el.append(headBump);
+
   // ani_ポケットにしまう：仮のウィンドウを出し、その × を押すと、NEMU. がしまう（Tauri のアプリでは、ふだんの Chrome を閉じると出る）
   const pocket = document.createElement("button");
   pocket.textContent = "ポケットにしまう（.）";

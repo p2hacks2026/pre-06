@@ -1,5 +1,6 @@
 {
   "pages": [
+    {"id": "motion-inspector.html", "kind": "debug", "label": "モーション検証"},
     {"id": "index.html", "kind": "user", "label": "NEMU. のウィンドウ（デスクトップの上の NEMU.）"},
     {"id": "settings.html", "kind": "user", "label": "チャットと設定の画面（デバッグ用の画面もこの中）"},
     {"id": "preview.html", "kind": "user", "label": "作業中の画面"}
@@ -16,6 +17,7 @@
     {"id": "look", "kind": "user", "label": "影とアイコン"},
     {"id": "graphics", "kind": "user", "label": "グラフィック"},
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},
+    {"id": "motion-inspector", "kind": "debug", "label": "モーション検証"},
     {"id": "state-actions", "kind": "debug", "label": "状態ごとの動き"},
     {"id": "idle-actions", "kind": "debug", "label": "待機の動き"},
     {"id": "pointer", "kind": "debug", "label": "マウスとあそぶ"},

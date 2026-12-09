@@ -1,0 +1,65 @@
+import { Actor } from "../actor";
+import type { IdleAct } from "../character";
+import catalog from "../motions.json";
+import { PX_PER_METER } from "../stage";
+import type { Scene } from "three";
+import { Vector3 } from "three";
+import type { CharacterBody } from "../character";
+
+type Clip = { seconds: number; start(actor: Actor): void };
+const clip = (seconds: number, start: Clip["start"]): Clip => ({ seconds, start });
+const samples: Record<string, Clip> = {
+  "motion-walk": clip(3, a => a.walkTo(a.x - 320)),
+  "motion-jump": clip(2, a => a.jump()),
+  "motion-climb": clip(5, a => a.climbTo(a.x, a.groundY - 240)),
+  "motion-fly": clip(5, a => a.flyTo(a.x - 320, a.groundY - 120)),
+  "motion-crouch": clip(4, a => a.crouch()),
+  "motion-hop": clip(1, a => a.hop()),
+  "motion-tap": clip(2, a => a.tapInFront()),
+  "motion-press": clip(3, a => {
+    const p = a.sampleStand();
+    a.pressAt(p.x, p.y, () => a.release());
+  }),
+  "motion-scroll": clip(3, a => a.scroll(true, 2)),
+  "motion-type": clip(4, a => a.typeText("NEMU.")),
+  "motion-panel": clip(4, a => a.panel(true)),
+  "motion-pocket": clip(4, a => a.pocket(null, "NEMU.")),
+  "motion-fold": clip(5, a => a.pocket(null, "NEMU.", undefined, "fold")),
+  "motion-sit": clip(4, a => a.sit(true)),
+};
+for (const style of ["stretch", "leap"] as const) {
+  samples["motion-" + style] = clip(5, a => {
+    const p = a.samplePress(style);
+    a.pressAt(p.x, p.y, () => a.release(), undefined, style);
+  });
+}
+for (const how of ["squat", "prone", "drop"] as const) {
+  samples["motion-" + how + "-press"] = clip(6, a => {
+    const press = () => {
+      const p = a.sampleLow(how);
+      a.pressAt(p.x, p.y, () => a.release());
+    };
+    const start = a.sampleLowStart(how);
+    if (start) a.moveTo(start.x, start.y, press, undefined, true);
+    else press();
+  });
+}
+for (const state of ["thinking", "working", "waiting", "done", "trouble"] as const) {
+  samples["state-" + state] = clip(5, a => a.setState(state));
+}
+const idleActs: IdleAct[] = ["look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "swing"];
+for (const act of idleActs) {
+  samples["idle-" + act] = clip(act === "phone" ? 11 : 7, a => a.playIdle(act));
+}
+
+export const clips = catalog.filter(entry => samples[entry.id]).map(entry => ({ ...entry, ...samples[entry.id] }));
+
+/** OS のウィンドウやカーソルに左右されず、同じ開始位置から本体の Actor を動かす。 */
+export function previewActor(scene: Scene, body: CharacterBody, random: () => number) {
+  const height = 800;
+  return new Actor({
+    scene, width: 1280, height, floorY: 760,
+    toWorld: (x, y) => new Vector3(x / PX_PER_METER, (height - y) / PX_PER_METER, 0),
+    clipInside() {}, // 検証画面には体を隠す足場がない
+  }, body, random);
+}

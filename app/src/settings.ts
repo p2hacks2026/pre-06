@@ -27,6 +27,7 @@ document.querySelector("#open-settings")!.addEventListener("click", () => showVi
 document.querySelector("#back-to-chat")!.addEventListener("click", () => showView("chat"));
 document.querySelector("#open-debug")!.addEventListener("click", () => showView("debug"));
 document.querySelector("#back-from-debug")!.addEventListener("click", () => showView("settings"));
+if (location.hash === "#debug") showView("debug");
 
 // ---- 欄を、UI の一覧（ui.json）の種別で、使う人向けの設定とデバッグ用の画面に分ける ----
 // 使う人向け（user）は設定の画面、デバッグ用（debug）はデバッグ用の画面。一覧にない欄は、使う人に見せないようにデバッグ用に置く。

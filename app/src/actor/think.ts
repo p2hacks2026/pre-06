@@ -48,6 +48,8 @@ const BEATS: readonly Beat[] = [
 ];
 
 export class ThinkClock {
+  constructor(private readonly random = Math.random) {}
+
   private think: Think | null = null;
   /** 状態が thinking になってからの時間（秒） */
   private asked = 0;
@@ -146,19 +148,19 @@ export class ThinkClock {
   private begin() {
     if (!this.think) {
       // 手をあごに当てる側は、毎回少し変える（右手が多め）
-      this.side = Math.random() < 0.7 ? 1 : -1;
+      this.side = this.random() < 0.7 ? 1 : -1;
       this.think = { k: 0, t: 0, side: this.side, tilt: 0, gaze: { x: 0, y: 0 }, tap: 0, ready: 0, release: 0 };
       this.tiltV = 0;
       this.beat = 0;
     }
     this.entering = true;
     this.releaseT = -1;
-    this.beatLeft = BEAT_MIN + Math.random() * (BEAT_MAX - BEAT_MIN);
+    this.beatLeft = BEAT_MIN + this.random() * (BEAT_MAX - BEAT_MIN);
   }
 
   private nextBeat() {
     this.beat = (this.beat + 1) % BEATS.length;
-    this.beatLeft = BEAT_MIN + Math.random() * (BEAT_MAX - BEAT_MIN);
+    this.beatLeft = BEAT_MIN + this.random() * (BEAT_MAX - BEAT_MIN);
     // 拍のはじめから少しして、とんとんする
     if (BEATS[this.beat].tap) this.tapT = -0.6;
   }

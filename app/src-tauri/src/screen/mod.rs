@@ -52,7 +52,7 @@ pub struct Frame {
 pub struct Ground {
     /// 入っているウィンドウ（ハンドル）
     pub window: isize,
-    /// 種類（titlebar、tabs、toolbar、menubar、statusbar、header、panel）
+    /// 種類（titlebar、tabs、toolbar、menubar、statusbar、header、panel、bar、field）
     pub kind: &'static str,
     pub name: String,
     pub left: i32,

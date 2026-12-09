@@ -12,6 +12,8 @@ const KIND_NAMES: Record<string, string> = {
   statusbar: "ステータスバー",
   header: "見出しの列",
   panel: "パネルの境目",
+  bar: "帯",
+  field: "入力欄",
 };
 
 export class GroundView {

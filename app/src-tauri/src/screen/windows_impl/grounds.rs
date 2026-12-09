@@ -1,5 +1,5 @@
-//! 地面認識モード（#332）の、ウィンドウの中の地面：タイトルバー・タブの列・ツールバー・メニューバー・ステータスバーの上の端と、
-//! 左右に並んだパネルの境目の上の端。NEMU. が立っても自然に見える、横に長くて動かないものだけを選ぶ。
+//! 地面認識モード（#332）の、ウィンドウの中の地面：タイトルバー・タブの列・ツールバー・メニューバー・ステータスバーの上の端、
+//! 左右に並んだパネルの境目の上の端、ウィンドウの幅いっぱいの名前のない帯、幅の広い入力欄（アドレスバーなど）の上の端。NEMU. が立っても自然に見える、横に長くて動かないものだけを選ぶ。
 //! ページ表示部分の中身（スクロールすると動く）・文字のラベル・小さなボタンは地面にしない（ボタンやアイコンは、よじ上る先としてだけ使う）。
 //! ウィンドウの一覧と重なりの順は画面の地図（`crate::desk`）、木の読み方は `frames.rs` と同じ（キャッシュで 1 回で読む）。
 
@@ -16,10 +16,12 @@ use crate::desk::{self, Rect};
 use crate::screen::Ground;
 
 /// 地面にする帯の種類
-const BAND_KINDS: [(ControlType, &str); 6] = [
+const BAND_KINDS: [(ControlType, &str); 7] = [
     (ControlType::TitleBar, "titlebar"),
     (ControlType::Tab, "tabs"),
     (ControlType::ToolBar, "toolbar"),
+    // Windows 11 のエクスプローラーのツールバー（ApplicationBar）
+    (ControlType::AppBar, "toolbar"),
     (ControlType::MenuBar, "menubar"),
     (ControlType::StatusBar, "statusbar"),
     (ControlType::Header, "header"),
@@ -30,6 +32,12 @@ const MIN_BAND_HEIGHT: f64 = 12.0;
 /// パネルの境目：ウィンドウの幅のこれだけ以上あり、これより高いパネルの上の端
 const MIN_PANE_SHARE: f64 = 0.4;
 const MIN_PANE_HEIGHT: f64 = 80.0;
+/// 名前のない帯：WinUI のアプリ（Windows 11 のメモ帳など）は、ツールバーやステータスバーをただの Pane で出す。
+/// ウィンドウの幅のこれだけ以上あり、高さがこの範囲（CSS ピクセル）の Pane は、帯として地面にする
+const MIN_BAR_SHARE: f64 = 0.9;
+const BAR_HEIGHT: std::ops::RangeInclusive<f64> = 20.0..=80.0;
+/// 入力欄（アドレスバーなど）は、これより幅が広いものだけ地面にする（CSS ピクセル）
+const MIN_FIELD_WIDTH: f64 = 200.0;
 /// ウィンドウの上のふちからこれより近い（CSS ピクセル）ものは、ふちそのもの（腰かけるふちで足りている）
 const NEAR_TOP: f64 = 6.0;
 /// 見えている部分がこれより短いところは捨てる（CSS ピクセル）
@@ -145,10 +153,18 @@ impl Walk<'_> {
             let share = f64::from(rect.right - rect.left) / f64::from((self.frame.right - self.frame.left).max(1));
             let below_top = css(rect.top - self.frame.top);
             let above_bottom = css(self.frame.bottom - rect.top);
-            if share < MIN_PANE_SHARE || height < MIN_PANE_HEIGHT || below_top < 24.0 || above_bottom < 40.0 {
+            if share >= MIN_BAR_SHARE && BAR_HEIGHT.contains(&height) {
+                "bar"
+            } else if share < MIN_PANE_SHARE || height < MIN_PANE_HEIGHT || below_top < 24.0 || above_bottom < 40.0 {
+                return;
+            } else {
+                "panel"
+            }
+        } else if kind == ControlType::Edit {
+            if width < MIN_FIELD_WIDTH || height < MIN_BAND_HEIGHT {
                 return;
             }
-            "panel"
+            "field"
         } else {
             return;
         };
@@ -197,6 +213,11 @@ mod tests {
     #[test]
     #[ignore]
     fn prints_grounds() {
+        // 拡大率が 100% でない画面でも、ウィンドウの枠と部品の座標を同じ単位（物理ピクセル）でもらう（アプリは Tauri が同じ設定にしている）
+        unsafe {
+            use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
         let started = std::time::Instant::now();
         let found = super::find_grounds(0, &[], 1.0).expect("地面を探せない");
         println!("{} 個（{:.2} 秒）", found.len(), started.elapsed().as_secs_f64());

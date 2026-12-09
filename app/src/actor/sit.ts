@@ -20,7 +20,7 @@ export interface Ledge {
   /** ほかのウィンドウに隠れていない部分（[左, 右] の並び）。なければ、ふち全体が見えている */
   open?: readonly (readonly [number, number])[];
   /**
-   * 地面認識モード（#332）の、ウィンドウの中の地面の種類（titlebar・tabs・toolbar・menubar・statusbar・header・panel）。
+   * 地面認識モード（#332）の、ウィンドウの中の地面の種類（titlebar・tabs・toolbar・menubar・statusbar・header・panel・bar・field）。
    * ウィンドウの上のふち・床にはない
    */
   kind?: string;

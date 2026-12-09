@@ -5,6 +5,8 @@ import {
   DROP_DRIFT,
   DROP_LAND,
   DROP_MIN,
+  DROP_PRESS_BACK,
+  DROP_PRESS_OUT,
   DROP_READY,
   DROP_TOUCH_BELOW,
   EDGE_BACK,
@@ -358,6 +360,8 @@ export class PressActor extends ActorBase {
       p.onTouch?.();
     };
     lp.t += dt;
+    const dropTarget = (this.stage.floorY - p.y) / PX_PER_METER;
+    const canTouchInAir = dropTarget >= reach.dropMin;
     // 段を進める。押したまま待つ段（hold）は、release が来るまで
     for (;;) {
       const step = lp.steps[lp.at];
@@ -367,7 +371,8 @@ export class PressActor extends ActorBase {
         time === null
           ? (p.released && lp.t >= PRESS_HOLD_MIN) || lp.t >= PRESS_HOLD_MAX
           : lp.t >= (name === "air" ? (lp.fall?.air ?? 0) : time);
-      if (name === "air" && !lp.fall) break; // 落ちる時間は、跳ぶときに決める（下）
+      // 落ちる時間は跳ぶときに決める。フレームをまたいでも、押すポーズは飛ばさない
+      if (name === "air" && (!lp.fall || (!p.touched && canTouchInAir))) break;
       if (!done) break;
       // 手が届く段の終わりで押す
       const next = lp.steps[lp.at + 1]?.[0];
@@ -472,23 +477,22 @@ export class PressActor extends ActorBase {
         low.kind = "drop";
         low.prone = 0;
         low.squat = 0;
-        const target = (this.stage.floorY - p.y) / PX_PER_METER; // 押す場所の、床からの高さ
-        const within = reach.dropHand - reach.dropMin; // 押す場所が、肩から上下にこれだけの幅にあれば、手が届く
         // 腕がほぼ真横になったところ（押す場所が、肩のすぐ下）で押す。そこまで落ちる前に着地する高さなら、着地のすぐ前に押す
-        const touchAt = Math.min(-DROP_TOUCH_BELOW, target - reach.dropHand - 0.02);
+        const touchAt = Math.min(-DROP_TOUCH_BELOW, dropTarget - reach.dropHand - 0.02);
         if (!lp.fall) {
           // 跳ぶ瞬間に決める：床まで落ちる。押すときに、押す場所の向こう側の横（dropAt）にいるよう、横の速さを合わせる
           const height = (this.stage.floorY - this.groundY) / PX_PER_METER;
           const curve = fallCurve(height);
           const beside = p.x + lp.side * reach.dropAt * PX_PER_METER;
           let pass = 0;
-          while (pass < curve.air && target - curve.lift(pass) - reach.dropHand < touchAt) pass += 0.005;
+          while (pass < curve.air && dropTarget - curve.lift(pass) - reach.dropHand < touchAt) pass += 0.005;
           lp.fall = { fromX: this.x, toX: beside, pass: Math.max(0.05, pass), height, ...curve };
           lp.t = 0;
           this.ground = null;
         }
         const f = lp.fall;
-        const t = Math.min(lp.t, f.air);
+        const contact = Math.min(f.pass, f.air);
+        const t = Math.min(lp.t, !p.touched && canTouchInAir ? contact : f.air);
         const airLift = f.lift(t);
         this.lift += airLift;
         // 横へは、押すところまで同じ速さで進み、そのあとは空気を受けて、ゆるむ
@@ -498,11 +502,13 @@ export class PressActor extends ActorBase {
             ? f.fromX + speed * t
             : f.toX + speed * DROP_DRIFT * (1 - Math.exp(-(t - f.pass) / DROP_DRIFT)),
         );
-        // 落ちながら、近づく押す場所へ腕を向けていき、腕が真横になったところで押す。通りすぎたら、腕を戻す
-        const over = target - airLift - reach.dropHand; // 押す場所が、肩よりどれだけ上か
-        if (target >= reach.dropMin) {
-          if (over >= touchAt) touch();
-          low.reach = smooth(clamp(over < 0 ? 1 - (-over - within) / 0.5 : 1 - (over - within * 0.6) / 0.2, 0, 1));
+        if (canTouchInAir) {
+          const sincePress = t - contact;
+          if (sincePress >= 0) touch();
+          // 押す瞬間までの短いあいだだけ腕を出し、通り過ぎたら着地までに戻す
+          const back = Math.min(DROP_PRESS_BACK, f.air - contact);
+          if (sincePress <= 0) low.reach = smooth(1 + sincePress / DROP_PRESS_OUT);
+          else if (back > 0) low.reach = smooth(1 - sincePress / back);
         }
         low.drop = { phase: "air", k: f.air > 0 ? t / f.air : 1, fall: f.height };
         break;

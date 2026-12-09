@@ -760,6 +760,7 @@ export class HumanoidBody implements CharacterBody {
       if (m.leap) this.drop += this.leapFeet.apply(this.object.parent, m.leap, up, this.leapFootPitch);
       if (tap) this.drop += this.leapFeet.applyClick(this.object.parent, tap.side, tap.turn, up, this.tapPitch);
     }
+    this.tappingHand = null;
     this.reachLow(m);
     this.reachCrouch(m);
     this.reachDoze(m);
@@ -1497,6 +1498,7 @@ export class HumanoidBody implements CharacterBody {
         addRotation(pose, "rightUpperArm", 0, 0, -1.9 * up);
         addRotation(pose, "leftUpperArm", 0, 0, 1.9 * up);
         addRotation(pose, "spine", -0.08 * up, 0, 0);
+        this.posePointingFingers(l.side > 0 ? "right" : "left", l.reach, 0);
         return l.side * (Math.PI / 2) * (1 - ease(Math.min(1, k / 0.4)));
       }
       // 着地：ひざを大きめに曲げて受けとめ（高いところから落ちたほど深く）、ゆっくり立つ。腕は下ろす
@@ -1588,10 +1590,12 @@ export class HumanoidBody implements CharacterBody {
     const target = v(l.dx, l.above, sNear.z + 0.03);
 
     if (l.drop && l.drop.phase !== "crouch") {
-      // 落ちながら：押す場所のあるほうの腕を、そちらへ伸ばす（正面を向くと、画面の左は右腕）
-      const arm = l.dx < 0 ? "right" : "left";
-      const s = at(`${arm}UpperArm`);
-      if (s) this.reachArm(arm, v(l.dx, l.above, s.z + 0.02), v(0, -1, -0.4), l.reach, up);
+      if (l.reach <= 0) return;
+      // 通過時に押す側の腕を使い、伸ばしているあいだは指の向きをそろえる
+      this.tappingHand = near;
+      const tip = v(l.dx, l.above, sNear.z + 0.02);
+      const direction = v(-l.side, -0.15, 0).normalize();
+      this.aimIndex(near, tip, direction, v(0, 0, 1), v(0, -1, -0.4), 0.6, l.reach, up);
       return;
     }
     if (l.kind === "squat") {
@@ -1824,10 +1828,14 @@ export class HumanoidBody implements CharacterBody {
     const sign = arm === "left" ? 1 : -1;
     // 構えた腕の肩を少し上げ、突くときは肩ごと前へ出す
     addRotation(this.pose_, `${arm}Shoulder`, -0.05 * lean, -sign * 0.08 * lean, sign * (0.06 * k + 0.05 * lean));
+    this.posePointingFingers(arm, k, 0.35 * p.bend * k);
+  }
+
+  private posePointingFingers(arm: "left" | "right", weight: number, indexCurl: number) {
+    const sign = arm === "left" ? 1 : -1;
     FINGER_CHAINS.forEach((chain, finger) => {
-      const index = finger === 1;
       // 人差し指は伸ばし、触れたときだけ少し曲げる。ほかの指は軽くにぎる
-      const curl = index ? 0.35 * p.bend * k : k * (finger === 0 ? 0.8 : 1);
+      const curl = finger === 1 ? indexCurl : weight * (finger === 0 ? 0.8 : 1);
       chain.forEach((name, joint) => {
         const bend = finger === 0 ? [0.25, 0.65, 0.55][joint] : [0.95, 1.2, 0.72][joint];
         addRotation(this.pose_, `${arm}${name}`, 0, finger === 0 && joint === 0 ? sign * 0.45 * curl : 0,
@@ -1892,9 +1900,10 @@ export class HumanoidBody implements CharacterBody {
   private reachTap(m: Motion) {
     const tap = m.tap;
     const point = tap?.point;
-    this.tappingHand = point ? (point.side === 1 ? "left" : "right") : null;
-    const arm = this.tappingHand;
-    if (!point || !tap || !arm || tap.k <= 0) return;
+    if (!point || !tap) return;
+    const arm = point.side === 1 ? "left" : "right";
+    this.tappingHand = arm;
+    if (tap.k <= 0) return;
     const shoulder = this.rig.bones[`${arm}UpperArm`];
     if (!shoulder) return;
     const root = this.object.parent ?? this.object;

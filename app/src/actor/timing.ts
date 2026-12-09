@@ -84,6 +84,8 @@ export const DROP_LAND = 0.62;
 /** とびおりるのは、床からこれ以上高いところに立っているときだけ */
 export const DROP_MIN = 0.1;
 export const DROP_TOUCH_BELOW = 0.04; // 落ちながら押すのは、押す場所が肩よりこれだけ下に来たとき（メートル）
+export const DROP_PRESS_OUT = 0.085;
+export const DROP_PRESS_BACK = 0.10;
 export const DROP_DRIFT = 0.25; // 押したあと、横の速さがゆるむ時間（秒）
 /** release が来なくても、押したまま待つのはここまで（秒） */
 export const PRESS_HOLD_MAX = 5;

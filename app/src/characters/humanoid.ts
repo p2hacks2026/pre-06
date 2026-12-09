@@ -978,7 +978,7 @@ export class HumanoidBody implements CharacterBody {
   /** つかまれているときのポーズ：両腕を上げ、足をぶらさげ、動かした向きと逆に体がゆれる */
   private poseHeld(m: Motion) {
     if (m.held < 0.01) return;
-    const k = m.held;
+    const k = THREE.MathUtils.smoothstep(m.held, 0, 1);
     addRotation(this.pose_, "rightUpperArm", 0, 0, -1.5 * k);
     addRotation(this.pose_, "leftUpperArm", 0, 0, 1.5 * k);
     bendLegs(this.pose_, this.rig, 0.3 * k); // 宙に浮いているので、腰は下げない

@@ -2,8 +2,7 @@
 //! Antigravity CLI（agy）の画像生成（generate_image）で 1 枚の絵にして、グループチャットに LINE の写真として流す。
 //!
 //! - 描くのは時間がかかる（1 枚 数分）ので、1 枚ずつ裏で描く。描けたら `chat::post_photo` で流す
-//! - どちらで描くかは、チャットで最後に使った頭脳が Antigravity なら agy、それ以外は Codex（`makers`）。
-//!   先に選んだほうで描けなければ、もう片方でもう一度描く
+//! - 先に Codex で描き、描けなければ agy でもう一度描く（`makers`。こうのすけ 12/10「最初 Codex の方がいいかな」）
 //! - 1 日に描くのは `PER_DAY` 枚まで。Codex も agy も入っていなければ何もしない
 //! - 写真は ドキュメント\NEMU\photos\ に残す（チャットの記録には名前だけ）
 //! - 使う人もチャットに写真を添付できる（`chat_attach`）。頭脳には、ことばの中の「［写真：名前］」の印と一緒に画像を渡す
@@ -72,7 +71,7 @@ pub fn request(app: &AppHandle, shot: Shot) {
     let today = shot.at.date().format("%Y%m%d").to_string();
     let queued = QUEUE.lock().map(|q| q.len()).unwrap_or(0);
     let taken = folder().map(|dir| taken_on(&dir, &today)).unwrap_or(PER_DAY);
-    if taken + queued >= PER_DAY || makers(crate::routine::last_brain()).is_empty() {
+    if taken + queued >= PER_DAY || makers().is_empty() {
         crate::chat::post_to_group(app, shot.instead);
         return;
     }
@@ -143,24 +142,20 @@ impl Maker {
     }
 }
 
-/// 描くのに使う CLI を、試す順に（入っているものだけ）。チャットで最後に使った頭脳が Antigravity なら agy が先
 /// 描けなかった CLI は、この長さのあいだ後回しにする（agy は Google 側が HTTP 500 を返すと、やり直しで 2 分半かかってから失敗する。12/10）
 const FAILED_BACKOFF: Duration = Duration::from_secs(6 * 60 * 60);
 /// CLI ごとの、最後に描けなかった時刻（Codex, Antigravity の順）
 static FAILED_AT: Mutex<[Option<Instant>; 2]> = Mutex::new([None, None]);
 
-fn makers(last: Option<crate::cli::Brain>) -> Vec<Maker> {
+/// 描くのに使う CLI を、試す順に（入っているものだけ）。Codex が先、次に agy
+fn makers() -> Vec<Maker> {
     let failed = FAILED_AT.lock().map(|f| *f).unwrap_or_default();
     let recently = |m: Maker| failed[m as usize].is_some_and(|at| at.elapsed() < FAILED_BACKOFF);
-    makers_in(last, |maker| maker.brain().find().is_some(), recently)
+    makers_in(|maker| maker.brain().find().is_some(), recently)
 }
 
-fn makers_in(last: Option<crate::cli::Brain>, installed: impl Fn(Maker) -> bool, failed: impl Fn(Maker) -> bool) -> Vec<Maker> {
-    let mut order = if last == Some(crate::cli::Brain::Antigravity) {
-        vec![Maker::Antigravity, Maker::Codex]
-    } else {
-        vec![Maker::Codex, Maker::Antigravity]
-    };
+fn makers_in(installed: impl Fn(Maker) -> bool, failed: impl Fn(Maker) -> bool) -> Vec<Maker> {
+    let mut order = vec![Maker::Codex, Maker::Antigravity];
     // 少し前に描けなかったものは後ろへ（入れ替えても順は保つ）
     order.sort_by_key(|m| failed(*m));
     order.into_iter().filter(|m| installed(*m)).collect()
@@ -233,7 +228,7 @@ pub fn caption_of(answer: &str) -> Option<String> {
 
 /// 1 枚描く。写真のファイル名と、添えるひとことを返す。先に選んだ CLI で描けなければ、もう片方で描く
 fn draw(shot: &Shot) -> Option<(String, Option<String>)> {
-    makers(crate::routine::last_brain()).into_iter().find_map(|maker| {
+    makers().into_iter().find_map(|maker| {
         let drawn = draw_with(shot, maker);
         if drawn.is_none() {
             eprintln!("{} で写真を描けなかった", maker.brain().label());
@@ -482,18 +477,15 @@ mod tests {
     }
 
     #[test]
-    fn draws_with_antigravity_first_when_it_is_the_brain() {
-        use crate::cli::Brain;
+    fn draws_with_codex_first_then_antigravity() {
         let all = |_| true;
         let none = |_| false;
-        assert_eq!(makers_in(Some(Brain::Antigravity), all, none), [Maker::Antigravity, Maker::Codex]);
-        assert_eq!(makers_in(Some(Brain::Claude), all, none), [Maker::Codex, Maker::Antigravity]);
-        assert_eq!(makers_in(None, all, none), [Maker::Codex, Maker::Antigravity]);
+        assert_eq!(makers_in(all, none), [Maker::Codex, Maker::Antigravity]);
         // 入っていないものは使わない
-        assert_eq!(makers_in(Some(Brain::Antigravity), |m| m == Maker::Codex, none), [Maker::Codex]);
-        assert!(makers_in(None, none, none).is_empty());
+        assert_eq!(makers_in(|m| m == Maker::Antigravity, none), [Maker::Antigravity]);
+        assert!(makers_in(none, none).is_empty());
         // 少し前に描けなかったものは後回し
-        assert_eq!(makers_in(Some(Brain::Antigravity), all, |m| m == Maker::Antigravity), [Maker::Codex, Maker::Antigravity]);
+        assert_eq!(makers_in(all, |m| m == Maker::Codex), [Maker::Antigravity, Maker::Codex]);
     }
 
     #[test]

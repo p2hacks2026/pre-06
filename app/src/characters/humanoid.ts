@@ -1514,9 +1514,11 @@ export class HumanoidBody implements CharacterBody {
     if (!l) return 0;
     const pose = this.pose_;
     const L = this.armLength;
-    // 腕は、体が後ろを向ききってから上げる（スクロールと同じ）
-    const arms = clamp((Math.abs(wrap(this.yaw)) / SCROLL_TURN - 0.8) / 0.15, 0, 1);
     const ease = (t: number) => t * t * (3 - 2 * t);
+    // 腕は、体が後ろを向ききってから上げる（スクロールと同じ）。
+    // はじめから後ろ寄りに立っていたときは、向きを変える動きの前半をかけて上げる（体の向きだけで決めると、腕がいきなり上がる）
+    const turned = l.phase === "turn" ? ease(l.k) : l.phase === "turnBack" ? 1 - ease(l.k) : 1;
+    const arms = clamp((Math.abs(wrap(this.yaw)) / SCROLL_TURN - 0.8) / 0.15, 0, 1) * ease(clamp(turned / 0.5, 0, 1));
     let press = 0; // 押す腕（右腕）の角度 θ
     let other = 0; // もう片方の腕（左腕）の角度 θ
     let otherOut = 0.25; // 左腕を横に開く角度（わきを少しあける）

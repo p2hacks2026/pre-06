@@ -1006,7 +1006,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   function showPlace(next: Place) {
     const prev = place;
     place = next;
-    chatPlaceButton.title = place === "room" ? "ネムをデスクトップに出す（ネムをウィンドウの外へドラッグしても出せる）" : "ネムを部屋に戻す（デスクトップのネムをこのウィンドウへドラッグしても戻せる）";
+    chatPlaceButton.title = place === "room" ? "ネムをデスクトップに出す（ネムをウィンドウの外へドラッグしても出せる）" : "ネムを部屋に戻す（デスクトップのネムを表示中の家へドラッグしても戻せる）";
     chatPlaceButton.textContent = place === "room" ? "呼び出す" : "部屋に戻す";
     chatPlaceButton.hidden = false;
     if (prev === next) return;
@@ -1037,6 +1037,12 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   if (desktop) {
     void invoke<Place>("nemu_place").then(showPlace).catch(console.error);
     void listen<Place>("nemu-place", (event) => showPlace(event.payload));
+    // 家が表示されていて、離した位置が家の上にあるときだけ戻す。
+    void listen<[number, number]>("nemu-drop", ({ payload: [x, y] }) => {
+      if (place === "desktop" && !document.hidden && container.contains(document.elementFromPoint(x, y))) {
+        void setPlace("room");
+      }
+    }).catch(console.error);
   }
 
   // ---- 毎フレーム。見えていないあいだは描かない。絵が変わらないあいだも描かない ----

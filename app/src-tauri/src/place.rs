@@ -1,7 +1,7 @@
 //! ネムがいるところ：家（箱庭のウィンドウの中）か、デスクトップか（#337 の 3）。
 //! アプリの本体は家のウィンドウ（`settings.rs`）。起動したらネムは家にいて、デスクトップの体（main のウィンドウ）は隠しておく。
-//! 出す：家の SD をウィンドウの外へドラッグ・家の「デスクトップに出す」・タスクトレイ。体はドラッグを離したところ（なければ下から）に出る。
-//! 戻す：デスクトップのネムを家のウィンドウの上へドラッグ・家の「部屋に戻す」・タスクトレイ。体はボフッとけむりの中に消えてから隠れる。
+//! 出す：家の SD をウィンドウの外へドラッグ・チャットの「呼び出す」・タスクトレイ。体はドラッグを離したところ（なければ下から）に出る。
+//! 戻す：デスクトップのネムを表示中の家へドラッグ・チャットの「部屋に戻す」・タスクトレイ。体はボフッとけむりの中に消えてから隠れる。
 //! 操作を演じるあいだ（AI に任せる・デモ、`perform.rs`）は体が要るので、家にいたら自分で出てきて、終わったら家に戻る。
 //! 変わったら、すべてのウィンドウに `nemu-place` を知らせる（家の絵・タスクトレイの文言を合わせる）
 
@@ -139,35 +139,35 @@ pub fn to_desktop(app: &AppHandle, at: Option<PhysicalPosition<f64>>) {
     changed(app);
 }
 
-/// 体をデスクトップで離したところ（体のウィンドウの CSS ピクセル）が家のウィンドウの上なら、家に戻して true
-pub fn dropped(app: &AppHandle, x: f64, y: f64) -> bool {
-    let (Some(body), Some(house)) = (
+/// 体側の離した位置を HOME の WebView 座標に変え、家の表示範囲をフロントエンドで判定する。
+pub fn dropped(app: &AppHandle, x: f64, y: f64) {
+    let (Some(body), Some(home)) = (
         app.get_webview_window("main"),
         app.get_webview_window("settings"),
     ) else {
-        return false;
+        return;
     };
-    let shown = house.is_visible().unwrap_or(false) && !house.is_minimized().unwrap_or(false);
-    let (Ok(origin), Ok(scale), Ok(pos), Ok(size)) = (
+    if current() != Place::Desktop
+        || !home.is_visible().unwrap_or(false)
+        || home.is_minimized().unwrap_or(true)
+    {
+        return;
+    }
+    let (Ok(origin), Ok(scale), Ok(home_origin), Ok(home_scale)) = (
         body.inner_position(),
         body.scale_factor(),
-        house.outer_position(),
-        house.outer_size(),
+        home.inner_position(),
+        home.scale_factor(),
     ) else {
-        return false;
+        return;
     };
-    let px = f64::from(origin.x) + x * scale;
-    let py = f64::from(origin.y) + y * scale;
-    let inside = px >= f64::from(pos.x)
-        && py >= f64::from(pos.y)
-        && px < f64::from(pos.x) + f64::from(size.width)
-        && py < f64::from(pos.y) + f64::from(size.height);
-    if !(shown && inside) {
-        return false;
+    let point = (
+        (f64::from(origin.x) + x * scale - f64::from(home_origin.x)) / home_scale,
+        (f64::from(origin.y) + y * scale - f64::from(home_origin.y)) / home_scale,
+    );
+    if let Err(e) = app.emit_to(home.label(), "nemu-drop", point) {
+        eprintln!("ネムを離した場所を HOME に送れなかった: {e}");
     }
-    OUT_FOR_WORK.store(false, Ordering::Relaxed);
-    to_room(app);
-    true
 }
 
 /// 操作を演じはじめる前（`perform.rs`）。家にいたら、体が要るので出てくる

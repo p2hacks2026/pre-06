@@ -75,6 +75,8 @@ pub struct Screen {
     launcher: bool,
     /// 最後に撮ったウィンドウの画像の、画面での左上と縮めた割合（画像の座標 ÷ 割合 ＋ 左上 ＝ 画面の座標）
     shot_frame: Option<(i32, i32, f64)>,
+    /// 最後に `see` で撮った画像（押す直前に、変わっていないかを比べる）
+    shot: Option<image::RgbImage>,
     /// 最後に読んだときのウィンドウのタイトル。専用の Chrome でタブが変わっていたら、読んだ場所を押さない
     read_title: String,
     /// いま操作している、ふだんの Chrome のタブ（あれば、ウィンドウではなくこのタブを読む・操作する）
@@ -144,6 +146,7 @@ impl Screen {
             chosen: false,
             launcher: false,
             shot_frame: None,
+            shot: None,
             read_title: String::new(),
             tab: None,
             tab_choices: Vec::new(),

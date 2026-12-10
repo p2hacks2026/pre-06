@@ -165,9 +165,11 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
                 } else {
                     performer.press_checked(at, true, |touch| match touch {
                         // 手を伸ばしているあいだに止められたら、押さない。
-                        // 画像の座標しか分からないので、押す相手がいまも同じかは確かめられない
-                        // （押すときに、その点がいまのウィンドウの上かだけを確かめる）
-                        Touch::Check => not_stopped(),
+                        // 画像の座標しか分からないので、見たときと画面が変わっていたら、押さない
+                        Touch::Check => {
+                            not_stopped()?;
+                            screen.check_shot(x, y)
+                        }
                         Touch::Send => match screen.click_with_mouse_as(at, kind) {
                             Ok(()) => Ok(()),
                             // 本物のマウスで押せなければ、裏で押す。裏でも届かなければ、押せなかったと返す

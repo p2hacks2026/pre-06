@@ -31,6 +31,7 @@ mod preview;
 mod routine;
 mod screen;
 mod settings;
+mod shortcut;
 mod shortcut_icon;
 mod stage;
 mod tab;
@@ -46,6 +47,7 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .manage(cue::Cue::default())
+        .plugin(shortcut::plugin())
         // フロントエンドから呼べるコマンド。足すときは build.rs と capabilities/default.json にも足す
         .invoke_handler(tauri::generate_handler![
             brain::body_event,
@@ -115,6 +117,8 @@ pub fn run() {
             // ふだんの Chrome に入れた NEMU. の拡張を待つ（`extension.rs`）
             extension::start(app.handle().clone());
             tray::setup(app)?;
+            // どのアプリからでも Ctrl+Alt+N でチャットを開く（#430）
+            shortcut::register(app.handle());
             app_icon::setup(app.handle());
             tasks::start(app.handle());
             routine::start(app.handle().clone());

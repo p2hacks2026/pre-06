@@ -556,6 +556,11 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "motion-say" => send_to_body(app, BodyCommand::SaySample),
         // デバッグの「押しに行く途中で、押す相手が消える」（依頼文 A1）：手が半分出たところで消える
         "press-cancel-half" => send_to_body(app, BodyCommand::PressCancelSample { at: Some(0.5) }),
+        "motion-read" => send_to_body(app, BodyCommand::ReadScene { at: Some(0.5), lose: false }),
+        "read-scene-full" => send_to_body(app, BodyCommand::ReadScene { at: None, lose: false }),
+        "read-scene-early" => send_to_body(app, BodyCommand::ReadScene { at: Some(0.0), lose: false }),
+        "read-scene-near" => send_to_body(app, BodyCommand::ReadScene { at: Some(0.9), lose: false }),
+        "read-scene-lost" => send_to_body(app, BodyCommand::ReadScene { at: Some(0.5), lose: true }),
         "scene-grumpy-wake" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::GrumpyWake }),
         "scene-soft-wake" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::SoftWake }),
         "scene-busy-glance" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::BusyGlance }),

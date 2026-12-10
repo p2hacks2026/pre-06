@@ -24,8 +24,9 @@ export type LifeView = {
 // ---- 絵のデータ（public/house/house.json） ----
 type Rect = { x: number; y: number; w: number; h: number };
 type FrontPart = Rect & { id: string; baseY: number; ax: number; ay: number };
-/** 座る・寝るところ。baseY はこれより手前に描く家具のかたまりの y（0 ならキャラの足もとの y） */
-type Scene = Rect & { ax: number; ay: number; baseY: number };
+/** 座る・寝るところ。baseY はこれより手前に描く家具のかたまりの y（0 ならキャラの足もとの y）。
+ *  frames は動きのコマ：元の絵との差分だけを切り抜いたもので、元の絵の上に重ねる */
+type Scene = Rect & { ax: number; ay: number; baseY: number; frames: (Rect & { ax: number; ay: number })[] };
 type HouseData = {
   size: [number, number];
   front: FrontPart[];
@@ -241,6 +242,20 @@ function stepWalker(w: Walker, dt: number) {
 }
 
 /** いま描くコマの名前と、左右を反転するか */
+/** 座る・寝るところのコマの速さ（1 秒あたり）。寝ているときはゆっくり、手を動かすところは速め */
+const SCENE_FPS: Record<string, number> = { sleep: 0.6, eat: 2.5, cook: 3, desk: 4, phone: 3, beanbag: 1.5, sofa: 1.5 };
+
+/** いま出すコマ（0 は元の絵）。0→1→…→n→…→1 と往復させ、場所ごとに始まりをずらす */
+function sceneFrame(name: string, n: number, sec: number): number {
+  if (n === 0) return 0;
+  const fps = SCENE_FPS[name.split("-")[1]] ?? 2;
+  let seed = 0;
+  for (const c of name) seed = (seed * 31 + c.charCodeAt(0)) % 997;
+  const cycle = 2 * n;
+  const i = Math.floor(sec * fps + seed) % cycle;
+  return i <= n ? i : cycle - i;
+}
+
 function frameOf(w: Walker): { frame: string; flip: boolean } {
   if (w.path.length) {
     const k = Math.floor(w.t * 7) % 4;
@@ -555,7 +570,14 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
       if (drawn.has(name)) continue;
       drawn.add(name);
       const sc = data.scenes[name];
-      items.push({ y: Math.max(w.y, sc.baseY), draw: () => drawPair(sceneNight, sceneDay, sc, day) });
+      const k = sceneFrame(name, sc.frames.length, performance.now() / 1000);
+      items.push({
+        y: Math.max(w.y, sc.baseY),
+        draw: () => {
+          drawPair(sceneNight, sceneDay, sc, day);
+          if (k > 0) drawPair(sceneNight, sceneDay, sc.frames[k - 1], day);
+        },
+      });
     }
     items.sort((a, b) => a.y - b.y);
     for (const item of items) item.draw();

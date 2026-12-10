@@ -2,7 +2,7 @@
 
 入力（ART）：house-day-01.png・house-night-01.png（GPT Image、1536x1024）、
 nb3/ の Nano Banana 3 の 2720x1530（歩きのシート、手前の壁・家具のマスク）、
-scene/ の NB3 で家の絵にキャラを描き込んだもの（crops.json と out/）。
+scene/ の NB3 で家の絵にキャラを描き込んだもの（crops.json と out/）と、その動きのコマ（anim/）。
 出力（OUT = app/public/house/）：
 - house-day.webp・house-night.webp：家の絵
 - front-day.webp・front-night.webp：手前の家具のかたまりを 1 枚に詰めたもの（夜は昼のかたちで夜の絵を切り抜く）
@@ -226,7 +226,39 @@ for name, ck in SCENES.items():
     sub = front_mask[y0 + by0:y0 + by1, x0 + bx0:x0 + bx1][keep[by0:by1, bx0:bx1]]
     over = [meta[k - 1]["baseY"] for k, c in zip(*np.unique(sub[sub > 0], return_counts=True)) if c >= 150]
     scene_meta[name] = {"x": int(x0 + bx0), "y": int(y0 + by0), "w": int(bx1 - bx0), "h": int(by1 - by0),
-                        "baseY": int(max(over, default=0)), "gain": [round(float(v), 3) for v in gain]}
+                        "baseY": int(max(over, default=0)), "gain": [round(float(v), 3) for v in gain], "frames": []}
+    # 動きのコマ：NB3 に描き込みを渡して描いてもらった次のコマ（scene/anim/<名前>-<番号>.jpg）。
+    # 1 コマ目（上の描き込み）との差があるところだけを切り抜いて、1 コマ目の上に重ねる（変わらない家具がちらつかないように）
+    al0 = al / gain
+    near = ndimage.binary_dilation(keep, iterations=24)
+    for path in sorted((SC / "anim").glob(f"{name}-*.jpg")):
+        fr = np.asarray(Image.open(path).convert("RGB").resize((w, h), Image.LANCZOS)).astype(np.float32)
+        b2 = min(((np.median(np.abs(np.roll(np.roll(fr, dy, 0), dx, 1) - al0)[4:-4, 4:-4]), dx, dy)
+                  for dx in (-1, 0, 1) for dy in (-1, 0, 1)))
+        fr = np.roll(np.roll(fr, b2[2], 0), b2[1], 1)
+        d = ndimage.gaussian_filter(np.abs(fr - al0).sum(axis=2), 1.2)
+        mk = ndimage.binary_opening(d > 30, iterations=1) & near
+        lab, n = ndimage.label(mk)
+        if n:
+            sizes = ndimage.sum(mk, lab, range(1, n + 1))
+            mk = np.isin(lab, 1 + np.nonzero(sizes >= 40)[0])
+        mk = ndimage.binary_closing(ndimage.binary_dilation(mk, iterations=2), iterations=2)
+        mk = ndimage.binary_fill_holes(mk)
+        mk[:2] = mk[-2:] = False
+        mk[:, :2] = mk[:, -2:] = False
+        if not mk.any() or mk.mean() > 0.3:
+            print("  コマを使わない", path.name, round(float(mk.mean()), 3), b2)
+            continue
+        sa = np.clip(ndimage.gaussian_filter(mk.astype(np.float32), 1.0) * 1.2, 0, 1) * a_in
+        ys, xs = np.nonzero(sa > 2)
+        fx0, fy0, fx1, fy1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+        rd = np.clip(fr * gain, 0, 255)[fy0:fy1, fx0:fx1]
+        rn = np.clip(rd * ratio_full[y0 + fy0:y0 + fy1, x0 + fx0:x0 + fx1], 0, 255)
+        fa = sa[fy0:fy1, fx0:fx1, None]
+        key = f"{name}#{len(scene_meta[name]['frames']) + 1}"
+        for kk, rgb in (("day", rd), ("night", rn)):
+            scene_items[kk].append((key, Image.fromarray(np.concatenate([rgb, fa], axis=2).astype(np.uint8), "RGBA")))
+        scene_meta[name]["frames"].append({"key": key, "x": int(x0 + fx0), "y": int(y0 + fy0), "w": int(fx1 - fx0), "h": int(fy1 - fy0)})
 pos, size = pack(scene_items["day"])
 for key in ("day", "night"):
     atlas = Image.new("RGBA", size)
@@ -235,7 +267,9 @@ for key in ("day", "night"):
     atlas.save(OUT / f"scene-{key}.webp", quality=90, method=6)
 for k, m in scene_meta.items():
     m["ax"], m["ay"] = pos[k]
-    print(k, m)
+    for f in m["frames"]:
+        f["ax"], f["ay"] = pos[f.pop("key")]
+    print(k, {kk: v for kk, v in m.items() if kk != "frames"}, "コマ", len(m["frames"]))
 for m in scene_meta.values():
     m.pop("gain")
 

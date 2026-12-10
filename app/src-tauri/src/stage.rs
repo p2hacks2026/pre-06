@@ -1,7 +1,9 @@
 //! 舞台：NEMU. のウィンドウをどこにどの大きさで出すか。
 //! 決めた理由は `docs/decisions/004-window-shape.md`。
 
-use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
+use std::time::Duration;
+
+use tauri::{Emitter, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 /// 環境変数 `NEMU_WINDOW=small` で、試作と同じ小さいウィンドウにする（形を比べるための切り替え）
 fn small_window() -> bool {
@@ -13,6 +15,63 @@ pub fn place(window: &WebviewWindow) -> tauri::Result<()> {
     let Some(monitor) = window.primary_monitor()? else {
         return Ok(());
     };
+    place_on(window, &monitor)
+}
+
+/// モニターの物理ピクセルの四角（左, 上, 幅, 高さ）
+pub fn rect_of(monitor: &Monitor) -> Rect {
+    let p = monitor.position();
+    let s = monitor.size();
+    Rect { x: p.x, y: p.y, width: s.width as i32, height: s.height as i32 }
+}
+
+/// 画面の四角（物理ピクセル。副モニターが左や上にあると x・y は負になる）
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl Rect {
+    fn contains(&self, x: f64, y: f64) -> bool {
+        x >= f64::from(self.x)
+            && y >= f64::from(self.y)
+            && x < f64::from(self.x) + f64::from(self.width)
+            && y < f64::from(self.y) + f64::from(self.height)
+    }
+}
+
+/// (x, y)（物理ピクセル）を含むモニターの番号。どれにも入らなければ `None`
+pub fn monitor_at(monitors: &[Rect], x: f64, y: f64) -> Option<usize> {
+    monitors.iter().position(|m| m.contains(x, y))
+}
+
+/// ウィンドウ（物理ピクセルの四角）のタイトルバーのまん中が、どれかのモニターに見えているか。
+/// 見えていなければ、使う人はそのウィンドウを前に出しても見つけられない
+pub fn title_visible(window: Rect, monitors: &[Rect]) -> bool {
+    let x = f64::from(window.x) + f64::from(window.width) / 2.0;
+    let y = f64::from(window.y) + 12.0;
+    monitor_at(monitors, x, y).is_some()
+}
+
+/// monitor のまん中に置くときの左上（物理ピクセル）
+pub fn centered_in(monitor: Rect, width: i32, height: i32) -> (i32, i32) {
+    (
+        monitor.x + (monitor.width - width).max(0) / 2,
+        monitor.y + (monitor.height - height).max(0) / 2,
+    )
+}
+
+/// ウィンドウの左上がどのモニターにもない（モニターを外した）か
+pub fn lost_monitor(monitors: &[Rect], window_x: i32, window_y: i32) -> bool {
+    // 左上の 1 ピクセル内側で見る（ぴったり境目のときに隣と取り違えない）
+    monitor_at(monitors, f64::from(window_x) + 1.0, f64::from(window_y) + 1.0).is_none()
+}
+
+/// モニター monitor を覆うように置く（拡張ディスプレイへ移るときも、これを使う）
+fn place_on(window: &WebviewWindow, monitor: &Monitor) -> tauri::Result<()> {
     if small_window() {
         // tauri.conf.json の大きさのまま、タスクバーの上の右の端に置く
         let size = window.outer_size()?;
@@ -24,6 +83,7 @@ pub fn place(window: &WebviewWindow) -> tauri::Result<()> {
     } else {
         // モニターをぴったり覆うと、Windows が「全画面のアプリが動いている」と見なして、通知のバナーを出さなくなる。
         // 下の 1 ピクセルだけ空けて、そう見なされないようにする（実測は docs/decisions/004-window-shape.md）
+        // 表示倍率の違うモニターへ移るときは、先に動かして（Windows が倍率を合わせる）から、物理ピクセルで大きさを決める
         let size = monitor.size();
         window.set_position(*monitor.position())?;
         window.set_size(PhysicalSize::new(
@@ -31,7 +91,112 @@ pub fn place(window: &WebviewWindow) -> tauri::Result<()> {
             size.height.saturating_sub(1),
         ))?;
     }
+    // マウスの位置を送る見張り（cursor.rs）に、ウィンドウの場所を聞き直させる
+    crate::cursor::refresh();
     Ok(())
+}
+
+/// マウスのいる場所（いまのウィンドウの左上からの CSS ピクセル）
+#[derive(serde::Serialize, Clone, Copy)]
+pub struct CursorAt {
+    x: f64,
+    y: f64,
+}
+
+/// NEMU. をつかんだまま別のモニターでマウスを離したときに呼ぶ（#33）。
+/// マウスのいるモニターがいまのウィンドウのモニターと違えば、ウィンドウをそのモニターへ移し、
+/// 移った先でのマウスの位置（CSS ピクセル）を返す。移らなかったら `None`
+#[tauri::command]
+pub fn stage_follow_cursor(window: WebviewWindow) -> Option<CursorAt> {
+    if small_window() {
+        return None;
+    }
+    let cursor = window.cursor_position().ok()?;
+    let monitors = window.available_monitors().ok()?;
+    let rects: Vec<Rect> = monitors.iter().map(rect_of).collect();
+    let target = monitor_at(&rects, cursor.x, cursor.y)?;
+    let here = window.outer_position().ok()?;
+    if monitor_at(&rects, f64::from(here.x) + 1.0, f64::from(here.y) + 1.0) == Some(target) {
+        return None;
+    }
+    let monitor = &monitors[target];
+    place_on(&window, monitor).ok()?;
+    let r = rects[target];
+    let scale = monitor.scale_factor();
+    Some(CursorAt {
+        x: (cursor.x - f64::from(r.x)) / scale,
+        y: (cursor.y - f64::from(r.y)) / scale,
+    })
+}
+
+/// モニターを外したなどで、ウィンドウがどのモニターにも乗っていなくなったら、メインのモニターへ戻す。
+/// 戻したらフロントエンドに `stage-moved` を送る（NEMU. は毎フレーム舞台の中に収まる）
+pub fn watch_monitors(window: WebviewWindow) {
+    if small_window() {
+        return;
+    }
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(2));
+        let (Ok(monitors), Ok(here)) = (window.available_monitors(), window.outer_position()) else {
+            break; // ウィンドウが閉じられた
+        };
+        let rects: Vec<Rect> = monitors.iter().map(rect_of).collect();
+        if rects.is_empty() || !lost_monitor(&rects, here.x, here.y) {
+            continue;
+        }
+        if place(&window).is_ok() {
+            let _ = window.emit_to(window.label(), "stage-moved", ());
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAIN: Rect = Rect { x: 0, y: 0, width: 1920, height: 1080 };
+    /// メインの左にある副モニター（座標が負になる）
+    const LEFT: Rect = Rect { x: -2560, y: -200, width: 2560, height: 1440 };
+    /// メインの上にある副モニター
+    const ABOVE: Rect = Rect { x: 0, y: -1080, width: 1920, height: 1080 };
+
+    #[test]
+    fn finds_the_monitor_under_the_cursor_with_negative_coordinates() {
+        let monitors = [MAIN, LEFT, ABOVE];
+        assert_eq!(monitor_at(&monitors, 100.0, 100.0), Some(0));
+        assert_eq!(monitor_at(&monitors, -10.0, 500.0), Some(1));
+        assert_eq!(monitor_at(&monitors, -2560.0, -200.0), Some(1));
+        assert_eq!(monitor_at(&monitors, 500.0, -5.0), Some(2));
+        // 境目は右・下のモニターに入る（四角は右・下の端を含まない）
+        assert_eq!(monitor_at(&monitors, 0.0, 0.0), Some(0));
+        // どこにもない場所（左のモニターの下の、何もないところ）
+        assert_eq!(monitor_at(&monitors, -100.0, 1300.0), None);
+    }
+
+    #[test]
+    fn settings_window_off_screen_is_noticed_and_recentred() {
+        let chat = Rect { x: 100, y: 100, width: 420, height: 640 };
+        assert!(title_visible(chat, &[MAIN]));
+        // 外したモニター（左）に残っていた
+        let lost = Rect { x: -2000, y: 100, width: 420, height: 640 };
+        assert!(title_visible(lost, &[MAIN, LEFT]));
+        assert!(!title_visible(lost, &[MAIN]));
+        // タイトルバーだけ画面の上に出ていて、つかめない
+        let above = Rect { x: 100, y: -50, width: 420, height: 640 };
+        assert!(!title_visible(above, &[MAIN]));
+        assert_eq!(centered_in(MAIN, 420, 640), (750, 220));
+        assert_eq!(centered_in(LEFT, 420, 640), (-2560 + 1070, -200 + 400));
+        // モニターより大きいときは左上にそろえる
+        assert_eq!(centered_in(MAIN, 3000, 640), (0, 220));
+    }
+
+    #[test]
+    fn notices_when_the_monitor_under_the_window_is_gone() {
+        assert!(!lost_monitor(&[MAIN, LEFT], -2560, -200));
+        // 左のモニターを外した
+        assert!(lost_monitor(&[MAIN], -2560, -200));
+        assert!(!lost_monitor(&[MAIN], 0, 0));
+    }
 }
 
 /// フロントエンドに返す舞台の情報

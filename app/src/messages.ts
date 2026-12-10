@@ -125,6 +125,12 @@ export type BodyCommand =
   | { type: "sample"; motion: SampleMotion }
   /** pressAt で押したまま待っている体を、着地させる（バックエンドがクリックを送り終えたとき） */
   | { type: "release"; id: number }
+  /** 押す相手が消えた・止められたので、pressAt の id をやめる。伸ばしかけた手を、いまの出具合のまま引いて done を返す（依頼文 A1） */
+  | { type: "cancelPress"; id: number }
+  /** 見本（デバッグ）：体の横を押しに行き、手の出具合が at（0〜1）になったところで相手が消えたことにする。at がなければ最後まで押す。本当にはクリックしない */
+  | { type: "pressCancelSample"; at?: number }
+  /** デバッグ：待たずに今すぐ散歩して、気になるものを眺める（指示書 D） */
+  | { type: "strollNow" }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
   | { type: "say"; id?: number; text: string; emotion?: Emotion }
   /** 吹き出しにセリフを 1 つずつ続けて出す（「！」にたまった知らせを全部話す、#418）。途中でほかのセリフが来たら、残りは出さない */

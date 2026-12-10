@@ -53,6 +53,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             brain::body_event,
             stage::stage_info,
+            stage::stage_follow_cursor,
             frames::find_frames,
             frames::find_grounds,
             ledges::window_ledges,
@@ -114,6 +115,8 @@ pub fn run() {
             music::watch(window.clone());
             // ウィンドウが動いた・前に出たなどを、画面の地図にしてすぐ送る（腰かけるふち・後ろに隠れる）
             desk::watch(window.clone());
+            // モニターを外したら、残った画面へ戻す（#33）
+            stage::watch_monitors(window.clone());
             cursor::watch(window);
             folder::init(app.handle());
             // 前の形の記憶を引っ越して、Dreaming（毎日 3 時に日記から長期記憶へ）の時計を立てる

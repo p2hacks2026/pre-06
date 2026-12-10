@@ -319,6 +319,12 @@ export class Actor extends FollowActor {
     return this.sitClock.seated && this.sitClock.ledge !== null && this.sitClock.ledge.id !== AIR_LEDGE;
   }
 
+  /** 画面の床に立っていて、左右に横になれる幅がある（要望37） */
+  private get canLie(): boolean {
+    const room = this.body.height * PX_PER_METER;
+    return Math.abs(this.groundY - this.stage.floorY) < 2 && this.x > room && this.x < this.stage.width - room;
+  }
+
   /** 腰を下ろしている度合い（0〜1） */
   private get sitAmount(): number {
     return this.sitMotion?.k ?? 0;
@@ -1506,6 +1512,7 @@ export class Actor extends FollowActor {
       (seatedIdle ? SEATED_IDLE.has(act) : !SIT_ONLY_IDLE.has(act)) && !(attending && act === "look") &&
       // 居眠りは、床かウィンドウのふちに腰かけて、体を支えているときだけ（要望40）
       !((act === "doze" || act === "nodOff") && !this.canSleep) &&
+      !(act === "lieDown" && !this.canLie) &&
       !(act === "wander" && this.wanderSide(1) === 0));
     // 考え中・作業中は、待機の動き（あくび・スマホなど）をしない。立って待つ体重の乗せかえだけは続ける
     const quiet = !reacting && (this.state === "thinking" || this.state === "working" || think !== null);

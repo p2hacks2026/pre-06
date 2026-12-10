@@ -8,7 +8,7 @@ import { ClimbPoser } from "./climb-pose";
 import { Gait } from "./gait";
 import { poseSlowWalk, SLOW_WALK, slowWalkSway } from "./slow-walk";
 import { LeapFeet } from "./leap-feet";
-import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
+import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, lieState, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
 import { poseGroove } from "./groove-pose";
 import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, sitSwingBody, swingBody } from "./sit-pose";
@@ -971,6 +971,7 @@ export class HumanoidBody implements CharacterBody {
     this.reachLow(m);
     this.reachCrouch(m);
     this.reachDoze(m);
+    this.reachLie(m);
     this.reachTap(m);
     this.reachPoke(m);
     if (m.cue) this.poseCue(m.cue, m.lift + this.rise + m.hop - this.drop);
@@ -1973,6 +1974,61 @@ export class HumanoidBody implements CharacterBody {
       hand.y += DOZE_HANDS.up;
       this.reachArm(side, hand, out.add(new THREE.Vector3(0, 0.6, 0)).addScaledVector(front, -0.3), k, up);
     }
+  }
+
+  /**
+   * 寝っ転がる（lieDown）：体のいちばん低いところが床に乗る高さまで下ろし、両手を床につく。骨にポーズを当てたあとに呼ぶ。
+   * 下になる手は、倒れる側の床から頭の下へ（枕）。上になる手は、胸の前の床へ（起きるときに押す手）
+   */
+  private reachLie(m: Motion) {
+    const l = lieState(m);
+    if (l.crouch <= 0 || !m.idle) return;
+    const down = m.idle.side > 0 ? "right" : "left";
+    const above = down === "right" ? "left" : "right";
+    const d = down === "right" ? -1 : 1; // 倒れる向き（画面の右がプラス）
+    let finder = this.boneFinder(m);
+    const ankle = soleOf(this.rig).ankle;
+    const head = this.height * 0.12; // 頭の半径の目安
+    const headAt = () => {
+      const bone = this.rig.bones.head;
+      const p = finder.at("head");
+      if (!bone || !p) return null;
+      const root = this.object.parent ?? this.object;
+      const q = root.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(bone.getWorldQuaternion(new THREE.Quaternion()));
+      return p.add(new THREE.Vector3(0, head, 0).applyQuaternion(q));
+    };
+    const radius: [BoneName, number][] = [
+      ["hips", 0.09],
+      ["leftUpperLeg", 0.07],
+      ["rightUpperLeg", 0.07],
+      ["leftLowerLeg", 0.05],
+      ["rightLowerLeg", 0.05],
+      ["leftUpperArm", 0.05],
+      ["rightUpperArm", 0.05],
+      ["leftFoot", ankle + (0.045 - ankle) * l.hips],
+      ["rightFoot", ankle + (0.045 - ankle) * l.hips],
+    ];
+    let low = Infinity;
+    for (const [name, r] of radius) {
+      const p = finder.at(name);
+      if (p) low = Math.min(low, p.y - r);
+    }
+    const top = headAt();
+    if (top) low = Math.min(low, top.y - head);
+    if (Number.isFinite(low)) this.drop += low * l.crouch;
+    // 倒れても足が床をすべりすぎないよう、倒れた側へ腰を送る
+    const feet = [finder.at("leftFoot"), finder.at("rightFoot")];
+    if (feet[0] && feet[1]) this.object.position.x -= ((feet[0].x + feet[1].x) / 2) * 0.6 * l.hips;
+    finder = this.boneFinder(m);
+    const hips = finder.at("hips");
+    const chest = finder.at("chest") ?? finder.at("spine");
+    const face = headAt();
+    if (!hips || !chest || !face) return;
+    const plant = new THREE.Vector3(hips.x + d * 0.2, 0.03, hips.z + 0.06);
+    const pillow = new THREE.Vector3(face.x + d * 0.02, 0.04, face.z + 0.06);
+    this.reachArm(down, plant.lerp(pillow, l.body), new THREE.Vector3(d * 0.6, 0.3 * (1 - l.body), 0.4 + l.body), Math.max(l.hand, l.body), finder.up, this.rig.bones[`${down}Hand`]);
+    const rest = new THREE.Vector3(chest.x + d * 0.04, 0.03, chest.z + 0.2);
+    this.reachArm(above, rest, new THREE.Vector3(-d * 0.5, 1, 0.2), l.hips, finder.up, this.rig.bones[`${above}Hand`]);
   }
 
   /**

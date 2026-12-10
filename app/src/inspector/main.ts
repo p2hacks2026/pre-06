@@ -3,7 +3,8 @@ import "../fonts";
 import { setupTheme } from "../theme";
 import { BONES, type BoneName } from "../characters/motion";
 import { loadVrmCharacter } from "../characters/vrm";
-import { clips, previewActor } from "./clips";
+import { PX_PER_METER } from "../stage";
+import { clips, previewActor, previewFloorY } from "./clips";
 import { FPS, record } from "./timeline";
 import { axes, createView, jointLabel } from "./view";
 
@@ -54,6 +55,10 @@ async function openInspector() {
   const { body, vrm } = await loadVrmCharacter(import.meta.env.BASE_URL + "models/nemu.vrm", seededRandom());
   const scene = new THREE.Scene();
   const actor = previewActor(scene, body, seededRandom());
+  // 足の滑り・床へのめりこみが見えるように、床に目盛りを置く（1 目 10cm）
+  const floor = new THREE.GridHelper(4, 40, 0x9a86d8, 0x4a4468);
+  floor.position.set(actor.x / PX_PER_METER, previewFloorY, 0);
+  scene.add(floor);
   actor.update(0);
   clip.start(actor);
   const root = body.object.parent!;

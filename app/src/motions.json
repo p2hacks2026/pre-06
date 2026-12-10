@@ -72,7 +72,7 @@
   {"id": "idle-eyeRub", "group": "idle", "label": "目元をかく", "symbol": "◔"},
   {"id": "idle-holdLaugh", "group": "idle", "label": "笑いをこらえる", "symbol": "ᵕ"},
   {"id": "idle-fingerPlay", "group": "idle", "label": "指遊び", "symbol": "☝"},
-  {"id": "idle-lieDown", "group": "idle", "label": "寝っ転がる（下書き）", "symbol": "⏤"},
+  {"id": "idle-lieDown", "group": "idle", "label": "寝っ転がる", "symbol": "⏤"},
   {"id": "idle-nodOff", "group": "idle", "label": "居眠りで倒れかけて起きる（座って）", "symbol": "⤵"},
   {"id": "idle-sitSwingBack", "group": "idle", "label": "後ろに手をついてぶらぶら", "symbol": "≁", "ani": "ani_後ろに手をついてぶらぶら"},
   {"id": "follow-chase", "group": "pointer", "label": "マウスを追いかける", "symbol": "⇢"},

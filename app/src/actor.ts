@@ -103,13 +103,26 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
   swing: "swing",
   wander: "wander",
+  reachFront: "reachFront",
+  armsCrossed: "armsCrossed",
+  handsLow: "handsLow",
+  handsBelly: "handsBelly",
+  chestOpen: "chestOpen",
+  sigh: "sigh",
+  deepBreath: "deepBreath",
+  heelTap: "heelTap",
+  cough: "cough",
+  nodOff: "nodOff",
 };
-/** 腰かけているあいだに見せる待機の動き（上半身だけの動きと、座り専用の動き）。脚で立つ動き（体重移動・つま先トントン）は外す */
+/**
+ * 腰かけているあいだに見せる待機の動き（上半身だけの動きと、座り専用の動き）。脚で立つ動き（体重移動・つま先トントン・かかとトントン）と、
+ * ふちについた手を離して体の前で組む立ったしぐさは外す
+ */
 const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
-  "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing",
+  "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing", "sigh", "deepBreath", "nodOff",
 ]);
 /** 座り専用の待機の動き。立っているときは選ばない */
-const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing"]);
+const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff"]);
 /** ドラッグで離したとき、腰（お尻）がふちからこれだけの範囲（メートル。上・下）にあれば、そのふちに腰かける */
 const SIT_SNAP_ABOVE = 0.3;
 const SIT_SNAP_BELOW = 0.2;
@@ -1036,7 +1049,7 @@ export class Actor extends FollowActor {
 
   /** 確かめるため：待機の動き act を今すぐ見せる。省くと、待ち時間を次の段階まで飛ばす */
   playIdle(act?: IdleAct) {
-    // 座り専用の動き（足ぶらぶら）は、立っていたら先に腰かけてから
+    // 座り専用の動き（足ぶらぶら・座って居眠りして起きる）は、立っていたら先に腰かけてから
     if (act && SIT_ONLY_IDLE.has(act) && !this.sitClock.seated) {
       this.sit(true);
       this.idleAfterSit = act;

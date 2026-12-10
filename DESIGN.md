@@ -381,7 +381,7 @@ NEMU. は、デスクトップに住むネムと、ネムの家（箱庭）を 1
 - **タブ（`.tabs`・`.tab`）：** アイコンと名前。選ばれたタブは primary-container の丸い印。
 - **チップ（`.chip`）：** 家の上の札、状態の印。押せません。
 - **メニュー（`.menu`）：** surface-container-high、角は md、影は `--shadow-float`。
-- **発言（`.message`）：** ネムとネルカは左で surface-container（横に丸いアイコン）、使う人は右で primary-container。幅は 68 文字まで。グループでは、アイコンの右に名前（label-sm、on-surface-variant）を出します。
+- **発言（`.message`）：** ネムとネルカは左で surface-container（横に丸いアイコン）、使う人は右で primary-container。幅は 68 文字まで。グループでは、アイコンの右に名前（label-sm、on-surface-variant）を出します。ネムとネルカが付けた絵文字のリアクション（`.reactions`）は、発言の下のすみに surface の丸いピル（outline-variant の線）で重ねます（相手の発言は右下、使う人の発言は左下。グループではアイコンも付けます）。
 - **話す相手のタブ（`.room-tabs`）：** チャットの上の `.tabs`。ネム・ネルカ・グループの 3 つで幅を分け、名前の左に丸いアイコン（グループは 2 人を重ねる）。返事が来てまだ開いていない部屋には、右上に primary の小さな丸（8px）を出します（attention の黄色は使いません）。
 - **吹き出し（`.speech-bubble`）：** デスクトップの上。白、角は lg、しっぽ付き。
 

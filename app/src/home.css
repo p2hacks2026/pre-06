@@ -84,6 +84,25 @@
 .message.failed > p { color: var(--color-on-danger-container); background: var(--color-danger-container); }
 .stopped-note { display: block; margin-top: 2px; color: var(--color-on-surface-variant); font: var(--type-body-sm); }
 
+/* LINE のようなリアクション：発言の下のすみに重ねる（相手の発言は右下、使う人の発言は左下） */
+.message > :is(p, .md) { position: relative; }
+.message:has(.reactions) { margin-bottom: var(--space-md); }
+.reactions { position: absolute; bottom: calc(-1 * var(--space-lg)); right: var(--space-sm); display: inline-flex; gap: 2px; }
+.from-user .reactions { right: auto; left: var(--space-sm); }
+.reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  font: var(--type-label-md);
+  line-height: 20px;
+  white-space: nowrap;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+}
+.reaction .avatar { width: 16px; height: 16px; }
+
 /* ネムとネルカの発言の横のアイコン（public/nemu-avatar.png・nelka-avatar.png） */
 .avatar {
   flex: none;

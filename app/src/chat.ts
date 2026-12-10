@@ -30,9 +30,11 @@ export type ModelInfo = {
 export type Room = "nemu" | "nelka" | "group";
 /** 話す子（characters/list.json の id と同じ） */
 type Speaker = "nemu" | "nelka";
-type Turn = { from: "user" | Speaker; text: string; failed?: boolean; stopped?: boolean };
-/** chat/ の Answer と同じ */
-type Answer = { text: string; stopped: boolean; failed: boolean; room: Room; speaker: Speaker };
+/** LINE のように、発言に付いた絵文字のリアクション（だれが, 絵文字） */
+type Reaction = { from: Speaker; emoji: string };
+type Turn = { from: "user" | Speaker; text: string; failed?: boolean; stopped?: boolean; reactions?: Reaction[] };
+/** chat/ の Answer と同じ。reaction は、その部屋でこの子でない人の最後の発言に付ける（本文が空ならリアクションだけ） */
+type Answer = { text: string; stopped: boolean; failed: boolean; room: Room; speaker: Speaker; reaction?: string | null };
 /** chat/ の ChatStatus と同じ */
 type ChatStatus = { busy: boolean; room: Room | null; speaker: Speaker | null; partial: string; done: Answer[]; forgot: string[] };
 
@@ -122,6 +124,14 @@ function loadUnread(): Room[] {
 /** いまの部屋の記録 */
 function turns(r: Room = room): Turn[] {
   return histories.get(r)!;
+}
+
+/** 部屋 r で、from でない人の最後の発言にリアクションを付ける（同じ子のリアクションは付け替える） */
+function react(r: Room, from: Speaker, emoji: string) {
+  const target = [...turns(r)].reverse().find((turn) => turn.from !== from && !turn.failed);
+  if (!target) return;
+  target.reactions = [...(target.reactions ?? []).filter((x) => x.from !== from), { from, emoji }];
+  if (r !== room) unread.add(r);
 }
 
 function push(r: Room, turn: Turn) {
@@ -215,6 +225,25 @@ function bubble(turn: Turn, prev?: Turn): HTMLLIElement {
     note.className = "stopped-note";
     note.textContent = "（ここで止めたよ）";
     text.append(note);
+  }
+  // リアクションは、発言の下のすみに重ねて出す（グループでは、だれのリアクションかをアイコンでも見せる）
+  if (turn.reactions?.length) {
+    const reactions = document.createElement("span");
+    reactions.className = "reactions";
+    for (const reaction of turn.reactions) {
+      const pill = document.createElement("span");
+      pill.className = "reaction";
+      pill.title = `${NAMES[reaction.from]}のリアクション`;
+      if (room === "group") {
+        const face = document.createElement("span");
+        face.className = `avatar is-${reaction.from}`;
+        face.setAttribute("aria-hidden", "true");
+        pill.append(face);
+      }
+      pill.append(reaction.emoji);
+      reactions.append(pill);
+    }
+    text.append(reactions);
   }
   item.append(text);
   return item;
@@ -489,6 +518,8 @@ async function send(text: string) {
         render();
         let sent = "";
         const reply = await mockReply(text, (delta) => onDelta((sent += delta)), who);
+        // ダミーでも、ときどきリアクションを付ける（！や？の多い文に）
+        if (/[！!？?]/.test(text) && Math.random() < 0.5) react(to, who, who === "nemu" ? "👀" : "👍");
         if (reply.text || !reply.stopped) {
           push(to, { from: who, text: reply.text, stopped: reply.stopped });
         }
@@ -530,7 +561,12 @@ async function collect() {
   if (status.forgot.length > 0) forgetTurns(status.forgot);
   for (const answer of status.done) {
     const to = ROOMS.includes(answer.room) ? answer.room : "nemu";
-    push(to, { from: answer.speaker ?? "nemu", text: answer.text, stopped: answer.stopped, failed: answer.failed });
+    const from = answer.speaker ?? "nemu";
+    if (answer.reaction) react(to, from, answer.reaction);
+    // リアクションだけの返事は、発言を足さない
+    if (answer.text || answer.failed || answer.stopped || !answer.reaction) {
+      push(to, { from, text: answer.text, stopped: answer.stopped, failed: answer.failed });
+    }
   }
   partial = status.busy ? status.partial : "";
   // ルーティンのひとことを考えているあいだ（部屋の知らせがない）は、どの部屋にも「考え中」を出さない

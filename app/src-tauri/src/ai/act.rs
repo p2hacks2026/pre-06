@@ -13,10 +13,13 @@ use super::look::{look, look_after_action, look_settled, settle};
 
 /// 道具の呼び出し1つを行う。返すのは、ログに書く名前と、AI への返事（操作のあとの画面の一覧）
 pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, Result<String, String>) {
-    let behind = behind(performer);
+    let away = behind(performer);
     // 裏で操作するあいだは、操作するウィンドウを「NEMU.」の仮想デスクトップに移す（外部監査 差2、`vdesk.rs`）。
     // 全身で動くときは、本物のマウスで押せるように使う人の画面に戻す
-    screen.go_away(behind);
+    screen.go_away(away);
+    // ふだんの Chrome のタブが使う人の画面に見えていない（後ろのタブ・ほかのウィンドウの後ろ）ときも、体は動かさずに裏で操作する。
+    // 見えないところへ歩いていって、ほかのウィンドウの上で押すしぐさをしないように
+    let behind = away || screen.out_of_sight();
     match job {
         Job::Checkpoint { .. } => unreachable!("checkpoint is handled by the worker loop"),
         Job::Windows => ("list_windows", list_windows(performer, screen)),

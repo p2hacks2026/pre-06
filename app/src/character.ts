@@ -109,7 +109,8 @@ export interface Motion {
    */
   pocket: {
     /** pop：ani_ポケットにしまう。fold：ani_たたんでしまう（紙を両手でたたむ。手に届いてからの紙は体が 3D で持つ） */
-    style: "pop" | "fold";
+    // out：openTab（#344。ポーチから光る粒を出して投げ、新しいタブの紙に広げる。時間割は characters/open-tab-pose.ts。from は投げる先）
+    style: "pop" | "fold" | "out";
     t: number;
     title: string;
     from: { dx: number; above: number; width: number; height: number } | null;

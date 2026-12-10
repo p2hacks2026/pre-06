@@ -13,6 +13,7 @@ import { poseThink } from "./think-pose";
 import { Phone } from "./phone";
 import { PocketCardProp } from "./pocket-card";
 import { posePocketFold, type PocketCard } from "./pocket-fold-pose";
+import { poseOpenTab } from "./open-tab-pose";
 import { posePocket } from "./pocket-pose";
 import { clamp, PX_PER_METER } from "../stage";
 import {
@@ -658,6 +659,7 @@ export class HumanoidBody implements CharacterBody {
     const tap = m.tap?.point;
     const fold = m.pocket?.style === "fold" ? posePocketFold(this.pose_, this.rig, m) : null;
     if (m.pocket?.style === "pop") this.rise += posePocket(this.pose_, m);
+    if (m.pocket?.style === "out") poseOpenTab(this.pose_, m);
     this.drop += fold?.drop ?? 0;
     this.cardState = fold?.card ?? null;
     const front = Math.max(this.poseTap(m), this.poseTyping(m), fold?.front ?? 0);

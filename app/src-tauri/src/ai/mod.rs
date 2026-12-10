@@ -53,6 +53,9 @@ pub const TASK: &str = "明日の天気を調べて、いちばん上に出た�
 /// AI がこの長さのあいだ道具を1つも呼ばなかったら、固まったとみなして止める。
 /// 全体の長さでは切らない（長い頼みごとでも、手を動かしているあいだは続ける）
 const QUIET_LIMIT: Duration = Duration::from_secs(300);
+/// AI が最後の答えを出したのに CLI が終わらないとき（確かめに開いたアプリやサーバーを残したなど）、これだけ静かなら答えを受け取って終える。
+/// うしろのサブエージェントが答えのあとに続けることがあるので、すぐには打ち切らない
+const ANSWERED_GRACE: Duration = Duration::from_secs(60);
 
 /// 任せているあいだ true
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -174,6 +177,7 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
             Outcome::Done => TaskState::Done,
             Outcome::NotDone => TaskState::Trouble,
             Outcome::Unknown => TaskState::Unconfirmed,
+            Outcome::Ask => TaskState::NeedsAnswer,
         };
         let said = match &result {
             Ok((_, answer)) => answer.as_str(),
@@ -185,8 +189,13 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
             Outcome::Done => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
             Outcome::NotDone => show_state(&app, AgentState::Trouble, Some("任された作業がうまくいかなかった")),
             Outcome::Unknown => show_state(&app, AgentState::Trouble, Some("任された作業ができたか、確かめられなかった")),
+            Outcome::Ask => show_state(&app, AgentState::Done, Some("任された作業で、確かめたいことがあるよ")),
         }
-        let emotion = if outcome == Outcome::Done { Emotion::Happy } else { Emotion::Sad };
+        let emotion = match outcome {
+            Outcome::Done => Emotion::Happy,
+            Outcome::Ask => Emotion::Relaxed,
+            _ => Emotion::Sad,
+        };
         let line = match result {
             Ok((_, answer)) => answer,
             Err(e) => format!("うまくいかなかった…（{e}）"),
@@ -207,6 +216,7 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
                 let label = match state {
                     TaskState::Done => "完了",
                     TaskState::Trouble => "未完了",
+                    TaskState::NeedsAnswer => "確認待ち",
                     TaskState::Stopped | TaskState::TakenOver => "停止",
                     _ => "完了を確認できず",
                 };
@@ -273,6 +283,13 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
                 return Ok("ここからはおまかせするね".into());
             }
             return Ok("止めたよ".into());
+        }
+        // 答えはもう出ているのに CLI が終わらない（確かめに起動したアプリを残したなど）。答えを受け取り、残ったものは片づける
+        if heard.elapsed() > ANSWERED_GRACE && launch::answered(brain, &work) {
+            kill_tree(&mut child);
+            log.write("ai_answered", &format!("CLI が終わらないので片づけた {} s", since.elapsed().as_secs()));
+            log.append_file("ai_stderr", &work.join("stderr.txt"));
+            return answer(brain, task, &work, true);
         }
         if heard.elapsed() > QUIET_LIMIT {
             kill_tree(&mut child);

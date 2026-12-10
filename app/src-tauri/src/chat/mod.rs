@@ -399,6 +399,7 @@ fn follow_up_prompt(task: &str, outcome: Outcome, result: &str) -> String {
         Outcome::Done => "できた",
         Outcome::NotDone => "できなかった（一部でもできなかったことがある）",
         Outcome::Unknown => "できたか分からない（任された AI が、全部できたかを書かなかった。答えを読み、できたことと、できたか分からないことを分けて伝える）",
+        Outcome::Ask => "使う人に確かめたいことがあって止めた（答えにある確かめたいことを、使う人に聞く。勝手に進めない）",
     };
     format!(
         "（NEMU. から：use_pc で任せた作業が終わった。これは使う人のことばではない）\n\
@@ -416,6 +417,7 @@ fn follow_up_failed(outcome: Outcome, result: &str, error: &str) -> String {
         Outcome::Done => "任せた作業はできたよ。",
         Outcome::NotDone => "任せた作業は、うまくいかなかったところがあるよ。",
         Outcome::Unknown => "任せた作業が終わったけど、全部できたかは確かめられなかったよ。",
+        Outcome::Ask => "任せた作業で、進める前に確かめたいことがあるよ。",
     };
     format!(
         "{head}\n{result}\n\n\

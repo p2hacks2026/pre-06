@@ -30,19 +30,22 @@ pub(super) fn prompt(task: &str) -> String {
          - 曲・アルバム・アーティストの指定があって、画面（一覧と see の画像）で選べないときは、find_files でそのフォルダかファイルを探し、open_files でプレーヤーに渡す。見つからなければ、play_pause で続きを流し、選べなかったことを答えに書く。\n\
          - 音を出すアプリは、画面の一覧の最後に「音：」の行が出る。音楽をかけたら、音が出ているかを確かめてから終わる。出ていなければ play_pause を1回押して、もう一度確かめる（押しすぎると止まるので、何度も押さない）。\n\
          - 探しているものが一覧にないときは、スクロールする前に read_screen で1回だけ読み直す（読み込みが遅れて、一覧にまだ出ていないことがある）。\n\
-         - ふだんの Chrome でファイル（講義資料の PDF など）を手に入れるときは、download で落とす（リンクを押したり Ctrl+S を押したりしない。後ろのタブでは保存の画面が出ない）。答えの保存した場所を使って続ける。\n\
+         - ふだんの Chrome でファイル（講義資料の PDF など）を手に入れるときは、download で落とす（リンクを押したり Ctrl+S を押したりしない。後ろのタブでは保存の画面が出ない）。ファイルのリンク（PDF・zip・jar など）にだけ使い、ページへのリンクには使わない。答えの保存した場所を使って続ける。\n\
+         - 確かめるために起動したアプリ・画面・サーバー（java の画面など）は、答える前に閉じる（開いたままだと作業が終わらない）。\n\
          - Chrome で検索するときや URL を開くときは、アドレスバー（textbox）に type_text で言葉か URL を入れて submit を true にする。\n\
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
          - ロボット確認（CAPTCHA。「私はロボットではありません」のチェックボックスや、画像を選ぶ問題）は、自分で押したり解いたりしない。NEMU. が見つけて使う人に頼み、その結果を返すので、それに従う。\n\
          - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・click_at・type_text・type_here の irreversible を true にする（設定によっては、NEMU. が使う人の OK をもらってから行う。OK が出なかったら、その操作はしない）。\n\
          - 終わったら、結果をやわらかい話し言葉で答える。ファイルをダウンロードしたり作ったりしたら、その場所（フルパス）も書く。できなかったことは、できなかったとはっきり書く。\n\
-         - 答えのいちばん最後の行には、頼まれたことが全部できたら「{DONE}」、できなかったことが 1 つでもあれば「{NOT_DONE}」とだけ書く。"
+         - 答えのいちばん最後の行には、頼まれたことが全部できたら「{DONE}」、できなかったことが 1 つでもあれば「{NOT_DONE}」とだけ書く。\
+         1 回しかできない操作（受験の開始・提出など）の手前で、使う人の判断が要って止めたときは「{ASK}」とだけ書き、その前に何を確かめたいかを書く。"
     )
 }
 
 /// AI の答えの最後に書いてもらう印（`outcome` で読む）
 const DONE: &str = "結果：できた";
 const NOT_DONE: &str = "結果：できなかった";
+const ASK: &str = "結果：使う人に確かめたい";
 
 /// 任された AI が、頼まれたことを全部できたか（答えの最後の行の印で決める）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +54,8 @@ pub enum Outcome {
     Done,
     /// 最後の行がちょうど「結果：できなかった」
     NotDone,
+    /// 最後の行がちょうど「結果：使う人に確かめたい」（1 回しかできない操作の手前などで、使う人の判断を待って止めた）
+    Ask,
     /// 印がない・形が違う（「結果：できたか不明」など）。できたとみなさない
     Unknown,
 }
@@ -69,6 +74,8 @@ pub(super) fn outcome(answer: &str) -> (Outcome, String) {
         Outcome::Done
     } else if last == NOT_DONE {
         Outcome::NotDone
+    } else if last == ASK {
+        Outcome::Ask
     } else {
         return (Outcome::Unknown, trimmed.to_string());
     };
@@ -163,6 +170,18 @@ pub(super) fn answer(brain: Brain, task: &str, work: &Path, success: bool) -> Re
     Err(format!("{}が途中で止まっちゃった。ログはドキュメント\\NEMU\\logs の nemu-ai-…log", brain.label()))
 }
 
+/// AI が最後の答えを出し終えたか（Claude Code は stream-json の最後の行が `result`、Codex は答えのファイルができた）。
+/// CLI が終わらないままでも、答えがあれば作業は終わっている
+pub(super) fn answered(brain: Brain, work: &Path) -> bool {
+    match brain {
+        Brain::Claude => std::fs::read_to_string(work.join("out.txt"))
+            .ok()
+            .and_then(|out| out.lines().rev().find(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str::<serde_json::Value>(l).ok()))
+            .is_some_and(|last| last["type"] == "result"),
+        Brain::Codex => std::fs::read_to_string(work.join("answer.txt")).is_ok_and(|a| !a.trim().is_empty()),
+    }
+}
+
 /// Claude Code の stream-json の出力から、最後の答え（`result`）を取り出す
 fn claude_result(out: &str) -> Result<String, String> {
     let result = out.lines()
@@ -234,6 +253,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sees_the_answer_before_the_cli_ends() {
+        let work = std::env::temp_dir().join(format!("nemu-answered-{}", std::process::id()));
+        std::fs::create_dir_all(&work).unwrap();
+        let out = work.join("out.txt");
+        std::fs::write(&out, "{\"type\":\"assistant\"}\n").unwrap();
+        assert!(!answered(Brain::Claude, &work));
+        // 答えを出したあと、確かめに開いたアプリが残っていて CLI が終わらないとき
+        std::fs::write(&out, "{\"type\":\"assistant\"}\n{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"できたよ\"}\n").unwrap();
+        assert!(answered(Brain::Claude, &work));
+        assert!(!answered(Brain::Codex, &work));
+        std::fs::write(work.join("answer.txt"), "できたよ").unwrap();
+        assert!(answered(Brain::Codex, &work));
+        let _ = std::fs::remove_dir_all(&work);
+    }
+
+    #[test]
     fn delegated_model_and_effort_match_the_chat_selection() {
         let args = |brain, setup: Setup| {
             let mut cmd = std::process::Command::new("test");
@@ -280,6 +315,7 @@ mod outcome_tests {
         assert_eq!(outcome("ダウンロードできなかった…\n結果：できなかった"), (Outcome::NotDone, "ダウンロードできなかった…".into()));
         assert_eq!(outcome("落としたよ。C:\\a.pdf\n\n**結果：できた**\n"), (Outcome::Done, "落としたよ。C:\\a.pdf".into()));
         assert_eq!(outcome("結果：できなかった"), (Outcome::NotDone, "".into()));
+        assert_eq!(outcome("受験は 1 回だけなので、始める前に止めたよ\n結果：使う人に確かめたい"), (Outcome::Ask, "受験は 1 回だけなので、始める前に止めたよ".into()));
         // 印がない・形が違うときは、できたとみなさず、答えはまるごと残す
         assert_eq!(outcome("かけたよ"), (Outcome::Unknown, "かけたよ".into()));
         assert_eq!(outcome("保存した\n結果：できたか不明"), (Outcome::Unknown, "保存した\n結果：できたか不明".into()));

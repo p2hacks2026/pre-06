@@ -151,6 +151,9 @@ pub fn switch_note(owner: Owner, room: Room) -> String {
     }
 }
 
+/// グループの返事の長さ。3 人の会話なので、1 人が長く話さない（作業の報告はのぞく）
+const SHORT: &str = "\nグループでは、LINE のグループのように 1〜2 文の短い話し言葉で返す（箇条書き・見出しにしない。作業の報告や、使う人に頼まれた説明は必要な長さでいい）。";
+
 /// グループで `owner` に話しかける文。`heard` は、前に話してからグループで言われたこと（自分の行はふくめない）。
 /// `turn` は、この話しかけで何回目の返事か（0 が最初の子）
 pub fn group_prompt(owner: Owner, heard: &[(Speaker, String)], turn: usize) -> String {
@@ -167,7 +170,7 @@ pub fn group_prompt(owner: Owner, heard: &[(Speaker, String)], turn: usize) -> S
         )
     };
     format!(
-        "（グループチャット。ここから下は、前にあなたが話してからグループで言われたこと）\n{}\n（ここまで）\n{ask}",
+        "（グループチャット。ここから下は、前にあなたが話してからグループで言われたこと）\n{}\n（ここまで）\n{ask}{SHORT}",
         lines.join("\n")
     )
 }

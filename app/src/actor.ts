@@ -180,8 +180,13 @@ const SIT_SNAP_BELOW = 0.2;
 const SIT_MARGIN = 0.18;
 /** 地面認識モードで、乗っているウィンドウがこれだけ（CSS ピクセル）動いたら、使う人が動かしはじめたとみて飛び降りる（#451） */
 const MOVED = 3;
-/** 飛び降りるとき、ウィンドウの端からこれだけ（メートル）外へ跳ぶ */
-const JUMP_OFF_CLEAR = 0.35;
+/** 飛び降りるとき、横へ跳ぶ距離（NEMU. の横幅の何倍か） */
+const JUMP_OFF_DISTANCE = 0.8;
+/** 腰かけたところから飛び降りるとき、上へはずむ高さ（メートル）と、跳んでいるあいだのどこまでで脚を伸ばしきるか（0〜1） */
+const SEAT_JUMP_HEIGHT = 0.17;
+const SEAT_JUMP_RELEASE = 0.36;
+/** 体が正面・真後ろから、これだけ横（向きの x）を向いていたら、その側を向いているとみなす */
+const FACING_SIDE_MIN = 0.2;
 /** 地面が入っているウィンドウ（ウィンドウの中の地面は window、ウィンドウの上のふちは id がウィンドウのハンドル） */
 const windowOf = (l: Ledge): number => l.window ?? l.id;
 /** タスクが終わってから、もとのふちへ戻って座り直すまで（秒） */
@@ -244,6 +249,9 @@ export class Actor extends FollowActor {
   private ledges: readonly Ledge[] = [];
   /** 前のコマの、腰かけている様子 */
   private sitMotion: Sit | null = null;
+  /** 最後に向いた側（1 = 画面の右、-1 = 左）。まだ横を向いていなければ null */
+  private facingSide: 1 | -1 | null = null;
+  private readonly facingVector = new THREE.Vector3();
   /** タスクが終わって、もとのふちへ戻るまで待っている時間（秒） */
   private returnQuiet = 0;
   /** 腰かけきったら見せる待機の動き（座り専用の動きを、立っているときに頼まれた） */
@@ -473,24 +481,15 @@ export class Actor extends FollowActor {
   }
 
   /**
-   * 地面認識モード：乗っているウィンドウ（win）が動きはじめた。ウィンドウの近いほうの横へ跳んで、
+   * 地面認識モード：乗っているウィンドウ（win）が動きはじめた。向いている側の横へ跳んで、
    * そのウィンドウ以外の、真下のいちばん近い地面（なければ床）に着地する（#451）
    */
   private jumpOff(win: number, ledges: readonly Ledge[]) {
     const from = this.groundY;
     const mine = (l: Ledge) => windowOf(l) === win;
-    // ウィンドウの左右の端は、ウィンドウの上のふち（id がウィンドウのハンドル）から取る。なければ、乗っている地面の端
-    const edge = ledges.find((l) => l.id === win) ?? ledges.find(mine);
-    const left = edge?.left ?? this.x;
-    const right = edge?.right ?? this.x;
-    const clear = JUMP_OFF_CLEAR * PX_PER_METER;
-    // 近いほうの横へ跳ぶ。画面の端にかかるときは、画面の中に収めた位置へ（ウィンドウの外に出られれば、近いほうのまま）。
-    // ウィンドウの外に出られない側は使わない（遠いほうへウィンドウを横切って跳ぶのは、出られる場所がないときだけ）
-    const near = this.x < (left + right) / 2 ? [left - clear, right + clear] : [right + clear, left - clear];
-    const out = (x: number) => x < left - 2 || x > right + 2;
-    const sides = near.map((x) => this.clampX(x));
-    // 両側とも出られなければ、近いほうの画面の端へ（ウィンドウの上に着いたら、keepGrounded がもう一度落とす）
-    const toX = sides.find(out) ?? sides[0];
+    // 向いている側（正面のときは最後に向いた側）へ、NEMU. の横幅の 80% だけ跳ぶ。画面の端では、画面の中に収める（#532）
+    const side = this.facingSide ?? this.sitClock.face;
+    const toX = this.clampX(this.x + side * JUMP_OFF_DISTANCE * this.body.width * PX_PER_METER);
     const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
     let below: Ledge | null = null;
     for (const l of ledges) {
@@ -500,11 +499,13 @@ export class Actor extends FollowActor {
     }
     const toY = below ? below.y : this.stage.floorY;
     const notify = this.interruptMotion(true);
+    const seat = this.sitMotion && this.sitMotion.k > 0 ? { ...this.sitMotion } : null;
+    if (seat && this.transition) this.transition.heightTime = JUMP_CROUCH;
     this.standOn = null;
     this.foot = below;
     this.atHome = false;
     const meters = Math.max(0, toY - from) / PX_PER_METER;
-    this.jumping = { t: 0, fromY: from, toY, fromX: this.x, toX, air: JUMP_AIR + 0.2 * Math.sqrt(meters) };
+    this.jumping = { t: 0, fromY: from, toY, fromX: this.x, toX, side, sit: seat, air: JUMP_AIR + 0.2 * Math.sqrt(meters) };
     notify();
   }
 
@@ -1782,7 +1783,7 @@ export class Actor extends FollowActor {
     // 腰かける・立ち上がる途中は、撫でられない（腰かけきったら、座ったまま撫でられる）
     // 腰かけたら、画面の真ん中のほうへ少し斜めに向く
     if (!this.sitClock.active) this.sitClock.face = this.x > this.stage.width / 2 ? -1 : 1;
-    const sit = this.sitClock.update(dt);
+    const sit = this.sitClock.update(dt) ?? this.seatJumpSit(jump);
     this.sitMotion = sit;
     const sitMoving = this.sitClock.active && !this.sitClock.seated;
     const pat = this.patClock.update(dt, c, headSpot, { x: this.x, y: this.groundY }, PX_PER_METER, patOk && !sitMoving);
@@ -1913,8 +1914,9 @@ export class Actor extends FollowActor {
       pocket,
       scroll,
       cue: activeCue,
-      look:
-        c && !this.dragging && !this.commandActive &&
+      look: jump?.side
+        ? null
+        : c && !this.dragging && !this.commandActive &&
           // 撫でる手が離れたあとは、手を目で追う
           (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest") || (pat && pat.after > 0.05))
           ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
@@ -2006,6 +2008,8 @@ export class Actor extends FollowActor {
     this.lift = offsetY + body.drop;
     this.root.position.set(feet.x, feet.y + offsetY, 0);
     body.settle(m, this.root.position.x - lastX, this.root.position.y - lastY, offsetY);
+    const facing = body.object.getWorldDirection(this.facingVector).x;
+    if (Math.abs(facing) >= FACING_SIDE_MIN) this.facingSide = facing > 0 ? 1 : -1;
     this.cueBoard.update(m.cue, body.height, m.cue ? body.cueWrist?.() : undefined);
     // 指さしが完成したフレームを描いてから、指先が届いたと知らせる
     const pointing = this.tapping;
@@ -2065,7 +2069,7 @@ export class Actor extends FollowActor {
     if (!j) return null;
     const crouch = j.mocap?.crouch ?? JUMP_CROUCH;
     const land = j.mocap?.land ?? JUMP_LAND;
-    const style = { opening: j.opening, mocap: !!j.mocap };
+    const style = { opening: j.opening, mocap: !!j.mocap, side: j.side, seated: !!j.sit };
     j.t += dt;
     if (j.t < crouch) return { phase: "crouch", ...style, k: j.t / crouch };
     if (j.t < crouch + j.air) {
@@ -2073,10 +2077,13 @@ export class Actor extends FollowActor {
       const k = (j.t - crouch) / j.air;
       if (j.fromY !== undefined && j.toY !== undefined) {
         const e = k * k * (3 - 2 * k);
-        this.ground = j.fromY + (j.toY - j.fromY) * e;
+        // 腰かけたところからは、脚を伸ばしたぶん足もとを下げる（腰がふちから急に跳ね上がらないように）
+        const seat = j.sit ? Math.min(j.sit.k * this.seatHeight * PX_PER_METER, Math.max(0, j.toY - j.fromY)) : 0;
+        const start = j.fromY + seat * smooth(Math.min(1, k / SEAT_JUMP_RELEASE));
+        this.ground = start + (j.toY - start) * e;
         // 横へ跳ぶときは、横へはほぼ同じ速さで進む（放物線に見えるように）
         if (j.fromX !== undefined && j.toX !== undefined) this.x = j.fromX + (j.toX - j.fromX) * k;
-        this.lift += 4 * (JUMP_HEIGHT * 0.6) * k * (1 - k);
+        this.lift += 4 * (j.sit ? SEAT_JUMP_HEIGHT : JUMP_HEIGHT * 0.6) * k * (1 - k);
       } else {
         this.lift += 4 * JUMP_HEIGHT * k * (1 - k);
       }
@@ -2099,6 +2106,28 @@ export class Actor extends FollowActor {
       return null;
     }
     return { phase: "land", ...style, k };
+  }
+
+  /** 腰かけたところから飛び降りる（#532）：ふちに手をついて押し、跳んだら手を離して脚を伸ばしていく */
+  private seatJumpSit(jump: Motion["jump"]): Sit | null {
+    const j = this.jumping;
+    if (!j?.sit || !j.side || !jump || jump.phase === "land") return null;
+    const sit = { ...j.sit, face: j.side };
+    if (jump.phase === "crouch") {
+      const push = smooth(jump.k);
+      return { ...sit, hands: sit.hands + (1 - sit.hands) * push, lean: sit.lean + (0.55 - sit.lean) * push };
+    }
+    const left = 1 - smooth(Math.min(1, jump.k / SEAT_JUMP_RELEASE));
+    if (left <= 0) return null;
+    return {
+      ...sit,
+      k: sit.k * left,
+      tuck: sit.tuck * left,
+      hands: 1 - smooth(Math.min(1, jump.k / 0.14)),
+      lean: 0.55 * left,
+      settle: sit.settle * left,
+      alert: sit.alert * left,
+    };
   }
 
   /**

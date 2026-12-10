@@ -49,6 +49,9 @@ export class ActorBase {
     /** 別の高さへ跳び移るとき：跳ぶ前と着く先の、足もとの高さ（CSS ピクセル）。跳んでいる時間（秒） */
     fromY?: number;
     toY?: number;
+    /** 横へ跳ぶとき：跳ぶ前と着く先の、x（CSS ピクセル） */
+    fromX?: number;
+    toX?: number;
     air: number;
     opening?: boolean;
     mocap?: CharacterBody["mocapJump"];

@@ -48,9 +48,14 @@ for (const how of ["squat", "prone", "drop"] as const) {
 for (const state of ["thinking", "working", "waiting", "done", "trouble"] as const) {
   samples["state-" + state] = clip(5, a => a.setState(state));
 }
-const idleActs: IdleAct[] = ["look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "swing"];
+const idleActs: IdleAct[] = [
+  "look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "swing", "wander",
+  "reachFront", "armsCrossed", "handsLow", "handsBelly", "chestOpen", "sigh", "deepBreath", "heelTap", "cough", "nodOff",
+];
+/** 長い動きは、終わって戻るところまで入るように長めに撮る（nodOff は先に腰かける時間も入れる） */
+const IDLE_SECONDS: Partial<Record<IdleAct, number>> = { phone: 11, nodOff: 16, wander: 16 };
 for (const act of idleActs) {
-  samples["idle-" + act] = clip(act === "phone" ? 11 : 7, a => a.playIdle(act));
+  samples["idle-" + act] = clip(IDLE_SECONDS[act] ?? 7, a => a.playIdle(act));
 }
 
 export const clips = catalog.filter(entry => samples[entry.id]).map(entry => ({ ...entry, ...samples[entry.id] }));

@@ -849,11 +849,10 @@ body.click-through #stage {
   background: rgb(20 24 32 / 0.72);
 }
 
-/* リアクションのエフェクト（漫符、effects.ts）を描く 2D のキャンバス。体の上に重ねる */
+/* リアクションのエフェクト（漫符、effects.ts）を描く 2D のキャンバス。体の上に重ねる。大きさと位置は main.ts が決める（頭についていく） */
 canvas.effects {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  left: 0;
+  top: 0;
   pointer-events: none;
 }

@@ -534,6 +534,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     { passive: false },
   );
   const cam = { x: W / 2, y: H / 2, w: W };
+  /** 前に描いた絵を決めていたもの（pictureKey）。空にすると、次のフレームで必ず描く */
+  let drawnKey = "";
   let scale = 1;
   let offX = 0;
   let offY = 0;
@@ -565,6 +567,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     if (!cw || !ch) return;
     canvas.width = Math.round(cw * devicePixelRatio);
     canvas.height = Math.round(ch * devicePixelRatio);
+    // 大きさを入れ直すと canvas の絵が消えるので、次のフレームで必ず描く
+    drawnKey = "";
     frame(0, true);
   }
   new ResizeObserver(resize).observe(container);
@@ -909,9 +913,41 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     void listen<Place>("nemu-place", (event) => showPlace(event.payload));
   }
 
-  // ---- 毎フレーム。見えていないあいだは描かない ----
+  // ---- 毎フレーム。見えていないあいだは描かない。絵が変わらないあいだも描かない ----
+  // 座っている・寝ているコマが変わるのは 1 秒に 0.6〜4 回（SCENE_FPS）。毎フレーム家全体を描き直すと、
+  // 同じ絵のために GPU を使いつづける（実測は docs/decisions/029-draw-only-when-needed.md）
+  /** いま描く絵を決めるもの全部（エフェクトを除く）。前に描いたときと同じなら、描き直さない */
+  function pictureKey(): string {
+    const hour = hourNow();
+    const parts: (string | number | boolean)[] = [
+      canvas.width,
+      canvas.height,
+      scale.toFixed(4),
+      offX.toFixed(1),
+      offY.toFixed(1),
+      daylight(hour).toFixed(3),
+      glow(hour).toFixed(3),
+    ];
+    const sec = performance.now() / 1000;
+    for (const w of [nemu, nelka]) {
+      if (!w.visible) {
+        parts.push("-");
+        continue;
+      }
+      const name = sceneName(w);
+      const { frame: f, flip } = frameOf(w);
+      parts.push(w.x.toFixed(1), w.y.toFixed(1), f, flip, name ?? "", name ? sceneFrame(name, data.scenes[name].frames.length, sec) : 0, w.label, w.path.length > 0);
+      if (held?.w === w && pinchTarget) parts.push(held.px.toFixed(1), held.py.toFixed(1), held.angle.toFixed(3), held.flail > 0);
+    }
+    return parts.join("|");
+  }
+  /** エフェクト（漫符・ぽんっ）だけが動いているあいだの描く間隔（ミリ秒）。1 秒に 30 回 */
+  const FX_FRAME = 1000 / 30 - 2;
   let last = performance.now();
   let lastMinute = -1;
+  let drawnAt = 0;
+  /** 前に描いたとき、エフェクトが出ていたか（消えたあと、もう 1 回描いて消す） */
+  let fxDrawn = false;
   function loop(now: number) {
     requestAnimationFrame(loop);
     const dt = Math.min(0.1, (now - last) / 1000);
@@ -925,8 +961,15 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     for (const p of puffs) p.fx.update(dt);
     for (let i = puffs.length - 1; i >= 0; i--) if (!puffs[i].fx.active) puffs.splice(i, 1);
     frame(dt, false);
-    draw();
-    placeTags();
+    const key = pictureKey();
+    const fxActive = nemu.fx.active || nelka.fx.active || puffs.length > 0;
+    if (key !== drawnKey || ((fxActive || fxDrawn) && now - drawnAt >= FX_FRAME)) {
+      drawnKey = key;
+      drawnAt = now;
+      fxDrawn = fxActive;
+      draw();
+      placeTags();
+    }
     const minute = new Date().getMinutes();
     if (minute !== lastMinute) {
       lastMinute = minute;

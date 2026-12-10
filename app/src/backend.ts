@@ -75,7 +75,15 @@ export interface Backend {
   onMusic(handler: (music: Music) => void): Promise<void>;
   /** true でクリックを下のアプリに通し、false で NEMU. が受け取る */
   setClickThrough(through: boolean): Promise<void>;
+  /**
+   * ネムがいるところ（家の中か、デスクトップか。src-tauri/src/place.rs）を受け取る。つないだときに 1 回と、変わるたびに届く。
+   * 家にいるあいだは体のウィンドウが隠れているので、体を動かさない・描かない（main.ts）
+   */
+  onPlace(handler: (place: Place) => void): Promise<void>;
 }
+
+/** ネムがいるところ（src-tauri/src/place.rs の Place と同じ） */
+export type Place = "room" | "desktop";
 
 export async function connectBackend(): Promise<Backend> {
   if ("__TAURI_INTERNALS__" in window) {

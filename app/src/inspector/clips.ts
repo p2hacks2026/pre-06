@@ -50,10 +50,10 @@ for (const state of ["thinking", "working", "waiting", "done", "trouble"] as con
 }
 const idleActs: IdleAct[] = [
   "look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "swing", "wander",
-  "reachFront", "armsCrossed", "handsLow", "handsBelly", "chestOpen", "sigh", "deepBreath", "heelTap", "cough", "nodOff",
+  "reachFront", "armsCrossed", "handsLow", "handsBelly", "chestOpen", "sigh", "deepBreath", "heelTap", "cough", "nodOff", "sitSwingBack",
 ];
 /** 長い動きは、終わって戻るところまで入るように長めに撮る（nodOff は先に腰かける時間も入れる） */
-const IDLE_SECONDS: Partial<Record<IdleAct, number>> = { phone: 11, nodOff: 16, wander: 16 };
+const IDLE_SECONDS: Partial<Record<IdleAct, number>> = { phone: 11, nodOff: 16, wander: 16, sitSwingBack: 16 };
 for (const act of idleActs) {
   samples["idle-" + act] = clip(IDLE_SECONDS[act] ?? 7, a => a.playIdle(act));
 }

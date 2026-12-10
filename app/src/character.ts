@@ -181,7 +181,8 @@ export interface Motion {
  * 立ったしぐさ：reachFront（胸の前で手を組んで、正面へ押し出す）、armsCrossed（前で腕を組む）、
  * handsLow（腕を下へ伸ばして、骨盤の前で手を合わせる）、handsBelly（おなかの前で手を重ねる）、chestOpen（ひじを後ろへ引いて胸を開く）、
  * sigh（溜息）、deepBreath（深呼吸）、heelTap（つま先を残して、かかとでトントン）、cough（口を覆って咳）。
- * nodOff（座って居眠りし、上体が支えから外れかけて、はっと起きる。座っているときだけ）
+ * nodOff（座って居眠りし、上体が支えから外れかけて、はっと起きる。座っているときだけ）、
+ * sitSwingBack（足をぶらぶらさせたまま、後ろに手をついて体を倒し、また戻る。人の動きを撮って測った振り。swing とは別の動き。座っているときだけ）
  */
 export type IdleAct =
   | "look"
@@ -205,7 +206,8 @@ export type IdleAct =
   | "deepBreath"
   | "heelTap"
   | "cough"
-  | "nodOff";
+  | "nodOff"
+  | "sitSwingBack";
 
 /** 待機の動きの、いまの様子 */
 export interface IdleMotion {

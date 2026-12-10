@@ -60,6 +60,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ani_スマホ | 待機の動き（`IdleAct`）の `"phone"` | `character.ts`、`idle.ts` | 「動きを見る」→「待機を見る」→「スマホ」 |
 | ani_居眠り | 待機の動き（`IdleAct`）の `"doze"` | `character.ts`、`idle.ts` | 「動きを見る」→「待機を見る」→「居眠り」 |
 | ani_はっと気づく | 待機の動き（`IdleAct`）の `"startle"` | `character.ts`、`idle.ts` | 「動きを見る」→「待機を見る」→「はっと気づく」 |
+| ani_後ろに手をついてぶらぶら | 待機の動き（`IdleAct`）の `"sitSwingBack"`（脚の振りは `SIT_SWING`、体を倒す時刻と角度は `LEAN_BACK`） | `character.ts`、`idle.ts`、`characters/sit-pose.ts` | 「動きを見る」→「待機を見る」→「後ろに手をついてぶらぶら」。立っているときに選ぶと、先に腰かける |
 
 ## 今ある名前で書くもの
 

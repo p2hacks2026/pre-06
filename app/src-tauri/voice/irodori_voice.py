@@ -22,11 +22,27 @@ import wave as wav
 MODEL = "Aratako/Irodori-TTS-v5-Small"
 STEPS = 4
 THREADS = 6
-# With an NVIDIA GPU, a sentence takes 2-5 s but loading takes 40-100 s: load at startup and keep it longer.
-GPU = shutil.which("nvidia-smi") is not None and os.environ.get("NEMU_VOICE_DEVICE") != "cpu"
-IDLE_SECONDS = 900 if GPU else 180
 # Below this much VRAM the codec runs on the CPU, to leave room for NEMU. and other apps.
 SMALL_VRAM = 6 * 1024 ** 3
+
+
+def roomy_gpu():
+    if os.environ.get("NEMU_VOICE_DEVICE") == "cpu" or not shutil.which("nvidia-smi"):
+        return False
+    try:
+        answer = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        return int(answer.stdout.split()[0]) * 1024 ** 2 >= SMALL_VRAM
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return False
+
+
+# A sentence takes 2-5 s on a GPU but loading takes 40-130 s: load at startup and keep it longer,
+# unless that would fill the GPU (a 4 GB one has only 190 MiB left).
+GPU = False
+IDLE_SECONDS = 180
 CACHE_BYTES = 8 * 1024 * 1024
 STYLES = {
     "neutral": ("gentle", "友だちに話しかける。自然でやわらかく、少しだけ気だるそう。"),
@@ -443,6 +459,10 @@ def synth_main():
 
 
 def main():
+    global GPU, IDLE_SECONDS
+    GPU = roomy_gpu()
+    if GPU:
+        IDLE_SECONDS = 900
     root, assets = map(Path, sys.argv[1:3])
     reader = Reader(assets, assets / "reference.pt")
 

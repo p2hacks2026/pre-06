@@ -8,7 +8,7 @@ Irodori の環境がない PC では、声は出ません（吹き出しとチ�
 
 - `app/src/voice.ts`（頼む側と、設定の「声」のタブ）→ `app/src-tauri/src/voice.rs`（ワーカーを 1 つ動かす）→ `app/src-tauri/voice/irodori_voice.py`（声を作って鳴らす）。
 - **録音したセリフ**：`app/src-tauri/voice/presets.json` にある文は、同じフォルダの音声をそのまま鳴らす。モデルを読み込まないので、すぐ鳴る。よく出るセリフは、ここに足す。
-- **ほかの文**：Irodori-TTS v5 Small で作る。NVIDIA の GPU と CUDA 版の PyTorch があれば GPU、なければ CPU で動く（`NEMU_VOICE_DEVICE` で選べる）。GPU のある PC では、アプリの起動のときにモデルの用意を始め、15 分使わなければ降ろす。GPU のない PC では、はじめて使うときに読み込み、3 分で降ろす。GPU のメモリが 6 GB より少なければ、最後の音にするところは CPU で行う。
+- **ほかの文**：Irodori-TTS v5 Small で作る。NVIDIA の GPU と CUDA 版の PyTorch があれば GPU、なければ CPU で動く（`NEMU_VOICE_DEVICE` で選べる）。メモリが 6 GB 以上の GPU がある PC では、アプリの起動のときにモデルの用意を始め、15 分使わなければ降ろす。それ以外の PC では、はじめて使うときに読み込み、3 分で降ろす（4 GB の GPU では、読み込んだままだと空きが 190 MiB ほどしか残らない）。GPU のメモリが 6 GB より少なければ、最後の音にするところは CPU で行う。
 - チャットは、使う人が送ったときにモデルの用意を始め、返事が文の区切りまで届いたところから順に作る。グループチャットでは、ネムの発言だけを順に読む（ネルカの声はまだない）。
 - チャットの返事は、吹き出しにも出るが、読むのはチャットの側で 1 回だけ（`chatReply`）。吹き出しで省いた続きも読む。
 - 吹き出しの声は、15 秒以内に鳴らせなければあきらめる（遅れて鳴ると、場面と合わないため）。
@@ -20,7 +20,7 @@ Irodori の環境がない PC では、声は出ません（吹き出しとチ�
 
 | 場所 | 中身 |
 | --- | --- |
-| `env\Scripts\python.exe` | Python 3.12 の仮想環境（PyTorch と Irodori-TTS の依存） |
+| `env\Scripts\python.exe`（`venv` でもよい） | Python 3.12 の仮想環境（PyTorch と Irodori-TTS の依存） |
 | `src\irodori_tts\` | Irodori-TTS のソース |
 | `hf-cache\` | Hugging Face のキャッシュ（Irodori-TTS v5 Small・Semantic DACVAE・SilentCipher） |
 
@@ -38,8 +38,10 @@ Irodori の環境がない PC では、声は出ません（吹き出しとチ�
 | はじめての短い文（モデルの読み込みから） | 134 |
 | はじめての 3 文のチャット（届いた文から順に） | 34（文の間に約 24 秒の無音が 2 回） |
 
-GPU のある PC（GTX 1650 Ti 4 GB・Ryzen 5 4600H）で、音声 2.16 秒の文を作る時間（2026-12-10。音を聞いての確認はまだ。声の見本は使っていない）：全部 GPU なら 2〜3 秒、最後だけ CPU なら 4〜5 秒。モデルの読み込みは 40〜100 秒（ほかに Python の準備が 8〜21 秒）。
+GPU のある PC（GTX 1650 Ti 4 GB・Ryzen 5 4600H）で、音声 2.16 秒の文を作る時間（2026-12-10）：全部 GPU なら 2〜3 秒、最後だけ CPU なら 4〜5 秒。モデルの読み込みは 40〜100 秒（ほかに Python の準備が 8〜21 秒）。
 
 セリフの録音を足すときは、Irodori の環境のある PC で `tools/voice/record.py` を動かす（`tools/voice/lines.json` の文を録音し、`presets.json` に足す）。
+
+`voice.log` の「ckpt path or config path does not exist! Downloading …」は、いつも出る（ダウンロードはせず、`hf-cache` のものを使う）。
 
 うまくいかないときは、`%LOCALAPPDATA%\dev.oyasumidopatec.nemu\voice.log` を見る。`NEMU_VOICE_TIMING=1` を付けて起動すると、段階ごとの秒数が出る。

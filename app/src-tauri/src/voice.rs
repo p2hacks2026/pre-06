@@ -42,8 +42,13 @@ pub enum VoiceRequest {
     Forget,
 }
 
+/// Irodori の環境の Python（仮想環境のフォルダの名前は env か venv）
+fn python(root: &Path) -> Option<PathBuf> {
+    ["env", "venv"].iter().map(|name| root.join(name).join("Scripts/python.exe")).find(|path| path.is_file())
+}
+
 fn runtime_present(root: &Path) -> bool {
-    root.join("env/Scripts/python.exe").is_file()
+    python(root).is_some()
         && root.join("src/irodori_tts/inference_runtime.py").is_file()
         && root.join("hf-cache/hub/models--Aratako--Irodori-TTS-v5-Small").is_dir()
         && root.join("hf-cache/hub/models--Aratako--Semantic-DACVAE-Japanese-32dim").is_dir()
@@ -73,7 +78,8 @@ fn start_worker(app: &AppHandle, root: &Path) -> std::io::Result<Child> {
     let logs = app.path().app_cache_dir().map_err(std::io::Error::other)?;
     fs::create_dir_all(&logs)?;
     let log = File::create(logs.join("voice.log"))?;
-    let mut command = Command::new(root.join("env/Scripts/python.exe"));
+    let python = python(root).ok_or(std::io::ErrorKind::NotFound)?;
+    let mut command = Command::new(python);
     command
         .args(["-I", "-X", "utf8", "-B", "-u"])
         .arg(assets.join("irodori_voice.py"))

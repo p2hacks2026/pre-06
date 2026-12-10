@@ -21,6 +21,7 @@ export function mockBrains(): BrainInfo[] {
   return [
     { id: "claude", label: "Claude Code", installed: true, defaultSetup: { model: "opus", effort: "high" } },
     { id: "codex", label: "Codex", installed: false, defaultSetup: { model: "gpt-6.2-sol", effort: "high" } },
+    { id: "antigravity", label: "Antigravity", installed: false, defaultSetup: { model: "gemini-4-neon", effort: "high" } },
   ];
 }
 

@@ -12,6 +12,21 @@ use super::{Agent, ModelInfo};
 impl Agent {
     /// モデルの候補を聞くためだけに、道具も記憶もつながない CLI を起動して、聞いたら終わる
     pub(super) fn list_models(brain: Brain, exe: &Path) -> Result<Vec<ModelInfo>, String> {
+        // Antigravity は `agy models` が一覧を出して終わる
+        if brain == Brain::Antigravity {
+            let output = crate::cli::command(exe)
+                .arg("models")
+                .current_dir(work_dir()?)
+                .output()
+                .map_err(|e| format!("{} を起動できなかった: {e}", brain.label()))?;
+            let text = String::from_utf8_lossy(&output.stdout);
+            let models = agy_models(&text);
+            if models.is_empty() {
+                let err = String::from_utf8_lossy(&output.stderr);
+                return Err(super::explain(brain, err.trim()));
+            }
+            return Ok(models);
+        }
         Self::ask_models(brain, Self::models_command(brain, exe))
     }
 
@@ -34,6 +49,9 @@ impl Agent {
             Brain::Codex => {
                 command.arg("app-server");
             }
+            Brain::Antigravity => {
+                command.arg("models");
+            }
         }
         command
     }
@@ -51,6 +69,7 @@ impl Agent {
                 let answer = agent.codex_request("model/list", json!({}))?;
                 Ok(codex_models(&answer))
             }
+            Brain::Antigravity => Err("Antigravity は agy models で聞く".into()),
         }
     }
 }
@@ -152,6 +171,59 @@ fn codex_models(answer: &Value) -> Vec<ModelInfo> {
     keep_newest(models)
 }
 
+/// `agy models` の出力から、モデルの候補を取り出す。
+/// agy の名前はエフォートまで入っている（gemini-4-hydrogen-low〜-xhigh）ので、エフォートを外した名前ごとに 1 つにまとめ、
+/// うしろのエフォートを選べるエフォートにする（`cli::agy_model_arg` が付け直す）。JSON の行・表・箇条書きのどれでも、
+/// モデルの名前らしい語（英小文字・数字・ハイフン・ドットで、ハイフンをふくむ）を拾う
+fn agy_models(text: &str) -> Vec<ModelInfo> {
+    let mut models: Vec<ModelInfo> = Vec::new();
+    for line in text.lines() {
+        let Some(slug) = line
+            .split(|c: char| c.is_whitespace() || matches!(c, '"' | ',' | '|' | '*' | '(' | ')' | '[' | ']' | ':' | '`'))
+            .find(|w| w.contains('-') && w.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && w.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.')))
+        else {
+            continue;
+        };
+        let (base, effort) = crate::cli::agy_split(slug);
+        let is_default = line.to_lowercase().contains("default") || base == crate::cli::ANTIGRAVITY_MODEL;
+        let model = match models.iter_mut().position(|m| m.id == base) {
+            Some(i) => &mut models[i],
+            None => {
+                models.push(ModelInfo {
+                    id: base.to_string(),
+                    label: agy_label(base),
+                    description: String::new(),
+                    efforts: Vec::new(),
+                    default_effort: None,
+                    is_default: false,
+                });
+                models.last_mut().expect("足した")
+            }
+        };
+        model.is_default |= is_default;
+        if let Some(effort) = effort {
+            if !model.efforts.iter().any(|e| e == effort) {
+                model.efforts.push(effort.to_string());
+            }
+            if effort == "high" || line.to_lowercase().contains("default") {
+                model.default_effort = Some(effort.to_string());
+            }
+        }
+    }
+    models
+}
+
+/// agy のモデルの名前を、見せる名前にする（gemini-4-hydrogen → Gemini 4 Hydrogen）
+fn agy_label(id: &str) -> String {
+    id.split('-')
+        .map(|w| {
+            let mut chars = w.chars();
+            chars.next().map(|c| c.to_ascii_uppercase().to_string() + chars.as_str()).unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write;
@@ -190,6 +262,27 @@ mod tests {
                 }
                 continue;
             }
+            // Antigravity（agy の stream-json）：最初に init、返事の文を 2 つの手順に分けて流し（あいだに道具）、最後に result
+            if kind == "agy" && j["event"] == "user" {
+                let said = j["message"]["content"].as_str().unwrap_or("").to_string();
+                let step = |index: u64, kind: &str, delta: &str| json!({ "event": "step_update", "step_update": {
+                    "conversation_id": "conv-1", "step_index": index, "state": "ACTIVE", "step_type": kind, "text_delta": delta } });
+                let lines = [
+                    json!({ "event": "init", "conversation_id": "conv-1", "init": { "cwd": ".", "tools": [] } }),
+                    step(0, "user_input", &said),
+                    step(1, "agent_response", "見てみる"),
+                    step(2, "tool", ""),
+                    step(3, "agent_response", "聞いた："),
+                    step(3, "agent_response", &said),
+                    json!({ "event": "result", "result": { "conversation_id": "conv-1", "status": "SUCCESS",
+                        "response": format!("聞いた：{said}"), "usage": { "total_tokens": 42 } } }),
+                ];
+                for line in lines {
+                    let _ = writeln!(out, "{line}");
+                }
+                let _ = out.flush();
+                continue;
+            }
             let answer = match kind.as_str() {
                 "claude" if j["request"]["subtype"] == "initialize" => json!({
                     "type": "control_response",
@@ -217,6 +310,9 @@ mod tests {
         std::process::exit(0);
     }
 
+    /// 止める印（`STOP`）は 1 つしかないので、立てるテストと、立っていると困るテストを同時に動かさない
+    static STOP_IN_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn fake(kind: &str) -> Command {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command.args(["--exact", "chat::models::tests::fake_cli", "--quiet", "--test-threads=1"]).env("NEMU_FAKE_CLI", kind);
@@ -227,6 +323,7 @@ mod tests {
     /// うしろでサブエージェントが動いているときに止めたら、CLI ごと終わらせる（次の頼みで起動し直す）
     #[test]
     fn stopping_with_a_background_subagent_ends_the_cli() {
+        let _stop = STOP_IN_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let mut agent = Agent::spawn(Brain::Claude, fake("claude-bg"), work_dir().unwrap()).unwrap();
         STOP.store(true, Ordering::SeqCst);
         let first = agent.claude_turn(None, "1");
@@ -234,6 +331,42 @@ mod tests {
         assert!(first.unwrap().stopped);
         std::thread::sleep(std::time::Duration::from_millis(500));
         assert!(!agent.alive(), "サブエージェントの結果を出す前に、CLI が終わっている");
+    }
+
+    /// Antigravity：1 つの CLI に 2 回話しかけられ、返事の文だけを返す（使う人のことばの写し・道具は入れない）
+    #[test]
+    fn talks_with_antigravity_twice() {
+        let _stop = STOP_IN_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let mut agent = Agent::spawn(Brain::Antigravity, fake("agy"), work_dir().unwrap()).unwrap();
+        for said in ["こんにちは", "元気？"] {
+            let reply = agent.agy_turn(None, said).unwrap();
+            assert_eq!(reply.text, format!("聞いた：{said}"));
+            assert!(!reply.stopped);
+        }
+        assert_eq!(agent.thread_id, "conv-1");
+        assert_eq!(agent.context_tokens, 42);
+        assert!(agent.alive());
+        // agy には止める行がないので、止めたら CLI ごと終わらせる（次の頼みで起動し直す）
+        STOP.store(true, Ordering::SeqCst);
+        let stopped = agent.agy_turn(None, "止めて");
+        STOP.store(false, Ordering::SeqCst);
+        assert!(stopped.unwrap().stopped);
+        assert!(!agent.alive());
+    }
+
+    /// `agy models`（12/10 の PC は Gemini 4 Hydrogen の 4 つ）を、モデル 1 つとエフォート 4 つにまとめる
+    #[test]
+    fn reads_agy_models() {
+        let text = "Available models:\n  gemini-4-hydrogen-low\n  gemini-4-hydrogen-medium\n  gemini-4-hydrogen-high (default)\n  gemini-4-hydrogen-xhigh\n  gemini-3.1-pro  Gemini 3.1 Pro\n";
+        let models = agy_models(text);
+        assert_eq!(models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["gemini-4-hydrogen", "gemini-3.1-pro"]);
+        assert_eq!(models[0].label, "Gemini 4 Hydrogen");
+        assert_eq!(models[0].efforts, ["low", "medium", "high", "xhigh"]);
+        assert_eq!(models[0].default_effort.as_deref(), Some("high"));
+        assert!(models[0].is_default && !models[1].is_default && models[1].efforts.is_empty());
+        // JSON で出ても拾う
+        let json = r#"[{"id":"gemini-4-hydrogen-low","name":"Gemini 4 Hydrogen (Low)"},{"id":"gemini-4-hydrogen-high"}]"#;
+        assert_eq!(agy_models(&json.replace("},{", "},\n{"))[0].efforts, ["low", "high"]);
     }
 
     /// Claude Code にモデルの候補を聞くと、一覧が返る（#195 のように「読み込み中…」のままにならない）

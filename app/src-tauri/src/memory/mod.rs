@@ -795,9 +795,14 @@ fn dreamer(owner: Owner) -> &'static str {
 
 /// NEMU.の頭脳の CLI を、道具なしで 1 回だけ起動して答えをもらう（夢日記・箱庭の出来事）。使えなければ None
 pub(crate) fn ask_once(prompt: &str) -> Option<String> {
+    let (brain, exe) = crate::cli::BRAINS.iter().find_map(|&b| b.find().map(|exe| (b, exe)))?;
+    ask_once_with(brain, &exe, prompt)
+}
+
+/// `ask_once` を、頭脳を決めて呼ぶ
+pub(crate) fn ask_once_with(brain: crate::cli::Brain, exe: &std::path::Path, prompt: &str) -> Option<String> {
     use std::io::{Read, Write};
     use std::process::{Command, Stdio};
-    let (brain, exe) = crate::cli::BRAINS.iter().find_map(|&b| b.find().map(|exe| (b, exe)))?;
     let work = crate::folder::work().ok()?;
     // 夢日記と箱庭が同時に呼んでも、答えのファイルが重ならないようにする
     static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -811,7 +816,15 @@ pub(crate) fn ask_once(prompt: &str) -> Option<String> {
         crate::cli::Brain::Codex => {
             command.args(["exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-o"]).arg(&out_file).arg("-");
         }
+        // 頼みは stream-json の 1 行で渡す。道具は許さない（聞く道具は断られる）
+        crate::cli::Brain::Antigravity => {
+            command.args(["--input-format", "stream-json", "--output-format", "stream-json"]);
+        }
     }
+    let prompt = match brain {
+        crate::cli::Brain::Antigravity => format!("{}\n", crate::chat::agy_user_line(prompt)),
+        _ => prompt.to_string(),
+    };
     let mut child = command
         .current_dir(work)
         .stdin(Stdio::piped())
@@ -841,6 +854,10 @@ pub(crate) fn ask_once(prompt: &str) -> Option<String> {
     let printed = reader.join().ok()?;
     let text = match brain {
         crate::cli::Brain::Claude => printed,
+        crate::cli::Brain::Antigravity => crate::chat::agy_last_result(&printed)
+            .filter(crate::chat::agy_result_ok)
+            .and_then(|r| r["response"].as_str().map(str::to_string))
+            .unwrap_or_default(),
         crate::cli::Brain::Codex => {
             let t = std::fs::read_to_string(&out_file).unwrap_or_default();
             let _ = std::fs::remove_file(&out_file);

@@ -39,6 +39,8 @@ use crate::memory::{self, Owner};
 use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
 
 mod agent;
+mod antigravity;
+pub use antigravity::{last_result as agy_last_result, result_ok as agy_result_ok, user_line as agy_user_line};
 mod claude;
 mod codex;
 #[cfg(test)]
@@ -460,7 +462,7 @@ fn answer(
     let table = if light { &ROUTINE_AGENTS } else { &AGENTS };
     let mut agents = table.lock().map_err(|e| e.to_string())?;
     let slot = &mut agents[owner as usize];
-    prepare(slot, owner, brain, exe, setup, light)?;
+    prepare(slot, owner, brain, exe, setup, light, crate::confirm::full_access(app))?;
     let agent = slot.as_mut().expect("直前に起動した");
     let (prompt, said, request) = match ask {
         Ask::Direct { text, request } => (text.to_string(), text.to_string(), request),
@@ -510,9 +512,13 @@ fn answer(
 /// `owner` の頭脳を、話しかけられる状態にする。
 /// 頭脳が替わったか、前の CLI が終わっていたら、起動し直す（記憶は NEMU. 側にあるので消えない）。
 /// モデルやエフォートが替わったら、会話を続けたまま替える。替えられなければ起動し直す。
-/// `light`（ルーティン用の軽い頭脳）は、会話が `ROUTINE_CONTEXT_LIMIT` を越えていても起動し直す
-fn prepare(slot: &mut Option<Agent>, owner: Owner, brain: Brain, exe: &std::path::Path, setup: &Setup, light: bool) -> Result<(), String> {
+/// `light`（ルーティン用の軽い頭脳）は、会話が `ROUTINE_CONTEXT_LIMIT` を越えていても起動し直す。
+/// `full` はフルアクセスモード。Antigravity は起動のときにしか決められないので、替わったら起動し直す
+fn prepare(slot: &mut Option<Agent>, owner: Owner, brain: Brain, exe: &std::path::Path, setup: &Setup, light: bool, full: bool) -> Result<(), String> {
     if slot.as_mut().is_some_and(|a| a.brain != brain || !a.alive()) {
+        *slot = None;
+    }
+    if slot.as_ref().is_some_and(|a| a.brain == Brain::Antigravity && a.full != full) {
         *slot = None;
     }
     if light && slot.as_ref().is_some_and(|a| a.context_tokens > ROUTINE_CONTEXT_LIMIT) {
@@ -523,7 +529,7 @@ fn prepare(slot: &mut Option<Agent>, owner: Owner, brain: Brain, exe: &std::path
     }
     if slot.is_none() {
         let url = memory::serve(owner)?;
-        let mut agent = Agent::start(brain, exe, owner, &url, setup, true, light)?;
+        let mut agent = Agent::start(brain, exe, owner, &url, setup, true, light, full)?;
         agent.conversation = NEXT_CONVERSATION.fetch_add(1, Ordering::SeqCst);
         // ルーティンの会話は、チャットの会話（任せた作業の結果を部屋に返す先）として数えない
         if !light {
@@ -966,7 +972,7 @@ fn pick(brain: Option<Brain>) -> Result<(Brain, PathBuf), String> {
         None => BRAINS
             .iter()
             .find_map(|&b| b.find().map(|exe| (b, exe)))
-            .ok_or("AI の CLI（Claude Code・Codex）が見つからないよ。どれかを入れてログインしておいてね")?,
+            .ok_or("AI の CLI（Claude Code・Codex・Antigravity）が見つからないよ。どれかを入れてログインしておいてね")?,
     })
 }
 
@@ -1092,6 +1098,10 @@ struct Agent {
     flushed: bool,
     /// CLI が出した行の記録（eval のときだけ。`chat/eval.rs`）
     trace: Option<std::fs::File>,
+    /// フルアクセスモードで起動した（Antigravity は起動のときにしか決められないので、替わったら起動し直す）
+    full: bool,
+    /// Antigravity：最後に返事の文が来た手順の番号（道具のあとの文と区切るため）
+    agy_step: Option<u64>,
 }
 
 impl Drop for Agent {
@@ -1231,7 +1241,7 @@ mod routine_tokens {
         let ask = "（これは使う人のことばではなく、NEMU. のアプリからの知らせ）NEMU. のほうから使う人に話しかける、最初のひとことを作って。\
                    してほしいこと：おはようと言って、今日やりたいことを1つ聞く。ひとことの本文だけを出す。";
         for light in [false, true] {
-            let mut agent = Agent::start(Brain::Claude, &exe, Owner::Nemu, &url, &setup, true, light).unwrap();
+            let mut agent = Agent::start(Brain::Claude, &exe, Owner::Nemu, &url, &setup, true, light, true).unwrap();
             let reply = agent.turn(None, ask).unwrap();
             println!("light={light} 入力と出力のトークン={} 返事={}", agent.context_tokens, reply.text.trim());
         }

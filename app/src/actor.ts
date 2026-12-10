@@ -1,6 +1,6 @@
 import { canOver, OVER_REFUSE_TIME, OVER_STAND, OVER_TIME, overState } from "./characters/over-pose";
 import * as THREE from "three";
-import type { CharacterBody, ClimbStyle, IdleAct, IdleMotion, Low, Motion, Sit } from "./character";
+import type { GaitKind, CharacterBody, ClimbStyle, IdleAct, IdleMotion, Low, Motion, Sit } from "./character";
 import { CueBoard, cueFacing, type CuePose } from "./cue-board";
 import type { AgentState, Emotion, PressStyle, Reaction } from "./messages";
 import { clamp, PX_PER_METER, SIZE } from "./stage";
@@ -721,8 +721,8 @@ export class Actor extends FollowActor {
    * 着く前に次の walkTo が来たら、前の移動は onArrive(true)（途中で止められた）で終わる。
    * 歩くあいだは、進む向きへ体を回し、足を運ぶ。いま立っている高さのまま歩く（高さを変えるのは moveTo）
    */
-  walkTo(x: number, onArrive?: (interrupted: boolean) => void, pace: WalkPace = "instructed") {
-    this.startMotion(onArrive, () => this.startWalk(x, onArrive, pace));
+  walkTo(x: number, onArrive?: (interrupted: boolean) => void, pace: WalkPace = "instructed", gait?: GaitKind) {
+    this.startMotion(onArrive, () => this.startWalk(x, onArrive, pace, gait));
   }
 
   /**
@@ -892,6 +892,12 @@ export class Actor extends FollowActor {
     if (busy || this.idle || this.reading.active || !this.kept.length || this.idleClock.idleFor < REREAD_AFTER) return;
     if (this.random() > dt * REREAD_CHANCE) return;
     this.read(this.kept.pop()!, 14);
+  }
+
+  /** 歩き方の見本（デバッグ。指示書 H）：広いほうへ、しばらく歩く */
+  sampleGait(gait: GaitKind) {
+    const dir = this.x > this.stage.width / 2 ? -1 : 1;
+    this.walkTo(this.x + dir * 2.6 * PX_PER_METER, undefined, false, gait);
   }
 
   /** 散歩（stroll.ts）を始めてよいか：何もしていない・座っていない・つかまれていない・作業中でない・マウスとあそんでいない */
@@ -1684,9 +1690,17 @@ export class Actor extends FollowActor {
       dt,
       time: this.time,
       // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
-      stride: this.floating > 0.3 || this.dragging || low?.drop || fly || over ? 0 : moved,
+      gait: this.walk?.gait && Math.abs(this.walk.to - this.walk.from) > 4
+        ? {
+            kind: this.walk.gait,
+            dir: this.walk.to > this.walk.from ? 1 : -1,
+            dist: Math.abs(this.x - this.walk.from) / PX_PER_METER,
+            total: Math.abs(this.walk.to - this.walk.from) / PX_PER_METER,
+          }
+        : null,
+      stride: this.walk?.gait || this.floating > 0.3 || this.dragging || low?.drop || fly || over ? 0 : moved,
       moved,
-      walk: this.walk ? { left: this.walk.to - this.x, eta: Math.max(0, this.walk.time - this.walk.t), slow: this.walk.slow ?? null } : null,
+      walk: this.walk && !this.walk.gait ? { left: this.walk.to - this.x, eta: Math.max(0, this.walk.time - this.walk.t), slow: this.walk.slow ?? null } : null,
       lift: this.lift,
       hop,
       floating: this.floating,

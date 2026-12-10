@@ -129,6 +129,8 @@ export type BodyCommand =
   | { type: "cancelPress"; id: number }
   /** 見本（デバッグ）：体の横を押しに行き、手の出具合が at（0〜1）になったところで相手が消えたことにする。at がなければ最後まで押す。本当にはクリックしない */
   | { type: "pressCancelSample"; at?: number }
+  /** 見本（デバッグ）：変わった歩き方で歩く（指示書 H） */
+  | { type: "gait"; kind: "kickBack" | "pebble" | "gaze" | "cross" | "twirl" }
   /** 見本（デバッグ）：片手で紙を読む → 押しに行く → 手の出具合が at で相手が消える（なければ押し終える）→ 続きを読む。lose なら紙もなくなる */
   | { type: "readScene"; at?: number; lose?: boolean }
   /** デバッグ：待たずに今すぐ散歩して、気になるものを眺める（指示書 D） */

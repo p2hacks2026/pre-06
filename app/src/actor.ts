@@ -113,6 +113,8 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   deepBreath: "deepBreath",
   heelTap: "heelTap",
   cough: "cough",
+  earScratch: "earScratch",
+  eyeRub: "eyeRub",
   nodOff: "nodOff",
   sitSwingBack: "ani_後ろに手をついてぶらぶら",
 };
@@ -121,7 +123,8 @@ const IDLE_NAMES: Record<IdleAct, string> = {
  * ふちについた手を離して体の前で組む立ったしぐさは外す
  */
 const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
-  "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing", "sigh", "deepBreath", "nodOff", "sitSwingBack",
+  "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing", "sigh", "deepBreath", "nodOff",
+  "earScratch", "eyeRub", "sitSwingBack",
 ]);
 /**
  * AI に任せた操作のあとの動き（#171）で見せる待機の動き。専用の動きはまだないので、近い待機の動きで見せる。

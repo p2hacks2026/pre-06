@@ -164,7 +164,12 @@ export type BodyCommand =
   /** 家から出てくる（place.rs）：(x, y)（ウィンドウの左上からの CSS ピクセル）でつかまれた形で現れ、その下に下りる */
   | { type: "appear"; x: number; y: number }
   /** 頭の上にリアクションのエフェクト（漫符、effects.ts）を出す */
-  | { type: "effect"; kind: EffectKind };
+  | { type: "effect"; kind: EffectKind }
+  /** AI に任せた操作のあとに、操作の中身と結果に合わせた動きをする（#171、actor.ts の react） */
+  | { type: "react"; kind: Reaction };
+
+/** AI に任せた操作のあとの動き（#171）：うまくいった・うまくいかなかった・待っている・調べている */
+export type Reaction = "success" | "failure" | "waiting" | "search";
 
 /**
  * pressAt の押し方。省くと、正面を向いて手を伸ばす（届かなければ跳ぶ）。

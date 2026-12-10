@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { CharacterBody, ClimbStyle, IdleAct, IdleMotion, Low, Motion, Sit } from "./character";
 import { CueBoard, cueFacing, type CuePose } from "./cue-board";
-import type { AgentState, Emotion, PressStyle } from "./messages";
+import type { AgentState, Emotion, PressStyle, Reaction } from "./messages";
 import { clamp, PX_PER_METER, SIZE } from "./stage";
 import {
   CROUCH_DOWN,
@@ -121,6 +121,15 @@ const IDLE_NAMES: Record<IdleAct, string> = {
 const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
   "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing", "sigh", "deepBreath", "nodOff",
 ]);
+/**
+ * AI に任せた操作のあとの動き（#171）で見せる待機の動き。専用の動きはまだないので、近い待機の動きで見せる。
+ * うまくいった（success）は ani_はねる（hop）
+ */
+const REACTION_ACTS: Record<Exclude<Reaction, "success">, IdleAct> = {
+  failure: "scratch",
+  waiting: "toeTap",
+  search: "look",
+};
 /** 座り専用の待機の動き。立っているときは選ばない */
 const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff"]);
 /** ドラッグで離したとき、腰（お尻）がふちからこれだけの範囲（メートル。上・下）にあれば、そのふちに腰かける */
@@ -186,6 +195,8 @@ export class Actor extends FollowActor {
   private returnQuiet = 0;
   /** 腰かけきったら見せる待機の動き（座り専用の動きを、立っているときに頼まれた） */
   private idleAfterSit: IdleAct | null = null;
+  /** AI に任せた操作のあとの動き（#171）として見せている待機の動き。終わったら null */
+  private reaction: IdleAct | null = null;
   /** 歩く側を決めた wander（始まったときに 1 回だけ決める） */
   private wanderStarted: IdleMotion | null = null;
   private headBumpTime: number | null = null;
@@ -1164,6 +1175,22 @@ export class Actor extends FollowActor {
     this.idleClock.play(act);
   }
 
+  /**
+   * AI に任せた操作のあとに、操作の中身と結果に合わせた動きをする（#171）。
+   * ほかの動きをしているあいだは、重ねずにしない（#146）。その動きのない体・腰かけていてできない動きも、しない
+   */
+  react(kind: Reaction) {
+    if (this.busy || this.dragging) return;
+    if (kind === "success") {
+      this.hop();
+      return;
+    }
+    const act = REACTION_ACTS[kind];
+    if (!this.body.idleActs.includes(act) || (this.sitClock.active && !SEATED_IDLE.has(act))) return;
+    this.reaction = act;
+    this.idleClock.play(act);
+  }
+
   /** 頭を撫でられているあいだに起きたこと（撫ではじめた・手が往復した・気分が変わった・手が離れた）を受け取る */
   set onPat(handler: ((event: PatEvent) => void) | undefined) {
     this.patClock.onEvent = handler;
@@ -1360,8 +1387,11 @@ export class Actor extends FollowActor {
     const pat = this.patClock.update(dt, c, headSpot, { x: this.x, y: this.groundY }, PX_PER_METER, patOk && !sitMoving);
     // 考え中（状態が thinking のあいだ）。ほかの動きをしているあいだは、考えるポーズから抜けて、そちらをする。
     // 腰かけているあいだは、手をふちについているので、考えるポーズはしない
+    // 操作のあとの動き（#171）を見せているあいだは、考え中・話している途中でも、その動きを続ける（考えるポーズはしない）
+    if (this.reaction && this.idleClock.playing !== this.reaction) this.reaction = null;
+    const reacting = this.reaction !== null;
     const thinkOk =
-      patOk && pat === null && !this.tapping && !this.typing && !this.scrolling && !this.dragging && this.hopT < 0 &&
+      !reacting && patOk && pat === null && !this.tapping && !this.typing && !this.scrolling && !this.dragging && this.hopT < 0 &&
       this.crouchAmount <= 0.01 && !this.jumping && !this.sitClock.active;
     const think = this.thinkClock.update(dt, this.state === "thinking", thinkOk);
     this.overHead = patOk && c !== null && Math.hypot(c.x - headSpot.x, c.y - headSpot.y) <= headSpot.r;
@@ -1382,7 +1412,7 @@ export class Actor extends FollowActor {
       // 揺れているあいだと、揺れ始めるのを待っているあいだは、待機の動きを始めない
       this.grooveClock.moving ||
       (this.grooveClock.wants && !this.idle) ||
-      this.talking ||
+      (this.talking && !reacting) ||
       this.hopT >= 0 ||
       this.dodge !== null ||
       this.floating > 0.01 ||
@@ -1399,7 +1429,7 @@ export class Actor extends FollowActor {
       (seatedIdle ? SEATED_IDLE.has(act) : !SIT_ONLY_IDLE.has(act)) && !(attending && act === "look") &&
       !(act === "wander" && this.wanderSide(1) === 0));
     // 考え中・作業中は、待機の動き（あくび・スマホなど）をしない。立って待つ体重の乗せかえだけは続ける
-    const quiet = this.state === "thinking" || this.state === "working" || think !== null;
+    const quiet = !reacting && (this.state === "thinking" || this.state === "working" || think !== null);
     const idlePose = this.idleClock.update(dt, idleBusy, idleActs, quiet);
     // wander を始めるときに、歩く側を、場所があるほうにする（画面の外や、乗っている枠の外へ歩いて出ないように）
     if (idlePose?.act === "wander" && idlePose !== this.wanderStarted) idlePose.side = this.wanderSide(idlePose.side < 0 ? -1 : 1) || idlePose.side;

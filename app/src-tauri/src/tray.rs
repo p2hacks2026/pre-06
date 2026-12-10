@@ -18,7 +18,7 @@ use tauri::{
 
 use crate::messages::{
     send_to_body, show_state, AgentState, BodyCommand, FollowMode, LowSample, PressStyle, SampleMotion,
-    PocketStyle, ScrollDirection,
+    PocketStyle, Reaction, ScrollDirection,
 };
 use crate::ui::{ui_list, Kind};
 
@@ -568,6 +568,10 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "state-done" => show_state(app, AgentState::Done, None),
         "state-trouble" => show_state(app, AgentState::Trouble, None),
         "state-idle" => show_state(app, AgentState::Idle, None),
+        "react-success" => send_to_body(app, BodyCommand::React { kind: Reaction::Success }),
+        "react-failure" => send_to_body(app, BodyCommand::React { kind: Reaction::Failure }),
+        "react-waiting" => send_to_body(app, BodyCommand::React { kind: Reaction::Waiting }),
+        "react-search" => send_to_body(app, BodyCommand::React { kind: Reaction::Search }),
         "follow-chase" => follow(app, FollowMode::Chase),
         "follow-become" => follow(app, FollowMode::Become),
         "follow-off" => follow(app, FollowMode::Off),

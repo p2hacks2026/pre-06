@@ -329,12 +329,14 @@ fn prompt(routine: &Routine, told: &[String], tasks: &[String]) -> String {
     text
 }
 
-/// NEMU. がクリックされたとき：「！」を出していれば、いちばん古い知らせを話して true を返す。
-/// 途中で終わった作業の知らせなら、続けるかを確認カードで聞き、OK なら続きから AI に任せる（`tasks.rs`）
+/// NEMU. がクリックされたとき：「！」を出していれば、知らせを話して true を返す。
+/// ふつうの知らせは、たまっている分を全部、吹き出しで続けて話す（#418）。
+/// 途中で終わった作業の知らせは 1 件ずつ、続けるかを確認カードで聞き、OK なら続きから AI に任せる（`tasks.rs`）
 pub fn deliver(app: &AppHandle) -> bool {
-    let Some(notice) = crate::tasks::take_notice(app) else { return false };
-    let line = notice.text;
-    if let Some(id) = notice.resume {
+    let notices = crate::tasks::take_notices(app);
+    let Some(first) = notices.first() else { return false };
+    if let Some(id) = first.resume {
+        let line = first.text.clone();
         let asker = app.clone();
         let question = line.clone();
         std::thread::spawn(move || {
@@ -351,14 +353,13 @@ pub fn deliver(app: &AppHandle) -> bool {
     }
     send_to_body(
         app,
-        BodyCommand::Say {
-            id: None,
-            text: chat::bubble_text(&line),
+        BodyCommand::SayLines {
+            lines: notices.iter().map(|n| chat::bubble_text(&n.text)).collect(),
             emotion: Some(Emotion::Happy),
         },
     );
-    if !notice.in_chat {
-        chat::add_to_history(app, &line);
+    for notice in notices.iter().filter(|n| !n.in_chat) {
+        chat::add_to_history(app, &notice.text);
     }
     touch(None);
     true

@@ -22,7 +22,7 @@ import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
 import { CueView } from "./cue-view";
 import { shuffleTopics } from "./cue-topics";
-import type { BodyCommand, SampleMotion } from "./messages";
+import type { BodyCommand, Emotion, SampleMotion } from "./messages";
 import { setupMotionDemo } from "./motion-demo";
 import { Panel } from "./panel";
 import { pickClimbTarget } from "./climb-target";
@@ -65,7 +65,15 @@ const stateMark = new StateMark(document.querySelector<HTMLDivElement>("#agent-s
   nemu.setState("idle");
   if (!bubble.shown) nemu.setEmotion("neutral");
 });
-const notice = new Notice(document.querySelector<HTMLDivElement>("#notice")!);
+const noticeButton = document.querySelector<HTMLButtonElement>("#notice")!;
+const notice = new Notice(noticeButton);
+// 「！」そのものを押しても、NEMU. を押したときと同じく知らせを話す（#418。本能的に押したくなるのは「！」のほう）
+noticeButton.addEventListener("click", () => {
+  if (quitting) return;
+  stopScript();
+  nemu.hop();
+  void backend.send({ type: "clicked" });
+});
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const pocketView = new PocketView(document.body);
 const panel = new Panel(document.querySelector<HTMLDivElement>("#panel")!);
@@ -156,6 +164,36 @@ window.addEventListener("storage", (event) => {
   if (event.key === SIZE_KEY) useSize(event.newValue);
 });
 // ---- バックエンドからの指示 ----
+/** 続けて話すとき、次の吹き出しを出すまでのあいだ（同じ吹き出しの文字が変わっただけに見えないように） */
+const NEXT_LINE_GAP_MS = 300;
+/** 話しはじめるたびに増やす。続けて話している途中でほかのセリフが来たら、残りを出さないために使う */
+let speech = 0;
+
+/** セリフを 1 つずつ吹き出しに出す。全部言い終えたら onEnd(false)、途中でほかのセリフに替わったら onEnd(true) */
+function speak(lines: string[], emotion: Emotion | undefined, onEnd: (interrupted: boolean) => void) {
+  const turn = ++speech;
+  const next = (i: number) => {
+    // 前のセリフの終わりの処理（表情を戻す）が先に走るので、表情は show のあとで変える
+    bubble.show(lines[i], (interrupted) => {
+      if (!interrupted && i + 1 < lines.length) {
+        window.setTimeout(() => {
+          if (turn === speech) next(i + 1);
+        }, NEXT_LINE_GAP_MS);
+        return;
+      }
+      if (!interrupted) {
+        nemu.setEmotion("neutral");
+        nemu.talking = false;
+      }
+      onEnd(interrupted);
+    });
+    nemu.setEmotion(emotion ?? "neutral");
+    nemu.talking = true;
+  };
+  if (lines.length > 0) next(0);
+  else onEnd(false);
+}
+
 function handle(command: BodyCommand) {
   if (quitting) return;
   // 見本で人の手の代わりに動かしていたら、そこで終える（影を変えるのは動きの指示ではないので除く）
@@ -282,16 +320,10 @@ function handle(command: BodyCommand) {
       nemu.release(command.id);
       break;
     case "say":
-      // 前のセリフの終わりの処理（表情を戻す）が先に走るので、表情は show のあとで変える
-      bubble.show(command.text, (interrupted) => {
-        if (!interrupted) {
-          nemu.setEmotion("neutral");
-          nemu.talking = false;
-        }
-        done(interrupted);
-      });
-      nemu.setEmotion(command.emotion ?? "neutral");
-      nemu.talking = true;
+      speak([command.text], command.emotion, done);
+      break;
+    case "sayLines":
+      speak(command.lines, command.emotion, done);
       break;
     case "status":
       if (command.state === "done") fx.play("sparkle");
@@ -306,11 +338,11 @@ function handle(command: BodyCommand) {
       break;
     case "notice":
       // 気づいてほしいので、出すときに小さく跳ねる
-      if (command.on && !notice.shown) {
+      if (command.count > 0 && !notice.shown) {
         nemu.hop();
         fx.play("exclaim");
       }
-      notice.toggle(command.on);
+      notice.setCount(command.count);
       break;
     case "saySample": {
       lastSample = chooseLine(activeCharacter?.sampleLines ?? GENERIC_SAMPLE_LINES, lastSample);
@@ -356,7 +388,7 @@ function handle(command: BodyCommand) {
       nemu.setFollow(null);
       stateMark.set("idle");
       nemu.setState("idle");
-      notice.toggle(false);
+      notice.setCount(0);
       const line = chooseLine(activeCharacter?.farewellLines ?? GENERIC_FAREWELL_LINES, localStorage.getItem(FAREWELL_KEY));
       localStorage.setItem(FAREWELL_KEY, line);
       nemu.setEmotion("relaxed");
@@ -956,7 +988,7 @@ function frame(now: number) {
   cue.place(nemu.x + (bothShown ? 30 : 0), cueHeadY, nemu.cueBounds, cuePose);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
-  clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card);
+  clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card, noticeButton);
   if (import.meta.env.DEV) renderStatus(now);
   requestAnimationFrame(frame);
 }

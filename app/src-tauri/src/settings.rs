@@ -41,10 +41,11 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
+    let (width, height) = window_size(&app);
     let window = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
         .title("NEMU.")
         // 広いと左にチャット・右に家（箱庭、#383）。せまくすると、チャットだけになる（settings.css の .home）
-        .inner_size(1080.0, 640.0)
+        .inner_size(width, height)
         .min_inner_size(340.0, 300.0)
         .resizable(true)
         .center()
@@ -65,6 +66,18 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
     // NEMU. の体はフォーカスを取らないので、そのままだとほかのアプリのうしろに開く
     crate::front::bring_to_front(&app, &window);
     Ok(())
+}
+
+/// 開くときの大きさ（論理 px）。1620x960 にしたいが、画面に入らなければ、作業できる広さの 92% に縦横の比を保って縮める
+fn window_size(app: &AppHandle) -> (f64, f64) {
+    const WANT: (f64, f64) = (1620.0, 960.0);
+    const FIT: f64 = 0.92;
+    let Ok(Some(monitor)) = app.primary_monitor() else {
+        return WANT;
+    };
+    let area = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
+    let k = (area.width * FIT / WANT.0).min(area.height * FIT / WANT.1).min(1.0);
+    (WANT.0 * k, WANT.1 * k)
 }
 
 #[tauri::command]

@@ -23,7 +23,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | 動きの名前 | コードでの名前 | 場所 | 見かた |
 | --- | --- | --- | --- |
 | ani_登場 | `opening` | `main.ts` | アプリを起動する。「動きを見る」→「登場」でも出る |
-| ani_退場 | `quit`（`fadeOut`）、`vanish`（`vanish`、けむりは `effects.ts` の `drawBodySmoke`） | `messages.ts`、`main.ts` | タスクトレイのメニューの「NEMU. を終了」はセリフを言ってから消える。家のウィンドウの × で終えるときは、セリフなしで体を包むけむりの中にボフッと消える。「動きを見る」→「退場（また出てくる）」でも出る（アプリは終わらない） |
+| ani_退場 | `quit`（`fadeOut`）、`vanish`・`leave`（`puffAway`、けむりは `effects.ts` の `drawBodySmoke`） | `messages.ts`、`main.ts` | タスクトレイのメニューの「NEMU. を終了」はセリフを言ってから消える。家のウィンドウの × で終えるときと、部屋に戻すとき（`leave`）は、セリフなしで体を包むけむりの中にボフッと消える。「動きを見る」→「退場（また出てくる）」でも出る（アプリは終わらない） |
 | ani_歩く | `walkTo` | `actor.ts` | 「動きを見る」→「歩く」 |
 | ani_ゆっくり歩く | `walkTo` の `pace`。ふつうは距離で決まり、指示があって遠いときだけ ani_歩く、ほかは ani_ゆっくり歩く（`walkPace`）（体に渡すのは `Motion` の `walk` の `slow`。速さと形の値は `SlowGait`、形は `poseSlowWalk`） | `actor.ts`、`actor/base.ts`、`character.ts`、`characters/slow-walk.ts`、`characters/humanoid.ts` | 「動きを見る」→「ゆっくり歩く」 |
 | ani_ジャンプ | `jump` | `actor.ts` | 「動きを見る」→「ジャンプ」 |
@@ -60,6 +60,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ani_スマホ | 待機の動き（`IdleAct`）の `"phone"` | `character.ts`、`idle.ts` | 「動きを見る」→「待機を見る」→「スマホ」 |
 | ani_居眠り | 待機の動き（`IdleAct`）の `"doze"` | `character.ts`、`idle.ts` | 「動きを見る」→「待機を見る」→「居眠り」 |
 | ani_はっと気づく | 待機の動き（`IdleAct`）の `"startle"` | `character.ts`、`idle.ts` | 「動きを見る」→「待機を見る」→「はっと気づく」 |
+| ani_後ろに手をついてぶらぶら | 待機の動き（`IdleAct`）の `"sitSwingBack"`（脚の振りは `SIT_SWING`、体を倒す時刻と角度は `LEAN_BACK`） | `character.ts`、`idle.ts`、`characters/sit-pose.ts` | 「動きを見る」→「待機を見る」→「後ろに手をついてぶらぶら」。立っているときに選ぶと、先に腰かける |
 
 ## 今ある名前で書くもの
 

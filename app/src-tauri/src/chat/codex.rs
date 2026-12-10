@@ -140,13 +140,16 @@ impl Agent {
 
     pub(super) fn codex_turn(&mut self, app: Option<&AppHandle>, text: &str) -> Result<Reply, String> {
         let thread_id = self.thread_id.clone();
+        // 写真の印（［写真：名前］）があれば、その画像もことばと一緒に渡す（#505）
+        let mut input = vec![json!({ "type": "text", "text": text, "text_elements": [] })];
+        input.extend(crate::photo::attached(text).into_iter().map(|path| json!({ "type": "localImage", "path": path })));
         // 画面のないとき（eval）は、フルアクセスモードの既定（オン）と同じにする
         let full = app.is_none_or(crate::confirm::full_access);
         let start_id = self.codex_send(
             "turn/start",
             json!({
                 "threadId": thread_id,
-                "input": [{ "type": "text", "text": text, "text_elements": [] }],
+                "input": input,
                 "model": self.setup.model,
                 "effort": self.setup.effort,
                 // フルアクセスモードなら聞かずに何でもできる。オフなら、作業フォルダの外を書くときやコマンドの前に聞いてくる

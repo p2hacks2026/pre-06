@@ -239,9 +239,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         motions.append(&item(m, m.label.clone())?)?;
     }
     for m in list.iter().filter(|m| m.group == "state") {
-        // 操作のあとの動き（#171、react-）は「操作のあと：」が名前に入っているので、「状態：」を付けない
-        let label = if m.id.starts_with("state-") { format!("状態：{}", m.label) } else { m.label.clone() };
-        motions.append(&item(m, label)?)?;
+        motions.append(&item(m, format!("状態：{}", m.label))?)?;
     }
     motions.append(&PredefinedMenuItem::separator(app)?)?;
     made.push(("motions", Built::Sub(motions.clone())));

@@ -190,7 +190,8 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
             Outcome::Done => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
             Outcome::NotDone => show_state(&app, AgentState::Trouble, Some("任された作業がうまくいかなかった")),
             Outcome::Unknown => show_state(&app, AgentState::Trouble, Some("任された作業ができたか、確かめられなかった")),
-            Outcome::Ask => show_state(&app, AgentState::Done, Some("任された作業で、確かめたいことがあるよ")),
+            // 作業の一覧の「確認待ち」とそろえる（#495）。一覧で閉じる・自分でやる・AI に戻すまで「？」を出しておく
+            Outcome::Ask => show_state(&app, AgentState::Waiting, Some("任された作業で、確かめたいことがあるよ")),
         }
         let emotion = match outcome {
             Outcome::Done => Emotion::Happy,
@@ -299,7 +300,7 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
             return Err("AI がしばらく何もしなくなったので、やめた".into());
         }
         match inbox.recv_timeout(Duration::from_millis(200)) {
-            Ok((job, reply)) => {
+            Ok((job, purpose, reply)) => {
                 // 承認の返事には CLI 専用の形式がある。画面操作は新しい指示を読んでから出し直してもらう。
                 if !matches!(job, hand::Job::Approve { .. }) {
                     let previous = *seen;
@@ -345,8 +346,13 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
                     log.detail(&hand::without_image(text));
                 }
                 crate::tasks::step(&format!("{name} {}", result.as_deref().map(|text| first_line(&hand::without_image(text))).unwrap_or_else(|e| format!("error: {e}"))));
+                let reaction = act::reaction(name, purpose, &result);
                 let _ = reply.send(result);
                 set_phase(performer.app(), false);
+                // 操作の中身と結果に合わせた動き（#171）。「考え中」に戻したあとに送る（状態の知らせで、体が待機の動きをやめるため）
+                if let Some(kind) = reaction {
+                    crate::messages::send_to_body(performer.app(), crate::messages::BodyCommand::React { kind });
+                }
                 heard = Instant::now();
             }
             Err(RecvTimeoutError::Timeout) => {}

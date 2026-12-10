@@ -132,6 +132,11 @@ export class Stage {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** 描いた絵を消す（透明にする）。隠れているあいだ描くのをやめる前に呼ぶ */
+  clear() {
+    this.renderer.clear();
+  }
+
   /** 体（object）が、見えない足場の中に入ったところを描かないようにする。体を舞台に入れたときに 1 回呼ぶ */
   clipInside(object: THREE.Object3D) {
     object.traverse((o) => {

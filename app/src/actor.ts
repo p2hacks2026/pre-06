@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { CharacterBody, ClimbStyle, IdleAct, IdleMotion, Low, Motion, Sit } from "./character";
 import { CueBoard, cueFacing, type CuePose } from "./cue-board";
-import type { AgentState, Emotion, PressStyle } from "./messages";
+import type { AgentState, Emotion, PressStyle, Reaction } from "./messages";
 import { clamp, PX_PER_METER, SIZE } from "./stage";
 import {
   CROUCH_DOWN,
@@ -125,6 +125,15 @@ const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
   "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing", "sigh", "deepBreath", "nodOff",
   "earScratch", "eyeRub",
 ]);
+/**
+ * AI に任せた操作のあとの動き（#171）で見せる待機の動き。専用の動きはまだないので、近い待機の動きで見せる。
+ * うまくいった（success）は ani_はねる（hop）
+ */
+const REACTION_ACTS: Record<Exclude<Reaction, "success">, IdleAct> = {
+  failure: "scratch",
+  waiting: "toeTap",
+  search: "look",
+};
 /** 座り専用の待機の動き。立っているときは選ばない */
 const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff"]);
 /** ドラッグで離したとき、腰（お尻）がふちからこれだけの範囲（メートル。上・下）にあれば、そのふちに腰かける */
@@ -132,6 +141,12 @@ const SIT_SNAP_ABOVE = 0.3;
 const SIT_SNAP_BELOW = 0.2;
 /** ふちの両端から、これだけ内側に腰かける（メートル） */
 const SIT_MARGIN = 0.18;
+/** 地面認識モードで、乗っているウィンドウがこれだけ（CSS ピクセル）動いたら、使う人が動かしはじめたとみて飛び降りる（#451） */
+const MOVED = 3;
+/** 飛び降りるとき、ウィンドウの端からこれだけ（メートル）外へ跳ぶ */
+const JUMP_OFF_CLEAR = 0.35;
+/** 地面が入っているウィンドウ（ウィンドウの中の地面は window、ウィンドウの上のふちは id がウィンドウのハンドル） */
+const windowOf = (l: Ledge): number => l.window ?? l.id;
 /** タスクが終わってから、もとのふちへ戻って座り直すまで（秒） */
 const RETURN_DELAY = 1.6;
 /** 頭をぶつけた反応の時間割（秒） */
@@ -184,6 +199,8 @@ export class Actor extends FollowActor {
   private returnQuiet = 0;
   /** 腰かけきったら見せる待機の動き（座り専用の動きを、立っているときに頼まれた） */
   private idleAfterSit: IdleAct | null = null;
+  /** AI に任せた操作のあとの動き（#171）として見せている待機の動き。終わったら null */
+  private reaction: IdleAct | null = null;
   /** 歩く側を決めた wander（始まったときに 1 回だけ決める） */
   private wanderStarted: IdleMotion | null = null;
   private headBumpTime: number | null = null;
@@ -318,6 +335,11 @@ export class Actor extends FollowActor {
     return this.sitClock.active;
   }
 
+  /** 腰かけている・腰かける途中（立ち上がる途中は入れない） */
+  get seated(): boolean {
+    return this.sitClock.active && !this.sitClock.rising;
+  }
+
   /** 腰かけているウィンドウ（影をその面に落とす）。床・宙の足場に座っている・立ち上がる途中・座っていないなら null */
   get seatWindow(): Ledge | null {
     const ledge = this.sitClock.ledge;
@@ -348,12 +370,23 @@ export class Actor extends FollowActor {
       this.fallOff();
       return;
     }
+    if (this.groundMode && Math.abs(now.left - seat.left) + Math.abs(now.y - seat.y) >= MOVED) {
+      // 地面認識モードでは、腰かけているウィンドウが動きはじめたら、立って飛び降りる（#451）
+      this.sitClock.stop();
+      this.returnSeat = null;
+      this.jumpOff(windowOf(now), ledges);
+      return;
+    }
     this.sitClock.ledge = now;
     if (now.left !== seat.left || now.y !== seat.y) {
       this.x += now.left - seat.left;
       this.ground = now.y;
     }
     if (this.x < now.left - 4 || this.x > now.right + 4) this.fallOff();
+    // 腰かけているところが前のウィンドウに隠れたら、閉じたときと同じく床へ落ちる（宙に座って見えないように）
+    else if (!this.sitClock.rising && !(now.open ?? [[now.left, now.right]]).some(([a, b]) => this.x >= a - 2 && this.x <= b + 2)) {
+      this.fallOff();
+    }
   }
 
   /** 地面認識モードで、立っている地面が動いたら、いっしょに動く（なくなったら、次のフレームの keepGrounded が落とす） */
@@ -366,12 +399,53 @@ export class Actor extends FollowActor {
     if (this.ground === null || Math.abs(this.ground - foot.y) > 6) return;
     const dx = now.left - foot.left;
     if (dx === 0 && now.y === foot.y) return;
+    // 使う人がウィンドウを動かしはじめたら、いっしょに動かずに飛び降りる（#451）。AI が押しているあいだは、ついていく
+    if (!this.press && Math.abs(dx) + Math.abs(now.y - foot.y) >= MOVED) {
+      this.jumpOff(windowOf(now), ledges);
+      return;
+    }
     this.x += dx;
     this.ground = now.y;
     if (this.walk) {
       this.walk.from += dx;
       this.walk.to += dx;
     }
+  }
+
+  /**
+   * 地面認識モード：乗っているウィンドウ（win）が動きはじめた。ウィンドウの近いほうの横へ跳んで、
+   * そのウィンドウ以外の、真下のいちばん近い地面（なければ床）に着地する（#451）
+   */
+  private jumpOff(win: number, ledges: readonly Ledge[]) {
+    const from = this.groundY;
+    const mine = (l: Ledge) => windowOf(l) === win;
+    // ウィンドウの左右の端は、ウィンドウの上のふち（id がウィンドウのハンドル）から取る。なければ、乗っている地面の端
+    const edge = ledges.find((l) => l.id === win) ?? ledges.find(mine);
+    const left = edge?.left ?? this.x;
+    const right = edge?.right ?? this.x;
+    const clear = JUMP_OFF_CLEAR * PX_PER_METER;
+    // 近いほうの横へ跳ぶ。画面の端にかかるときは、画面の中に収めた位置へ（ウィンドウの外に出られれば、近いほうのまま）。
+    // ウィンドウの外に出られない側は使わない（遠いほうへウィンドウを横切って跳ぶのは、出られる場所がないときだけ）
+    const near = this.x < (left + right) / 2 ? [left - clear, right + clear] : [right + clear, left - clear];
+    const out = (x: number) => x < left - 2 || x > right + 2;
+    const sides = near.map((x) => this.clampX(x));
+    // 両側とも出られなければ、近いほうの画面の端へ（ウィンドウの上に着いたら、keepGrounded がもう一度落とす）
+    const toX = sides.find(out) ?? sides[0];
+    const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
+    let below: Ledge | null = null;
+    for (const l of ledges) {
+      if (mine(l) || l.y <= from + 2 || l.y >= this.stage.floorY - 4 || l.y - headroom < 0) continue;
+      if (!(l.open ?? [[l.left, l.right]]).some(([a, b]) => toX >= a && toX <= b)) continue;
+      if (!below || l.y < below.y) below = l;
+    }
+    const toY = below ? below.y : this.stage.floorY;
+    const notify = this.interruptMotion(true);
+    this.standOn = null;
+    this.foot = below;
+    this.atHome = false;
+    const meters = Math.max(0, toY - from) / PX_PER_METER;
+    this.jumping = { t: 0, fromY: from, toY, fromX: this.x, toX, air: JUMP_AIR + 0.2 * Math.sqrt(meters) };
+    notify();
   }
 
   /** 地面認識モードで、いま立っている地面の id。床なら 0（FLOOR_LEDGE）、よじ上った枠の上など分からないときは null */
@@ -527,6 +601,8 @@ export class Actor extends FollowActor {
     if (!ledge) return;
     const margin = SIT_MARGIN * PX_PER_METER;
     const x = clamp(r.x, ledge.left + margin, ledge.right - margin);
+    // 前のウィンドウに隠れていたら、戻らない
+    if (!(ledge.open ?? [[ledge.left, ledge.right]]).some(([a, b]) => x >= a && x <= b)) return;
     this.moveTo(x, ledge.y, (interrupted) => {
       if (interrupted || Math.abs(this.groundY - Math.min(ledge.y, this.stage.floorY)) > 4) return;
       this.sitClock.sit(ledge, false);
@@ -1159,6 +1235,22 @@ export class Actor extends FollowActor {
     this.idleClock.play(act);
   }
 
+  /**
+   * AI に任せた操作のあとに、操作の中身と結果に合わせた動きをする（#171）。
+   * ほかの動きをしているあいだは、重ねずにしない（#146）。その動きのない体・腰かけていてできない動きも、しない
+   */
+  react(kind: Reaction) {
+    if (this.busy || this.dragging) return;
+    if (kind === "success") {
+      this.hop();
+      return;
+    }
+    const act = REACTION_ACTS[kind];
+    if (!this.body.idleActs.includes(act) || (this.sitClock.active && !SEATED_IDLE.has(act))) return;
+    this.reaction = act;
+    this.idleClock.play(act);
+  }
+
   /** 頭を撫でられているあいだに起きたこと（撫ではじめた・手が往復した・気分が変わった・手が離れた）を受け取る */
   set onPat(handler: ((event: PatEvent) => void) | undefined) {
     this.patClock.onEvent = handler;
@@ -1355,8 +1447,11 @@ export class Actor extends FollowActor {
     const pat = this.patClock.update(dt, c, headSpot, { x: this.x, y: this.groundY }, PX_PER_METER, patOk && !sitMoving);
     // 考え中（状態が thinking のあいだ）。ほかの動きをしているあいだは、考えるポーズから抜けて、そちらをする。
     // 腰かけているあいだは、手をふちについているので、考えるポーズはしない
+    // 操作のあとの動き（#171）を見せているあいだは、考え中・話している途中でも、その動きを続ける（考えるポーズはしない）
+    if (this.reaction && this.idleClock.playing !== this.reaction) this.reaction = null;
+    const reacting = this.reaction !== null;
     const thinkOk =
-      patOk && pat === null && !this.tapping && !this.typing && !this.scrolling && !this.dragging && this.hopT < 0 &&
+      !reacting && patOk && pat === null && !this.tapping && !this.typing && !this.scrolling && !this.dragging && this.hopT < 0 &&
       this.crouchAmount <= 0.01 && !this.jumping && !this.sitClock.active;
     const think = this.thinkClock.update(dt, this.state === "thinking", thinkOk);
     this.overHead = patOk && c !== null && Math.hypot(c.x - headSpot.x, c.y - headSpot.y) <= headSpot.r;
@@ -1377,7 +1472,7 @@ export class Actor extends FollowActor {
       // 揺れているあいだと、揺れ始めるのを待っているあいだは、待機の動きを始めない
       this.grooveClock.moving ||
       (this.grooveClock.wants && !this.idle) ||
-      this.talking ||
+      (this.talking && !reacting) ||
       this.hopT >= 0 ||
       this.dodge !== null ||
       this.floating > 0.01 ||
@@ -1394,7 +1489,7 @@ export class Actor extends FollowActor {
       (seatedIdle ? SEATED_IDLE.has(act) : !SIT_ONLY_IDLE.has(act)) && !(attending && act === "look") &&
       !(act === "wander" && this.wanderSide(1) === 0));
     // 考え中・作業中は、待機の動き（あくび・スマホなど）をしない。立って待つ体重の乗せかえだけは続ける
-    const quiet = this.state === "thinking" || this.state === "working" || think !== null;
+    const quiet = !reacting && (this.state === "thinking" || this.state === "working" || think !== null);
     const idlePose = this.idleClock.update(dt, idleBusy, idleActs, quiet);
     // wander を始めるときに、歩く側を、場所があるほうにする（画面の外や、乗っている枠の外へ歩いて出ないように）
     if (idlePose?.act === "wander" && idlePose !== this.wanderStarted) idlePose.side = this.wanderSide(idlePose.side < 0 ? -1 : 1) || idlePose.side;
@@ -1593,6 +1688,8 @@ export class Actor extends FollowActor {
       if (j.fromY !== undefined && j.toY !== undefined) {
         const e = k * k * (3 - 2 * k);
         this.ground = j.fromY + (j.toY - j.fromY) * e;
+        // 横へ跳ぶときは、横へはほぼ同じ速さで進む（放物線に見えるように）
+        if (j.fromX !== undefined && j.toX !== undefined) this.x = j.fromX + (j.toX - j.fromX) * k;
         this.lift += 4 * (JUMP_HEIGHT * 0.6) * k * (1 - k);
       } else {
         this.lift += 4 * JUMP_HEIGHT * k * (1 - k);
@@ -1603,6 +1700,10 @@ export class Actor extends FollowActor {
     if (j.toY !== undefined) {
       this.ground = j.toY >= this.stage.floorY - 1 ? null : j.toY;
       j.fromY = j.toY = undefined;
+    }
+    if (j.toX !== undefined) {
+      this.x = j.toX;
+      j.fromX = j.toX = undefined;
     }
     const k = Math.min(1, (j.t - crouch - j.air) / land);
     if (j.finishOnLanding || k >= 1) {

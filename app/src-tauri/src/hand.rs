@@ -35,8 +35,31 @@ pub enum Job {
     Approve { tool: String, input: serde_json::Value },
 }
 
-/// NEMU.の手のパーツのスレッドへの頼みと、返事の受け口
-pub type Request = (Job, oneshot::Sender<Result<String, String>>);
+/// 操作の中身：何のための操作か（#171）。NEMU. は、これと操作の結果（できた・失敗）から、操作のあとの動きを選ぶ（`ai/act.rs` の `reaction`）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// 送る・保存する・買うなど、作業の仕上げ
+    Finish,
+    /// 調べもの・探しもの
+    Search,
+    /// 読み込み・再生・処理を待つ
+    Wait,
+}
+
+impl Purpose {
+    /// AI が書いた `purpose` を読む。知らない言葉なら None（操作そのものは止めない）
+    fn parse(text: Option<&str>) -> Option<Self> {
+        match text?.trim() {
+            "finish" => Some(Self::Finish),
+            "search" => Some(Self::Search),
+            "wait" => Some(Self::Wait),
+            _ => None,
+        }
+    }
+}
+
+/// NEMU.の手のパーツのスレッドへの頼み（操作の中身つき）と、返事の受け口
+pub type Request = (Job, Option<Purpose>, oneshot::Sender<Result<String, String>>);
 
 /// いま AI に任せているNEMU.の手のパーツのスレッド。任せていないときは None
 static CURRENT: Mutex<Option<Sender<Request>>> = Mutex::new(None);
@@ -65,6 +88,20 @@ pub fn serve() -> Result<String, String> {
 #[derive(Clone)]
 struct Hand;
 
+/// 押す・入れる・開くなどの操作に共通の欄
+#[derive(Deserialize, schemars::JsonSchema)]
+struct IntentArgs {
+    /// 何のための操作か（なくてもよい）。"finish"（送る・保存する・買うなど、作業の仕上げ）・"search"（調べもの・探しもの）・"wait"（読み込み・再生・処理を待つ）。
+    /// NEMU. が、操作の結果と合わせて、操作のあとの動きを選ぶ
+    purpose: Option<String>,
+}
+
+impl IntentArgs {
+    fn purpose(&self) -> Option<Purpose> {
+        Purpose::parse(self.purpose.as_deref())
+    }
+}
+
 #[derive(Deserialize, schemars::JsonSchema)]
 struct CheckpointArgs {
     /// どこまで終わったか、確認できた成果やファイルの場所を短く書く。
@@ -86,6 +123,8 @@ struct ClickArgs {
     irreversible: bool,
     /// 押す前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
     say: Option<String>,
+    #[serde(flatten)]
+    intent: IntentArgs,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -102,6 +141,8 @@ struct TypeArgs {
     irreversible: bool,
     /// 入れる前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
     say: Option<String>,
+    #[serde(flatten)]
+    intent: IntentArgs,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -110,6 +151,8 @@ struct OpenAppArgs {
     name: String,
     /// 開く前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
     say: Option<String>,
+    #[serde(flatten)]
+    intent: IntentArgs,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -120,6 +163,8 @@ struct KeyArgs {
     key: String,
     /// 押す前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
     say: Option<String>,
+    #[serde(flatten)]
+    intent: IntentArgs,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -136,6 +181,8 @@ struct ClickAtArgs {
     irreversible: bool,
     /// 押す前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
     say: Option<String>,
+    #[serde(flatten)]
+    intent: IntentArgs,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -150,6 +197,8 @@ struct TypeHereArgs {
     irreversible: bool,
     /// 入れる前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
     say: Option<String>,
+    #[serde(flatten)]
+    intent: IntentArgs,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -158,6 +207,8 @@ struct DownloadArgs {
     url: Option<String>,
     /// 落とす前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
     say: Option<String>,
+    #[serde(flatten)]
+    intent: IntentArgs,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -176,6 +227,8 @@ struct OpenFilesArgs {
     app: Option<String>,
     /// 開く前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
     say: Option<String>,
+    #[serde(flatten)]
+    intent: IntentArgs,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -193,27 +246,29 @@ struct ScrollArgs {
     direction: String,
     /// スクロールする前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
     say: Option<String>,
+    #[serde(flatten)]
+    intent: IntentArgs,
 }
 
 #[tool_router(server_handler)]
 impl Hand {
     #[tool(description = "進捗を作業一覧に保存し、使う人からの追加指示を受け取る。各工程の区切り、外部への変更前、完了前に使う。")]
     async fn task_checkpoint(&self, Parameters(args): Parameters<CheckpointArgs>) -> Result<String, ErrorData> {
-        ask(Job::Checkpoint { progress: args.progress }).await
+        ask(Job::Checkpoint { progress: args.progress }, None).await
     }
 
     #[tool(
         description = "パソコンに出ているウィンドウ（アプリ）の一覧（番号・アプリ・タイトル）を返す。最初に使い、頼みごとに合うウィンドウの番号を read_screen の window に入れる。0 番は NEMU. 専用の Chrome（Web を見る・操作するときだけ選ぶ。選ぶと開く）。NEMU. の拡張でつながっていれば、ふだんの Chrome（ログインしたまま）のタブと「新しいタブを開く」も出る。"
     )]
     async fn list_windows(&self) -> Result<String, ErrorData> {
-        ask(Job::Windows).await
+        ask(Job::Windows, None).await
     }
 
     #[tool(
         description = "いま操作しているウィンドウの画面を読む。タイトルと、見えている押せるもの・入れられるものの一覧（番号・種類・名前・入っている文字）を返す。ふだんの Chrome のタブでは、見えている文（設問・課題文・説明など）も種類 text で、上から順に一覧に入る。window に list_windows の番号を入れると、そのウィンドウに切りかえて読む（はじめは何も選んでいないので、最初は window を入れる）。click・type_text・scroll・press_key は操作のあとの一覧を返すので、読み直さなくてよい。"
     )]
     async fn read_screen(&self, Parameters(args): Parameters<ReadArgs>) -> Result<String, ErrorData> {
-        ask(Job::Read { window: args.window }).await
+        ask(Job::Read { window: args.window }, None).await
     }
 
     #[tool(
@@ -224,7 +279,7 @@ impl Hand {
             id: args.id,
             irreversible: args.irreversible,
             say: args.say,
-        })
+        }, args.intent.purpose())
         .await
     }
 
@@ -238,7 +293,7 @@ impl Hand {
             submit: args.submit,
             irreversible: args.irreversible,
             say: args.say,
-        })
+        }, args.intent.purpose())
         .await
     }
 
@@ -246,28 +301,28 @@ impl Hand {
         description = "Windows のタスクバーにあるスタートボタンを実際にクリックし、開いたスタートメニューの一覧を返す。スタートから操作するよう頼まれたときに使う。アプリを検索するときは、このあと type_here で名前をキーボード入力する。"
     )]
     async fn click_start(&self) -> Result<String, ErrorData> {
-        ask(Job::ClickStart).await
+        ask(Job::ClickStart, None).await
     }
 
     #[tool(
         description = "スタートメニューかデスクトップにあるアプリを、名前で直接開く。スタートボタン自体を押すときは click_start を使う。"
     )]
     async fn open_app(&self, Parameters(args): Parameters<OpenAppArgs>) -> Result<String, ErrorData> {
-        ask(Job::OpenApp { name: args.name, say: args.say }).await
+        ask(Job::OpenApp { name: args.name, say: args.say }, args.intent.purpose()).await
     }
 
     #[tool(
         description = "キーを押す。音楽の再生・一時停止・次の曲・音量は、メディアキー（play_pause など）で、どのウィンドウでも効く。ほかのキーは、いま操作しているウィンドウに送る。画面の一覧に押すものがほとんどないアプリは、ショートカットのキーで操作する。押したあとの画面の一覧を返す。"
     )]
     async fn press_key(&self, Parameters(args): Parameters<KeyArgs>) -> Result<String, ErrorData> {
-        ask(Job::Key { key: args.key, say: args.say }).await
+        ask(Job::Key { key: args.key, say: args.say }, args.intent.purpose()).await
     }
 
     #[tool(
         description = "いま操作しているウィンドウの画像を見る（ほかのウィンドウの後ろにあっても、そのウィンドウだけを撮る）。read_screen の一覧に押したいものが出てこないとき（画面を自分で描くアプリ：音楽プレーヤー・ゲーム・お絵かきアプリなど）に使い、画像の座標を click_at に入れて押す。"
     )]
     async fn see(&self) -> Result<CallToolResult, ErrorData> {
-        let answer = ask(Job::See).await?;
+        let answer = ask(Job::See, None).await?;
         let (image, text) = unpack_image(&answer);
         let mut content = vec![Content::text(text)];
         if let Some(image) = image {
@@ -286,42 +341,42 @@ impl Hand {
             Some("right") => ClickKind::Right,
             _ => ClickKind::Left,
         };
-        ask(Job::ClickAt { x: args.x, y: args.y, kind, irreversible: args.irreversible, say: args.say }).await
+        ask(Job::ClickAt { x: args.x, y: args.y, kind, irreversible: args.irreversible, say: args.say }, args.intent.purpose()).await
     }
 
     #[tool(
         description = "いまのウィンドウの、カーソルのあるところに文字を入れる。read_screen の一覧に出てこない入れるところ（click_at で押した検索欄など）用。一覧に出ている textbox には type_text を使う。submit が true なら Enter も押す。"
     )]
     async fn type_here(&self, Parameters(args): Parameters<TypeHereArgs>) -> Result<String, ErrorData> {
-        ask(Job::TypeHere { text: args.text, submit: args.submit, irreversible: args.irreversible, say: args.say }).await
+        ask(Job::TypeHere { text: args.text, submit: args.submit, irreversible: args.irreversible, say: args.say }, args.intent.purpose()).await
     }
 
     #[tool(
         description = "ふだんの Chrome（使う人がログインしたまま）で、ファイルをダウンロードする。保存の画面は出さず、終わったら保存した場所（フルパス）を返す。Chrome で表示している PDF や、リンク先のファイル（講義資料など）を落とすときに使う（Ctrl+S やリンクのクリックより確か）。url がなければ、いま選んでいるタブのページを落とす。"
     )]
     async fn download(&self, Parameters(args): Parameters<DownloadArgs>) -> Result<String, ErrorData> {
-        ask(Job::Download { url: args.url, say: args.say }).await
+        ask(Job::Download { url: args.url, say: args.say }, args.intent.purpose()).await
     }
 
     #[tool(
         description = "パソコンの中のファイル・フォルダを名前で探す（ミュージック・ビデオ・デスクトップ・ドキュメント・ダウンロードの中）。曲・アルバム・アーティストのフォルダや、開きたいファイルを見つけるのに使う。見つかった場所の一覧を返す。"
     )]
     async fn find_files(&self, Parameters(args): Parameters<FindArgs>) -> Result<String, ErrorData> {
-        ask(Job::FindFiles { query: args.query, folder: args.folder }).await
+        ask(Job::FindFiles { query: args.query, folder: args.folder }, None).await
     }
 
     #[tool(
         description = "ファイルやフォルダを、アプリ（例：MusicBee）に渡して開く。音楽プレーヤーにアルバムのフォルダや曲のファイルを渡すと、その曲がかかる（画面で曲を選べないプレーヤーで使う）。開いたあとの画面の一覧を返す。"
     )]
     async fn open_files(&self, Parameters(args): Parameters<OpenFilesArgs>) -> Result<String, ErrorData> {
-        ask(Job::OpenFiles { paths: args.paths, app: args.app, say: args.say }).await
+        ask(Job::OpenFiles { paths: args.paths, app: args.app, say: args.say }, args.intent.purpose()).await
     }
 
     #[tool(
         description = "Claude Code が、道具を使ってよいかを NEMU. に聞くための道具（--permission-prompt-tool）。AI は自分では呼ばない。"
     )]
     async fn approve(&self, Parameters(args): Parameters<ApproveArgs>) -> Result<String, ErrorData> {
-        ask(Job::Approve { tool: args.tool_name, input: args.input }).await
+        ask(Job::Approve { tool: args.tool_name, input: args.input }, None).await
     }
 
     #[tool(
@@ -331,19 +386,19 @@ impl Hand {
         ask(Job::Scroll {
             down: args.direction != "up",
             say: args.say,
-        })
+        }, args.intent.purpose())
         .await
     }
 }
 
 /// NEMU.の手のパーツのスレッドに頼んで、返事を待つ
-async fn ask(job: Job) -> Result<String, ErrorData> {
+async fn ask(job: Job, purpose: Option<Purpose>) -> Result<String, ErrorData> {
     let (reply, answer) = oneshot::channel();
     let sent = CURRENT
         .lock()
         .unwrap()
         .as_ref()
-        .is_some_and(|jobs| jobs.send((job, reply)).is_ok());
+        .is_some_and(|jobs| jobs.send((job, purpose, reply)).is_ok());
     if !sent {
         return Err(fail("NEMU. はいま操作を任されていない（止められた）"));
     }
@@ -392,5 +447,16 @@ mod tests {
             (Some("/9j/".to_string()), "画像（幅 10・高さ 20）".to_string())
         );
         assert_eq!(super::unpack_image("ふつうの返事"), (None, "ふつうの返事".to_string()));
+    }
+
+    /// purpose は、ほかの欄といっしょに読める。なくても・知らない言葉でも、操作は止めない（#171）
+    #[test]
+    fn reads_purpose() {
+        use super::{ClickArgs, Purpose};
+        let read = |json: &str| serde_json::from_str::<ClickArgs>(json).unwrap();
+        let args = read(r#"{"id": 3, "irreversible": true, "purpose": "finish"}"#);
+        assert_eq!((args.id, args.irreversible, args.intent.purpose()), (3, true, Some(Purpose::Finish)));
+        assert_eq!(read(r#"{"id": 3}"#).intent.purpose(), None);
+        assert_eq!(read(r#"{"id": 3, "purpose": "dance"}"#).intent.purpose(), None);
     }
 }

@@ -3,7 +3,6 @@
 //! 長期記憶に移す行を選ぶ。点数の式・重み・閾値は OpenClaw（memory-core 2026.6.6）と同じ。
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
@@ -123,32 +122,23 @@ pub struct Candidate {
     pub avg_score: f64,
 }
 
-fn store_path(store: &Store) -> PathBuf {
-    store.dreams_state_dir().join("short-term-recall.json")
-}
-
-fn phase_path(store: &Store) -> PathBuf {
-    store.dreams_state_dir().join("phase-signals.json")
-}
+const RECALL_FILE: &str = "short-term-recall.json";
+const PHASE_FILE: &str = "phase-signals.json";
 
 pub fn load(store: &Store) -> RecallStore {
-    let text = files::read(&store_path(store)).unwrap_or_default();
-    serde_json::from_str(&text).unwrap_or_default()
+    store.load_dream_state(RECALL_FILE)
 }
 
-pub fn save(store: &Store, recall: &RecallStore) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(recall).map_err(|e| e.to_string())?;
-    files::write(&store_path(store), &text)
+pub fn save(store: &Store, state: &RecallStore) -> Result<(), String> {
+    store.save_dream_state(RECALL_FILE, state)
 }
 
 pub fn load_phase(store: &Store) -> PhaseSignals {
-    let text = files::read(&phase_path(store)).unwrap_or_default();
-    serde_json::from_str(&text).unwrap_or_default()
+    store.load_dream_state(PHASE_FILE)
 }
 
-pub fn save_phase(store: &Store, phase: &PhaseSignals) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(phase).map_err(|e| e.to_string())?;
-    files::write(&phase_path(store), &text)
+pub fn save_phase(store: &Store, state: &PhaseSignals) -> Result<(), String> {
+    store.save_dream_state(PHASE_FILE, state)
 }
 
 fn iso(t: NaiveDateTime) -> String {

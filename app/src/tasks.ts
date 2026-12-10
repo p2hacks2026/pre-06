@@ -26,7 +26,7 @@ const box = document.querySelector<HTMLElement>("#tasks")!;
 function button(text: string, onClick: () => Promise<unknown>, primary = false): HTMLButtonElement {
   const b = document.createElement("button");
   b.type = "button";
-  b.className = primary ? "task-primary" : "text-button";
+  b.className = primary ? "button is-attention is-small" : "button is-text is-small";
   b.textContent = text;
   b.addEventListener("click", () => {
     b.disabled = true;

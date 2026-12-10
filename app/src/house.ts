@@ -8,6 +8,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Effects, type EffectKind } from "./effects";
+import { daylight, glow, setThemeHour } from "./theme";
 
 /** ネムがしていること（src-tauri/src/life/sim.rs の Act と同じ名前） */
 export type Act = "sleep" | "shorts" | "gacha" | "fight" | "dev" | "anime" | "eat" | "laze" | "outing";
@@ -29,7 +30,10 @@ type FrontPart = Rect & { id: string; baseY: number; ax: number; ay: number };
  *  frames は動きのコマ：元の絵との差分だけを切り抜いたもので、元の絵の上に重ねる */
 type Scene = Rect & { ax: number; ay: number; baseY: number; frames: (Rect & { ax: number; ay: number })[] };
 type HouseData = {
+  /** 家の絵の大きさ。座標はすべてこの大きさの px で書く */
   size: [number, number];
+  /** 絵（house-*.webp と各アトラス）が、座標の何倍の画素で描いてあるか。ないときは 1 */
+  res?: number;
   front: FrontPart[];
   /** 歩きのコマと、つままれた絵（pinch-0・pinch-1）。つままれた絵は、つまむ点（コマの中の px・py）を持つ */
   sprites: Record<Who, Record<string, Rect & { px?: number; py?: number }>>;
@@ -138,30 +142,10 @@ const NELKA_LABELS = new Map<Spot | null, string>([
   [SPOTS.diningNelka, "ごはんを食べてる"],
 ]);
 
-// ---- 時刻の明るさ ----
-const smooth = (a: number, b: number, t: number) => {
-  const x = Math.min(1, Math.max(0, (t - a) / (b - a)));
-  return x * x * (3 - 2 * x);
-};
-/** 0（夜）〜 1（昼）。昼の絵を重ねる濃さ */
-export function daylight(hour: number) {
-  return smooth(5, 7, hour) * (1 - smooth(17, 19, hour));
-}
-/** 朝焼け・夕焼けの強さ（0〜1） */
-function glow(hour: number) {
-  const bell = (c: number) => Math.max(0, 1 - Math.abs(hour - c) / 1.2);
-  return Math.max(bell(6), bell(18));
-}
+// 時刻の明るさ（daylight）と空の色は theme.ts。ウィンドウの背景とシートの明るさも、同じ時刻で決まる
 type Rgb = [number, number, number];
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * t) as Rgb;
 const css = (c: Rgb) => `rgb(${c.map(Math.round).join(",")})`;
-function sky(hour: number): [string, string] {
-  const d = daylight(hour);
-  const g = glow(hour);
-  const top = mix(mix([15, 19, 48], [120, 190, 245], d), [240, 140, 110], g * 0.6);
-  const bottom = mix(mix([39, 42, 85], [205, 233, 255], d), [255, 196, 150], g * 0.7);
-  return [css(top), css(bottom)];
-}
 
 // ---- 歩かせる ----
 type Walker = {
@@ -365,6 +349,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     loadImage(base + "lightmap.webp"),
   ]);
   const [W, H] = data.size;
+  /** 絵の画素 ÷ 座標。アトラスから切り出すときは座標にこれを掛ける */
+  const R = data.res ?? 1;
   const atlas: Record<Who, HTMLImageElement> = { nemu: nemuImg, nelka: nelkaImg };
   // 夜と昼の明るさの比（家の絵の 1/8）。歩いているキャラの色に掛ける
   const light = (() => {
@@ -387,7 +373,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
 
   const makeTag = (cls: string) => {
     const tag = document.createElement("div");
-    tag.className = `house-tag ${cls}`;
+    tag.className = `house-tag chip ${cls}`;
     tag.hidden = true;
     tags.append(tag);
     return tag;
@@ -603,7 +589,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     g.save();
     g.translate(w.x, w.y);
     if (flip) g.scale(-1, 1);
-    g.drawImage(src, sx, sy, f.w, f.h, -f.w / 2, -f.h, f.w, f.h);
+    g.drawImage(src, sx, sy, f.w * R, f.h * R, -f.w / 2, -f.h, f.w, f.h);
     g.restore();
   }
 
@@ -615,29 +601,30 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     g.save();
     g.translate(h.px, h.py);
     g.rotate(-h.angle);
-    g.drawImage(src, sx, sy, f.w, f.h, -(f.px ?? f.w / 2), -(f.py ?? f.h * 0.04), f.w, f.h);
+    g.drawImage(src, sx, sy, f.w * R, f.h * R, -(f.px ?? f.w / 2), -(f.py ?? f.h * 0.04), f.w, f.h);
     g.restore();
   }
 
-  /** コマに、その場所の明るさを掛けたもの（昼はアトラスのまま） */
+  /** コマに、その場所の明るさを掛けたもの（昼はアトラスのまま）。返す切り出し位置は絵の画素（座標の R 倍） */
   function lit(w: Walker, f: Rect, day: number, lx: number, ly: number, floor = 0): [CanvasImageSource, number, number] {
     let src: CanvasImageSource = atlas[w.who];
-    let [sx, sy] = [f.x, f.y];
+    let [sx, sy] = [f.x * R, f.y * R];
     if (day < 1) {
       // その場所の明るさを、昼の 1 から夜の比へ混ぜて掛ける（multiply のあと、コマの形で切り抜く）
       const c = mix([1, 1, 1], lightAt(lx, ly), 1 - day).map((v) => Math.max(floor, v) * 255) as Rgb;
-      if (tint.width < f.w || tint.height < f.h) {
-        tint.width = Math.max(tint.width, f.w);
-        tint.height = Math.max(tint.height, f.h);
+      const [fw, fh] = [f.w * R, f.h * R];
+      if (tint.width < fw || tint.height < fh) {
+        tint.width = Math.max(tint.width, fw);
+        tint.height = Math.max(tint.height, fh);
       }
       tg.clearRect(0, 0, tint.width, tint.height);
       tg.globalCompositeOperation = "source-over";
-      tg.drawImage(atlas[w.who], f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+      tg.drawImage(atlas[w.who], f.x * R, f.y * R, fw, fh, 0, 0, fw, fh);
       tg.globalCompositeOperation = "multiply";
       tg.fillStyle = css(c);
-      tg.fillRect(0, 0, f.w, f.h);
+      tg.fillRect(0, 0, fw, fh);
       tg.globalCompositeOperation = "destination-in";
-      tg.drawImage(atlas[w.who], f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+      tg.drawImage(atlas[w.who], f.x * R, f.y * R, fw, fh, 0, 0, fw, fh);
       tg.globalCompositeOperation = "source-over";
       src = tint;
       [sx, sy] = [0, 0];
@@ -654,35 +641,32 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   const mg = mixc.getContext("2d")!;
   function drawPair(night: HTMLImageElement, dayAtlas: HTMLImageElement, p: Rect & { ax: number; ay: number }, day: number) {
     if (day >= 1 || day <= 0) {
-      g.drawImage(day >= 1 ? dayAtlas : night, p.ax, p.ay, p.w, p.h, p.x, p.y, p.w, p.h);
+      g.drawImage(day >= 1 ? dayAtlas : night, p.ax * R, p.ay * R, p.w * R, p.h * R, p.x, p.y, p.w, p.h);
       return;
     }
+    const [sx, sy, sw, sh] = [p.ax * R, p.ay * R, p.w * R, p.h * R];
     // まわりに 2px の透明なすき間を取る（前に描いたかけらの残りを拾わないように、毎回ぜんぶ消す）
-    if (mixc.width < p.w + 4 || mixc.height < p.h + 4) {
-      mixc.width = Math.max(mixc.width, p.w + 4);
-      mixc.height = Math.max(mixc.height, p.h + 4);
+    if (mixc.width < sw + 4 || mixc.height < sh + 4) {
+      mixc.width = Math.max(mixc.width, sw + 4);
+      mixc.height = Math.max(mixc.height, sh + 4);
     }
     mg.globalCompositeOperation = "source-over";
     mg.globalAlpha = 1;
     mg.clearRect(0, 0, mixc.width, mixc.height);
     mg.globalCompositeOperation = "lighter";
     mg.globalAlpha = 1 - day;
-    mg.drawImage(night, p.ax, p.ay, p.w, p.h, 2, 2, p.w, p.h);
+    mg.drawImage(night, sx, sy, sw, sh, 2, 2, sw, sh);
     mg.globalAlpha = day;
-    mg.drawImage(dayAtlas, p.ax, p.ay, p.w, p.h, 2, 2, p.w, p.h);
-    g.drawImage(mixc, 2, 2, p.w, p.h, p.x, p.y, p.w, p.h);
+    mg.drawImage(dayAtlas, sx, sy, sw, sh, 2, 2, sw, sh);
+    g.drawImage(mixc, 2, 2, sw, sh, p.x, p.y, p.w, p.h);
   }
 
   function draw() {
     const hour = hourNow();
     const day = daylight(hour);
-    const [top, bottom] = sky(hour);
-    const grad = g.createLinearGradient(0, 0, 0, canvas.height);
-    grad.addColorStop(0, top);
-    grad.addColorStop(1, bottom);
+    // 空は描かない。うしろのウィンドウの背景（ui.css の body。色は theme.ts）が、そのまま空として見える
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = grad;
-    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.clearRect(0, 0, canvas.width, canvas.height);
     g.setTransform(scale, 0, 0, scale, offX, offY);
     g.imageSmoothingQuality = "high";
     // 夜の絵の上に、昼の絵を明るさの分だけ重ねる
@@ -727,8 +711,9 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     // 朝焼け・夕焼けの色を少し
     const warm = glow(hour);
     if (warm > 0) {
-      g.globalCompositeOperation = "soft-light";
-      g.fillStyle = `rgba(255,150,90,${warm * 0.45})`;
+      // 描いた絵の上だけに色をのせる（空は透明のままにして、うしろの空とつながるように）
+      g.globalCompositeOperation = "source-atop";
+      g.fillStyle = `rgba(255,150,90,${warm * 0.2})`;
       g.fillRect(0, 0, W, H);
       g.globalCompositeOperation = "source-over";
     }
@@ -886,7 +871,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   // ---- ネムを出す・戻す ----
   const placeButton = document.createElement("button");
   placeButton.type = "button";
-  placeButton.className = "house-place";
+  placeButton.className = "button is-primary house-place";
   container.append(placeButton);
   placeButton.addEventListener("click", () => void setPlace(place === "room" ? "desktop" : "room"));
   function showPlace(next: Place) {
@@ -968,6 +953,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   } else {
     setupMock(container, apply, (h) => {
       hourOverride = h;
+      setThemeHour(h);
       showStatus();
     });
   }
@@ -979,9 +965,11 @@ function setupMock(container: HTMLElement, apply: (v: LifeView) => void, setHour
   const panel = document.createElement("div");
   panel.className = "house-debug";
   const actSelect = document.createElement("select");
+  actSelect.className = "select is-small";
   actSelect.setAttribute("aria-label", "ネムがしていること（ダミー）");
   for (const act of Object.keys(MOCK_LABELS) as Act[]) actSelect.add(new Option(MOCK_LABELS[act], act));
   const nelkaSelect = document.createElement("select");
+  nelkaSelect.className = "select is-small";
   nelkaSelect.setAttribute("aria-label", "ネルカのいるところ（ダミー）");
   for (const n of ["家にいる", "寝てる", "学校", "出かけてる"]) nelkaSelect.add(new Option(`ネルカ：${n}`, n));
   const hour = document.createElement("input");
@@ -992,6 +980,7 @@ function setupMock(container: HTMLElement, apply: (v: LifeView) => void, setHour
   hour.value = String(new Date().getHours() + new Date().getMinutes() / 60);
   hour.setAttribute("aria-label", "時刻（ダミー）");
   const auto = document.createElement("label");
+  auto.className = "check";
   const autoBox = document.createElement("input");
   autoBox.type = "checkbox";
   auto.append(autoBox, "自動で変える");

@@ -7,8 +7,17 @@ import type { BodyCommand } from "./messages";
  * Rust を入れていなくても、3D・動き・吹き出しを確かめられる。
  * 返事のしかたは src-tauri/src/brain.rs と同じにしておく。
  */
+/** ブラウザで頭の上の「！」と件数の赤丸を試すための知らせの見本（#418） */
+const DEMO_NOTICES = [
+  "頼まれてたメールの下書き、できたよ",
+  "そろそろ水を飲む時間だよ",
+  "明日の 10 時から打ち合わせがあるよ",
+];
+
 export function connect(): Backend {
   let toBody: (command: BodyCommand) => void = () => {};
+  /** まだ話していない「！」の知らせ。クリックで全部話す（src-tauri/src/routine.rs の deliver と同じ） */
+  const notices = [...DEMO_NOTICES];
   /** クリックを試す（pickPoint）で押しに行っている指示の id。押し終わったら、また押す場所を選んでもらう（src-tauri/src/ai/mod.rs の start_manual と同じ） */
   let picking: number | null = null;
   return {
@@ -28,11 +37,17 @@ export function connect(): Backend {
     },
     async onCommand(handler) {
       toBody = handler;
+      window.setTimeout(() => toBody({ type: "notice", count: notices.length }), 1500);
     },
     async send(event) {
       // quitFinished のあともブラウザのタブは開いたままにする。
       if (event.type === "clicked") {
-        toBody({ type: "say", text: "！", emotion: "surprised" });
+        if (notices.length > 0) {
+          toBody({ type: "notice", count: 0 });
+          toBody({ type: "sayLines", lines: notices.splice(0), emotion: "happy" });
+        } else {
+          toBody({ type: "say", text: "！", emotion: "surprised" });
+        }
       }
       // 押す動き：ブラウザでは本当にはクリックしないので、手が届いたらすぐ戻す
       if (event.type === "touched") {

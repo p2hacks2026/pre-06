@@ -9,6 +9,7 @@ import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose
 import { posePat } from "./pat-pose";
 import { poseGroove } from "./groove-pose";
 import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, swingBody } from "./sit-pose";
+import { poseMocapSwing } from "./swing-mocap";
 import { poseThink } from "./think-pose";
 import { Phone } from "./phone";
 import { PocketCardProp } from "./pocket-card";
@@ -247,6 +248,7 @@ export interface HumanoidModel {
 }
 
 export class HumanoidBody implements CharacterBody {
+  useMocapSwing = false;
   mocapJump?: CharacterBody["mocapJump"];
   readonly object = new THREE.Group();
   readonly height: number;
@@ -728,8 +730,9 @@ export class HumanoidBody implements CharacterBody {
     }
     this.shift += idle.shift / Math.cos(planted) + pat.shift + groove.shift;
     // ふちに腰かける：脚は腰かけた形に置きかえ、脚で決まる体の上下・横のずれを消す（上半身の動きは残す）
-    swingBody(pose, m);
-    const sit = poseSit(pose, this.rig, m, this.seatHeight, this.drop);
+    if (this.useMocapSwing && m.sit) poseMocapSwing(pose, m, "upperBody");
+    else swingBody(pose, m);
+    const sit = poseSit(pose, this.rig, m, this.seatHeight, this.drop, this.useMocapSwing);
     if (sit) {
       this.drop = sit.drop;
       this.rise *= 1 - sit.k;
@@ -744,9 +747,14 @@ export class HumanoidBody implements CharacterBody {
       addRotation(pose, "head", -clamp(Math.atan2(tap.above - this.height + 0.12, GAZE_DEPTH), -0.55, 0.55) * look,
         clamp(yaw, -0.65, 0.65) * look, 0);
     } else if (m.poke) {
-      // つつく指先を見る：つつく側へ向き、少し下を見る。触れたときに小さくうなずく
+      // つつく指先を見る：つつく側へ向き、少し下を見る。
+      // つつくたびに上体は乗り出す（posePoke）が、頭はその分を打ち消して、指先を見たままほぼ動かさない
+      // （頭までいっしょに揺れると、首がガクガクして見える。#368）
       const p = m.poke;
-      addRotation(pose, "head", (0.14 + 0.07 * p.bend) * p.ready, p.side * 0.42 * p.ready, 0);
+      const lean = Math.max(0, p.push) * p.ready;
+      const back = Math.max(0, -p.push) * p.ready;
+      addRotation(pose, "head", (0.14 + 0.015 * p.bend) * p.ready - 0.05 * lean + 0.02 * back,
+        p.side * (0.42 * p.ready - 0.04 * lean), 0);
       this.eyeX = p.side * 0.7 * p.ready;
       this.eyeY = -0.35 * p.ready;
     } else if (!m.cue) {

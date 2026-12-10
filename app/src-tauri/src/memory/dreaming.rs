@@ -60,16 +60,14 @@ impl Default for State {
     }
 }
 
-fn state_path(store: &Store) -> std::path::PathBuf {
-    store.dreams_state_dir().join("state.json")
-}
+const STATE_FILE: &str = "state.json";
 
 pub fn load_state(store: &Store) -> State {
-    serde_json::from_str(&files::read(&state_path(store)).unwrap_or_default()).unwrap_or_default()
+    store.load_dream_state(STATE_FILE)
 }
 
 pub fn save_state(store: &Store, state: &State) -> Result<(), String> {
-    files::write(&state_path(store), &serde_json::to_string_pretty(state).map_err(|e| e.to_string())?)
+    store.save_dream_state(STATE_FILE, state)
 }
 
 /// いま Dreaming をする時か：オンで、3 時を過ぎていて、今日まだしていない
@@ -248,6 +246,22 @@ mod tests {
 
     fn at(day: &str, hm: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(&format!("{day} {hm}"), "%Y-%m-%d %H:%M").unwrap()
+    }
+
+    #[test]
+    fn reads_existing_state_and_defaults_only_the_unreadable_record() {
+        let store = files::temp_store("dream-state-files");
+        let dir = store.root().join("memory").join(".dreams");
+        assert!(load_state(&store).enabled);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("state.json"), r#"{"enabled":false,"lastDay":"2026-12-09"}"#).unwrap();
+        std::fs::write(dir.join("short-term-recall.json"), "{").unwrap();
+        std::fs::write(dir.join("phase-signals.json"), r#"{"entries":{"k":{"lightHits":3}}}"#).unwrap();
+        let state = load_state(&store);
+        assert!(!state.enabled);
+        assert_eq!(state.last_day.as_deref(), Some("2026-12-09"));
+        assert!(recall::load(&store).entries.is_empty());
+        assert_eq!(recall::load_phase(&store).entries["k"].light_hits, 3);
     }
 
     #[test]

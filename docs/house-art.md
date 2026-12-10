@@ -16,6 +16,7 @@
 | ファイル | 道具 | 中身 |
 | --- | --- | --- |
 | house-day-01.png・house-night-01.png | GPT Image | 2LDK の 1 戸のアイソメトリックの断面（1536x1024、背景は透明）。夜は昼の絵の明かりだけを変えたもの |
+| house-day-01-x2.png・house-night-01-x2.png | Real-ESRGAN（x4plus） | 上の 2 枚を `tools/house-art/upscale.py` で 4 倍にして、3072x2048 に縮めたもの。AI の拡大なので位置はずれない（Nano Banana 3 で描き直すと家具の位置がずれて、マスクや描き込みと重ならなくなる）。anime 6B の重みも試したが、壁や布の模様が消えてのっぺりしたので x4plus にした |
 | sd-nemu-base-01.png・sd-nelka-base-01.png | GPT Image | SD キャラの元イラスト |
 | scene/out/sd-nemu-base-02.png | Nano Banana 3 | ネムの元イラストの目を、ぐるぐるからふつうの目に直したもの（こうのすけ 2026/12/10）。描き込み・歩きはこれを参考にする |
 | nb3/nemu-walk-fr-02.png・nemu-walk-bl-01.png | Nano Banana 3 | ネムの歩き（右手前向き・左奥向き、4 コマずつ）。fr-02 は目を直した版 |
@@ -36,7 +37,11 @@ pip install numpy scipy pillow
 python3 tools/house-art/build_assets.py <元の絵のフォルダ> app/public/house
 ```
 
-元の絵のフォルダには house-day-01.png・house-night-01.png と、`nb3/`・`scene/`・`pinch/out/` に上の絵を置く。出力は次のとおり。
+元の絵のフォルダには house-day-01.png・house-night-01.png・house-day-01-x2.png・house-night-01-x2.png と、`nb3/`・`scene/`・`pinch/out/` に上の絵を置く。
+
+座標（`house.json` の位置・大きさと `house.ts` の場所）は家の絵 1536x1024 の px のまま、絵だけをその 2 倍の画素で書き出す（`house.json` の `res`、`build_assets.py` の `R`）。寄ったときや高 DPI の画面で、絵が引き伸ばされてぼやけないようにするため。家の絵は上の x2 の絵を使い、手前の家具・キャラのコマ・描き込みは、もとの大きい絵（Nano Banana 3 の 2720x1530、つままれた絵の 1024 四方）から 2 倍で切り出す。マスク・差分・明るさの比は 1536x1024 で求め、切り抜きのふちだけ 2 倍でぼかす。アプリはアトラスから切り出すときに座標に `res` を掛ける。
+
+出力は次のとおり。
 
 - `house-day.webp`・`house-night.webp`：家の絵。アプリは時刻に合わせて 2 枚を混ぜる。
 - `front-day.webp`・`front-night.webp`・`house.json` の `front`：マスクで切り抜いた手前の壁・家具。長い壁は たて 48px の帯に切り、かけらごとに「いちばん下の y」を奥行きにする。アプリはキャラの足もとの y と比べて、手前のものをキャラの上に描く。

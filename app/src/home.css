@@ -31,7 +31,21 @@
 /* せまいときだけ出す、家とチャットの切り替え */
 .home-switch { display: none; }
 
-/* ---- 発言。LINE のように、ネムの返事は左、使う人のことばは右 ---- */
+/* ---- 話す相手のタブ：ネム・ネルカ・グループ（#435）。せまくても 1 行に入るように、3 つで幅を分ける ---- */
+.room-tabs { flex: none; padding: 0 var(--space-md) var(--space-sm); }
+.room-tab { flex: 1 1 0; justify-content: center; gap: var(--space-sm); min-width: 0; padding: 0 var(--space-sm); cursor: pointer; }
+.room-tab > span:not(.room-faces):not(.unread-dot) { overflow: hidden; text-overflow: ellipsis; }
+.room-faces { display: inline-flex; flex: none; }
+.room-faces .avatar { width: 24px; height: 24px; outline: 2px solid var(--color-surface); }
+.room-faces .avatar + .avatar { margin-left: -8px; }
+/* 返事が来て、まだ開いていない部屋の印（名前のすぐ右） */
+.unread-dot { flex: none; width: 8px; height: 8px; margin-left: calc(var(--space-xs) - var(--space-sm)); border-radius: 50%; background: var(--color-primary); }
+/* せまいときは 1 行に入るように、アイコンをしまって名前だけにする（.segmented と同じ） */
+@media (max-width: 479px) {
+  .room-faces { display: none; }
+}
+
+/* ---- 発言。LINE のように、ネムとネルカの返事は左、使う人のことばは右 ---- */
 .messages {
   display: flex;
   flex: 1;
@@ -53,15 +67,22 @@
   border-radius: var(--radius-lg);
 }
 .message > p { white-space: pre-wrap; }
-.from-nemu { align-self: flex-start; }
-.from-nemu > p,
-.from-nemu > .md { border-top-left-radius: var(--radius-xs); background: var(--color-surface-container); }
+.from-character { align-self: flex-start; }
+.from-character > p,
+.from-character > .md { border-top-left-radius: var(--radius-xs); background: var(--color-surface-container); }
+/* グループでは、アイコンの右に名前、その下に発言 */
+.message:has(.message-name) { display: grid; grid-template-columns: 36px minmax(0, auto); column-gap: var(--space-sm); row-gap: 2px; }
+.message:has(.message-name) > .avatar { grid-row: 1 / span 2; }
+.message:has(.message-name) > :is(p, .md) { grid-column: 2; justify-self: start; }
+.message-name { grid-column: 2; padding-left: var(--space-xs); color: var(--color-on-surface-variant); font: var(--type-label-sm); }
+/* グループに、まだ何もないときの説明 */
+.room-note { align-self: center; max-width: 36ch; margin: var(--space-lg) 0; color: var(--color-on-surface-variant); font: var(--type-body-sm); text-align: center; }
 .from-user { align-self: flex-end; }
 .from-user > p { color: var(--color-on-primary-container); border-bottom-right-radius: var(--radius-xs); background: var(--color-primary-container); }
 .message.failed > p { color: var(--color-on-danger-container); background: var(--color-danger-container); }
 .stopped-note { display: block; margin-top: 2px; color: var(--color-on-surface-variant); font: var(--type-body-sm); }
 
-/* ネムの発言の横のアイコン（public/nemu-avatar.png） */
+/* ネムとネルカの発言の横のアイコン（public/nemu-avatar.png・nelka-avatar.png） */
 .avatar {
   flex: none;
   width: 36px;
@@ -69,6 +90,7 @@
   border-radius: 50%;
   background: var(--color-surface-container) url("/nemu-avatar.png") center / cover no-repeat;
 }
+.avatar.is-nelka { background-image: url("/nelka-avatar.png"); }
 
 /* 考え中の点 */
 .thinking > p { display: flex; align-items: center; gap: 5px; min-height: 45px; }

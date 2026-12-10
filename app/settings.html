@@ -23,6 +23,8 @@
           <button id="show-house" class="button is-tonal is-small home-switch" type="button"><span data-icon="home"></span>家</button>
           <button id="open-settings" class="icon-button" type="button" title="設定" aria-label="設定を開く"><span data-icon="settings"></span></button>
         </header>
+        <!-- 話す相手：ネムとの個チャ・ネルカとの個チャ・3 人のグループ（#435。中身は chat.ts が入れる） -->
+        <nav id="rooms" class="tabs room-tabs" role="tablist" aria-label="話す相手"></nav>
         <ul id="tasks" class="tasks" aria-label="AI に任せた作業" hidden></ul>
         <ol id="messages" class="messages" aria-live="polite"></ol>
         <div id="confirm" class="confirm card is-attention" role="alertdialog" aria-labelledby="confirm-text" hidden>

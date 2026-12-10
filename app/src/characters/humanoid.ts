@@ -3042,9 +3042,14 @@ export class HumanoidBody implements CharacterBody {
     }
     // wander は、そのときの向きのまま全身を撮った動きに置きかえる。向きを変えている途中なら、そこでやめる
     if (m.idle?.act === "wander") this.restTarget = this.restYaw;
+    // 壁に寄りかかる・寝っ転がるときは、横や後ろを向いたままだと顔から倒れるので、先に正面を向く
+    if (m.idle && (m.idle.act === "wallLean" || m.idle.act === "wallDoze" || m.idle.act === "lieDown")) {
+      this.restTarget = closest(0, this.restTarget);
+      this.restSince = Math.max(this.restSince, REST_LAG + dt);
+    }
     // 立つ向きを変えてよいのは、立ったまま、ほかの向きが決まっている動きをしていないとき。居眠り・wander のあいだも変えない
     const free = still > 0.9 && !this.kindGait && !m.sit && !m.pocket && !m.fly && !m.over && !m.climb && !m.cue && m.floating < 0.01 && this.reachK === 0 &&
-      this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0 && m.idle?.act !== "doze" && m.idle?.act !== "wallDoze" && m.idle?.act !== "lieDown" && m.idle?.act !== "wander";
+      this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0 && m.idle?.act !== "doze" && m.idle?.act !== "wallLean" && m.idle?.act !== "wallDoze" && m.idle?.act !== "lieDown" && m.idle?.act !== "wander";
     const look = m.look && !m.look.screen ? m.look : null;
     // 見ているものは、NEMU. と同じ画面の上にある：横にあるほど、そちらへ真横に近く向く
     const toward = look ? closest(clamp(Math.atan2((look.x - look.feetX) / PX_PER_METER, 0.6), -1.4, 1.4), this.restTarget) : 0;

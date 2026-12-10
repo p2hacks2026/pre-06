@@ -1,6 +1,7 @@
 // 体（フロントエンド）とバックエンド（Rust）のあいだのメッセージ。
 // 形を変えるときは、src-tauri/src/messages.rs と backend-mock.ts も一緒に変える。
 // 決めた理由は docs/decisions/005-body-messages.md。
+import type { EffectKind } from "./effects";
 
 import type { IdleAct } from "./character";
 
@@ -137,7 +138,11 @@ export type BodyCommand =
    */
   | { type: "sit"; on?: boolean }
   /** 終了のセリフを出してから姿を消す */
-  | { type: "quit" };
+  | { type: "quit" }
+  /** 家から出てくる（place.rs）：(x, y)（ウィンドウの左上からの CSS ピクセル）でつかまれた形で現れ、その下に下りる */
+  | { type: "appear"; x: number; y: number }
+  /** 頭の上にリアクションのエフェクト（漫符、effects.ts）を出す */
+  | { type: "effect"; kind: EffectKind };
 
 /**
  * pressAt の押し方。省くと、正面を向いて手を伸ばす（届かなければ跳ぶ）。
@@ -176,4 +181,6 @@ export type BodyEvent =
   /** pickPoint のあいだに、使う人が (x, y) を左クリックした */
   | { type: "picked"; x: number; y: number }
   /** pickPoint のあいだに、使う人が右クリックした（やめる） */
-  | { type: "pickCancelled" };
+  | { type: "pickCancelled" }
+  /** 使う人が NEMU. をドラッグして (x, y) で離した。家のウィンドウの上なら家に戻る（place.rs） */
+  | { type: "dropped"; x: number; y: number };

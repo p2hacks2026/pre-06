@@ -331,6 +331,11 @@ export class Actor extends FollowActor {
     return this.sitClock.active;
   }
 
+  /** 腰かけている・腰かける途中（立ち上がる途中は入れない） */
+  get seated(): boolean {
+    return this.sitClock.active && !this.sitClock.rising;
+  }
+
   /** 腰かけているウィンドウ（影をその面に落とす）。床・宙の足場に座っている・立ち上がる途中・座っていないなら null */
   get seatWindow(): Ledge | null {
     const ledge = this.sitClock.ledge;
@@ -374,6 +379,10 @@ export class Actor extends FollowActor {
       this.ground = now.y;
     }
     if (this.x < now.left - 4 || this.x > now.right + 4) this.fallOff();
+    // 腰かけているところが前のウィンドウに隠れたら、閉じたときと同じく床へ落ちる（宙に座って見えないように）
+    else if (!this.sitClock.rising && !(now.open ?? [[now.left, now.right]]).some(([a, b]) => this.x >= a - 2 && this.x <= b + 2)) {
+      this.fallOff();
+    }
   }
 
   /** 地面認識モードで、立っている地面が動いたら、いっしょに動く（なくなったら、次のフレームの keepGrounded が落とす） */
@@ -588,6 +597,8 @@ export class Actor extends FollowActor {
     if (!ledge) return;
     const margin = SIT_MARGIN * PX_PER_METER;
     const x = clamp(r.x, ledge.left + margin, ledge.right - margin);
+    // 前のウィンドウに隠れていたら、戻らない
+    if (!(ledge.open ?? [[ledge.left, ledge.right]]).some(([a, b]) => x >= a && x <= b)) return;
     this.moveTo(x, ledge.y, (interrupted) => {
       if (interrupted || Math.abs(this.groundY - Math.min(ledge.y, this.stage.floorY)) > 4) return;
       this.sitClock.sit(ledge, false);

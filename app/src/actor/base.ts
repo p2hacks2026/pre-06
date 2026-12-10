@@ -45,6 +45,7 @@ export class ActorBase {
     toY?: number;
     air: number;
     opening?: boolean;
+    mocap?: CharacterBody["mocapJump"];
     onDone?: (interrupted: boolean) => void;
   } | null = null;
   /**

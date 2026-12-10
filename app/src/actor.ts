@@ -658,7 +658,8 @@ export class Actor extends FollowActor {
    */
   jump(onDone?: (interrupted: boolean) => void, style: "normal" | "opening" = "normal") {
     this.startMotion(onDone, () => {
-      this.jumping = { t: 0, air: JUMP_AIR, opening: style === "opening", onDone };
+      const mocap = style === "normal" ? this.body.mocapJump : undefined;
+      this.jumping = { t: 0, air: mocap?.air ?? JUMP_AIR, opening: style === "opening", mocap, onDone };
     });
   }
 
@@ -1283,11 +1284,14 @@ export class Actor extends FollowActor {
   private updateJump(dt: number): Motion["jump"] {
     const j = this.jumping;
     if (!j) return null;
+    const crouch = j.mocap?.crouch ?? JUMP_CROUCH;
+    const land = j.mocap?.land ?? JUMP_LAND;
+    const style = { opening: j.opening, mocap: !!j.mocap };
     j.t += dt;
-    if (j.t < JUMP_CROUCH) return { phase: "crouch", opening: j.opening, k: j.t / JUMP_CROUCH };
-    if (j.t < JUMP_CROUCH + j.air) {
+    if (j.t < crouch) return { phase: "crouch", ...style, k: j.t / crouch };
+    if (j.t < crouch + j.air) {
       // 跳ぶ。放物線で上がって下りる。別の高さへ跳び移るときは、足もとの高さも移していく
-      const k = (j.t - JUMP_CROUCH) / j.air;
+      const k = (j.t - crouch) / j.air;
       if (j.fromY !== undefined && j.toY !== undefined) {
         const e = k * k * (3 - 2 * k);
         this.ground = j.fromY + (j.toY - j.fromY) * e;
@@ -1295,20 +1299,20 @@ export class Actor extends FollowActor {
       } else {
         this.lift += 4 * JUMP_HEIGHT * k * (1 - k);
       }
-      return { phase: "air", opening: j.opening, k };
+      return { phase: "air", ...style, k };
     }
     // 着地して、ひざで受けとめてから立つ
     if (j.toY !== undefined) {
       this.ground = j.toY >= this.stage.floorY - 1 ? null : j.toY;
       j.fromY = j.toY = undefined;
     }
-    const k = Math.min(1, (j.t - JUMP_CROUCH - j.air) / JUMP_LAND);
+    const k = Math.min(1, (j.t - crouch - j.air) / land);
     if (j.finishOnLanding || k >= 1) {
       this.jumping = null;
       j.onDone?.(false);
       return null;
     }
-    return { phase: "land", opening: j.opening, k };
+    return { phase: "land", ...style, k };
   }
 
   /**

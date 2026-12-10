@@ -23,7 +23,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | 動きの名前 | コードでの名前 | 場所 | 見かた |
 | --- | --- | --- | --- |
 | ani_登場 | `opening` | `main.ts` | アプリを起動する。「動きを見る」→「登場」でも出る |
-| ani_退場 | `quit`（`fadeOut`） | `messages.ts`、`main.ts` | タスクトレイのメニューの「NEMU. を終了」。「動きを見る」→「退場（また出てくる）」でも出る（アプリは終わらない） |
+| ani_退場 | `quit`（`fadeOut`）、`vanish`（`vanish`、けむりは `effects.ts` の `drawBodySmoke`） | `messages.ts`、`main.ts` | タスクトレイのメニューの「NEMU. を終了」はセリフを言ってから消える。家のウィンドウの × で終えるときは、セリフなしで体を包むけむりの中にボフッと消える。「動きを見る」→「退場（また出てくる）」でも出る（アプリは終わらない） |
 | ani_歩く | `walkTo` | `actor.ts` | 「動きを見る」→「歩く」 |
 | ani_ゆっくり歩く | `walkTo` の `pace`。ふつうは距離で決まり、指示があって遠いときだけ ani_歩く、ほかは ani_ゆっくり歩く（`walkPace`）（体に渡すのは `Motion` の `walk` の `slow`。速さと形の値は `SlowGait`、形は `poseSlowWalk`） | `actor.ts`、`actor/base.ts`、`character.ts`、`characters/slow-walk.ts`、`characters/humanoid.ts` | 「動きを見る」→「ゆっくり歩く」 |
 | ani_ジャンプ | `jump` | `actor.ts` | 「動きを見る」→「ジャンプ」 |

@@ -1,5 +1,5 @@
 import "./fonts";
-import { Effects } from "./effects";
+import { BODY_SMOKE_SECONDS, Effects, drawBodySmoke } from "./effects";
 import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
 import { JUMP_AIR, JUMP_CROUCH, JUMP_LAND, SPIN_PER_PX } from "./actor/timing";
@@ -106,6 +106,75 @@ async function fadeOut() {
     fill: "forwards",
   }).finished;
   await backend.send({ type: "quitFinished" });
+}
+
+/** × で消えるとき、体が縮んで消えるまで（ミリ秒）。はじめの半分はけむりがふくらんで体を隠すのを待つ */
+const VANISH_BODY_MS = 220;
+
+/** ボフッ：体ぜんぶを包むけむりを出し、けむりに隠れたところで体を縮めて消す（家のウィンドウの × で終了するとき） */
+async function vanish() {
+  cue.stop();
+  const quick = reducedMotion.matches;
+  // 消えはじめたときの体の場所にけむりを置く（体が縮んでも、けむりは動かさない）
+  const x = nemu.x;
+  const top = nemu.crownY;
+  const bottom = nemu.feetY;
+  const smoke = quick ? undefined : playBodySmoke(x, top, bottom);
+  // キャンバスは体についていく大きさ・位置なので、縮める中心はキャンバスの左上から測る
+  const box = canvas.getBoundingClientRect();
+  canvas.style.transformOrigin = `${x - box.left}px ${(top + bottom) / 2 - box.top}px`;
+  await canvas.animate(
+    [
+      { opacity: 1, transform: "scale(1)" },
+      { opacity: 1, transform: "scale(1)", offset: 0.45 },
+      { opacity: 0, transform: "scale(0.3)" },
+    ],
+    { duration: quick ? 0 : VANISH_BODY_MS, easing: "ease-in", fill: "forwards" },
+  ).finished;
+  // けむりが晴れるのを待ってから終える
+  await smoke;
+  await backend.send({ type: "quitFinished" });
+}
+
+/**
+ * 体を包むけむり（effects.ts の drawBodySmoke）を、体のまわりだけの canvas に描いて流す。晴れたら canvas を消す。
+ * 頭の漫符の canvas（fxCanvas）は頭のまわりだけの大きさなので、別に持つ
+ */
+function playBodySmoke(x: number, top: number, bottom: number): Promise<void> {
+  const h = bottom - top;
+  const cy = (top + bottom) / 2;
+  // けむりが広がりきったときに入る広さ（体の高さの何倍か）
+  const left = Math.round(x - h * 0.9);
+  const boxTop = Math.round(cy - h * 1.1);
+  const width = Math.round(h * 1.8);
+  const height = Math.round(h * 2.1);
+  const layer = document.createElement("canvas");
+  layer.className = "effects";
+  layer.setAttribute("aria-hidden", "true");
+  layer.width = Math.round(width * devicePixelRatio);
+  layer.height = Math.round(height * devicePixelRatio);
+  layer.style.width = `${width}px`;
+  layer.style.height = `${height}px`;
+  layer.style.transform = `translate(${left}px, ${boxTop}px)`;
+  document.body.append(layer);
+  const g = layer.getContext("2d")!;
+  const start = performance.now();
+  return new Promise((done) => {
+    const frame = (now: number) => {
+      const t = (now - start) / 1000;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, layer.width, layer.height);
+      if (t >= BODY_SMOKE_SECONDS) {
+        layer.remove();
+        done();
+        return;
+      }
+      g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, -left * devicePixelRatio, -boxTop * devicePixelRatio);
+      drawBodySmoke(g, x, top, bottom, t);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
 }
 
 // ---- 舞台：床の高さをバックエンドに聞く ----
@@ -433,6 +502,22 @@ function handle(command: BodyCommand) {
       localStorage.setItem(FAREWELL_KEY, line);
       nemu.setEmotion("relaxed");
       bubble.show(line, () => void fadeOut().catch(console.error));
+      break;
+    }
+    case "vanish": {
+      // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
+      if (!opening || quitting) break;
+      quitting = true;
+      opening.finish();
+      canvas.getAnimations().forEach((a) => a.cancel());
+      if (nemu.holding) nemu.letGo();
+      if (nemu.spinning) nemu.endSpin();
+      nemu.setFollow(null);
+      stateMark.set("idle");
+      notice.setCount(0);
+      bubble.clear();
+      fx.clear();
+      void vanish().catch(console.error);
       break;
     }
     default:

@@ -46,6 +46,7 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "fingerPlay",
   "lieDown",
   "wallLean",
+  "wallDoze",
   "chinRest",
   "handsBack",
   "deskNap",
@@ -490,7 +491,7 @@ export function lieState(m: Motion) {
 export function restState(m: Motion) {
   const i = m.idle;
   const none = { right: 0, left: 0, body: 0, settle: 0, late: 0 };
-  if (!i || !["wallLean", "chinRest", "handsBack", "deskNap"].includes(i.act)) return none;
+  if (!i || !["wallLean", "wallDoze", "chinRest", "handsBack", "deskNap"].includes(i.act)) return none;
   const at = (inFrom: number, inTo: number, outFrom: number, outTo: number) =>
     keys(i.t, [[inFrom, 0], [inTo, 1]]) * keys(i.time - i.t, [[outTo, 0], [outFrom, 1]]) * i.w;
   return {
@@ -499,6 +500,23 @@ export function restState(m: Motion) {
     body: at(1.1, 2.1, 1.7, 0.7),
     settle: at(1.9, 2.9, 2.4, 1.5),
     late: at(2.3, 3.2, 2, 1.2),
+  };
+}
+
+/**
+ * 壁にもたれた居眠り（wallDoze。要望40）：heavy はまぶた、chin は落ちた顎、slip は肩が壁からずり落ちた度合い（起きるときに少し行き過ぎて戻る）、
+ * brace は足と肩で支え直している度合い
+ */
+export function wallDoze(m: Motion) {
+  const i = m.idle;
+  if (i?.act !== "wallDoze") return { heavy: 0, chin: 0, slip: 0, brace: 0, recall: 0 };
+  const at = (...f: [number, number][]) => keys(i.t, f) * i.w;
+  return {
+    heavy: at([2.6, 0], [4.6, 1], [7.5, 1], [7.56, 0]),
+    chin: at([4.2, 0], [5.6, 1], [7.4, 1.15], [7.65, -0.2], [8.2, 0]),
+    slip: at([6.1, 0], [6.9, 0.35], [7.5, 1], [7.75, -0.25], [8.3, 0]),
+    brace: at([7.5, 0], [7.7, 1], [8.4, 1], [9.4, 0]),
+    recall: at([8.5, 0], [8.9, 1], [10, 1], [10.6, 0]),
   };
 }
 
@@ -1084,6 +1102,19 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       addRotation(pose, "head", 0.06 * r.body + 0.25 * r.settle, 0.3 * s * r.settle, 0.16 * s * r.settle);
       break;
     }
+    case "wallDoze": {
+      const r = restState(m);
+      const d = wallDoze(m);
+      const wallSide = m.wall?.side ?? 1;
+      armTo(R, shapeOf(CROSS.under), r.settle * (1 - d.brace));
+      armTo(L, shapeOf(CROSS.over), r.late * (1 - d.brace));
+      around(R, r.settle * (1 - d.brace));
+      around(L, r.late * (1 - d.brace));
+      addRotation(pose, "head", 0.5 * d.chin, 0.25 * -wallSide * d.recall, -0.12 * wallSide * d.chin);
+      addRotation(pose, "spine", 0.2 * d.slip, 0, -0.04 * wallSide * d.slip);
+      addRotation(pose, "chest", 0.08 * d.chin, 0, 0);
+      break;
+    }
     case "wallLean": {
       // 壁に寄りかかる（J1）：体を倒すのは humanoid.ts（肩が画面の端に触れる角度）。触れてから腕を軽く組み、部屋のほうを見る
       const r = restState(m);
@@ -1466,6 +1497,12 @@ export function idleFace(m: Motion): { expression: string | null; closed: number
     case "eyeRub":
       // 目尻に触れているあいだ、目を細める
       return k > 0.18 && k < 0.66 ? { expression: null, closed: 0.6 } : none;
+    case "wallDoze": {
+      const d = wallDoze(m);
+      if (d.brace > 0.2) return { expression: "surprised", closed: 0 };
+      if (d.heavy > 0.95) return { expression: null, closed: 1 };
+      return d.heavy > 0.05 ? { expression: "drowsy", closed: 0.8 * d.heavy } : none;
+    }
     case "nodOff": {
       if (!m.sit) return none;
       // まぶたが重くなって閉じる → 寝ている → はっと目を開ける → 思い出すあいだは、ふだんの顔

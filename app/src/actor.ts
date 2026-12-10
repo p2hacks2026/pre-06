@@ -122,6 +122,7 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   fingerPlay: "fingerPlay",
   lieDown: "lieDown",
   wallLean: "wallLean",
+  wallDoze: "wallDoze",
   chinRest: "chinRest",
   handsBack: "handsBack",
   deskNap: "deskNap",
@@ -162,6 +163,8 @@ const REACTION_ACTS: Record<Exclude<Reaction, "success">, IdleAct> = {
 const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff", "chinRest", "handsBack", "deskNap", "kneeHug", "heelFix", "scoot", "sitSwingBack"]);
 /** 画面の端からこれより近ければ、寄りかかれる（メートル） */
 const WALL_NEAR = 0.36;
+/** 話していないときに、表情を残しておく長さ（秒） */
+const EMOTION_LINGER = 4;
 /** 座ったまま場所を譲るとき、横へ動く長さ（メートル） */
 const SCOOT = 0.26;
 /** 束の端をそろえ始めるとき（たたむ版の時刻）と、その長さ（秒） */
@@ -940,6 +943,38 @@ export class Actor extends FollowActor {
     this.walkTo(this.x + dir * (0.7 + this.random() * 0.6) * PX_PER_METER, undefined, false, "beat");
   }
 
+  /** 体をこの場所へ移す（となりの画面へ歩いて移ったとき） */
+  placeAt(x: number) {
+    this.x = this.clampX(x);
+  }
+
+  private wasTucked = false;
+  private backOffWait = 0;
+  /** 顔の真正面までカーソルが来たとき、ときどき、空いている側へ半歩よける（指示書 C）。一度よけたら、しばらくしない */
+  private maybeBackOff(dt: number, watch: { x: number; tuck: number } | null) {
+    this.backOffWait = Math.max(0, this.backOffWait - dt);
+    const tucked = (watch?.tuck ?? 0) > 0.8;
+    const first = tucked && !this.wasTucked;
+    this.wasTucked = tucked;
+    if (!first || this.backOffWait > 0 || !this.canStroll || this.idle || this.random() > 0.4) return;
+    this.backOffWait = 10;
+    const step = 0.16 * PX_PER_METER;
+    let dir = watch!.x > this.x ? -1 : 1;
+    if (Math.abs(this.clampX(this.x + dir * step) - this.x) < step * 0.9) dir = -dir;
+    this.walkTo(this.x + dir * step, undefined, "free");
+  }
+
+  private emotionAge = 0;
+  /** 吹き出しもないのに表情だけ残っていたら、ふだんの顔へ戻す（要望49。できたあとに、ずっと笑ったままになっていた） */
+  private fadeEmotion(dt: number) {
+    if (this.emotion === "neutral" || this.talking) {
+      this.emotionAge = 0;
+      return;
+    }
+    this.emotionAge += dt;
+    if (this.emotionAge > EMOTION_LINGER) this.emotion = "neutral";
+  }
+
   /** 歩き方の見本（デバッグ。指示書 H）：広いほうへ、しばらく歩く */
   sampleGait(gait: GaitKind) {
     const dir = this.x > this.stage.width / 2 ? -1 : 1;
@@ -1416,6 +1451,7 @@ export class Actor extends FollowActor {
 
   setEmotion(emotion: Emotion) {
     this.emotion = emotion;
+    this.emotionAge = 0;
   }
 
   /** 指示が来た。待機の動きをすぐやめ、待ち時間を 0 に戻す */
@@ -1432,7 +1468,8 @@ export class Actor extends FollowActor {
       this.idleAfterSit = act;
       return;
     }
-    if (act === "wallLean" && !this.wall) {
+    if ((act === "wallLean" || act === "wallDoze") && !this.wall) {
+      this.leanAct = act;
       this.walkTo(this.x > this.stage.width / 2 ? this.stage.width : 0, (interrupted) => {
         if (!interrupted) this.leanSoon = 0.35;
       });
@@ -1538,6 +1575,9 @@ export class Actor extends FollowActor {
 
   /** 壁ぎわに着いて、寄りかかるまでの間（秒）。0 なら待っていない */
   private leanSoon = 0;
+  private leanAct: "wallLean" | "wallDoze" = "wallLean";
+  /** 眠くなってから、もう壁ぎわで一度居眠りしたか */
+  private wallDozed = false;
   /** 寄りかかれる壁（画面の左右の端）。遠ければ null */
   private get wall(): { side: 1 | -1; dist: number } | null {
     const side = this.x > this.stage.width / 2 ? 1 : -1;
@@ -1794,7 +1834,7 @@ export class Actor extends FollowActor {
       !((act === "doze" || act === "nodOff") && !this.canSleep) &&
       !(act === "lieDown" && !this.canLie) &&
       // 机は見本の小物なので、ふだんは選ばない
-      !(act === "wallLean" && !this.wall) && act !== "deskNap" &&
+      !((act === "wallLean" || act === "wallDoze") && !this.wall) && act !== "deskNap" &&
       !(act === "compare" && this.sights.length < 2) && !(act === "pointOut" && this.sights.length < 1) &&
       !(act === "footTest" && !this.nearLedgeEnd) &&
       !(act === "wander" && this.wanderSide(1) === 0));
@@ -1811,7 +1851,7 @@ export class Actor extends FollowActor {
     else if (this.idleClock.idleFor > REST_DELAY) this.rest = Math.min(1, this.rest + dt / REST_IN);
     const idle = this.idle;
     // 居眠りしていた最後の時刻（起こされたときの反応に使う。scenes.ts）
-    if (idlePose && (idlePose.act === "doze" || idlePose.act === "nodOff")) this.lastAsleep = this.time;
+    if (idlePose && (idlePose.act === "doze" || idlePose.act === "nodOff" || (idlePose.act === "wallDoze" && idlePose.t > 4.5 && idlePose.t < 8))) this.lastAsleep = this.time;
     // 近くにカーソルがあれば、そちらを見る（#274）。ほかの動き・大きな待機の動きのあいだは見ない。
     // 撫でられているあいだは、撫でられる動きを先にする。手が離れたあとは、また見る（撫でる前は、近づく手を見上げる）
     const calm = !idle || idle.act === "shift" || idle.act === "toeTap" || (idle.act === "look" && attending);
@@ -1831,6 +1871,8 @@ export class Actor extends FollowActor {
     this.updateReadScene(dt);
     this.maybeReread(dt, idleBusy || quiet || seatedIdle);
     const reading = this.reading.update(dt, this.errand);
+    this.maybeBackOff(dt, watch);
+    this.fadeEmotion(dt);
     this.maybeBeatWalk(dt, groove !== null);
     const headphones = this.headphoneClock.update(dt, (grooveOk || this.walk?.gait === "beat") && !this.reading.active && !this.talking, groove !== null, this.grooveClock.wants);
     const m: Motion = {
@@ -1840,7 +1882,7 @@ export class Actor extends FollowActor {
       time: this.time,
       // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
       sights: this.idle?.act === "compare" || this.idle?.act === "pointOut" ? this.sightPair : undefined,
-      wall: this.idle?.act === "wallLean" ? this.wall : null,
+      wall: this.idle?.act === "wallLean" || this.idle?.act === "wallDoze" ? this.wall : null,
       gait: this.walk?.gait && Math.abs(this.walk.to - this.walk.from) > 4
         ? {
             kind: this.walk.gait,
@@ -1976,11 +2018,13 @@ export class Actor extends FollowActor {
     this.updateScoot(dt);
     if (this.leanSoon > 0) {
       this.leanSoon = idleBusy && this.leanSoon < 0.3 ? 0 : Math.max(0, this.leanSoon - dt);
-      if (this.leanSoon === 0 && !idleBusy) this.idleClock.play("wallLean");
+      if (this.leanSoon === 0 && !idleBusy) this.idleClock.play(this.leanAct);
     }
     this.updateReturn(dt);
     // 眠くなった：立ったままでは眠らず、まず腰を下ろす（要望40）。宙に置かれているときは支えがないので眠らない
-    if (this.idleClock.sleepy && !idleBusy && !quiet && !this.idle && !this.sitClock.active &&
+    if (!this.idleClock.sleepy) this.wallDozed = false;
+    if (this.idle?.act === "wallDoze") this.wallDozed = true;
+    if (this.idleClock.sleepy && (this.wallDozed || !this.wall) && !idleBusy && !quiet && !this.idle && !this.sitClock.active &&
       this.ledgeAt(this.x, this.groundY).id !== AIR_LEDGE && this.body.idleActs.includes("nodOff")) {
       this.sit(true);
       this.idleAfterSit = "nodOff";

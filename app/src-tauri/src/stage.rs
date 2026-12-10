@@ -129,6 +129,52 @@ pub fn stage_follow_cursor(window: WebviewWindow) -> Option<CursorAt> {
     })
 }
 
+/// here の横（dir が 1 なら右、-1 なら左）に、床つづきで歩いて行けるモニターの番号。
+/// ふちが接していて、here の下の端から少し上（歩く高さ）が、となりのモニターの高さの中にあるもの
+pub fn walkable_neighbor(monitors: &[Rect], here: usize, dir: i32) -> Option<usize> {
+    let h = *monitors.get(here)?;
+    let y = f64::from(h.y + h.height) - f64::from(h.height) * 0.1;
+    let x = if dir > 0 { f64::from(h.x + h.width) + 1.0 } else { f64::from(h.x) - 1.0 };
+    monitor_at(monitors, x, y).filter(|i| *i != here)
+}
+
+/// いまのウィンドウのモニターの一覧・四角・番号
+fn where_am_i(window: &WebviewWindow) -> Option<(Vec<Monitor>, Vec<Rect>, usize)> {
+    if small_window() {
+        return None;
+    }
+    let monitors = window.available_monitors().ok()?;
+    let rects: Vec<Rect> = monitors.iter().map(rect_of).collect();
+    let at = window.outer_position().ok()?;
+    let here = monitor_at(&rects, f64::from(at.x) + 1.0, f64::from(at.y) + 1.0)?;
+    Some((monitors, rects, here))
+}
+
+/// 歩いて行けるとなりのモニターがあるか（左・右）
+#[tauri::command]
+pub fn stage_neighbors(window: WebviewWindow) -> (bool, bool) {
+    let Some((_, rects, here)) = where_am_i(&window) else { return (false, false) };
+    (walkable_neighbor(&rects, here, -1).is_some(), walkable_neighbor(&rects, here, 1).is_some())
+}
+
+/// 画面の端まで歩いた NEMU. を、となりのモニターへ移す（自分から歩いて行くとき。要望33）。移したら true
+#[tauri::command]
+pub fn stage_walk_over(window: WebviewWindow, dir: i32) -> bool {
+    let Some((monitors, rects, here)) = where_am_i(&window) else { return false };
+    walkable_neighbor(&rects, here, dir).is_some_and(|i| place_on(&window, &monitors[i]).is_ok())
+}
+
+/// 画面の場所 (x, y)（物理ピクセル）のあるモニターへ移る（AI の操作で、別の画面のものを押すとき。要望33）。移したら true
+pub fn go_to_point(window: &WebviewWindow, x: i32, y: i32) -> bool {
+    let Some((monitors, rects, here)) = where_am_i(window) else { return false };
+    let Some(target) = monitor_at(&rects, f64::from(x), f64::from(y)).filter(|i| *i != here) else { return false };
+    if place_on(window, &monitors[target]).is_err() {
+        return false;
+    }
+    let _ = window.emit_to(window.label(), "stage-moved", ());
+    true
+}
+
 /// モニターを外したなどで、ウィンドウがどのモニターにも乗っていなくなったら、メインのモニターへ戻す。
 /// 戻したらフロントエンドに `stage-moved` を送る（NEMU. は毎フレーム舞台の中に収まる）
 pub fn watch_monitors(window: WebviewWindow) {
@@ -171,6 +217,23 @@ mod tests {
         assert_eq!(monitor_at(&monitors, 0.0, 0.0), Some(0));
         // どこにもない場所（左のモニターの下の、何もないところ）
         assert_eq!(monitor_at(&monitors, -100.0, 1300.0), None);
+    }
+
+    #[test]
+    fn walks_only_to_a_monitor_that_touches_at_floor_height() {
+        // まん中・左（座標が負）・右（表示倍率が違って低い）・上
+        let r = [
+            Rect { x: 0, y: 0, width: 1920, height: 1080 },
+            Rect { x: -1280, y: 200, width: 1280, height: 1024 },
+            Rect { x: 1920, y: 0, width: 1280, height: 720 },
+            Rect { x: 0, y: -1080, width: 1920, height: 1080 },
+        ];
+        assert_eq!(walkable_neighbor(&r, 0, -1), Some(1));
+        assert_eq!(walkable_neighbor(&r, 1, 1), None); // 左の画面の床は、まん中の画面より下
+        assert_eq!(walkable_neighbor(&r, 0, 1), None); // 右は床の高さに画面がない
+        assert_eq!(walkable_neighbor(&r, 2, -1), Some(0));
+        assert_eq!(walkable_neighbor(&r, 3, 1), None);
+        assert_eq!(walkable_neighbor(&r, 9, 1), None);
     }
 
     #[test]

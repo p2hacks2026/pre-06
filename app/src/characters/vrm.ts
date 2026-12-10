@@ -309,6 +309,8 @@ function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
   const handAt = new THREE.Vector3();
   let handSize = 0;
   let nextBlink = 2;
+  let lastEmotion = "neutral";
+  let easing = 0;
   /** 目を向けたい向きと、いまの向き（-1〜1。x は画面の右、y は上がプラス） */
   const eyeWant = { x: 0, y: 0 };
   const eyeNow = { x: 0, y: 0 };
@@ -341,7 +343,13 @@ function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
       ? (em.getExpression(pat.expression) ? pat.expression : pat.fallback)
       : thinking ?? idle.expression ?? groove?.expression;
     const expression = wanted && em.getExpression(wanted) ? wanted : null;
-    const emotion = pat || inPain ? "neutral" : m.emotion;
+    let emotion = pat || inPain ? "neutral" : m.emotion;
+    // 笑顔の終わり（要望49）：笑った目の絵からふだんの目へ、ぱっと替えず、半目を一瞬はさむ
+    if (emotion !== lastEmotion) {
+      if (flatFace && emotion === "neutral" && CLOSED_EYE_BLUSH.includes(lastEmotion)) easing = 0.18;
+      lastEmotion = emotion;
+    }
+    easing = emotion === "neutral" ? Math.max(0, easing - m.dt) : 0;
     for (const name of EMOTIONS) em.setValue(name, name === emotion || name === expression ? 1 : 0);
     for (const name of EXTRA_EXPRESSIONS) em.setValue(name, name === expression ? 1 : 0);
     const ownBlush = CLOSED_EYE_BLUSH.includes(expression ?? emotion);
@@ -360,7 +368,7 @@ function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
     // 2D の顔は、開き → 半目 → 閉じ → 半目 → 開きの絵を1枚ずつ出す。
     // 2枚の絵を同時に選ぶと別の絵が出るので、表情で目の絵を替えているあいだは、まばたきしない
     const k =
-      emotion === "neutral" && (!expression || expression === HALF_CLOSED || expression === MOUTH_ONLY) ? closed : 0;
+      easing > 0 && !expression ? 0.4 : emotion === "neutral" && (!expression || expression === HALF_CLOSED || expression === MOUTH_ONLY) ? closed : 0;
     em.setValue("blink", k > 0.6 ? 1 : 0);
     em.setValue(HALF_CLOSED, expression === HALF_CLOSED || (k > 0.1 && k <= 0.6) ? 1 : 0);
   };

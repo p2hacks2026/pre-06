@@ -9,7 +9,7 @@ import { ClimbPoser } from "./climb-pose";
 import { Gait } from "./gait";
 import { poseSlowWalk, SLOW_WALK, slowWalkSway } from "./slow-walk";
 import { LeapFeet } from "./leap-feet";
-import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, lieState, gestureState, palmAmount, poseIdle, restState } from "./idle-pose";
+import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, lieState, gestureState, palmAmount, poseIdle, restState, wallDoze } from "./idle-pose";
 import { posePat } from "./pat-pose";
 import { poseGroove } from "./groove-pose";
 import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, sitSwingBody, swingBody } from "./sit-pose";
@@ -2178,7 +2178,10 @@ export class HumanoidBody implements CharacterBody {
     const shoulder = this.height * 0.66;
     const half = this.height * 0.08;
     const angle = Math.asin(clamp((m.wall.dist - half) / shoulder, 0, 0.26));
-    this.lean += m.wall.side * angle * k;
+    // 居眠りでずり落ちるあいだは、肩が壁からはがれ、ひざがゆるむ。起きて、肩と足で支え直す
+    const doze = wallDoze(m);
+    this.lean += m.wall.side * angle * k * (1 - 0.45 * doze.slip);
+    this.drop += bendLegs(this.pose_, this.rig, 0.14 * Math.max(0, doze.slip) * k, true);
     // 足の裏は床につけたまま、壁から遠い足へ体重を残す
     for (const side of ["left", "right"] as const) addRotation(this.pose_, `${side}Foot`, 0, 0, m.wall.side * angle * k * Math.cos(this.yaw));
     this.drop += this.hipHalf * Math.sin(angle) * k * 0.5;
@@ -3039,9 +3042,14 @@ export class HumanoidBody implements CharacterBody {
     }
     // wander は、そのときの向きのまま全身を撮った動きに置きかえる。向きを変えている途中なら、そこでやめる
     if (m.idle?.act === "wander") this.restTarget = this.restYaw;
+    // 壁に寄りかかる・寝っ転がるときは、横や後ろを向いたままだと顔から倒れるので、先に正面を向く
+    if (m.idle && (m.idle.act === "wallLean" || m.idle.act === "wallDoze" || m.idle.act === "lieDown")) {
+      this.restTarget = closest(0, this.restTarget);
+      this.restSince = Math.max(this.restSince, REST_LAG + dt);
+    }
     // 立つ向きを変えてよいのは、立ったまま、ほかの向きが決まっている動きをしていないとき。居眠り・wander のあいだも変えない
     const free = still > 0.9 && !this.kindGait && !m.sit && !m.pocket && !m.fly && !m.over && !m.climb && !m.cue && m.floating < 0.01 && this.reachK === 0 &&
-      this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0 && m.idle?.act !== "doze" && m.idle?.act !== "lieDown" && m.idle?.act !== "wander";
+      this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0 && m.idle?.act !== "doze" && m.idle?.act !== "wallLean" && m.idle?.act !== "wallDoze" && m.idle?.act !== "lieDown" && m.idle?.act !== "wander";
     const look = m.look && !m.look.screen ? m.look : null;
     // 見ているものは、NEMU. と同じ画面の上にある：横にあるほど、そちらへ真横に近く向く
     const toward = look ? closest(clamp(Math.atan2((look.x - look.feetX) / PX_PER_METER, 0.6), -1.4, 1.4), this.restTarget) : 0;

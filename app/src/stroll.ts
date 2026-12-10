@@ -108,10 +108,22 @@ export interface StrollBody {
   playIdle?(act: "holdLaugh"): void;
 }
 
+/** となりのモニターへ歩いて行く（要望33） */
+export interface StrollScreens {
+  /** 歩いて行ける画面が [左, 右] にあるか */
+  neighbors(): Promise<[boolean, boolean]>;
+  /** 画面の端に着いた体を、となりの画面の反対の端へ移す。移せたら true */
+  over(dir: 1 | -1): Promise<boolean>;
+}
+/** 散歩のうち、となりの画面へ行く割合 */
+const CROSS_CHANCE = 0.2;
+/** 離れたあと、一度振り返る割合 */
+const LOOK_BACK = 0.3;
+
 /** 眺めているあいだに、笑いをこらえる反応が出る割合 */
 export const LAUGH_CHANCE = 0.2;
 
-type Phase = "off" | "notice" | "approach" | "watch" | "shift" | "leave";
+type Phase = "off" | "notice" | "approach" | "watch" | "shift" | "leave" | "cross";
 
 /** 散歩の進み具合。main.ts が毎フレーム tick を呼ぶ */
 export class StrollDirector {
@@ -126,6 +138,7 @@ export class StrollDirector {
   private secondTimer = 0;
   private refreshTimer = 0;
   private token = 0;
+  private lookBack = false;
 
   constructor(
     private readonly body: StrollBody,
@@ -134,7 +147,35 @@ export class StrollDirector {
     private readonly scale: () => number,
     private readonly level: () => StrollLevel,
     private readonly random: () => number = Math.random,
+    private readonly screens?: StrollScreens,
   ) {}
+
+  /** となりの画面へ歩いて行く。行ける画面がなければ false */
+  private async cross(token: number): Promise<boolean> {
+    const s = this.screens;
+    if (!s) return false;
+    const [left, right] = await s.neighbors();
+    if (token !== this.token) return true;
+    if (!left && !right) return false;
+    const dir = right && (!left || this.random() < 0.5) ? 1 : -1;
+    this.phase = "cross";
+    this.body.wake();
+    this.note(`となりの画面へ行く（${dir > 0 ? "右" : "左"}）`);
+    this.walk(dir > 0 ? this.stageWidth() : 0, async () => {
+      const moved = await s.over(dir).catch(() => false);
+      if (token !== this.token) return;
+      if (!moved) {
+        this.cancel("となりの画面へ行けなかった");
+        return;
+      }
+      this.walk((dir > 0 ? 0 : this.stageWidth()) + dir * (220 + 240 * this.random()) * this.scale(), () => {
+        this.phase = "off";
+        this.sinceLast = 0;
+        this.note("となりの画面に着いた");
+      });
+    });
+    return true;
+  }
 
   private note(text: string) {
     this.log.push(text);
@@ -160,6 +201,8 @@ export class StrollDirector {
 
   private async begin(force: boolean) {
     const token = ++this.token;
+    if (this.screens && this.random() < CROSS_CHANCE && (await this.cross(token).catch(() => false))) return;
+    if (token !== this.token) return;
     const frames = await this.findFrames().catch(() => [] as FrameRect[]);
     if (token !== this.token || (!force && !this.body.canStroll)) return;
     const target = pickTarget(strollTargets(frames, this.body.x, this.stageWidth(), this.last, this.scale()), this.random);
@@ -212,6 +255,12 @@ export class StrollDirector {
     const target = this.target;
     if (!target) return;
     this.t += dt;
+    if (this.phase === "leave" && this.lookBack && this.t > this.wait + 0.9) {
+      // 少し離れてから、一度だけ振り返る
+      this.body.lookAt(this.t < this.wait + 1.7 ? { x: target.x, y: target.y } : null);
+      if (this.t >= this.wait + 1.7) this.lookBack = false;
+      return;
+    }
     switch (this.phase) {
       case "notice":
         if (this.t >= this.wait) {
@@ -286,6 +335,7 @@ export class StrollDirector {
     const target = this.target;
     if (!target) return;
     this.phase = "leave";
+    this.lookBack = this.random() < LOOK_BACK;
     this.t = 0;
     this.wait = 0.5 + 0.3 * this.random();
     const away = this.body.x < target.x ? -1 : 1;

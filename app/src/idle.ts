@@ -35,6 +35,8 @@ const TIMES: Record<IdleAct, number> = {
   lieDown: 16,
   // 体重を預ける姿勢（指示書 J）
   wallLean: 10,
+  /** 壁にもたれて居眠りし、ずり落ちかけて起きる */
+  wallDoze: 14,
   chinRest: 8.5,
   handsBack: 8.5,
   deskNap: 12,
@@ -230,6 +232,8 @@ export class IdleClock {
         this.wasReading = false;
         return "findLine";
       }
+      // 壁ぎわに立っていれば、もたれたままうとうとして、ずり落ちかけて起きる（要望40）
+      if (acts.includes("wallDoze") && this.last !== "wallDoze") return "wallDoze";
       if (acts.includes("nodOff") && this.last !== "nodOff" && this.last !== "findLine") return "nodOff";
       if (acts.includes("doze")) return "doze";
     }

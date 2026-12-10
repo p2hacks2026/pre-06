@@ -22,6 +22,12 @@ pub fn digits(name: &str) -> String {
     name.chars().filter(|c| c.is_ascii_digit() || matches!(c, '.' | '-')).collect()
 }
 
+/// 体のほうから（設定で有効にしたときの、ふだんの発生）
+#[tauri::command]
+pub fn play_app(app: AppHandle) {
+    start(&app);
+}
+
 /// 始める。ほかの操作を演じている途中なら、何もしない（割り込まない）
 pub fn start(app: &AppHandle) {
     let Some(performer) = Performer::begin(app) else { return };

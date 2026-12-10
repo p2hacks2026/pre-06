@@ -338,14 +338,17 @@ export class Gait {
     }
 
     // 腕の振りに使う：左足が右足よりどれだけ前にあるか
+    // （進む向きではなく、体の向きで測る。向きを変えながら歩き出すとき、進む向きで測ると左右が入れ替わる）
+    const frontX = Math.sin(f.yaw);
+    const frontZ = Math.cos(f.yaw);
     const ahead = this.feet.map((_, index) => {
       const at = this.place(index);
-      return at.x * this.dirX + at.z * this.dirZ - (this.homeX(index, f.yaw) * this.dirX + this.homeZ(index, f.yaw) * this.dirZ);
+      return (at.x - this.homeX(index, f.yaw)) * frontX + (at.z - this.homeZ(index, f.yaw)) * frontZ;
     });
     // 遅らせると、腕が足に遅れて同じ側の手と足がいっしょに前へ出るので、なめらかにするのは歩き出しと止まるところの大きさだけ
-    this.swinging += ((moving ? 1 : 0) - this.swinging) * Math.min(1, dt * 12);
-    this.stride = this.swinging * Math.min(1, Math.max(-1, (ahead[0] - ahead[1]) / Math.max(step, 0.3)));
     const busy = moving || this.feet.some((foot) => foot.swing) ? 1 : 0;
+    this.swinging += (busy - this.swinging) * Math.min(1, dt * 12);
+    this.stride = this.swinging * Math.min(1, Math.max(-1, (ahead[0] - ahead[1]) / Math.max(step, 0.3)));
     this.stepping += (busy - this.stepping) * Math.min(1, dt * 10);
   }
 

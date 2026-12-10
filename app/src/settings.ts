@@ -8,17 +8,19 @@ import { chosenBrainId, clearChat, setupChat } from "./chat";
 import { ANTIALIAS_KEY, readAntialias } from "./graphics";
 import { setupMemoryView } from "./memory-view";
 import { setupGlass } from "./glass";
+import { setupHouse } from "./house";
 import MOTION_LIST from "./motions.json";
 import { setupRoutines } from "./routine";
 import UI_LIST from "./ui.json";
 
 // ---- チャットの画面と設定の画面とデバッグ用の画面の切り替え。右上の設定マークで設定へ、左上の「‹」で1つ戻る ----
-const chatView = document.querySelector<HTMLElement>("#chat")!;
+// チャットの画面は、家（箱庭）と並べて #home に入れてある（#383）
+const homeView = document.querySelector<HTMLElement>("#home")!;
 const settingsView = document.querySelector<HTMLElement>("#settings")!;
 const debugView = document.querySelector<HTMLElement>("#debug")!;
 void setupCueSettings(isTauri());
 function showView(view: "chat" | "settings" | "debug") {
-  chatView.hidden = view !== "chat";
+  homeView.hidden = view !== "chat";
   settingsView.hidden = view !== "settings";
   debugView.hidden = view !== "debug";
   if (view === "chat") document.querySelector<HTMLTextAreaElement>("#input")!.focus();
@@ -28,6 +30,16 @@ document.querySelector("#back-to-chat")!.addEventListener("click", () => showVie
 document.querySelector("#open-debug")!.addEventListener("click", () => showView("debug"));
 document.querySelector("#back-from-debug")!.addEventListener("click", () => showView("settings"));
 if (location.hash === "#debug") showView("debug");
+
+// ---- 家（箱庭、#383）。幅が広いときは左にチャット・右に家、せまいときは左上の ⌂ と「チャット」で切り替える（settings.css の .home） ----
+function showNarrow(which: "house" | "chat") {
+  homeView.dataset.narrow = which;
+  if (which === "chat") document.querySelector<HTMLTextAreaElement>("#input")!.focus();
+}
+document.querySelector("#show-house")!.addEventListener("click", () => showNarrow("house"));
+document.querySelector("#show-chat")!.addEventListener("click", () => showNarrow("chat"));
+// ネムを押すと、ネムに話しかける（チャットの入力欄へ）
+void setupHouse(document.querySelector<HTMLElement>("#house")!, { onNemuClick: () => showNarrow("chat") }).catch(console.error);
 
 // ---- 欄を、UI の一覧（ui.json）の種別で、使う人向けの設定とデバッグ用の画面に分ける ----
 // 使う人向け（user）は設定の画面、デバッグ用（debug）はデバッグ用の画面。一覧にない欄は、使う人に見せないようにデバッグ用に置く。

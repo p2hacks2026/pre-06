@@ -189,8 +189,6 @@ export class ActorBase {
   protected floatLift = 0;
   /** しゃがんでいる度合い（0〜1）。しゃがむときにだんだん変わる */
   protected crouchAmount = 0;
-  /** しゃがむ前に体の向きを変える度合い（0〜1） */
-  protected crouchTurn = 0;
   /**
    * 押す動き。phase は rise（手を伸ばす・跳ぶ）→ hold（押したまま）→ land（戻る）。
    * style があれば、後ろを向いてジャンプで押す（phase は使わず、t の時間割で進む。updateLeap）
@@ -314,7 +312,7 @@ export class ActorBase {
     this.gaze = null;
     this.chase = { phase: "idle", v: 0, t: 0 };
     this.hopT = -1;
-    this.crouchAmount = this.crouchTurn = this.floatLift = this.floating = 0;
+    this.crouchAmount = this.floatLift = this.floating = 0;
     this.rest = 0;
     // 腰かけていて、立ち上がるのを待っていた指示も、ここで止められたことにする
     const pending = this.pendingDone;

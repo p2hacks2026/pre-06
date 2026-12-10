@@ -134,8 +134,6 @@ export const FLY_LAND = 0.7;
 /** しゃがむ：下がる時間と立ち上がる時間（秒）、しゃがんでいる長さを指定しなかったときの長さ（秒） */
 export const CROUCH_DOWN = 1.35;
 export const CROUCH_UP = 1.5;
-/** しゃがむ：しゃがむ前に足踏みして向きを変える時間と、立ってから向き直る時間（秒） */
-export const CROUCH_TURN_TIME = 0.5;
 export const CROUCH_HOLD = 1.5;
 /** ani_クリック：指先を押す場所に止めておく時間（秒） */
 export const TAP_HOLD = 0.08;

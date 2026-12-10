@@ -345,7 +345,7 @@ class RealFilesTest(unittest.TestCase):
         self.assertEqual(errors, [])
 
     def test_missing_motion_is_found(self):
-        motions = "\n".join(line for line in self.read("docs", "motions.md").splitlines() if not line.startswith("| ani_歩く "))
+        motions = "\n".join(line for line in self.read("docs", "motions.md").splitlines() if not line.startswith(("| ani_歩く ", "| ani_ゆっくり歩く ")))
         errors = code_map.check(self.read("docs", "glossary.md"), motions, os.path.join(ROOT, "app"))
         self.assertTrue(any("ani_歩く" in e and "名前のある動き" in e for e in errors))
         self.assertTrue(any("walkTo" in e for e in errors))
@@ -366,7 +366,7 @@ class RegistryTest(unittest.TestCase):
     """動きの一覧（app/src/motions.json）と、UI から動かせるか・足もとの札に名前が出るかのチェック。本物のファイルの写しを変えて確かめる。"""
 
     FILES = ("src/motions.json", "src/messages.ts", "src/character.ts", "src/actor.ts", "src/actor/base.ts", "src/actor/press.ts",
-             "src/actor/follow.ts", "src/actor/sit.ts", "src/actor/think.ts", "src/characters/think-pose.ts", "src/idle.ts", "src/characters/humanoid.ts",
+             "src/actor/follow.ts", "src/actor/sit.ts", "src/actor/think.ts", "src/characters/think-pose.ts", "src/idle.ts", "src/characters/humanoid.ts", "src/characters/slow-walk.ts",
              "src/main.ts", "src-tauri/src/tray.rs")
 
     def setUp(self):

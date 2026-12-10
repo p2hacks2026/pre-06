@@ -568,9 +568,9 @@ async function send(text: string) {
         partial = "";
         render();
         let sent = "";
-        const reply = await mockReply(text, (delta) => onDelta((sent += delta)), who);
-        // ダミーでも、ときどきリアクションを付ける（！や？の多い文に）
+        // ダミーでも、ときどきリアクションを付ける（！や？の入った文に）。本物と同じく、返事を書く前に出す
         if (/[！!？?]/.test(text) && Math.random() < 0.5) react(to, who, who === "nemu" ? "👀" : "👍");
+        const reply = await mockReply(text, (delta) => onDelta((sent += delta)), who);
         if (reply.text || !reply.stopped) {
           push(to, { from: who, text: reply.text, stopped: reply.stopped });
         }
@@ -629,11 +629,17 @@ async function collect() {
 }
 
 /** 返事の途中。all はそこまでに届いた全部。本物では、どの部屋のだれの返事かも届く */
-function onDelta(all: string, from?: { room: Room; speaker: Speaker }) {
+function onDelta(all: string, from?: { room: Room; speaker: Speaker; reaction?: string | null }) {
   if (!waiting) return;
   if (from) {
     busyRoom = from.room;
     busySpeaker = from.speaker;
+    // リアクションは、返事を書き終わるのを待たずに、決まったらすぐ出す
+    const target = [...turns(from.room)].reverse().find((turn) => turn.from !== from.speaker && !turn.failed);
+    if (from.reaction && !target?.reactions?.some((x) => x.from === from.speaker && x.emoji === from.reaction)) {
+      react(from.room, from.speaker, from.reaction);
+      save();
+    }
   }
   partial = all;
   render();
@@ -768,8 +774,8 @@ export async function clearChat() {
 export async function setupChat() {
   openRoom(room);
   if (desktop) {
-    await listen<{ all: string; room: Room; speaker: Speaker }>("chat-delta", (event) =>
-      onDelta(event.payload.all, { room: event.payload.room, speaker: event.payload.speaker }),
+    await listen<{ all: string; room: Room; speaker: Speaker; reaction: string | null }>("chat-delta", (event) =>
+      onDelta(event.payload.all, { room: event.payload.room, speaker: event.payload.speaker, reaction: event.payload.reaction }),
     );
     await listen("chat-done", () => void collect());
     await listen("ai-confirm", () => void showConfirm());

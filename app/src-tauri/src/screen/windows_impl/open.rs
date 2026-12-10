@@ -1,6 +1,6 @@
 //! `Screen` のうち、アプリを開く・ウィンドウを一覧にして選ぶところ（スタート・検索も）
 
-use uiautomation::types::{TreeScope, UIProperty};
+use uiautomation::types::{ControlType, TreeScope, UIProperty};
 use uiautomation::variants::Variant;
 
 use crate::blocked::is_blocked;
@@ -297,6 +297,61 @@ impl Screen {
         }
         self.listed = listed;
         Ok(windows)
+    }
+
+    /// `windows` の一覧の `id` が「ふだんの Chrome に新しいタブを開く」なら true（`switch` でタブが開く）
+    pub fn opens_new_tab(&self, id: usize) -> bool {
+        self.tab_choices.iter().any(|(i, tab)| *i == id && tab.is_none())
+    }
+
+    /// `switch` で新しいタブが出る、ふだんの Chrome の NEMU. 用のウィンドウの「新しいタブ」ボタンの場所（画面の物理ピクセル。#344）。
+    /// `scale` は拡張が返す場所（CSS ピクセル）を物理ピクセルにする倍率。ウィンドウがまだない・最小化している・見つからないときは None、
+    /// ボタンが読めなければウィンドウの上のほうの真ん中
+    pub fn new_tab_spot(&self, scale: f64) -> Option<Point> {
+        use windows::Win32::Foundation::RECT;
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+        let bounds = crate::extension::call("nemu_window", serde_json::json!({})).ok()?;
+        let (left, top) = (bounds["left"].as_f64()? * scale, bounds["top"].as_f64()? * scale);
+        let width = bounds["width"].as_f64()? * scale;
+        super::capture::in_pixels(|| {
+            // 拡張が教えた場所にいちばん近い、ふだんの Chrome のウィンドウ
+            let (gap, hwnd, rect) = top_windows_with(&self.moved())
+                .into_iter()
+                .filter(|w| !w.minimized && w.pid != self.chrome_pid && process_name(w.pid).eq_ignore_ascii_case("chrome.exe"))
+                .filter_map(|w| {
+                    let mut r = RECT::default();
+                    unsafe { GetWindowRect(w.hwnd, &mut r) }.ok()?;
+                    let gap = (f64::from(r.left) - left).abs()
+                        + (f64::from(r.top) - top).abs()
+                        + (f64::from(r.right - r.left) - width).abs();
+                    Some((gap, w.hwnd, r))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))?;
+            // 拡大率のちがう画面をまたぐとずれるので、少しは許す
+            if gap > (width / 4.0).max(120.0) {
+                return None;
+            }
+            let top_area = Point { x: (rect.left + rect.right) / 2, y: rect.top + 20 };
+            let Ok(root) = self.automation.element_from_handle(hwnd.into()) else {
+                return Some(top_area);
+            };
+            let Ok(condition) =
+                self.automation.create_property_condition(UIProperty::ControlType, Variant::from(ControlType::Button as i32), None)
+            else {
+                return Some(top_area);
+            };
+            let button = root.find_all(TreeScope::Descendants, &condition).ok().and_then(|buttons| {
+                buttons.into_iter().find(|b| {
+                    let name = b.get_name().unwrap_or_default().to_lowercase();
+                    let Ok(r) = b.get_bounding_rectangle() else { return false };
+                    ["new tab", "新しいタブ", "新規タブ"].iter().any(|n| name.contains(n))
+                        && !b.is_offscreen().unwrap_or(true)
+                        && r.get_width() > 0
+                        && r.get_top() < rect.top + 160
+                })
+            });
+            Some(button.and_then(|b| b.get_bounding_rectangle().ok()).map_or(top_area, |r| center(&r)))
+        })
     }
 
     /// `windows` の一覧の `id` のウィンドウを、これから読む・操作する

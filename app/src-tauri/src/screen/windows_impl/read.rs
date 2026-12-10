@@ -138,6 +138,15 @@ impl Screen {
         })
     }
 
+    /// ふだんの Chrome（ログインしたまま）でダウンロードする（#391）。`url` がなければ、選んでいるタブのページを落とす
+    pub fn download(&mut self, url: Option<&str>) -> Result<String, String> {
+        match self.tab.as_ref() {
+            Some(tab) => tab.download(url),
+            None if url.is_some() && crate::extension::connected() => crate::tab::download(url, None),
+            None => Err("download は、ふだんの Chrome のタブを read_screen で選んでから使う（NEMU. 専用の Chrome は、リンクを押せば NEMU. のダウンロードのフォルダに入る）".into()),
+        }
+    }
+
     /// いまのウィンドウの画像を撮って、JPEG にして返す（長いほうの辺が SHOT_MAX まで）。幅・高さも返す。
     /// ほかのウィンドウの後ろにあっても、そのウィンドウだけを撮る（PrintWindow）。最小化していたら元の大きさに戻す
     pub fn see(&mut self) -> Result<(Vec<u8>, u32, u32), String> {

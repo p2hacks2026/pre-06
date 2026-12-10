@@ -66,6 +66,13 @@ export type BodyCommand =
    * style が "fold" なら ani_たたんでしまう（紙が手もとへ飛んできて、両手で 2 回たたんでからポーチに入れる）
    */
   | { type: "pocket"; id?: number; x?: number; y?: number; width?: number; height?: number; title?: string; style?: "pop" | "fold" }
+  /**
+   * openTab（#344。名前はまだない）：ani_ポケットにしまう の逆。腰のポーチから光る粒をつまみ出して投げ、
+   * x・y（新しいタブが出る場所の真ん中。CSS ピクセル）でぽんっとはじけて、width・height の紙のタブに広がる。
+   * 場所を省くと頭の上の少し横、大きさを省くと小さな紙。title は紙のタブに書く名前（省くと「新しいタブ」）。
+   * はじけるのは始めてから 0.95 秒（characters/open-tab-pose.ts の OPEN_POP）。紙が消えたら done を返す
+   */
+  | { type: "openTab"; id?: number; x?: number; y?: number; width?: number; height?: number; title?: string }
   /** seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**

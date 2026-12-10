@@ -19,6 +19,8 @@ static NEXT_ID: AtomicU32 = AtomicU32::new(1000);
 
 /// スクロールの動きを始めてから、後ろを向ききって手をかけるまで（`actor/timing.ts` の SCROLL_TURN_TIME 0.35 秒と、腕を上げる時間）
 const SCROLL_GRAB: Duration = Duration::from_millis(450);
+/// タブを開く動きを始めてから、投げた粒がはじけて紙に広がるまで（`characters/open-tab-pose.ts` の OPEN_POP。変えたら両方直す）
+const OPEN_POP: Duration = Duration::from_millis(950);
 
 /// 画面の物理ピクセルの点（UI Automation とマウスの座標）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,6 +169,45 @@ impl Performer {
         scrolled
     }
 
+    /// ポーチから光る粒を出して投げ、`at`（新しいタブが出る場所。省くと頭の上の少し横）ではじけさせる動きをする。
+    /// 粒がはじけるとき（OPEN_POP のあと）に `opening` で本当にタブを開く。
+    /// 紙が消える・うなずくのは待たない（そのあいだに AI が次へ進める。次の動きが来たら、体がそこで切りかえる）
+    pub fn open_tab(
+        &self,
+        at: Option<Point>,
+        opening: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let (x, y) = match at {
+            Some(at) => {
+                let (x, y) = self.to_css(at)?;
+                (Some(x), Some(y))
+            }
+            None => (None, None),
+        };
+        let id = next_id();
+        send_to_body(
+            &self.app,
+            BodyCommand::OpenTab {
+                id: Some(id),
+                x,
+                y,
+                width: None,
+                height: None,
+                title: None,
+            },
+        );
+        if self
+            .wait_until(OPEN_POP, |e| match e {
+                BodyEvent::Done { id: done, interrupted: true } if *done == id => Some(()),
+                _ => None,
+            })?
+            .is_some()
+        {
+            return Err("タブを開く前に止められた".into());
+        }
+        opening()
+    }
+
     /// デバッグ用の「クリックを試す」：使う人が画面のどこかを押すのを待ち、その点（画面の物理ピクセル）を返す。
     /// 右クリックか `stopped` が true になったら None。待っているあいだ、体は画面のどこでもクリックを受け取る
     pub fn pick(&self, stopped: impl Fn() -> bool) -> Result<Option<Point>, String> {
@@ -203,6 +244,14 @@ impl Performer {
     }
 
     /// 画面の物理ピクセルを、NEMU. のウィンドウの左上からの CSS ピクセルにする（決定 005）
+    /// NEMU. のウィンドウの拡大率（CSS ピクセル 1 つが、画面の物理ピクセルいくつか）
+    pub fn scale(&self) -> f64 {
+        self.app
+            .get_webview_window("main")
+            .and_then(|w| w.scale_factor().ok())
+            .unwrap_or(1.0)
+    }
+
     fn to_css(&self, at: Point) -> Result<(f64, f64), String> {
         let window = self
             .app

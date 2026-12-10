@@ -1,13 +1,27 @@
 //! 頭：体で起きたことを受け取り、NEMU. が次に何をするかを決める。
 //! いまは、クリックされたら「！」と言うだけ。ルーティン（`routine.rs`）が「！」を出していたら、話したかったことを話す。操作を演じているあいだ（`perform.rs`）は、体で起きたことをそちらに渡す。
-//! AI に操作を任せているあいだ（`ai/`）にクリックされたら、任せるのをやめる。
+//! AI に操作を任せているあいだ（`ai/`）にクリックされたら：「！」が出ていれば、その話をするだけ（止めない）。
+//! 出ていなければ「止める？」と聞き、少しのあいだにもう一回クリックされたら、任せるのをやめる。
 //! チャットのウィンドウが開いていたら、クリックで閉じる（「！」は言わない）。
 //! 返事のしかたを変えるときは、ブラウザ用のダミー `app/src/backend-mock.ts` も合わせる。
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
 use crate::messages::{send_to_body, BodyCommand, BodyEvent, Emotion};
 use crate::{ai, perform, place, routine, settings, tray};
+
+/// AI に任せているあいだに「止める？」と聞いた時刻
+static STOP_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+/// 「止める？」と聞いてから、もう一回押したら止めるまでの長さ
+const STOP_CONFIRM: Duration = Duration::from_secs(5);
+
+/// 「止める？」と聞いてから `STOP_CONFIRM` のうちに押されたか
+fn second_click(asked: Option<Instant>, now: Instant) -> bool {
+    asked.is_some_and(|at| now.duration_since(at) <= STOP_CONFIRM)
+}
 
 /// 体で起きたことを受け取る（フロントエンドから呼ぶコマンド）
 #[tauri::command]
@@ -29,9 +43,21 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         tray::show_shadow(&app, on);
         return;
     }
-    // AI に任せているときのクリックは「止めて」
+    // AI に任せているときのクリック：「！」の話が先。止めるのは、聞いてからもう一回押されたときだけ
+    // （「！」を押したら作業が止まった、という指摘。12/10）
     if matches!(event, BodyEvent::Clicked) && ai::is_running() {
-        ai::stop();
+        if routine::deliver(&app) {
+            return;
+        }
+        let now = Instant::now();
+        let mut asked = STOP_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        if second_click(*asked, now) {
+            *asked = None;
+            ai::stop();
+        } else {
+            *asked = Some(now);
+            perform::say(&app, "作業を止める？ 止めるなら、もう一回押してね", Emotion::Surprised);
+        }
         return;
     }
     if perform::deliver(&event) {
@@ -68,5 +94,18 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         | BodyEvent::Picked { .. }
         | BodyEvent::PickCancelled
         | BodyEvent::Dropped { .. } => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stops_only_on_a_second_click_soon_after_asking() {
+        let now = Instant::now();
+        assert!(!second_click(None, now));
+        assert!(second_click(Some(now), now + Duration::from_secs(2)));
+        assert!(!second_click(Some(now), now + Duration::from_secs(6)));
     }
 }

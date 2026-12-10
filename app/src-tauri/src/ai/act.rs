@@ -18,6 +18,7 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
     // 全身で動くときは、本物のマウスで押せるように使う人の画面に戻す
     screen.go_away(behind);
     match job {
+        Job::Checkpoint { .. } => unreachable!("checkpoint is handled by the worker loop"),
         Job::Windows => ("list_windows", list_windows(performer, screen)),
         Job::ClickStart => (
             "click_start",
@@ -39,6 +40,14 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
             "read_screen",
             match window {
                 Some(0) => open_chrome(screen),
+                // ふだんの Chrome に新しいタブを開くときは、NEMU. がポーチから出して投げる動きをし、はじけたときに開く（#344）。
+                // 裏操作モードで NEMU. を隠しているあいだは、動きなしで開く
+                Some(id) if !behind && screen.opens_new_tab(id) => {
+                    let blocked = confirm::blocked_apps(performer.app());
+                    // NEMU. 用の Chrome のウィンドウがあれば、その「新しいタブ」ボタンをめがけて投げる（なければ頭の上の少し横）
+                    let at = screen.new_tab_spot(performer.scale());
+                    performer.open_tab(at, || screen.switch(id, &blocked))
+                }
                 Some(id) => screen.switch(id, &confirm::blocked_apps(performer.app())),
                 None => Ok(()),
             }
@@ -54,6 +63,13 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
             }),
         ),
         Job::FindFiles { query, folder } => ("find_files", find_files(performer, &query, folder.as_deref())),
+        Job::Download { url, say } => (
+            "download",
+            not_stopped().and_then(|_| {
+                speak(performer, say);
+                screen.download(url.as_deref())
+            }),
+        ),
         Job::OpenFiles { paths, app, say } => (
             "open_files",
             {

@@ -16,6 +16,7 @@ use tokio::sync::oneshot;
 
 /// NEMU.の手のパーツのスレッドにしてほしいこと
 pub enum Job {
+    Checkpoint { progress: String },
     Windows,
     ClickStart,
     Read { window: Option<usize> },
@@ -26,6 +27,7 @@ pub enum Job {
     Key { key: String, say: Option<String> },
     FindFiles { query: String, folder: Option<String> },
     See,
+    Download { url: Option<String>, say: Option<String> },
     ClickAt { x: f64, y: f64, kind: crate::screen::ClickKind, irreversible: bool, say: Option<String> },
     TypeHere { text: String, submit: bool, irreversible: bool, say: Option<String> },
     OpenFiles { paths: Vec<String>, app: Option<String>, say: Option<String> },
@@ -62,6 +64,12 @@ pub fn serve() -> Result<String, String> {
 /// AI から見た道具
 #[derive(Clone)]
 struct Hand;
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct CheckpointArgs {
+    /// どこまで終わったか、確認できた成果やファイルの場所を短く書く。
+    progress: String,
+}
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct ReadArgs {
@@ -145,6 +153,14 @@ struct TypeHereArgs {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct DownloadArgs {
+    /// 落とすファイルの URL（リンク先など）。なければ、いま選んでいるタブで開いているページ（Chrome で表示している PDF など）を落とす
+    url: Option<String>,
+    /// 落とす前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
+    say: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct FindArgs {
     /// 探す言葉。スペースで区切ると、ぜんぶ入っているものを探す（例："macico"、"macico アルバムの名前"）
     query: String,
@@ -181,6 +197,11 @@ struct ScrollArgs {
 
 #[tool_router(server_handler)]
 impl Hand {
+    #[tool(description = "進捗を作業一覧に保存し、使う人からの追加指示を受け取る。各工程の区切り、外部への変更前、完了前に使う。")]
+    async fn task_checkpoint(&self, Parameters(args): Parameters<CheckpointArgs>) -> Result<String, ErrorData> {
+        ask(Job::Checkpoint { progress: args.progress }).await
+    }
+
     #[tool(
         description = "パソコンに出ているウィンドウ（アプリ）の一覧（番号・アプリ・タイトル）を返す。最初に使い、頼みごとに合うウィンドウの番号を read_screen の window に入れる。0 番は NEMU. 専用の Chrome（Web を見る・操作するときだけ選ぶ。選ぶと開く）。NEMU. の拡張でつながっていれば、ふだんの Chrome（ログインしたまま）のタブと「新しいタブを開く」も出る。"
     )]
@@ -189,7 +210,7 @@ impl Hand {
     }
 
     #[tool(
-        description = "いま操作しているウィンドウの画面を読む。タイトルと、見えている押せるもの・入れられるものの一覧（番号・種類・名前・入っている文字）を返す。window に list_windows の番号を入れると、そのウィンドウに切りかえて読む（はじめは何も選んでいないので、最初は window を入れる）。click・type_text・scroll・press_key は操作のあとの一覧を返すので、読み直さなくてよい。"
+        description = "いま操作しているウィンドウの画面を読む。タイトルと、見えている押せるもの・入れられるものの一覧（番号・種類・名前・入っている文字）を返す。ふだんの Chrome のタブでは、見えている文（設問・課題文・説明など）も種類 text で、上から順に一覧に入る。window に list_windows の番号を入れると、そのウィンドウに切りかえて読む（はじめは何も選んでいないので、最初は window を入れる）。click・type_text・scroll・press_key は操作のあとの一覧を返すので、読み直さなくてよい。"
     )]
     async fn read_screen(&self, Parameters(args): Parameters<ReadArgs>) -> Result<String, ErrorData> {
         ask(Job::Read { window: args.window }).await
@@ -273,6 +294,13 @@ impl Hand {
     )]
     async fn type_here(&self, Parameters(args): Parameters<TypeHereArgs>) -> Result<String, ErrorData> {
         ask(Job::TypeHere { text: args.text, submit: args.submit, irreversible: args.irreversible, say: args.say }).await
+    }
+
+    #[tool(
+        description = "ふだんの Chrome（使う人がログインしたまま）で、ファイルをダウンロードする。保存の画面は出さず、終わったら保存した場所（フルパス）を返す。Chrome で表示している PDF や、リンク先のファイル（講義資料など）を落とすときに使う（Ctrl+S やリンクのクリックより確か）。url がなければ、いま選んでいるタブのページを落とす。"
+    )]
+    async fn download(&self, Parameters(args): Parameters<DownloadArgs>) -> Result<String, ErrorData> {
+        ask(Job::Download { url: args.url, say: args.say }).await
     }
 
     #[tool(

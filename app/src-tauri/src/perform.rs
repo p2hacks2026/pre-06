@@ -21,6 +21,35 @@ static NEXT_ID: AtomicU32 = AtomicU32::new(1000);
 const SCROLL_GRAB: Duration = Duration::from_millis(450);
 /// タブを開く動きを始めてから、投げた粒がはじけて紙に広がるまで（`characters/open-tab-pose.ts` の OPEN_POP。変えたら両方直す）
 const OPEN_POP: Duration = Duration::from_millis(950);
+/// 押す動きで、体の返事（`Touched`・`Done`）を待つ長さ
+const PRESS_REPLY: Duration = Duration::from_secs(10);
+/// 押す指示を送ってから、手が届く（`Touched`）までを待つ長さ。歩いていくのも押す動きの一部なので、長めにする
+const PRESS_REACH: Duration = Duration::from_secs(30);
+/// 手を伸ばしているあいだ、押す相手がまだあるかを確かめる間隔
+const CHECK_EVERY: Duration = Duration::from_millis(200);
+
+/// 押す流れが、押す相手に問い合わせること（`Performer::press_checked`）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Touch {
+    /// まだ押してよいか（止められていないか、押す相手がいまも同じ場所にあるか）を確かめるだけ。入力は送らない
+    Check,
+    /// 本当に押す。1 回の押す動きで、多くても 1 回だけ呼ぶ
+    Send,
+}
+
+/// 押す流れが、どこまで進んで終わったか。`Sent` の手前が、取り消しが間に合う範囲
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PressPhase {
+    /// 体に押す指示を送る前に、やめた（手を上げない）
+    Before,
+    /// 手を伸ばしている途中で、やめた・止まった（`Touched` の前）。入力は送っていない
+    Reaching,
+    /// 手は届いた（`Touched`）が、押す直前の確かめで、やめた。入力は送っていない
+    Touched,
+    /// 境界を越えて `Touch::Send` を呼んだ。ここからは取り消さない。
+    /// 押せたか分からなくても、送ったものとして扱い、送り直さない
+    Sent,
+}
 
 /// 画面の物理ピクセルの点（UI Automation とマウスの座標）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,38 +101,46 @@ impl Performer {
         }
     }
 
-    /// `at` へ歩いていって手を伸ばして押す（歩くのも押す動きの一部）。手が届いたら `click` で本当に押し、着地するまで待つ
+    /// `at` へ歩いていって手を伸ばして押す（歩くのも押す動きの一部）。手が届いたら `click` で本当に押し、着地するまで待つ。
+    /// 押す直前に相手を確かめないとき用（相手を確かめられるなら `press_checked`）
     pub fn press(
         &self,
         at: Point,
         adaptive: bool,
         click: impl FnOnce() -> Result<(), String>,
     ) -> Result<(), String> {
+        let mut click = Some(click);
+        self.press_checked(at, adaptive, |touch| match touch {
+            Touch::Check => Ok(()),
+            Touch::Send => match click.take() {
+                Some(click) => click(),
+                None => Err("もう押した".into()),
+            },
+        })
+    }
+
+    /// `at` へ歩いていって手を伸ばして押す。`target` には、押す流れのとちゅうで
+    /// `Touch::Check`（まだ押してよいか。手を上げる前・伸ばしているあいだ・押す直前）と、
+    /// `Touch::Send`（本当に押す。多くても 1 回）を問い合わせる。
+    /// 押す直前の確かめを通ったら、もう取り消さない（`press_flow`）。押したあとは、着地するまで待つ
+    pub fn press_checked(
+        &self,
+        at: Point,
+        adaptive: bool,
+        target: impl FnMut(Touch) -> Result<(), String>,
+    ) -> Result<(), String> {
         let (x, y) = self.to_css(at)?;
-        let cursor = if adaptive { crate::screen::hide_current_cursor() } else { None };
         if !adaptive {
             self.walk_to(x, y)?;
         }
         let press = next_id();
-        send_to_body(&self.app, BodyCommand::PressAt { id: Some(press), x, y, style: None, adaptive });
-        let touched = self.wait(Duration::from_secs(30), |e| match e {
-            BodyEvent::Touched { id } if *id == press => Some(true),
-            BodyEvent::Done { id, .. } if *id == press => Some(false),
-            _ => None,
-        })?;
-        if !touched {
-            return Err("押す動きがクリックの前に止まった".into());
+        let (phase, result) = press_flow(self, press, (x, y), adaptive, crate::screen::hide_current_cursor, target);
+        // 入力側で、どこまで進んで終わったか（取り消しの境界の前か後か）を残す
+        match &result {
+            Ok(()) => eprintln!("押す {press}：{phase:?} で終わった"),
+            Err(e) => eprintln!("押す {press}：{phase:?} で終わった（{e}）"),
         }
-        drop(cursor);
-        let clicked = click();
-        let _cursor = if adaptive { crate::screen::hide_current_cursor() } else { None };
-        send_to_body(&self.app, BodyCommand::Release { id: press });
-        // 押せなかったときも、着地してから伝える
-        self.wait(Duration::from_secs(10), |e| match e {
-            BodyEvent::Done { id, .. } if *id == press => Some(()),
-            _ => None,
-        })?;
-        clicked
+        result
     }
 
     /// `at` の真下まで歩いて、`text` を打つ動きをする。そのあいだに `typing` で本当に打つ
@@ -292,21 +329,133 @@ impl Performer {
     fn wait_until<T>(
         &self,
         timeout: Duration,
-        mut pick: impl FnMut(&BodyEvent) -> Option<T>,
+        pick: impl FnMut(&BodyEvent) -> Option<T>,
     ) -> Result<Option<T>, String> {
-        let until = Instant::now() + timeout;
-        loop {
-            let left = until.saturating_duration_since(Instant::now());
-            let event = match self.rx.recv_timeout(left) {
-                Ok(event) => event,
-                Err(RecvTimeoutError::Timeout) => return Ok(None),
-                Err(RecvTimeoutError::Disconnected) => return Err("体から返事がこなかった".into()),
-            };
-            if let Some(value) = pick(&event) {
-                return Ok(Some(value));
-            }
+        wait_for(self, timeout, pick)
+    }
+}
+
+/// 押す流れが体とやりとりするところ。テストでは偽の体に替えて、本当の入力を呼ばずに順番と回数を数える
+trait Body {
+    fn send(&self, command: BodyCommand);
+    /// 体からの知らせを 1 つ待つ。`timeout` までに来なければ Ok(None)
+    fn next(&self, timeout: Duration) -> Result<Option<BodyEvent>, String>;
+}
+
+impl Body for Performer {
+    fn send(&self, command: BodyCommand) {
+        send_to_body(&self.app, command);
+    }
+
+    fn next(&self, timeout: Duration) -> Result<Option<BodyEvent>, String> {
+        match self.rx.recv_timeout(timeout) {
+            Ok(event) => Ok(Some(event)),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(RecvTimeoutError::Disconnected) => Err("体から返事がこなかった".into()),
         }
     }
+}
+
+/// 体からの知らせを、`pick` が Some を返すまで待つ。ほかの知らせは読み捨てる。`timeout` までに来なければ Ok(None)
+fn wait_for<T>(
+    body: &impl Body,
+    timeout: Duration,
+    mut pick: impl FnMut(&BodyEvent) -> Option<T>,
+) -> Result<Option<T>, String> {
+    let until = Instant::now() + timeout;
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        let Some(event) = body.next(left)? else {
+            return Ok(None);
+        };
+        if let Some(value) = pick(&event) {
+            return Ok(Some(value));
+        }
+    }
+}
+
+/// 押す流れ：手を上げる前に相手を確かめ → `PressAt` を送り、手が届く（`Touched`）まで CHECK_EVERY ごとに相手を確かめ →
+/// 押す直前にもう一度確かめ（ここが取り消しの境界）→ `Touch::Send` を 1 回だけ呼び → `Release` を送って着地を待つ。
+/// 境界より前にやめたら、入力は 0 回。境界を越えたら 1 回のまま、送り直さない。
+/// 体の知らせは `press` の id のものだけを見る（ほかの指示の `Touched`・`Done` が遅れて・重ねて届いても読み捨てる）。
+/// `hide` は本物のカーソルを隠す（押すあいだだけ見せる）。返すのは、どこまで進んだかと、結果
+fn press_flow<B: Body, C>(
+    body: &B,
+    press: u32,
+    (x, y): (f64, f64),
+    adaptive: bool,
+    hide: impl Fn() -> C,
+    mut target: impl FnMut(Touch) -> Result<(), String>,
+) -> (PressPhase, Result<(), String>) {
+    // 歩いたあいだに相手が消えていたら、手を上げない
+    if let Err(e) = target(Touch::Check) {
+        return (PressPhase::Before, Err(e));
+    }
+    let cursor = if adaptive { Some(hide()) } else { None };
+    body.send(BodyCommand::PressAt { id: Some(press), x, y, style: None, adaptive });
+    let until = Instant::now() + PRESS_REACH;
+    let touched = loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            // 体が返事をしないので、戻るのは待たない。手が残らないように Release だけ送る
+            body.send(BodyCommand::Release { id: press });
+            return (PressPhase::Reaching, Err("体から返事がこなかった".into()));
+        }
+        let event = wait_for(body, left.min(CHECK_EVERY), |e| match e {
+            BodyEvent::Touched { id } if *id == press => Some(true),
+            BodyEvent::Done { id, .. } if *id == press => Some(false),
+            _ => None,
+        });
+        match event {
+            Ok(Some(touched)) => break touched,
+            // 手を伸ばしているあいだに相手が消えた・止められたら、押さずに手を戻させる
+            Ok(None) => {
+                if let Err(e) = target(Touch::Check) {
+                    return (PressPhase::Reaching, Err(withdraw(body, press, e)));
+                }
+            }
+            Err(e) => return (PressPhase::Reaching, Err(e)),
+        }
+    };
+    if !touched {
+        return (PressPhase::Reaching, Err("押す動きがクリックの前に止まった".into()));
+    }
+    // 手が届いたあと、押す前に体が止められていたら（つかまれたなど）、押さない。すでに届いている知らせだけを見る
+    let stopped = wait_for(body, Duration::ZERO, |e| match e {
+        BodyEvent::Done { id, .. } if *id == press => Some(()),
+        _ => None,
+    });
+    if !matches!(stopped, Ok(None)) {
+        return (PressPhase::Touched, Err("押す直前に押す動きが止められた".into()));
+    }
+    // ここが取り消しの境界：この確かめを通ったら、もう取り消さない
+    if let Err(e) = target(Touch::Check) {
+        return (PressPhase::Touched, Err(withdraw(body, press, e)));
+    }
+    drop(cursor);
+    let clicked = target(Touch::Send);
+    let _cursor = if adaptive { Some(hide()) } else { None };
+    body.send(BodyCommand::Release { id: press });
+    // 押せなかったときも、着地してから伝える。体から返事がなくても、押したことは変わらないので、押した結果を返す（送り直させない）
+    match wait_for(body, PRESS_REPLY, |e| match e {
+        BodyEvent::Done { id, .. } if *id == press => Some(()),
+        _ => None,
+    }) {
+        Ok(Some(())) => {}
+        Ok(None) => eprintln!("押す {press}：押したあと、体から返事がこなかった"),
+        Err(e) => eprintln!("押す {press}：押したあと、体から返事がこなかった（{e}）"),
+    }
+    (PressPhase::Sent, clicked)
+}
+
+/// 押す前にやめる：押したまま待っている手を戻させ（`Release`）、戻るのを待つ。入力は送らない。`reason` をそのまま返す
+fn withdraw(body: &impl Body, press: u32, reason: String) -> String {
+    body.send(BodyCommand::Release { id: press });
+    let _ = wait_for(body, PRESS_REPLY, |e| match e {
+        BodyEvent::Done { id, .. } if *id == press => Some(()),
+        _ => None,
+    });
+    reason
 }
 
 impl Drop for Performer {
@@ -343,4 +492,212 @@ pub fn say(app: &AppHandle, text: &str, emotion: Emotion) {
 
 fn next_id() -> u32 {
     NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+/// 押す流れの順番と入力の回数（依頼文の受け入れテスト 01〜06・09・10 の入力側）。
+/// 本当の体・マウスは使わず、偽の体と偽の押す相手で数える
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+
+    const ID: u32 = 7;
+    const OLD: u32 = 6;
+
+    /// 偽の体：送られた指示を残し、指示を受けたら決めた知らせを順に返す。知らせが尽きたら「待っても来なかった」
+    struct FakeBody {
+        queue: RefCell<VecDeque<BodyEvent>>,
+        on_press: Vec<BodyEvent>,
+        on_release: Vec<BodyEvent>,
+        sent: RefCell<Vec<BodyCommand>>,
+    }
+
+    impl FakeBody {
+        /// `waiting`：押しはじめる前から届いている知らせ。`on_press`・`on_release`：その指示を受けたあとに届く知らせ
+        fn new(waiting: Vec<BodyEvent>, on_press: Vec<BodyEvent>, on_release: Vec<BodyEvent>) -> Self {
+            Self {
+                queue: RefCell::new(waiting.into()),
+                on_press,
+                on_release,
+                sent: RefCell::new(Vec::new()),
+            }
+        }
+
+        fn presses(&self) -> usize {
+            self.sent.borrow().iter().filter(|c| matches!(c, BodyCommand::PressAt { .. })).count()
+        }
+
+        fn releases(&self, of: u32) -> usize {
+            self.sent
+                .borrow()
+                .iter()
+                .filter(|c| matches!(c, BodyCommand::Release { id } if *id == of))
+                .count()
+        }
+    }
+
+    impl Body for FakeBody {
+        fn send(&self, command: BodyCommand) {
+            let reply = match &command {
+                BodyCommand::PressAt { .. } => self.on_press.clone(),
+                BodyCommand::Release { .. } => self.on_release.clone(),
+                _ => Vec::new(),
+            };
+            self.queue.borrow_mut().extend(reply);
+            self.sent.borrow_mut().push(command);
+        }
+
+        fn next(&self, _timeout: Duration) -> Result<Option<BodyEvent>, String> {
+            Ok(self.queue.borrow_mut().pop_front())
+        }
+    }
+
+    fn touched(id: u32) -> BodyEvent {
+        BodyEvent::Touched { id }
+    }
+
+    fn done(id: u32, interrupted: bool) -> BodyEvent {
+        BodyEvent::Done { id, interrupted }
+    }
+
+    /// 押す流れを 1 回動かす。`gone_at` 回目の確かめから「相手が消えた」と答える。
+    /// 返すのは、どこまで進んだか・結果・確かめた回数・本当に押した回数
+    fn run(body: &FakeBody, gone_at: Option<usize>) -> (PressPhase, Result<(), String>, usize, usize) {
+        let checks = Cell::new(0);
+        let sends = Cell::new(0);
+        let (phase, result) = press_flow(body, ID, (0.0, 0.0), true, || (), |touch| match touch {
+            Touch::Check => {
+                checks.set(checks.get() + 1);
+                if gone_at.is_some_and(|n| checks.get() >= n) {
+                    Err("押す相手が消えた".into())
+                } else {
+                    Ok(())
+                }
+            }
+            Touch::Send => {
+                sends.set(sends.get() + 1);
+                Ok(())
+            }
+        });
+        (phase, result, checks.get(), sends.get())
+    }
+
+    /// 01：相手が残っていれば 1 回だけ押し、手を戻して着地を待つ
+    #[test]
+    fn press_sends_once_when_target_stays() {
+        let body = FakeBody::new(vec![], vec![touched(ID)], vec![done(ID, false)]);
+        let (phase, result, _, sends) = run(&body, None);
+        assert_eq!(phase, PressPhase::Sent);
+        assert!(result.is_ok());
+        assert_eq!(sends, 1);
+        assert_eq!(body.presses(), 1);
+        assert_eq!(body.releases(ID), 1);
+    }
+
+    /// 02：手を上げる前に相手が消えていたら、押す指示も送らず 0 回
+    #[test]
+    fn press_skips_when_target_gone_before_reaching() {
+        let body = FakeBody::new(vec![], vec![touched(ID)], vec![done(ID, false)]);
+        let (phase, result, _, sends) = run(&body, Some(1));
+        assert_eq!(phase, PressPhase::Before);
+        assert!(result.is_err());
+        assert_eq!(sends, 0);
+        assert_eq!(body.presses(), 0);
+    }
+
+    /// 03：手を伸ばしている途中で相手が消えたら、押さずに手を戻させる（0 回）
+    #[test]
+    fn press_withdraws_when_target_gone_while_reaching() {
+        // Touched がまだ来ないうちに、2 回目の確かめで消える
+        let body = FakeBody::new(vec![], vec![], vec![done(ID, false)]);
+        let (phase, result, _, sends) = run(&body, Some(2));
+        assert_eq!(phase, PressPhase::Reaching);
+        assert!(result.is_err());
+        assert_eq!(sends, 0);
+        assert_eq!(body.releases(ID), 1);
+    }
+
+    /// 04・05：手が届いた（Touched）あとでも、押す直前の確かめで消えていれば押さない（0 回）
+    #[test]
+    fn press_withdraws_when_target_gone_after_touched() {
+        let body = FakeBody::new(vec![], vec![touched(ID)], vec![done(ID, false)]);
+        let (phase, result, checks, sends) = run(&body, Some(2));
+        assert_eq!(phase, PressPhase::Touched);
+        assert!(result.is_err());
+        assert_eq!(checks, 2);
+        assert_eq!(sends, 0);
+        assert_eq!(body.releases(ID), 1);
+    }
+
+    /// 09：手が届いたあと、押す前に体が止められた（つかまれたなど）なら押さない（0 回）
+    #[test]
+    fn press_skips_when_body_stopped_after_touched() {
+        let body = FakeBody::new(vec![], vec![touched(ID), done(ID, true)], vec![]);
+        let (phase, result, _, sends) = run(&body, None);
+        assert_eq!(phase, PressPhase::Touched);
+        assert!(result.is_err());
+        assert_eq!(sends, 0);
+    }
+
+    /// 体が Touched より先に止まったら（Done が先）、押さない（0 回）
+    #[test]
+    fn press_skips_when_done_comes_first() {
+        let body = FakeBody::new(vec![], vec![done(ID, true), touched(ID)], vec![]);
+        let (phase, result, _, sends) = run(&body, None);
+        assert_eq!(phase, PressPhase::Reaching);
+        assert!(result.is_err());
+        assert_eq!(sends, 0);
+    }
+
+    /// 06：押したあと、Touched・Done が遅れて重ねて届いても、押すのは 1 回のまま
+    #[test]
+    fn press_ignores_repeated_touched_and_done() {
+        let body = FakeBody::new(
+            vec![],
+            vec![touched(ID), touched(ID)],
+            vec![touched(ID), done(ID, false), done(ID, false)],
+        );
+        let (phase, result, _, sends) = run(&body, None);
+        assert_eq!(phase, PressPhase::Sent);
+        assert!(result.is_ok());
+        assert_eq!(sends, 1);
+        assert_eq!(body.releases(ID), 1);
+    }
+
+    /// 06：押したあと体から返事がこなくても、押したものとして Ok を返す（送り直させない）
+    #[test]
+    fn press_keeps_sent_when_body_does_not_return() {
+        let body = FakeBody::new(vec![], vec![touched(ID)], vec![]);
+        let (phase, result, _, sends) = run(&body, None);
+        assert_eq!(phase, PressPhase::Sent);
+        assert!(result.is_ok());
+        assert_eq!(sends, 1);
+    }
+
+    /// 10：前の指示の Touched・Done が遅れて混ざっても、それでは押さず・戻さず、今の指示の知らせだけで進む
+    #[test]
+    fn press_ignores_other_ids() {
+        let body = FakeBody::new(
+            vec![touched(OLD), done(OLD, false)],
+            vec![done(OLD, true), touched(OLD), touched(ID)],
+            vec![touched(OLD), done(OLD, false), done(ID, false)],
+        );
+        let (phase, result, _, sends) = run(&body, None);
+        assert_eq!(phase, PressPhase::Sent);
+        assert!(result.is_ok());
+        assert_eq!(sends, 1);
+        assert_eq!(body.releases(OLD), 0);
+        assert_eq!(body.releases(ID), 1);
+    }
+
+    /// 10：前の指示の Done が、今の指示の手が届く前に来ても、今の指示を止めたことにしない
+    #[test]
+    fn press_ignores_old_done_before_touched() {
+        let body = FakeBody::new(vec![], vec![done(OLD, true), touched(ID), done(OLD, false)], vec![done(ID, false)]);
+        let (phase, result, _, sends) = run(&body, None);
+        assert_eq!(phase, PressPhase::Sent);
+        assert!(result.is_ok());
+        assert_eq!(sends, 1);
+    }
 }

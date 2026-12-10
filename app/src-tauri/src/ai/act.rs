@@ -6,7 +6,7 @@ use crate::{confirm, preview};
 use crate::chrome::Chrome;
 use crate::hand::{self, Job};
 use crate::messages::{AgentState, Emotion, ScrollDirection};
-use crate::perform::{self, Performer};
+use crate::perform::{self, Performer, Point, Touch};
 use crate::screen::{Done, Screen, Wheel};
 use super::{clip, not_stopped, STOP};
 use super::look::{look, look_after_action, look_settled, settle};
@@ -35,10 +35,16 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
                 }
                 let blocked = confirm::blocked_apps(performer.app());
                 let at = screen.start_button(&blocked)?;
-                performer.press(at, true, || {
-                    // 歩いているあいだに止められたら、押さない
-                    not_stopped()?;
-                    screen.click_start(at, &blocked)
+                performer.press_checked(at, true, |touch| match touch {
+                    // 手を伸ばしているあいだに止められた・スタートボタンが動いたら、押さない
+                    Touch::Check => {
+                        not_stopped()?;
+                        if screen.start_button(&blocked)? != at {
+                            return Err("押す動きの途中でスタートボタンが移動した".into());
+                        }
+                        Ok(())
+                    }
+                    Touch::Send => screen.click_start(at, &blocked),
                 })?;
                 Ok(format!("スタートボタンを押した。\n{}", look(screen)?))
             })(),
@@ -157,19 +163,21 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
                         return Ok(format!("({x}, {y}) は{NO_MOUSE}\n{}", look(screen)?));
                     }
                 } else {
-                    performer.press(at, true, || {
-                        // 歩いているあいだに止められたら、押さない
-                        not_stopped()?;
+                    performer.press_checked(at, true, |touch| match touch {
+                        // 手を伸ばしているあいだに止められたら、押さない。
                         // 画像の座標しか分からないので、見たときと画面が変わっていたら、押さない
-                        screen.check_shot(x, y)?;
-                        match screen.click_with_mouse_as(at, kind) {
+                        Touch::Check => {
+                            not_stopped()?;
+                            screen.check_shot(x, y)
+                        }
+                        Touch::Send => match screen.click_with_mouse_as(at, kind) {
                             Ok(()) => Ok(()),
                             // 本物のマウスで押せなければ、裏で押す。裏でも届かなければ、押せなかったと返す
                             Err(error) => match screen.click_quietly(at, kind)? {
                                 Done::Quietly | Done::Added => Ok(()),
                                 Done::NeedsMouse => Err(error),
                             },
-                        }
+                        },
                     })?;
                 }
                 settle(500);
@@ -235,15 +243,20 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
                 } else {
                     // 全身で動くときは、手が届いたところで本物のマウスで押す。
                     // 押せなければ（ほかのウィンドウが重なっているなど）、本物のマウスを使わずに押す
-                    performer.press(item.at, true, || {
-                        // 歩いているあいだに止められたら、押さない
-                        not_stopped()?;
-                        if screen.click_with_mouse(item.at).is_ok() {
-                            return Ok(());
+                    performer.press_checked(item.at, true, |touch| match touch {
+                        // 手を伸ばしているあいだに止められた・相手が消えた・動いたら、押さない
+                        Touch::Check => {
+                            not_stopped()?;
+                            still_there(&*screen, id, item.at)
                         }
-                        match screen.press(id)? {
-                            Done::Quietly | Done::Added => Ok(()),
-                            Done::NeedsMouse => Err(format!("「{}」を押せなかった（ほかのウィンドウが重なっている）", item.name)),
+                        Touch::Send => {
+                            if screen.click_with_mouse(item.at).is_ok() {
+                                return Ok(());
+                            }
+                            match screen.press(id)? {
+                                Done::Quietly | Done::Added => Ok(()),
+                                Done::NeedsMouse => Err(format!("「{}」を押せなかった（ほかのウィンドウが重なっている）", item.name)),
+                            }
                         }
                     })?;
                 }
@@ -413,6 +426,20 @@ pub(super) fn list_windows(performer: &Performer, screen: &mut Screen) -> Result
 fn press_ok(performer: &Performer, target: &str, declared: bool, question: &str) -> bool {
     let action = crate::policy::Action::Press { target, declared, question };
     crate::policy::allowed(performer.app(), &action, AgentState::Working, || STOP.load(Ordering::Relaxed))
+}
+
+/// 押す相手が、読んだときから動いたとみなす距離（画面の物理ピクセル）
+const MOVED: i32 = 8;
+
+/// 押す直前に、押す相手（`id`）がまだ `at` にあるかを確かめる。入力は送らない。
+/// 読んだときのもの（UI Automation の要素、Chrome ならページの中の要素）をそのまま探し直すので、
+/// 同じ場所に別のボタンが出ていても、それを同じ相手とはみなさない。消えた・動いたなら押さない（古い場所を押さない）
+fn still_there(screen: &Screen, id: usize, at: Point) -> Result<(), String> {
+    let now = screen.locate(id)?;
+    if (now.at.x - at.x).abs() > MOVED || (now.at.y - at.y).abs() > MOVED {
+        return Err(format!("押す前に「{}」が動いたので、押さなかった。read_screen で画面を読み直して", now.name));
+    }
+    Ok(())
 }
 
 /// ファイルを探して、AI に返す一覧にする

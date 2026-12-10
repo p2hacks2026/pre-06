@@ -11,10 +11,15 @@ pub fn bring_to_front(app: &AppHandle, window: &WebviewWindow) {
     #[cfg(windows)]
     if let Ok(hwnd) = window.hwnd() {
         let hwnd = hwnd.0 as isize;
+        let flash = window.clone();
         // ウィンドウを作ったスレッド（メインスレッド）から頼む
         let done = app.run_on_main_thread(move || {
             win::raise(hwnd);
-            win::force_front(hwnd);
+            if !win::force_front(hwnd) {
+                // Windows に断られた（#36）。見える場所には上げてあるので、タスクバーのボタンを光らせて知らせる。
+                // フォーカスを取り返すための入力の送りこみ（Alt キーなど）はしない
+                let _ = flash.request_user_attention(Some(tauri::UserAttentionType::Informational));
+            }
         });
         if done.is_ok() {
             return;

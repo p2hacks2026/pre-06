@@ -417,6 +417,31 @@ fn clip(text: &str, max: usize) -> String {
     out
 }
 
+/// 作業の状態を、頭脳に伝えることばで
+fn state_word(state: &TaskState) -> &'static str {
+    match state {
+        TaskState::Working => "作業中",
+        TaskState::Done => "できた",
+        TaskState::Trouble => "うまくいかなかった",
+        TaskState::Unconfirmed => "終わったが、できたか分からない",
+        TaskState::Stopped => "使う人が止めた",
+        TaskState::TakenOver => "使う人が引き取った",
+        TaskState::Interrupted => "途中で止まった（NEMU. が終わったため）",
+    }
+}
+
+/// 最近の作業のいまの状態（新しい順に `limit` 件、1 件 1 行）。ルーティンのひとことで、終わった作業を「途中」と言わないように渡す（#392）
+pub fn recent_states(limit: usize) -> Vec<String> {
+    with(|book| {
+        book.tasks
+            .iter()
+            .rev()
+            .take(limit)
+            .map(|t| format!("#{} {}：{}", t.id, state_word(&t.state), clip(&t.ask, 40)))
+            .collect()
+    })
+}
+
 /// チャットの画面に出す作業（閉じていないもの、新しい順に 5 件まで）
 #[tauri::command]
 pub fn tasks_list() -> Vec<Task> {

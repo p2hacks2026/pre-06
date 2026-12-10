@@ -30,6 +30,9 @@ const TIMES: Record<IdleAct, number> = {
   cough: 3.4,
   earScratch: 3.2,
   eyeRub: 2.8,
+  holdLaugh: 5.6,
+  fingerPlay: 5.2,
+  lieDown: 12,
   nodOff: 10,
 };
 /**
@@ -58,7 +61,7 @@ function choices(stage: number): [IdleAct, number][] {
     list.push(
       ["reachFront", 0.6], ["armsCrossed", 0.8], ["handsLow", 0.5], ["handsBelly", 0.5], ["chestOpen", 0.6],
       ["sigh", 0.7], ["deepBreath", 0.6], ["heelTap", 0.6], ["cough", 0.3],
-      ["earScratch", 0.4], ["eyeRub", 0.4],
+      ["earScratch", 0.4], ["eyeRub", 0.4], ["fingerPlay", 0.5],
     );
   }
   if (stage >= 2) list.push(["phone", 4]);

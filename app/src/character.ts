@@ -182,6 +182,9 @@ export interface Motion {
  * handsLow（腕を下へ伸ばして、骨盤の前で手を合わせる）、handsBelly（おなかの前で手を重ねる）、chestOpen（ひじを後ろへ引いて胸を開く）、
  * sigh（溜息）、deepBreath（深呼吸）、heelTap（つま先を残して、かかとでトントン）、cough（口を覆って咳）、
  * earScratch（反対側の手で耳をかく）、eyeRub（目尻を指先で軽くかく）。
+ * holdLaugh（何かを見て笑いをこらえる。肩に漏れ、一度顔をそらし、見直してまた少し崩れる）、
+ * fingerPlay（指遊び。片方の親指で反対の手の指先を小指から順に触り、人差し指で少し止まる）、
+ * lieDown（床に腰を下ろし、片手をついて横になり、腕を枕にする。起きるときは手で床を押す。床にいるときだけ。下書き）。
  * nodOff（座って居眠りし、上体が支えから外れかけて、はっと起きる。座っているときだけ）
  */
 export type IdleAct =
@@ -208,6 +211,9 @@ export type IdleAct =
   | "cough"
   | "earScratch"
   | "eyeRub"
+  | "holdLaugh"
+  | "fingerPlay"
+  | "lieDown"
   | "nodOff";
 
 /** 待機の動きの、いまの様子 */

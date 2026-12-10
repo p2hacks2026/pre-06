@@ -41,7 +41,7 @@ const DANGLE = { time: 3.4, shin: 0.07, foot: 0.05 };
 const LEGS: BoneName[] = ["leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg", "rightFoot"];
 
 /** 座っているあいだ、腕を使う待機の動き（ふちから手を離す） */
-const ARM_ACTS = new Set(["look", "yawn", "stretch", "scratch", "phone", "doze", "startle", "earScratch", "eyeRub"]);
+const ARM_ACTS = new Set(["look", "yawn", "stretch", "scratch", "phone", "doze", "startle", "earScratch", "eyeRub", "holdLaugh", "fingerPlay"]);
 
 export interface SitResult {
   /** 体が下がる量（メートル）。脚で決まる分と置きかえる（ほかの動きの drop に、腰かけている度合いで混ぜる） */

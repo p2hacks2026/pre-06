@@ -32,6 +32,7 @@ import { GroundView } from "./ground-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 import { readStrollLevel, STROLL_KEY, StrollDirector } from "./stroll";
+import { ScenePlayer } from "./scenes";
 
 declare global {
   interface Window {
@@ -74,6 +75,19 @@ const clickThrough = new ClickThrough(stage, nemu, backend);
 let strollLevel = readStrollLevel(localStorage.getItem(STROLL_KEY));
 window.addEventListener("storage", (event) => {
   if (event.key === STROLL_KEY) strollLevel = readStrollLevel(event.newValue);
+});
+// 性格の出る短い場面（要望45・47。scenes.ts）。セリフ・表情・目線を順に出す
+const scenes = new ScenePlayer({
+  say(text, emotion) {
+    bubble.show(text, (interrupted) => {
+      if (!interrupted) nemu.talking = false;
+    });
+    nemu.setEmotion(emotion);
+    nemu.talking = true;
+  },
+  emotion: (emotion) => nemu.setEmotion(emotion),
+  lookAside: (side) =>
+    nemu.lookAt(side === 0 ? null : { x: nemu.x + side * 180 * SIZE, y: nemu.groundY - 20 * SIZE }),
 });
 const stroll = new StrollDirector(
   nemu,
@@ -358,6 +372,8 @@ function handle(command: BodyCommand) {
   if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "hideBehind") nemu.hide.stop(true);
   // 散歩・観察は、明示の指示が来たらすぐ譲る（指示書 D）
   if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "strollNow") stroll.cancel("指示が来た");
+  // 短い場面も、明示の指示が来たらやめる（場面を見せる指示そのものは除く）
+  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "scene") scenes.cancel();
   const id = "id" in command ? command.id : undefined;
   const done = (interrupted: boolean) => {
     if (id != null) void backend.send({ type: "done", id, interrupted });
@@ -500,6 +516,9 @@ function handle(command: BodyCommand) {
       break;
     case "strollNow":
       stroll.startNow();
+      break;
+    case "scene":
+      scenes.play(command.name);
       break;
     case "say":
       if (nemu.panelAmount > 0.02) panel.step(command.text);
@@ -771,6 +790,8 @@ canvas.addEventListener("pointerdown", (e) => {
   // pressFrom は Rust が見た「押し始めた場所」。NEMU. の上で押していれば pressOnNemu が true になっている
   if (pressFrom && !pressOnNemu && Math.hypot(e.clientX - pressFrom.x, e.clientY - pressFrom.y) >= OUTSIDE_DRAG_START) return;
   stopScript();
+  // つかまれたら、場面の途中でもやめる（使う人の操作を先にする）
+  scenes.cancel();
   canvas.setPointerCapture(e.pointerId);
   lastDragPoint = { x: e.clientX, y: e.clientY };
   if (e.ctrlKey) nemu.startSpin(e.clientX);
@@ -825,6 +846,11 @@ const release = (event: PointerEvent) => {
   if (dropOnOtherMonitor()) return;
   if (!nemu.letGo()) {
     if ((!notice.shown || bubble.shown) && cue.request()) return;
+    // 居眠りしていたところを起こされた（要望45）。知らせ（！）があるときは、そちらを先にする
+    if (!notice.shown && nemu.secondsSinceAsleep < WOKEN_WITHIN) {
+      scenes.wake();
+      return;
+    }
     nemu.hop();
     void backend.send({ type: "clicked" });
     return;
@@ -832,6 +858,8 @@ const release = (event: PointerEvent) => {
   // 家のウィンドウの上で離したら、家に戻る（バックエンドが決める）
   void backend.send({ type: "dropped", x: event.clientX, y: event.clientY });
 };
+/** 居眠りが終わってから、この秒数のうちにクリックされたら「起こされた」とみなす（近づくカーソルで先にはっと気づくため） */
+const WOKEN_WITHIN = 4;
 /**
  * 押下が途中で終わった（捕捉を失った・取り消された・ウィンドウが選ばれなくなった）ときの終わり方。
  * クリック扱い（はねる・clicked を送る）にはしない。動かしていた分だけ、離した場所に置く

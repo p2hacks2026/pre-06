@@ -179,6 +179,8 @@ pub enum BodyCommand {
     /// 押す相手が消えた・止められたので、`PressAt` の id をやめる（依頼文 A1）。体は伸ばしかけた手を、いまの出具合のまま引いて `Done` を返す。
     /// 指がもう届いていたら `Release` と同じ。違う id なら何もしない
     CancelPress { id: u32 },
+    /// デバッグ：性格の出る短い場面を見せる（`app/src/scenes.ts`）
+    Scene { name: SceneName },
     /// 見本（デバッグ）：体の横を押しに行き、手の出具合が `at`（0〜1）になったところで押す相手が消えたことにする（依頼文 A1）。
     /// `at` を省くと最後まで押す。本当にはクリックしない
     PressCancelSample {
@@ -359,6 +361,18 @@ pub enum SampleMotion {
 pub enum ScrollDirection {
     Up,
     Down,
+}
+
+/// 性格の出る短い場面（`Scene`。`app/src/scenes.ts` の SceneName と同じ）
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SceneName {
+    /// 居眠りを起こされて、少しとげのある返事 → 言い過ぎたと気づいて短く謝る（要望45）
+    GrumpyWake,
+    /// やわらかく起きる（続けて起こされたとき）
+    SoftWake,
+    /// 気まずく「あー、うん」（要望47）
+    Awkward,
 }
 
 /// 跳んで押すときの動き方（`PressAt` の `style`、`PressSample`）

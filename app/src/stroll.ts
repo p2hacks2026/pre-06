@@ -103,7 +103,12 @@ export interface StrollBody {
   walkTo(x: number, onArrive?: (interrupted: boolean) => void): void;
   lookAt(point: { x: number; y: number } | null): void;
   wake(): void;
+  /** 眺めているものへの反応（待機の動き）。笑いをこらえる（要望48）は、何を見た反応か分かるここでだけ出す */
+  playIdle?(act: "holdLaugh"): void;
 }
+
+/** 眺めているあいだに、笑いをこらえる反応が出る割合 */
+export const LAUGH_CHANCE = 0.2;
 
 type Phase = "off" | "notice" | "approach" | "watch" | "shift" | "leave";
 
@@ -250,6 +255,12 @@ export class StrollDirector {
     this.refreshTimer = 0;
     this.body.lookAt({ x: this.target.x, y: this.target.y });
     this.note(`眺める（${seconds.toFixed(1)} 秒）`);
+    // ときどき、見ているものに笑いをこらえる。こらえ終わるまで眺め続ける
+    if (this.phase === "watch" && this.body.playIdle && this.random() < LAUGH_CHANCE) {
+      this.body.playIdle("holdLaugh");
+      this.wait = Math.max(this.wait, 5.8);
+      this.note("笑いをこらえる");
+    }
   }
 
   /** 眺めているあいだに対象が動いた・消えたら、見直すか、眺めるのをやめる */

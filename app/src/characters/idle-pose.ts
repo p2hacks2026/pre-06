@@ -42,6 +42,9 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "cough",
   "earScratch",
   "eyeRub",
+  "holdLaugh",
+  "fingerPlay",
+  "lieDown",
   "nodOff",
 ];
 
@@ -144,6 +147,24 @@ const NOD_OFF = {
     [9.3, 0],
   ] as [number, number][],
 };
+
+/**
+ * 笑いをこらえるとき（holdLaugh）に、肩と頬へ漏れる度合い（0〜1 くらい）。k は動きの進み（0〜1）。
+ * こらえ始めに 2 回（強さを変えて）、顔をそらして見直したあとに、もう 1 回いちばん大きく
+ */
+export function holdLaughLeak(k: number): number {
+  const bursts = [
+    { at: 0.2, amp: 0.7, len: 0.07 },
+    { at: 0.29, amp: 0.45, len: 0.05 },
+    { at: 0.66, amp: 1, len: 0.1 },
+  ];
+  let v = 0;
+  for (const b of bursts) {
+    const u = (k - b.at) / b.len;
+    if (u > 0 && u < 1) v = Math.max(v, b.amp * Math.sin(Math.PI * u));
+  }
+  return v;
+}
 
 /** 咳で胸が縮んでいる度合い（0〜1 くらい）。速く縮んで、ゆっくり戻る */
 function coughHit(i: IdleMotion): number {
@@ -1013,6 +1034,93 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       settle(reach);
       break;
     }
+    case "holdLaugh": {
+      // 笑いをこらえる（要望48）：見つける（顔が少し前へ）→ 口元に手を寄せてこらえる。それでも肩と頬に少し漏れる（不規則に 2 回）→
+      // 一度だけ顔をそらす → 落ち着いたふりで見直す → また少し崩れる（ここがいちばん見せたい瞬間）→ 息を整えて手を下ろす。
+      // 肩を一定の間隔で振り続けない
+      const find = keys(k, [[0, 0], [0.08, 1], [0.3, 0.4], [0.56, 0.6], [0.66, 0.6], [0.9, 0]]) * a;
+      const hand = keys(k, [[0.06, 0], [0.18, 1], [0.84, 1], [0.97, 0]]) * a;
+      const away = keys(k, [[0.32, 0], [0.4, 1], [0.5, 1], [0.58, 0]]) * a;
+      const leak = holdLaughLeak(k) * a;
+      armTo(R, YAWN_ARM, hand * 0.85);
+      around(R, hand);
+      // 漏れる笑い：速く小さく、強さが毎回違う（同じ角度で揺らし続けない）
+      const shake = Math.sin(i.t * 27) * Math.sin(i.t * 11 + 0.7) * leak;
+      shrug(0.05 * leak + 0.025 * shake);
+      addRotation(pose, "chest", 0.05 * leak + 0.02 * shake, 0, 0);
+      addRotation(pose, "head", 0.06 * find + 0.06 * leak, -0.32 * s * away, 0.05 * s * away);
+      holdBreath(hand);
+      settle(hand);
+      break;
+    }
+    case "lieDown": {
+      // 寝っ転がる（要望37。下書き）：床に腰を下ろす（しゃがむ）→ 片手を床へ → 体を横へ倒し、下になる腕を頭の下へ伸ばして枕にする →
+      // 横になったまま、ゆっくり呼吸して目だけで周りを見る → 起きるときは上の手で床を押し、上体、腰の順に起こす → しゃがみから立つ。
+      // 角度・下がる量は NEMU. のモデルで測っていない目安。モーション検証（待機の動き → lieDown）で直す。
+      // ふだんの抽選には入れていない（idle.ts の choices）。デバッグ・モーション検証から、床に立っているときに見る
+      const crouch = keys(k, [[0, 0], [0.14, 1], [0.86, 1], [1, 0]]) * a;
+      const hand = keys(k, [[0.1, 0], [0.2, 1], [0.34, 1], [0.42, 0.4], [0.72, 0.4], [0.8, 1], [0.88, 1], [0.95, 0]]) * a;
+      const tip = keys(k, [[0.16, 0], [0.38, 1], [0.76, 1], [0.9, 0]]) * a;
+      const down = R; // 下になる側（side が 1 なら体の右）
+      const up = L;
+      const leg = rig.thigh + rig.shin;
+      // 腰を下ろす（足の裏は床のまま。脚はたたんだまま横になる）
+      out.drop += bendLegs(pose, rig, 0.9 * crouch, true);
+      weight.loose *= 1 - crouch;
+      weight.on *= 1 - crouch;
+      weight.free *= 1 - crouch;
+      hang.left *= 1 - crouch;
+      hang.right *= 1 - crouch;
+      // 腰の骨から、下になる側へ倒す（z をプラスに回すと体の左の腰が上がる＝体の右が下になる）。そのぶん体を床まで下ろす
+      addRotation(pose, "hips", 0, 0, s * (Math.PI / 2) * tip);
+      out.drop += 0.3 * leg * tip;
+      // 先に床へつく手（下になる側）：倒れはじめに床へ伸ばし、横になったら頭の下へ伸ばして枕にする
+      arm(down, -0.3 * hand * (1 - tip), -1.5 * tip, 0.4 * hand + 1.2 * tip);
+      // 上になる手は体の上に置き、起きるときに床を押す（腕を前へ、ひじを伸ばす）
+      const push = keys(k, [[0.74, 0], [0.8, 1], [0.9, 0]]) * a;
+      arm(up, -0.5 * push, 0.15 * tip, 0.5 * tip * (1 - push));
+      // 頭は腕に預ける（倒れた分を少し戻す）。横になっているあいだは、目だけで周りを見る（顔は動かさない）
+      addRotation(pose, "head", 0.05 * tip, 0, -s * 0.4 * tip);
+      // 横になっているあいだの、ゆっくりした呼吸
+      addRotation(pose, "spine", Math.sin(i.t * 1.3) * 0.02 * tip, 0, 0);
+      holdBreath(tip);
+      settle(crouch);
+      break;
+    }
+    case "fingerPlay": {
+      // 指遊び（要望41）：両手を体の前に寄せ（スマホを持つ形より低く）、手を眺める →
+      // 片方の親指が、反対の手の小指から順に指先を触る（触られた指が少し曲がる）→ 人差し指まで来たら少し止まる → 手をほどく
+      const hold = keys(k, [[0.02, 0], [0.16, 1], [0.86, 1], [0.98, 0]]) * a;
+      for (const side of ["right", "left"] as const) {
+        armTo(side, mixArm(PHONE_ARM, shapeOf(BELLY.under), 0.45), hold);
+        around(side, hold);
+      }
+      // 小指（4）→ 薬指（3）→ 中指（2）→ 人差し指（1）。人差し指は長く止まる
+      const touches = [
+        { finger: 4, at: 0.22 },
+        { finger: 3, at: 0.32 },
+        { finger: 2, at: 0.42 },
+        { finger: 1, at: 0.52, hold: 0.16 },
+      ];
+      const sign = L === "left" ? 1 : -1;
+      let thumb = 0;
+      for (const touch of touches) {
+        const len = 0.08 + (touch.hold ?? 0);
+        const u = (k - touch.at) / len;
+        const press = u > 0 && u < 1 ? Math.sin(Math.PI * Math.min(1, u * (touch.hold ? 3 : 1))) : 0;
+        thumb = Math.max(thumb, press);
+        FINGER_CHAINS[touch.finger].forEach((name, joint) =>
+          addRotation(pose, `${L}${name}`, 0, 0, -sign * [0.25, 0.3, 0.2][joint] * press * hold));
+      }
+      // 触りにいく側の親指
+      const thumbSign = R === "left" ? 1 : -1;
+      addRotation(pose, `${R}ThumbMetacarpal`, 0, thumbSign * 0.3 * thumb * hold, 0);
+      relaxFingers(R, 0.5 * hold);
+      addRotation(pose, "head", 0.3 * hold, 0, 0.04 * s * hold);
+      addRotation(pose, "spine", 0.04 * hold, 0, 0);
+      settle(hold);
+      break;
+    }
     case "nodOff": {
       // 座って居眠りし、倒れかけてはっと起きる（要望39・40。腰かけているときだけ）。手はふちについたまま（sit-pose.ts）。
       // まぶたが重くなる（顔）→ 視線が止まる → 顎が落ちる → 少し遅れて、上体が前と横へ支えから外れかけ、傾く側の手がふちから前へずれる →
@@ -1109,6 +1217,16 @@ export function idleFace(m: Motion): { expression: string | null; closed: number
       return k > 0.5 && k < 0.7 ? { expression: null, closed: 0.6 } : none;
     case "cough":
       return coughHit(i) > 0.35 ? { expression: "squeeze", closed: 1 } : none;
+    case "holdLaugh":
+      // ふだんは目を少し細めてこらえ、漏れたときだけ笑い顔がのぞく
+      if (holdLaughLeak(k) > 0.35) return { expression: "laugh", closed: 0 };
+      return k > 0.08 && k < 0.88 ? { expression: null, closed: 0.25 } : none;
+    case "lieDown":
+      // 横になっているあいだは、楽な顔で目を半分伏せる
+      return k > 0.36 && k < 0.78 ? { expression: "sleepy", closed: 0.4 } : none;
+    case "fingerPlay":
+      // 手もとを見る（目を少し伏せる）
+      return k > 0.16 && k < 0.86 ? { expression: null, closed: 0.3 } : none;
     case "eyeRub":
       // 目尻に触れているあいだ、目を細める
       return k > 0.18 && k < 0.66 ? { expression: null, closed: 0.6 } : none;

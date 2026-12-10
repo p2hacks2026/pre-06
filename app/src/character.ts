@@ -36,7 +36,7 @@ export interface Climb {
 export interface Motion {
   /** 前のフレームからの時間と、動き始めてからの時間 */
   dt: number;
-  /** 話している（吹き出しを出している）あいだ。体の向きは変えない（そのときの向きのまま話す） */
+  /** 話している（吹き出しを出している）あいだ。モニター側の人間を見て話すのは、look の human で伝える */
   talking?: boolean;
   time: number;
   /** このフレームで横に動いた量（CSS ピクセル。プラスで右）。歩く足の運びに使う。浮いているとき・つかまれているときは 0 */
@@ -49,7 +49,19 @@ export interface Motion {
    * 体は、動き出す前に行き先を見て向きを変えはじめ、止まる場所に足をそろえて着く
    * slow は ani_ゆっくり歩く で歩くときの、速さと形（ani_歩く なら null）
    */
-  walk?: { left: number; eta: number; slow: SlowGait | null } | null;
+  walk?: {
+    left: number;
+    eta: number;
+    slow: SlowGait | null;
+    /** 進む向きへ向いて歩く（true）か、向きを変えずに足を運ぶ（false）か。省くと、体が距離と向きから決める */
+    face?: boolean;
+  } | null;
+  /**
+   * 立つ向きを変える頼み（中間アニメーションのルール。actor/links.ts）：by だけ回る（ラジアン。プラスで画面の右へ）。
+   * rate は回る速さ（1 秒あたりの割合。小さいほどゆっくり）。id が前と変わったら、新しい頼み。
+   * この値が来る体（null でも）は、立つ向きを自分では変えない。来ない体（undefined）は、自分でときどき変える
+   */
+  restTurn?: { id: number; by: number; rate: number } | null;
   /** 床から浮いている高さ（カーソルになって浮く分・ジャンプ・押すときに跳ぶ分の合計）と、クリックされてはねている高さ */
   lift: number;
   hop: number;
@@ -92,6 +104,8 @@ export interface Motion {
       above: number;
       side: 1 | -1;
       turn: number;
+      /** 歩きながら手を伸ばしはじめている（足と体の向きは、歩くほうに任せる） */
+      walking?: boolean;
       weight: number;
       finger: number;
       elbow: number;
@@ -141,6 +155,12 @@ export interface Motion {
     screen?: boolean;
     weight?: number;
     eyes?: number;
+    /** モニター側にいる人間を見る（x・y は使わない） */
+    human?: boolean;
+    /** 首だけでは楽に見られないとき、この秒数だけ見つづけたら、体も向ける（省くと、体は向けない。カーソルは体の決まりで向ける） */
+    body?: number;
+    /** 画面の中の場所を見るとき、首を回す角度の上限（ラジアン。省くと 0.5） */
+    turn?: number;
     blink?: number;
     tuck?: number;
   } | null;
@@ -428,6 +448,13 @@ export interface CharacterBody {
   wanderSpan?(side: 1 | -1): { left: number; right: number };
   /** 立つ向き（ラジアン。0 が正面、プラスで画面の右、π で真後ろ）を置き直す。向きを持たない体は、なくてよい */
   setFacing?(yaw: number): void;
+  /**
+   * 待機の動き wander を途中で止める：いまの腰の場所と体の向きを、立つ場所と向きにする。
+   * 足もとを画面の右へずらす量（メートル）を返す（アプリがその分だけ足もとを動かす）。止められない体・動きなら null
+   */
+  cutIdle?(idle: IdleMotion): { dx: number } | null;
+  /** いまの体の向き（ラジアン。0 が正面、プラスで画面の右） */
+  readonly facing?: number;
   /** 立ったまま手で押すとき、対象からどれだけ横に離れて立てるか（メートル）。 */
   pointTapOffset?(above: number): number | null;
   /** 3D の体。原点が足もとの真ん中、正面が +z。向き（体を回す）と形は、体が自分で決める */

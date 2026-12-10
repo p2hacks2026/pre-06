@@ -163,7 +163,7 @@ export class PressActor extends ActorBase {
     // いちばん高いところで、まっすぐ上へ伸ばした指先が、押す場所にちょうど届く高さだけ跳ぶ
     const height = Math.max(HOP_MIN, this.leapNeed(p.y));
     const rise = Math.sqrt((2 * height) / GRAVITY); // 跳び上がってから、いちばん上までの時間
-    // 時間割：後ろを向く → （背伸び）→ かがむ → 床をける → 跳ぶ（上がって落ちる）→ 着地 → 向き直る
+    // 時間割：後ろを向く → （背伸び）→ かがむ → 床をける → 跳ぶ（上がって落ちる）→ 着地（後ろを向いたまま終わる。元の向きへは戻らない）
     const plan: [Leap["phase"], number][] = [
       ["turn", LEAP_TURN],
       ...(style === "stretch"
@@ -177,7 +177,6 @@ export class PressActor extends ActorBase {
       ["push", LEAP_PUSH[style]],
       ["air", rise * 2],
       ["land", LEAP_LAND[style]],
-      ["turnBack", LEAP_TURN],
     ];
     let t = p.t;
     for (const [phase, time] of plan) {
@@ -207,12 +206,14 @@ export class PressActor extends ActorBase {
           }
         }
         this.reach = 1;
+        this.airborne = phase === "air" && !!p.touched;
         return { style, phase, k, pop, height };
       }
       t -= time;
     }
     // 終わった
     if (!p.touched) p.onTouch?.();
+    this.airborne = false;
     this.press = null;
     this.gaze = null;
     this.reach = 0;
@@ -425,6 +426,7 @@ export class PressActor extends ActorBase {
       lp.at++;
     }
     const step = lp.steps[lp.at];
+    this.airborne = step?.[0] === "air" && !!p.touched;
     if (!step) {
       this.press = null;
       p.onDone?.(false);

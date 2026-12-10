@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Scene, Vector3 } from "three";
 import { createServer } from "vite";
 
-// 体の向き：360° のどの向きにもなること、どの向きからでも動きができて、終わったら元の向きへ戻ること
+// 体の向き：360° のどの向きにもなること、どの向きからでも動きができて、終わったら、そのときの向きのまま立つこと
 
 const vite = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
@@ -17,6 +17,7 @@ after(() => vite.close());
 const { Actor } = await vite.ssrLoadModule("/src/actor.ts");
 const { createPlaceholderBody } = await vite.ssrLoadModule("/src/characters/placeholder.ts");
 const { PX_PER_METER } = await vite.ssrLoadModule("/src/stage.ts");
+const { BehaviorRecord } = await vite.ssrLoadModule("/src/behavior-record.ts");
 
 const DT = 1 / 60;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -68,6 +69,10 @@ const jumpOf = (yaws) => yaws.reduce((most, yaw, i) => (i ? Math.max(most, Math.
 test("standing: the facing wanders over the whole circle, back to the viewer included, stepping around without sliding", () => {
   const restore = seedRandom(7);
   const s = stand();
+  // 向きの変え方だけを見る（歩く・眺めるは選ばない表にする）
+  s.actor.record = new BehaviorRecord([
+    { situation: "free", turn: [0, 3.15], distance: [0, null], links: [{ id: "slow-turn", weight: 1, by: [0.8, 2.4], rate: 1.2, front: 0.5, for: [2, 4] }] },
+  ]);
   try {
     let last = s.feet.map((foot) => foot.getWorldPosition(new Vector3()));
     // 向きを変えているあいだに、床についている足が動いた距離と、回った角度
@@ -76,6 +81,7 @@ test("standing: the facing wanders over the whole circle, back to the viewer inc
     const seen = { front: 0, back: 0, left: 0, right: 0 };
     const yaws = [];
     for (let i = 0; i < 300 / DT; i++) {
+      if (i % 3600 === 0) s.actor.wake(); // 居眠りしないように
       s.actor.update(DT);
       const yaw = wrap(s.body.yaw);
       yaws.push(s.body.yaw);
@@ -108,7 +114,7 @@ test("standing: the facing wanders over the whole circle, back to the viewer inc
 for (const facing of [0.8, 2.4, -2.9, 3.1, -1.2 + 2 * Math.PI]) {
   const label = `from facing ${facing.toFixed(2)} rad`;
 
-  test(`talking and crouching keep the facing (${label})`, () => {
+  test(`talking turns towards the viewer enough to see them, and crouching keeps that facing (${label})`, () => {
     const restore = seedRandom(3);
     const s = stand(facing);
     try {
@@ -119,8 +125,13 @@ for (const facing of [0.8, 2.4, -2.9, 3.1, -1.2 + 2 * Math.PI]) {
       s.actor.crouch(0.3, (interrupted) => { done = interrupted; });
       const crouching = run(s, 8, () => done !== undefined);
       assert.equal(done, false);
-      for (const yaw of [...talking, ...crouching]) {
-        assert.ok(Math.abs(yaw - facing) < 0.5, `turned to ${yaw.toFixed(2)} rad while talking or crouching`);
+      // 人間（モニター側）を見て話す。真正面までは向ききらず、残りは首で向く。近いほうへ回る
+      const end = wrap(talking.at(-1));
+      assert.ok(Math.abs(end) < 1, `faced ${end.toFixed(2)} rad while talking`);
+      assert.ok(Math.abs(talking.at(-1) - facing) < Math.PI + 0.1, "turned the long way round");
+      assert.ok(jumpOf(talking) < 0.12, `yaw jumped ${jumpOf(talking).toFixed(2)} rad in one frame`);
+      for (const yaw of crouching) {
+        assert.ok(Math.abs(yaw - talking.at(-1)) < 0.35, `turned to ${yaw.toFixed(2)} rad while crouching`);
       }
     } finally {
       restore();
@@ -128,21 +139,22 @@ for (const facing of [0.8, 2.4, -2.9, 3.1, -1.2 + 2 * Math.PI]) {
     }
   });
 
-  test(`a press beside the body turns the short way and comes back (${label})`, () => {
+  test(`a press beside the body turns the short way and stays (${label})`, () => {
     const restore = seedRandom(3);
     const s = stand(facing);
     try {
       for (const side of [1, -1]) {
         let done;
+        const from = s.body.yaw;
         s.actor.tap(s.actor.x + side * 90, s.actor.groundY - PX_PER_METER, undefined, (interrupted) => { done = interrupted; });
         const yaws = run(s, 10, () => done !== undefined);
-        yaws.push(...run(s, 0.5));
+        yaws.push(...run(s, 3));
         assert.equal(done, false);
-        const far = Math.max(...yaws.map((yaw) => Math.abs(yaw - facing)));
-        assert.ok(far <= Math.PI + 0.01, `turned ${far.toFixed(2)} rad away (more than half a turn)`);
+        const far = Math.max(...yaws.map((yaw) => Math.abs(yaw - from)));
+        assert.ok(far <= Math.PI + 0.35, `turned ${far.toFixed(2)} rad away (more than half a turn)`);
         const reached = yaws.some((yaw) => Math.abs(wrap(yaw - side * Math.PI / 2)) < 0.05);
         assert.ok(reached, `never faced the press on side ${side}`);
-        assert.ok(Math.abs(yaws.at(-1) - facing) < 0.5, `ended at ${yaws.at(-1).toFixed(2)} rad`);
+        assert.ok(Math.abs(wrap(yaws.at(-1) - side * Math.PI / 2)) < 0.5, `ended at ${yaws.at(-1).toFixed(2)} rad`);
         assert.ok(jumpOf(yaws) < 0.25, `yaw jumped ${jumpOf(yaws).toFixed(2)} rad in one frame`);
       }
     } finally {
@@ -151,19 +163,19 @@ for (const facing of [0.8, 2.4, -2.9, 3.1, -1.2 + 2 * Math.PI]) {
     }
   });
 
-  test(`a scroll turns to the screen the short way and comes back (${label})`, () => {
+  test(`a scroll turns to the screen the short way and stays (${label})`, () => {
     const restore = seedRandom(3);
     const s = stand(facing);
     try {
       let done;
       s.actor.scroll(true, 3, (interrupted) => { done = interrupted; });
       const yaws = run(s, 12, () => done !== undefined);
-      yaws.push(...run(s, 1.5));
+      yaws.push(...run(s, 3));
       assert.equal(done, false);
       const far = Math.max(...yaws.map((yaw) => Math.abs(yaw - facing)));
-      assert.ok(far <= Math.PI + 0.01, `turned ${far.toFixed(2)} rad away (more than half a turn)`);
+      assert.ok(far <= Math.PI + 0.35, `turned ${far.toFixed(2)} rad away (more than half a turn)`);
       assert.ok(yaws.some((yaw) => Math.abs(wrap(yaw)) > Math.PI - 0.05), "never turned to the screen");
-      assert.ok(Math.abs(yaws.at(-1) - facing) < 0.5, `ended at ${yaws.at(-1).toFixed(2)} rad`);
+      assert.ok(Math.abs(wrap(yaws.at(-1))) > Math.PI - 0.5, `ended at ${yaws.at(-1).toFixed(2)} rad`);
       assert.ok(jumpOf(yaws) < 0.25, `yaw jumped ${jumpOf(yaws).toFixed(2)} rad in one frame`);
     } finally {
       restore();

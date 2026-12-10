@@ -48,6 +48,25 @@ export function wanderSpan(side: number, facing: number): { left: number; right:
 }
 
 const q = new THREE.Quaternion();
+const hipsBone = bones.indexOf("hips");
+const ahead = new THREE.Vector3();
+
+/**
+ * wander のいまのコマで、腰がどこにあって、体がどちらを向いているか（動きを途中で止めて、その場所・その向きのまま立つのに使う）。
+ * shift は体の左へ、slide は前へ（メートル）。yaw は、動きを始めたときの体の向きから回った角度（ラジアン。-π〜π）。
+ * w はこの動きの重み、hipsY は立っているときの腰の高さ（メートル）
+ */
+export function wanderAt(i: { t: number; side: number }, w: number, hipsY: number): { shift: number; slide: number; yaw: number } {
+  const data = i.side < 0 ? mirrored : frames;
+  const f = THREE.MathUtils.clamp(i.t / clip.frameTime, 0, last);
+  const n = Math.min(Math.floor(f), last - 1);
+  const k = f - n;
+  q.copy(data[n].rotations[hipsBone]).slerp(data[n + 1].rotations[hipsBone], k);
+  from.identity().slerp(q, w);
+  ahead.set(0, 0, 1).applyQuaternion(from);
+  hip.copy(data[n].hips).lerp(data[n + 1].hips, k).multiplyScalar(hipsY * w);
+  return { shift: hip.x, slide: hip.z, yaw: Math.atan2(ahead.x, ahead.z) };
+}
 const from = new THREE.Quaternion();
 const euler = new THREE.Euler();
 const hip = new THREE.Vector3();

@@ -192,6 +192,11 @@ export class Gait {
     return this.engaged && this.weight > 0;
   }
 
+  /** 足を床に残している重み（0〜1）。ほかの脚の動きへ引き継ぐあいだ、1 から 0 へ下がる */
+  get hold(): number {
+    return this.active ? this.weight : 0;
+  }
+
   /** 足のずれを消して、もとのポーズに戻す（動きを途中で作り直すとき） */
   reset() {
     this.engaged = false;
@@ -602,7 +607,7 @@ export class Gait {
    * root は体を入れる入れ物、yaw は advance に渡した足の向き。腰をさらに下げる量（メートル）を返す。
    * hold（0〜1）は、腰の傾きや揺れが足に伝わらないようにする度合い。sink は、足が届く高さよりさらに腰を下げる量（メートル）
    */
-  solve(root: THREE.Object3D, yaw: number, dt: number, hold = 0, sink = 0): number {
+  solve(root: THREE.Object3D, yaw: number, dt: number, hold = 0, sink = 0, carry: { x: number; z: number } = ZERO): number {
     if (!this.active) return 0;
     const rootFacing = root.getWorldQuaternion(rootQ_);
     const rootInverse = rootInverse_.copy(rootFacing).invert();
@@ -617,7 +622,7 @@ export class Gait {
       // もとのポーズで、足首が立っている場所からどれだけ動いているか（待機の動きでかかとを浮かせる、など）。それは残す
       const fk = root.worldToLocal(leg.foot.getWorldPosition(new THREE.Vector3()));
       const turn = at.yaw - yaw;
-      const dev = dev_.set(fk.x - home.x, 0, fk.z - home.z).applyAxisAngle(UP, turn).multiplyScalar(1 - hold);
+      const dev = dev_.set(fk.x - home.x - carry.x, 0, fk.z - home.z - carry.z).applyAxisAngle(UP, turn).multiplyScalar(1 - hold);
       const target = new THREE.Vector3(at.x + dev.x, fk.y + (leg.rest.y - fk.y) * hold + at.up, at.z + dev.z);
       // 足を傾けるとき：かかとを上げるならつま先を、つま先を上げるならかかとを、床の同じ場所に残す
       const { toe, heel, ankle } = this.sole;
@@ -662,6 +667,7 @@ export class Gait {
   }
 }
 
+const ZERO = { x: 0, z: 0 };
 const tmp_ = { x: 0, z: 0 };
 const tmp2_ = { x: 0, z: 0 };
 const place_ = { x: 0, z: 0, yaw: 0, pitch: 0, up: 0 };

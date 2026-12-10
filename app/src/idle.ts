@@ -107,6 +107,17 @@ export class IdleClock {
     if (this.current?.act === act) this.fading = true;
   }
 
+  /** act を今すぐ始める（待ち時間は変えない）。中間アニメーションのルールが、ふらふら歩いて眺める動きを選んだときに使う */
+  begin(act: IdleAct) {
+    this.current = this.start(act);
+    this.fading = false;
+  }
+
+  /** いまの待機の動きを、いますぐ終える（消えるのを待たない。ポーズのつなぎは、呼ぶ側がする） */
+  cut() {
+    if (this.current) this.end();
+  }
+
   /**
    * 確かめるため（タスクトレイの「待機を見る」）：act を今すぐ始める。act を省くと、待ち時間を次の段階まで飛ばす
    */
@@ -127,14 +138,16 @@ export class IdleClock {
 
   /**
    * 1 コマ進める。busy はほかの動きをしているか。acts はいまの体が見せられる動き。
-   * quiet は、考え中・作業中で待機の動きをしないとき（いまの動きは消し、新しく始めない。待ち時間はそのまま数える）
+   * quiet は、考え中・作業中で待機の動きをしないとき（いまの動きは消し、新しく始めない。待ち時間はそのまま数える）。
+   * own は、busy のわけが、指示のない歩き（自分から少し歩く）だけのとき：待機の動きはやめるが、待ち時間は数えつづける
    */
-  update(dt: number, busy: boolean, acts: readonly IdleAct[], quiet = false): IdleMotion | null {
-    if (busy) {
+  update(dt: number, busy: boolean, acts: readonly IdleAct[], quiet = false, own = false): IdleMotion | null {
+    if (busy && !own) {
       this.idleFor = 0;
       if (this.current) this.fading = true;
     } else {
       this.idleFor += dt;
+      if (busy && this.current && this.current.act !== "startle") this.fading = true;
     }
     if (quiet) {
       if (this.current && this.current.act !== "startle") this.fading = true;

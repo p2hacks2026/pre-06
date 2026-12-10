@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { Scene, Vector3 } from "three";
+import { createServer } from "vite";
+
+// 中間アニメーションのルール（src/actor/links.ts）と、行動記録ファイル（src/behavior-record.json）
+
+const vite = await createServer({
+  root: fileURLToPath(new URL("../", import.meta.url)),
+  configFile: false,
+  server: { middlewareMode: true, ws: false },
+  appType: "custom",
+});
+after(() => vite.close());
+
+const { Actor } = await vite.ssrLoadModule("/src/actor.ts");
+const { createPlaceholderBody } = await vite.ssrLoadModule("/src/characters/placeholder.ts");
+const { PX_PER_METER } = await vite.ssrLoadModule("/src/stage.ts");
+const { BehaviorRecord } = await vite.ssrLoadModule("/src/behavior-record.ts");
+const { newcomer } = await vite.ssrLoadModule("/src/actor/links.ts");
+
+const DT = 1 / 60;
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function stand(facing = 0, seed = 5, rows) {
+  const stage = {
+    width: 1600, height: 900, floorY: 850, scene: new Scene(), clipInside() {},
+    toWorld: (x, y) => new Vector3(x / PX_PER_METER, (900 - y) / PX_PER_METER, 0),
+  };
+  const body = createPlaceholderBody();
+  body.setFacing(facing);
+  const actor = new Actor(stage, body, seeded(seed));
+  if (rows) actor.record = new BehaviorRecord(rows);
+  actor.update(DT);
+  return { actor, body };
+}
+const step = (s, seconds, each = () => {}) => {
+  for (let i = 0; i < seconds / DT; i++) {
+    s.actor.update(DT);
+    each(i * DT);
+  }
+};
+const free = (...links) => [{ situation: "free", turn: [0, 3.15], distance: [0, null], links }];
+
+test("the behavior record covers every situation, facing and distance", () => {
+  const record = new BehaviorRecord();
+  for (const situation of ["command", "purpose", "free"]) {
+    for (let turn = 0; turn <= Math.PI; turn += 0.05) {
+      for (const distance of [0, 0.03, 0.1, 0.4, 0.5, 1, 1.5, 2, 3, 10]) {
+        const rows = record.rows.filter((r) => r.situation === situation);
+        assert.ok(record.pick(situation, turn, distance, () => 0.5), `${situation} ${turn.toFixed(2)} ${distance} (${rows.length} rows)`);
+      }
+    }
+  }
+});
+
+test("without instructions: the facing a motion ended with stays at least six seconds", () => {
+  const s = stand(0, 5, free({ id: "slow-turn", weight: 1, by: 1.2, rate: 1.2, front: 1, for: 3 }));
+  let done;
+  s.actor.tap(s.actor.x + 90, s.actor.groundY - PX_PER_METER, undefined, (interrupted) => { done = interrupted; });
+  for (let i = 0; i < 600 && done === undefined; i++) s.actor.update(DT);
+  assert.equal(done, false);
+  const end = s.body.facing;
+  step(s, 5.5, () => assert.ok(Math.abs(s.body.facing - end) < 0.4, `turned to ${s.body.facing.toFixed(2)} too soon`));
+  step(s, 25);
+  assert.ok(Math.abs(s.body.facing - end) > 0.5, "never turned afterwards");
+});
+
+test("something new on the screen: eyes first, then the head, then the body, then walks there slowly", () => {
+  const s = stand(0, 5, [
+    ...free({ id: "hold", weight: 1, for: 100 }),
+    { situation: "purpose", turn: [0, 3.15], distance: [0, null], links: [{ id: "look-turn-walk", weight: 1, head: 0.14, body: 0.45, walk: 1.3, near: 0.5, watch: 1 }] },
+  ]);
+  step(s, 2);
+  s.actor.noticeAt(500, 300);
+  const at = {};
+  const fromX = s.actor.x;
+  const fromYaw = s.body.facing;
+  step(s, 8, (t) => {
+    if (at.head === undefined && Math.abs(s.body.headAim?.yaw ?? 0) > 0.1) at.head = t;
+    if (at.body === undefined && Math.abs(s.body.facing - fromYaw) > 0.1) at.body = t;
+    if (at.walk === undefined && Math.abs(s.actor.x - fromX) > 2) {
+      at.walk = t;
+      assert.ok(s.actor.walk.own && s.actor.walk.slow, "walked fast without an instruction");
+    }
+  });
+  assert.ok(at.body > 0.4 && at.walk > at.body, JSON.stringify(at));
+  if (at.head !== undefined) assert.ok(at.head < at.body, JSON.stringify(at));
+  assert.ok(Math.abs(s.actor.x - (500 + 0.5 * PX_PER_METER)) < 3, `stopped at ${s.actor.x}`);
+  assert.ok(Math.abs(wrap(s.body.facing)) > 1.2, "came back to the front");
+});
+
+test("an instruction stops a walk of its own at once and walks at the normal pace", () => {
+  const s = stand(0, 5, [...free({ id: "stroll", weight: 1, far: 1.4, lead: 0.35, for: 5 }), { situation: "command", turn: [0, 3.15], distance: [0, null], links: [{ id: "turn-walk", weight: 1, lead: 0 }] }]);
+  for (let i = 0; i < 60 * 60 && !s.actor.walk; i++) s.actor.update(DT);
+  assert.ok(s.actor.walk?.own);
+  step(s, 0.8);
+  let done;
+  s.actor.walkTo(300, (interrupted) => { done = interrupted; });
+  assert.ok(!s.actor.walk.own && !s.actor.walk.slow);
+  for (let i = 0; i < 900 && done === undefined; i++) s.actor.update(DT);
+  assert.equal(done, false);
+});
+
+test("the wander cut midway stays where it was cut, facing that way, without a jump on the screen", () => {
+  for (const cut of [3.2, 5, 7.5, 10]) {
+    const s = stand(0, 5, free({ id: "wander-cut", weight: 1, cut, for: 100 }));
+    const hips = s.body.rig.bones.hips;
+    s.actor.x = 800;
+    s.actor.atHome = false;
+    let last = null;
+    let jump = 0;
+    let cutAt = null;
+    let started = false;
+    step(s, 40, (t) => {
+      const now = hips.getWorldPosition(new Vector3());
+      if (s.actor.idle?.act === "wander") started = true;
+      else if (started && cutAt === null) cutAt = t;
+      if (last && cutAt !== null && t - cutAt < 1.2) jump = Math.max(jump, Math.abs(now.x - last.x));
+      last = now;
+    });
+    assert.ok(cutAt !== null, "never started");
+    assert.ok(jump < 0.035, `cut at ${cut}s: the hips jumped ${(jump * 100).toFixed(1)} cm in one frame`);
+  }
+});
+
+test("only a window that was not there before is new", () => {
+  const w = (id, title = "a", more = {}) => ({ id, left: 100, top: 100, right: 900, bottom: 700, title, topmost: false, taskbar: false, ...more });
+  assert.equal(newcomer([w(1)], [w(1)]), null);
+  assert.equal(newcomer([w(1)], [w(2), w(1)]).id, 2);
+  assert.equal(newcomer([w(1)], [w(2, "a", { taskbar: true }), w(1)]), null);
+  assert.equal(newcomer([w(1, "a - Google Chrome")], [w(1, "b - Google Chrome")]).id, 1);
+  assert.equal(newcomer([w(1, "a.txt - メモ帳")], [w(1, "*a.txt - メモ帳")]), null);
+});
+
+test("a press cancelled on the way turns to the pressing side and stays there", () => {
+  const s = stand(0);
+  let result = null;
+  const events = [];
+  s.actor.atHome = false;
+  s.actor.pressForAction(s.actor.x + 600, s.actor.groundY - PX_PER_METER, () => events.push("touch"), (interrupted) => { result = interrupted; }, 1);
+  step(s, 20, () => {
+    const p = s.actor.pressProgress(1);
+    if (p !== null && p > 0.2 && result === null) s.actor.cancelPress(1);
+  });
+  assert.equal(result, true);
+  assert.deepEqual(events, []);
+  assert.ok(Math.abs(wrap(s.body.facing)) > 0.3, "went back to the front");
+});

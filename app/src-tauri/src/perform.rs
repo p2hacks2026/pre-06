@@ -23,6 +23,8 @@ const SCROLL_GRAB: Duration = Duration::from_millis(450);
 const OPEN_POP: Duration = Duration::from_millis(950);
 /// 押す動きで、体の返事（`Touched`・`Done`）を待つ長さ
 const PRESS_REPLY: Duration = Duration::from_secs(10);
+/// 押す指示を送ってから、手が届く（`Touched`）までを待つ長さ。歩いていくのも押す動きの一部なので、長めにする
+const PRESS_REACH: Duration = Duration::from_secs(30);
 /// 手を伸ばしているあいだ、押す相手がまだあるかを確かめる間隔
 const CHECK_EVERY: Duration = Duration::from_millis(200);
 
@@ -99,7 +101,7 @@ impl Performer {
         }
     }
 
-    /// `at` の真下まで歩き、手を伸ばして押す。手が届いたら `click` で本当に押し、着地するまで待つ。
+    /// `at` へ歩いていって手を伸ばして押す（歩くのも押す動きの一部）。手が届いたら `click` で本当に押し、着地するまで待つ。
     /// 押す直前に相手を確かめないとき用（相手を確かめられるなら `press_checked`）
     pub fn press(
         &self,
@@ -117,7 +119,7 @@ impl Performer {
         })
     }
 
-    /// `at` の真下まで歩き、手を伸ばして押す。`target` には、押す流れのとちゅうで
+    /// `at` へ歩いていって手を伸ばして押す。`target` には、押す流れのとちゅうで
     /// `Touch::Check`（まだ押してよいか。手を上げる前・伸ばしているあいだ・押す直前）と、
     /// `Touch::Send`（本当に押す。多くても 1 回）を問い合わせる。
     /// 押す直前の確かめを通ったら、もう取り消さない（`press_flow`）。押したあとは、着地するまで待つ
@@ -391,7 +393,7 @@ fn press_flow<B: Body, C>(
     }
     let cursor = if adaptive { Some(hide()) } else { None };
     body.send(BodyCommand::PressAt { id: Some(press), x, y, style: None, adaptive });
-    let until = Instant::now() + PRESS_REPLY;
+    let until = Instant::now() + PRESS_REACH;
     let touched = loop {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {

@@ -7,6 +7,7 @@ mod frames;
 mod grounds;
 mod input;
 mod open;
+mod parts;
 mod read;
 mod system;
 
@@ -22,8 +23,7 @@ use system::{client, find_window, TopWindow};
 
 pub(crate) use cursor::hide_current_cursor;
 pub use act::click_anywhere;
-pub use frames::find_frames;
-pub use grounds::find_grounds;
+pub use parts::{find_frames, find_grounds};
 pub use system::fullscreen_app_running;
 pub(in crate::screen) use system::{loudness, process_name};
 #[cfg(test)]

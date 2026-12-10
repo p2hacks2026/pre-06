@@ -1353,7 +1353,7 @@ export class HumanoidBody implements CharacterBody {
     // 跳びはじめるなどで足の運びが急に終わっても、形はなめらかに戻す
     this.slowWeight += (slowK * w - this.slowWeight) * Math.min(1, dt * 12);
     if (this.slowWeight < 0.001) this.slowWeight = 0;
-    poseSlowWalk(pose, this.slowGait, g.cycle, this.slowWeight);
+    poseSlowWalk(pose, this.slowGait, g.stride, g.cycle, this.slowWeight);
     if (w <= 0.001) return;
     const pace = Math.min(1, g.speed / 1.4);
     // 左足が前にあるとき s はプラス。腕は脚と逆に振る

@@ -161,6 +161,8 @@ export class Gait {
   private input: GaitInput | null = null;
   /** 足が着いたときの、cycle の合わせ残し */
   private cycleError = 0;
+  /** 腕を振る大きさ（0〜1） */
+  private swinging = 0;
   /** 足の運びの進み（1 で左右 1 歩ずつ。0 で左足が、0.5 で右足が床に着く） */
   cycle = 0;
   /** 進む速さ（メートル/秒）と、速さの変わり方（メートル/秒²。プラスで加速） */
@@ -195,7 +197,7 @@ export class Gait {
     this.engaged = false;
     this.weight = 0;
     this.velX = this.velZ = 0;
-    this.speed = this.accel = this.stride = this.stepping = this.dropSoft = 0;
+    this.speed = this.accel = this.stride = this.stepping = this.dropSoft = this.swinging = 0;
     this.input = null;
   }
 
@@ -259,6 +261,7 @@ export class Gait {
     }
     if (!this.engaged) {
       this.stepping += (0 - this.stepping) * Math.min(1, dt * 10);
+      this.swinging = 0;
       this.stride += (0 - this.stride) * Math.min(1, dt * 10);
       return;
     }
@@ -339,8 +342,9 @@ export class Gait {
       const at = this.place(index);
       return at.x * this.dirX + at.z * this.dirZ - (this.homeX(index, f.yaw) * this.dirX + this.homeZ(index, f.yaw) * this.dirZ);
     });
-    const want = moving ? Math.min(1, Math.max(-1, (ahead[0] - ahead[1]) / Math.max(step, 0.3))) : 0;
-    this.stride += (want - this.stride) * Math.min(1, dt * 18);
+    // 遅らせると、腕が足に遅れて同じ側の手と足がいっしょに前へ出るので、なめらかにするのは歩き出しと止まるところの大きさだけ
+    this.swinging += ((moving ? 1 : 0) - this.swinging) * Math.min(1, dt * 12);
+    this.stride = this.swinging * Math.min(1, Math.max(-1, (ahead[0] - ahead[1]) / Math.max(step, 0.3)));
     const busy = moving || this.feet.some((foot) => foot.swing) ? 1 : 0;
     this.stepping += (busy - this.stepping) * Math.min(1, dt * 10);
   }
@@ -469,6 +473,11 @@ export class Gait {
     if (sw.final && f.stop && moving) sw.left = Math.min(SWING_MAX, Math.max(SWING_MIN, Math.min(sw.left, f.stop.eta)));
     foot.swing = sw;
     foot.final = false;
+    // 歩き出す 1 歩めから、振り出した足に進みを合わせる
+    if (this.stepping < 0.3) {
+      this.cycle = (index / 2 + 0.6) % 1;
+      this.cycleError = 0;
+    }
   }
 
   /** 振り出した足を置く場所を決める。left は着くまでの時間（秒）、blend は置く場所を新しい見積もりへ寄せる割合（急に変えない） */

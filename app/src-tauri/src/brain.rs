@@ -74,7 +74,7 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
     if perform::deliver(&event) {
         return;
     }
-    // 家のウィンドウの上で離したら、家に戻る
+    // 離した場所が家の上かを HOME に確認してもらう
     if let BodyEvent::Dropped { x, y } = event {
         place::dropped(&app, x, y);
         return;

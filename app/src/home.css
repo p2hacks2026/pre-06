@@ -3,6 +3,7 @@
 
 /* ---- 並べ方：広いときは左にチャットのシート、右に家 ---- */
 .home {
+  position: relative;
   display: grid;
   grid-template-columns: min(100%, 600px) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
@@ -28,9 +29,6 @@
   padding: 0 var(--space-sm) 0 20px;
 }
 .app-name { margin-right: auto; font: var(--type-headline-md); font-weight: 800; letter-spacing: 0.02em; }
-/* せまいときだけ出す、家とチャットの切り替え */
-.home-switch { display: none; }
-
 /* ---- 話す相手のタブ：ネム・ネルカ・グループ（#435）。せまくても 1 行に入るように、3 つで幅を分ける ---- */
 .room-tabs { flex: none; padding: 0 var(--space-md) var(--space-sm); }
 .room-tab { flex: 1 1 0; justify-content: center; gap: var(--space-sm); min-width: 0; padding: 0 var(--space-sm); cursor: pointer; }
@@ -292,8 +290,6 @@
 .house-tag.is-nelka { border-color: var(--color-nelka); }
 .house-status { position: absolute; top: var(--space-lg); left: var(--space-lg); max-width: calc(100% - 32px); margin: 0; pointer-events: none; }
 .house-status:empty { display: none; }
-/* ネムをデスクトップに出す・部屋に戻す（place.rs） */
-.house-place { position: absolute; right: var(--space-lg); bottom: var(--space-lg); }
 /* ブラウザだけで開いたとき（npm run dev）の、ダミーの状態を変える操作（デバッグ用） */
 .house-debug {
   position: absolute;
@@ -303,7 +299,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
-  max-width: calc(100% - 220px);
+  max-width: calc(100% - 2 * var(--space-lg));
   padding: var(--space-sm);
   font: var(--type-body-sm);
   border-radius: var(--radius-md);
@@ -311,14 +307,33 @@
 }
 .house-debug input[type="range"] { accent-color: var(--color-primary); }
 
-/* ---- せまいとき：家とチャットのどちらか一方を出し、上のボタンで切り替える ---- */
+/* ---- せまいとき：家とチャットのどちらか一方を出し、左右端の三角で切り替える ---- */
+.home > .home-switch { display: none; }
+
 @media (max-width: 600px) {
   .home { grid-template-columns: minmax(0, 1fr); }
-  .home > .chat { margin: var(--space-sm); }
+  .home > .chat {
+    margin: var(--space-sm);
+    margin-right: calc(var(--space-control) + 2 * var(--space-sm));
+  }
   .home[data-narrow="chat"] > .house,
   .home[data-narrow="house"] > .chat { display: none; }
-  .home-switch { display: inline-flex; }
-  .house > .home-switch { position: absolute; top: var(--space-lg); left: var(--space-lg); z-index: 2; }
-  .house-status { top: 60px; }
-  .house-debug { max-width: calc(100% - 32px); bottom: 68px; }
+  .home[data-narrow="chat"] > #show-house,
+  .home[data-narrow="house"] > #show-chat { display: inline-grid; }
+  .home-switch {
+    position: absolute;
+    top: 50%;
+    z-index: 2;
+    translate: 0 -50%;
+  }
+  .home-switch::before {
+    width: 0;
+    height: 0;
+    border-block: 7px solid transparent;
+    border-left: 9px solid currentColor;
+    content: "";
+  }
+  #show-house { right: var(--space-sm); }
+  #show-chat { left: var(--space-sm); }
+  #show-chat::before { rotate: 180deg; }
 }

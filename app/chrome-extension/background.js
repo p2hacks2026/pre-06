@@ -100,6 +100,10 @@ async function run(m) {
     case "release":
       await release(m.tabId);
       return null;
+    case "download_start":
+      return await downloadStart(m.url, m.tabId);
+    case "download_state":
+      return await downloadState(m.downloadId);
     default:
       throw new Error(`知らない頼み「${m.cmd}」`);
   }
@@ -154,6 +158,10 @@ async function cdp(tabId, method, params) {
   if (!sized.has(tabId)) {
     sized.add(tabId);
     await within(giveSize(tab), STEP_LIMIT, "後ろのタブの大きさ決め").catch(() => {});
+  }
+  // 見えていないタブは Chrome が描いていないので、撮ろうとしても答えが返ってこない。待たずにそう返す
+  if (method === "Page.captureScreenshot" && (await hidden(tabId))) {
+    throw new Error("後ろのタブは画面を撮れない（Chrome が描いていない）。read_screen の一覧で進めるか、ファイルは download で取る");
   }
   if (method === "Input.dispatchMouseEvent" && (await hidden(tabId))) {
     return await within(mouseInPage(tabId, params), STEP_LIMIT, `「${method}」（後ろのタブ）`);
@@ -250,6 +258,39 @@ function pageMouse(p) {
     default:
       return false;
   }
+}
+
+/**
+ * ふだんの Chrome（ログインしたまま）で、URL のファイルをダウンロードし始める（#391）。
+ * URL がなければ、タブ `tabId` で開いているページ（Chrome で表示している PDF など）を落とす。
+ * 保存の画面は出さない（「保存する前に場所を確認する」がオンでも）。保存先は Chrome のダウンロードのフォルダ
+ */
+async function downloadStart(url, tabId) {
+  if (!url && tabId !== undefined) {
+    const tab = await chrome.tabs.get(tabId);
+    url = tab.url || tab.pendingUrl || "";
+  }
+  if (!/^https?:/.test(url || "")) {
+    throw new Error(`落とせる URL ではない：${url || "（空）"}`);
+  }
+  const downloadId = await chrome.downloads.download({ url, saveAs: false, conflictAction: "uniquify" });
+  return { downloadId, url };
+}
+
+/** ダウンロードのいまの様子（state は in_progress・complete・interrupted） */
+async function downloadState(downloadId) {
+  const [item] = await chrome.downloads.search({ id: downloadId });
+  if (!item) {
+    throw new Error("ダウンロードが見つからない（消された？）");
+  }
+  return {
+    state: item.state,
+    filename: item.filename || "",
+    mime: item.mime || "",
+    bytes: item.bytesReceived || 0,
+    total: item.totalBytes || 0,
+    error: item.error || "",
+  };
 }
 
 /** 大きさを決めたタブ（つなぐたびに 1 回だけ調べる） */

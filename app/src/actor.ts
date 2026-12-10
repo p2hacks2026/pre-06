@@ -112,6 +112,8 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   deepBreath: "deepBreath",
   heelTap: "heelTap",
   cough: "cough",
+  earScratch: "earScratch",
+  eyeRub: "eyeRub",
   nodOff: "nodOff",
 };
 /**
@@ -120,6 +122,7 @@ const IDLE_NAMES: Record<IdleAct, string> = {
  */
 const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
   "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing", "sigh", "deepBreath", "nodOff",
+  "earScratch", "eyeRub",
 ]);
 /** 座り専用の待機の動き。立っているときは選ばない */
 const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff"]);

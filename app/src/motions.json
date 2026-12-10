@@ -59,6 +59,8 @@
   {"id": "idle-deepBreath", "group": "idle", "label": "深呼吸", "symbol": "◯"},
   {"id": "idle-heelTap", "group": "idle", "label": "かかとトントン", "symbol": "♩"},
   {"id": "idle-cough", "group": "idle", "label": "咳", "symbol": "∴"},
+  {"id": "idle-earScratch", "group": "idle", "label": "反対側の手で耳をかく", "symbol": "∂"},
+  {"id": "idle-eyeRub", "group": "idle", "label": "目元をかく", "symbol": "◔"},
   {"id": "idle-nodOff", "group": "idle", "label": "居眠りで倒れかけて起きる（座って）", "symbol": "⤵"},
   {"id": "follow-chase", "group": "pointer", "label": "マウスを追いかける", "symbol": "⇢"},
   {"id": "follow-become", "group": "pointer", "label": "カーソルになる", "symbol": "↖", "ani": "ani_カーソルになる"},

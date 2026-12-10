@@ -210,7 +210,7 @@ impl Hand {
     }
 
     #[tool(
-        description = "いま操作しているウィンドウの画面を読む。タイトルと、見えている押せるもの・入れられるものの一覧（番号・種類・名前・入っている文字）を返す。window に list_windows の番号を入れると、そのウィンドウに切りかえて読む（はじめは何も選んでいないので、最初は window を入れる）。click・type_text・scroll・press_key は操作のあとの一覧を返すので、読み直さなくてよい。"
+        description = "いま操作しているウィンドウの画面を読む。タイトルと、見えている押せるもの・入れられるものの一覧（番号・種類・名前・入っている文字）を返す。ふだんの Chrome のタブでは、見えている文（設問・課題文・説明など）も種類 text で、上から順に一覧に入る。window に list_windows の番号を入れると、そのウィンドウに切りかえて読む（はじめは何も選んでいないので、最初は window を入れる）。click・type_text・scroll・press_key は操作のあとの一覧を返すので、読み直さなくてよい。"
     )]
     async fn read_screen(&self, Parameters(args): Parameters<ReadArgs>) -> Result<String, ErrorData> {
         ask(Job::Read { window: args.window }).await

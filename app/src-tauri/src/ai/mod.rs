@@ -175,6 +175,7 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
             Outcome::Done => TaskState::Done,
             Outcome::NotDone => TaskState::Trouble,
             Outcome::Unknown => TaskState::Unconfirmed,
+            Outcome::Ask => TaskState::NeedsAnswer,
         };
         let said = match &result {
             Ok((_, answer)) => answer.as_str(),
@@ -186,8 +187,13 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
             Outcome::Done => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
             Outcome::NotDone => show_state(&app, AgentState::Trouble, Some("任された作業がうまくいかなかった")),
             Outcome::Unknown => show_state(&app, AgentState::Trouble, Some("任された作業ができたか、確かめられなかった")),
+            Outcome::Ask => show_state(&app, AgentState::Done, Some("任された作業で、確かめたいことがあるよ")),
         }
-        let emotion = if outcome == Outcome::Done { Emotion::Happy } else { Emotion::Sad };
+        let emotion = match outcome {
+            Outcome::Done => Emotion::Happy,
+            Outcome::Ask => Emotion::Relaxed,
+            _ => Emotion::Sad,
+        };
         let line = match result {
             Ok((_, answer)) => answer,
             Err(e) => format!("うまくいかなかった…（{e}）"),
@@ -208,6 +214,7 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
                 let label = match state {
                     TaskState::Done => "完了",
                     TaskState::Trouble => "未完了",
+                    TaskState::NeedsAnswer => "確認待ち",
                     TaskState::Stopped | TaskState::TakenOver => "停止",
                     _ => "完了を確認できず",
                 };

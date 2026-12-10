@@ -5,7 +5,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 /** tasks.rs の TaskState と同じ */
-type TaskState = "working" | "done" | "trouble" | "unconfirmed" | "stopped" | "takenOver" | "interrupted";
+type TaskState = "working" | "done" | "trouble" | "unconfirmed" | "needsAnswer" | "stopped" | "takenOver" | "interrupted";
 /** tasks.rs の Task と同じ */
 type Task = { id: number; ask: string; brain: string; state: TaskState; lastStep: string; result: string; session?: { brief: string; updates: string[] } };
 
@@ -14,6 +14,7 @@ const LABEL: Record<TaskState, string> = {
   done: "できた",
   trouble: "うまくいかなかった",
   unconfirmed: "できたか分からない",
+  needsAnswer: "確認待ち",
   stopped: "止めた",
   takenOver: "引き取った",
   interrupted: "途中で終わった",

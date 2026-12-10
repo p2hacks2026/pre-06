@@ -36,13 +36,15 @@ pub(super) fn prompt(task: &str) -> String {
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
          - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・click_at・type_text・type_here の irreversible を true にする（設定によっては、NEMU. が使う人の OK をもらってから行う。OK が出なかったら、その操作はしない）。\n\
          - 終わったら、結果をやわらかい話し言葉で答える。ファイルをダウンロードしたり作ったりしたら、その場所（フルパス）も書く。できなかったことは、できなかったとはっきり書く。\n\
-         - 答えのいちばん最後の行には、頼まれたことが全部できたら「{DONE}」、できなかったことが 1 つでもあれば「{NOT_DONE}」とだけ書く。"
+         - 答えのいちばん最後の行には、頼まれたことが全部できたら「{DONE}」、できなかったことが 1 つでもあれば「{NOT_DONE}」とだけ書く。\
+         1 回しかできない操作（受験の開始・提出など）の手前で、使う人の判断が要って止めたときは「{ASK}」とだけ書き、その前に何を確かめたいかを書く。"
     )
 }
 
 /// AI の答えの最後に書いてもらう印（`outcome` で読む）
 const DONE: &str = "結果：できた";
 const NOT_DONE: &str = "結果：できなかった";
+const ASK: &str = "結果：使う人に確かめたい";
 
 /// 任された AI が、頼まれたことを全部できたか（答えの最後の行の印で決める）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +53,8 @@ pub enum Outcome {
     Done,
     /// 最後の行がちょうど「結果：できなかった」
     NotDone,
+    /// 最後の行がちょうど「結果：使う人に確かめたい」（1 回しかできない操作の手前などで、使う人の判断を待って止めた）
+    Ask,
     /// 印がない・形が違う（「結果：できたか不明」など）。できたとみなさない
     Unknown,
 }
@@ -69,6 +73,8 @@ pub(super) fn outcome(answer: &str) -> (Outcome, String) {
         Outcome::Done
     } else if last == NOT_DONE {
         Outcome::NotDone
+    } else if last == ASK {
+        Outcome::Ask
     } else {
         return (Outcome::Unknown, trimmed.to_string());
     };
@@ -308,6 +314,7 @@ mod outcome_tests {
         assert_eq!(outcome("ダウンロードできなかった…\n結果：できなかった"), (Outcome::NotDone, "ダウンロードできなかった…".into()));
         assert_eq!(outcome("落としたよ。C:\\a.pdf\n\n**結果：できた**\n"), (Outcome::Done, "落としたよ。C:\\a.pdf".into()));
         assert_eq!(outcome("結果：できなかった"), (Outcome::NotDone, "".into()));
+        assert_eq!(outcome("受験は 1 回だけなので、始める前に止めたよ\n結果：使う人に確かめたい"), (Outcome::Ask, "受験は 1 回だけなので、始める前に止めたよ".into()));
         // 印がない・形が違うときは、できたとみなさず、答えはまるごと残す
         assert_eq!(outcome("かけたよ"), (Outcome::Unknown, "かけたよ".into()));
         assert_eq!(outcome("保存した\n結果：できたか不明"), (Outcome::Unknown, "保存した\n結果：できたか不明".into()));

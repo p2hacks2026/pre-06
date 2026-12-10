@@ -88,7 +88,19 @@ export function posePocketFold(pose: Pose, rig: Rig, m: Motion): PocketResult {
   // 1 回目に折るとき、両手首を返して上の端を手前へ倒す
   const fold1 = span(t, FOLD1);
   const flick = Math.sin(Math.PI * fold1);
-  for (const side of ["left", "right"] as const) addRotation(pose, `${side}Hand`, -0.35 * flick, 0, 0);
+  // 左手は紙の端を支えたまま、右手が上の端をつまんで、持ち上げてから手前へ折り下ろす（両手を同じ動きにしない）
+  addRotation(pose, "leftHand", -0.08 * flick, 0, 0);
+  addRotation(pose, "rightHand", -0.45 * flick, 0, 0);
+  addRotation(pose, "rightUpperArm", -0.16 * flick, 0, -0.14 * flick);
+  addRotation(pose, "rightLowerArm", 0, 0.18 * flick, 0);
+  // 受け取った瞬間だけ、紙の重さで両ひじが少し下がる
+  const catchW = keys(t, [[0.68, 0], [0.78, 1], [0.98, 0]]);
+  addRotation(pose, "leftUpperArm", 0.1 * catchW, 0, -0.07 * catchW);
+  addRotation(pose, "rightUpperArm", 0.1 * catchW, 0, 0.07 * catchW);
+  addRotation(pose, "spine", 0.03 * catchW, 0, 0);
+  // 束の端をそろえる（2 枚以上）：両手を小さく 2 回落として、とんとん
+  const tap = Math.max(0, Math.sin((p.align ?? 0) * Math.PI * 4)) * ((p.align ?? 0) < 1 ? 1 : 0);
+  for (const side of ["left", "right"] as const) addRotation(pose, `${side}UpperArm`, 0.16 * tap, 0, 0);
   // ぽんぽん：ひじから先で 2 回たたく
   const pat = t > PATS[0] && t < PATS[1] ? Math.sin(((t - PATS[0]) / (PATS[1] - PATS[0])) * Math.PI * 2) ** 2 : 0;
   addRotation(pose, "rightLowerArm", 0, 0.45 * pat * pouch, 0);
@@ -99,6 +111,12 @@ export function posePocketFold(pose: Pose, rig: Rig, m: Motion): PocketResult {
   addRotation(pose, "head", -0.25 * up + 0.3 * holdR * (1 - pouch) + 0.45 * pouch - 0.1 * keys(t, [[3.1, 0], [3.25, 1], [3.45, 0]]),
     Math.max(-0.7, Math.min(0.7, yaw)) * up * 0.8 - 0.35 * pouch, 0);
   addRotation(pose, "spine", 0.06 * holdR + 0.12 * pouch, 0, 0);
+  // 入れた紙の重みで、ポーチの側の腰がすっと下がってから戻る
+  const sag = keys(t, [[2.3, 0], [2.45, 1], [2.8, 0]]);
+  addRotation(pose, "hips", 0, 0, 0.035 * sag);
+  addRotation(pose, "spine", 0, 0, -0.035 * sag);
+  // 閉じたタブが戻った：手を止めて、閉じた場所のほうへ顔を上げる（提案1）
+  if (p.back) addRotation(pose, "head", -0.35, Math.max(-0.5, Math.min(0.5, yaw)), 0);
   // ポーチをのぞくとき、ひざを少し曲げる
   const drop = bendLegs(pose, rig, 0.12 * pouch);
   const sink = span(t, SINK);

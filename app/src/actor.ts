@@ -142,6 +142,12 @@ const REACTION_ACTS: Record<Exclude<Reaction, "success">, IdleAct> = {
 };
 /** 座り専用の待機の動き。立っているときは選ばない */
 const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff", "sitSwingBack"]);
+/** 束の端をそろえ始めるとき（たたむ版の時刻）と、その長さ（秒） */
+const ALIGN_AT = 0.8;
+const ALIGN_TIME = 0.6;
+/** 閉じたタブが戻ったとき、手を止める長さ（秒）と、紙を開き直し終えるとき（たたむ版の時刻） */
+const BACK_PAUSE = 0.4;
+const BACK_AT = 0.72;
 /** ドラッグで離したとき、腰（お尻）がふちからこれだけの範囲（メートル。上・下）にあれば、そのふちに腰かける */
 const SIT_SNAP_ABOVE = 0.3;
 const SIT_SNAP_BELOW = 0.2;
@@ -925,6 +931,12 @@ export class Actor extends FollowActor {
     // タブを開く動き（out）は別の動きなので、まとめない
     if (!p || p.style === "out") return false;
     const n = Math.max(1, count);
+    // 返そうとしていたところへ、また閉じた：返すのをやめて、そのまましまう
+    if (p.back) {
+      p.back = null;
+      if (title) p.title = title;
+      return true;
+    }
     if (p.t < (p.style === "fold" ? FOLD_JOIN_UNTIL : POCKET_JOIN_UNTIL)) {
       p.count += n;
       if (title) p.title = title;
@@ -941,7 +953,7 @@ export class Actor extends FollowActor {
    * 閉じたタブが戻った（#51）。紙がまだ手もとなら 1 枚減らし（あとでまとめる分から先に）、なくなったら今の姿勢からしまうのをやめる。
    * やめたら true。しまい終えていた（またはしまっていない）なら何もせず false
    */
-  stopPocket(): boolean {
+  stopPocket(onBack: () => void = () => {}): boolean {
     const p = this.pocketing;
     if (!p || p.style === "out") return false;
     if (p.later) {
@@ -960,8 +972,8 @@ export class Actor extends FollowActor {
       return false;
     }
     console.debug(`[pocket] 戻ったので、しまうのをやめた（${p.t.toFixed(2)} 秒）`);
-    // 今の姿勢から、次の姿勢（立ち姿）へ移る。紙は pocket-view.ts・pocket-card.ts が、いまの場所から消す
-    this.interruptMotion()();
+    // 手を止めて、顔を上げる。たたみかけなら紙を開き直してから返す（updatePocket）。紙は pocket-view.ts が元の場所へ戻す
+    if (!p.back) p.back = { wait: BACK_PAUSE, onBack };
     return true;
   }
 
@@ -2104,7 +2116,22 @@ export class Actor extends FollowActor {
   private updatePocket(dt: number): Motion["pocket"] {
     const p = this.pocketing;
     if (!p) return null;
-    p.t += dt;
+    if (p.back) {
+      // 閉じたタブが戻った：手を止め、顔を上げてから、たたみかけた紙を開き直して返す
+      p.back.wait -= dt;
+      if (p.back.wait <= 0) p.t -= dt * 1.8;
+      if (p.style === "pop" || p.t <= BACK_AT) {
+        if (p.back.wait <= 0) {
+          const { onBack } = p.back;
+          this.interruptMotion(true)();
+          onBack();
+          return null;
+        }
+      }
+    } else if (p.style === "fold" && p.count > 1 && p.t >= ALIGN_AT && (p.align ?? 0) < ALIGN_TIME) {
+      // 2 枚以上を受け取ったら、たたむ前に端を軽くそろえる（提案3）。つぎの紙は待たない
+      p.align = (p.align ?? 0) + dt;
+    } else p.t += dt;
     if (p.t >= (p.style === "fold" ? POCKET_FOLD_TIME : p.style === "out" ? OPEN_TIME : POCKET_TIME)) {
       this.pocketing = null;
       p.onDone?.(false);
@@ -2121,6 +2148,8 @@ export class Actor extends FollowActor {
     return {
       style: p.style,
       t: p.t,
+      align: Math.min(1, (p.align ?? 0) / ALIGN_TIME),
+      back: !!p.back,
       title: p.title,
       from: f
         ? {

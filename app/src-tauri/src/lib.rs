@@ -11,6 +11,8 @@ mod cue;
 mod cursor;
 mod demo;
 mod desk;
+#[cfg(test)]
+mod eval;
 mod extension;
 mod folder;
 mod frames;

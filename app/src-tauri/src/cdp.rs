@@ -216,7 +216,13 @@ impl Cdp {
 
     /// アドレスバーに入れたのと同じように、URL を開くか、言葉で検索する
     pub fn open(&mut self, window_title: &str, text: &str) -> Result<(), String> {
-        self.call(window_title, "Page.navigate", json!({ "url": address(text) })).map(|_| ())
+        let url = address(text);
+        let result = self.call(window_title, "Page.navigate", json!({ "url": url }))?;
+        // 開けなかったときも、Chrome は答え（errorText）を返すだけなので、ここでことわる
+        match result["errorText"].as_str().filter(|e| !e.is_empty()) {
+            Some(error) => Err(format!("{url} を開けなかった（{error}）")),
+            None => Ok(()),
+        }
     }
 
     /// いまのタブを前に出す（使う人が引き取るとき）

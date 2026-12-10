@@ -63,6 +63,7 @@ import {
 } from "./actor/timing";
 import { castShadow, easeClick, smooth } from "./actor/curves";
 import { POCKET_FOLD_TIME, FOLD_FLY } from "./characters/pocket-fold-pose";
+import { OPEN_TIME, openTabTimeline, type OpenTabPop } from "./characters/open-tab-pose";
 import { POCKET_TIME, popTimeline, type PocketPop } from "./characters/pocket-pose";
 import { FollowActor } from "./actor/follow";
 import { CursorWatch } from "./actor/watch";
@@ -86,6 +87,8 @@ const LOW_NAMES: Record<Low["kind"], string> = {
   edge: "ani_腹ばいで押す",
   drop: "ani_飛び降りて押す",
 };
+/** ポーチの動き。openTab（#344）は名前がまだないので、コードでの名前（docs/motions.md の「名前のない動き」） */
+const POCKET_NAMES = { pop: "ani_ポケットにしまう", fold: "ani_たたんでしまう", out: "openTab" } as const;
 const IDLE_NAMES: Record<IdleAct, string> = {
   look: "ani_きょろきょろ",
   shift: "ani_体重移動",
@@ -195,6 +198,8 @@ export class Actor extends FollowActor {
     pop: PocketPop | null;
     /** ani_たたんでしまう：紙が手もとへ飛ぶ進み（0〜1。1 で 3D の紙に替わる）と、受け取る両手のあいだ */
     fold: { fly: number; hands: { x: number; y: number } } | null;
+    /** openTab（#344）：ポーチから出した粒が、from（投げる先）へ飛んで紙に広がる様子 */
+    out: OpenTabPop | null;
     title: string;
     from: { x: number; y: number; width: number; height: number };
     pouch: { x: number; y: number };
@@ -208,9 +213,10 @@ export class Actor extends FollowActor {
     if (p.style === "fold") {
       const hands = this.body.holdSpot?.();
       const fly = clamp((p.t - FOLD_FLY[0]) / (FOLD_FLY[1] - FOLD_FLY[0]), 0, 1);
-      return { pop: null, fold: { fly, hands: hands ? toScreen(hands) : pouch }, title: p.title, from, pouch };
+      return { pop: null, fold: { fly, hands: hands ? toScreen(hands) : pouch }, out: null, title: p.title, from, pouch };
     }
-    return { pop: popTimeline(p.t), fold: null, title: p.title, from, pouch };
+    if (p.style === "out") return { pop: null, fold: null, out: openTabTimeline(p.t), title: p.title, from, pouch };
+    return { pop: popTimeline(p.t), fold: null, out: null, title: p.title, from, pouch };
   }
 
   get fingertip(): { x: number; y: number } | null {
@@ -625,7 +631,7 @@ export class Actor extends FollowActor {
     from: { x: number; y: number; width: number; height: number } | null,
     title = "",
     onDone?: (interrupted: boolean) => void,
-    style: "pop" | "fold" = "pop",
+    style: "pop" | "fold" | "out" = "pop",
   ) {
     this.startMotion(onDone, () => {
       this.pocketing = { style, t: 0, from, title, onDone };
@@ -661,7 +667,8 @@ export class Actor extends FollowActor {
    */
   jump(onDone?: (interrupted: boolean) => void, style: "normal" | "opening" = "normal") {
     this.startMotion(onDone, () => {
-      this.jumping = { t: 0, air: JUMP_AIR, opening: style === "opening", onDone };
+      const mocap = style === "normal" ? this.body.mocapJump : undefined;
+      this.jumping = { t: 0, air: mocap?.air ?? JUMP_AIR, opening: style === "opening", mocap, onDone };
     });
   }
 
@@ -940,7 +947,7 @@ export class Actor extends FollowActor {
     if (this.tapping || this.panelOn) names.add("ani_クリック");
     if (p) names.add(p.low ? LOW_NAMES[p.low.kind] : p.style ? PRESS_NAMES[p.style] : "ani_立って押す");
     if (this.typing) names.add("ani_タイピング");
-    if (this.pocketing) names.add(this.pocketing.style === "fold" ? "ani_たたんでしまう" : "ani_ポケットにしまう");
+    if (this.pocketing) names.add(POCKET_NAMES[this.pocketing.style]);
     if (this.scrolling) names.add("ani_スクロール");
     if (this.idle) names.add(IDLE_NAMES[this.idle.act]);
     // 腰かける・立ち上がる（名前がまだないので、コードでの名前）
@@ -1295,11 +1302,14 @@ export class Actor extends FollowActor {
   private updateJump(dt: number): Motion["jump"] {
     const j = this.jumping;
     if (!j) return null;
+    const crouch = j.mocap?.crouch ?? JUMP_CROUCH;
+    const land = j.mocap?.land ?? JUMP_LAND;
+    const style = { opening: j.opening, mocap: !!j.mocap };
     j.t += dt;
-    if (j.t < JUMP_CROUCH) return { phase: "crouch", opening: j.opening, k: j.t / JUMP_CROUCH };
-    if (j.t < JUMP_CROUCH + j.air) {
+    if (j.t < crouch) return { phase: "crouch", ...style, k: j.t / crouch };
+    if (j.t < crouch + j.air) {
       // 跳ぶ。放物線で上がって下りる。別の高さへ跳び移るときは、足もとの高さも移していく
-      const k = (j.t - JUMP_CROUCH) / j.air;
+      const k = (j.t - crouch) / j.air;
       if (j.fromY !== undefined && j.toY !== undefined) {
         const e = k * k * (3 - 2 * k);
         this.ground = j.fromY + (j.toY - j.fromY) * e;
@@ -1307,20 +1317,20 @@ export class Actor extends FollowActor {
       } else {
         this.lift += 4 * JUMP_HEIGHT * k * (1 - k);
       }
-      return { phase: "air", opening: j.opening, k };
+      return { phase: "air", ...style, k };
     }
     // 着地して、ひざで受けとめてから立つ
     if (j.toY !== undefined) {
       this.ground = j.toY >= this.stage.floorY - 1 ? null : j.toY;
       j.fromY = j.toY = undefined;
     }
-    const k = Math.min(1, (j.t - JUMP_CROUCH - j.air) / JUMP_LAND);
+    const k = Math.min(1, (j.t - crouch - j.air) / land);
     if (j.finishOnLanding || k >= 1) {
       this.jumping = null;
       j.onDone?.(false);
       return null;
     }
-    return { phase: "land", opening: j.opening, k };
+    return { phase: "land", ...style, k };
   }
 
   /**
@@ -1615,7 +1625,7 @@ export class Actor extends FollowActor {
     const p = this.pocketing;
     if (!p) return null;
     p.t += dt;
-    if (p.t >= (p.style === "fold" ? POCKET_FOLD_TIME : POCKET_TIME)) {
+    if (p.t >= (p.style === "fold" ? POCKET_FOLD_TIME : p.style === "out" ? OPEN_TIME : POCKET_TIME)) {
       this.pocketing = null;
       p.onDone?.(false);
       return null;

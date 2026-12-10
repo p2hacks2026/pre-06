@@ -32,12 +32,17 @@ impl Agent {
         }
     }
 
-    pub(super) fn claude_turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
+    pub(super) fn claude_turn(&mut self, app: Option<&AppHandle>, text: &str) -> Result<Reply, String> {
         self.write(&json!({ "type": "user", "message": { "role": "user", "content": text } }))?;
         // CLI が最後に何か出したとき（使う人に確認しているあいだも数えない）
         let mut heard = Instant::now();
         let mut sent_interrupt = false;
         let mut streamed = String::new();
+        // うしろで動いているサブエージェントの数。0 でない間の result は「途中の返事」で、
+        // 終わると Claude Code が自分で次の返事を始めるので、それも待ってから返す
+        let mut background = 0;
+        let mut parts: Vec<String> = Vec::new();
+        let mut part_from = 0;
         loop {
             if !sent_interrupt && (STOP.load(Ordering::SeqCst) || heard.elapsed() > QUIET_LIMIT) {
                 sent_interrupt = true;
@@ -90,6 +95,9 @@ impl Agent {
                 }
                 // Claude Code が会話を詰めた。次に長くなったら、また日記に残してもらう
                 Some("system") if j["subtype"] == "compact_boundary" => self.flushed = false,
+                Some("system") if j["subtype"] == "background_tasks_changed" => {
+                    background = j["tasks"].as_array().map_or(0, Vec::len);
+                }
                 Some("result") => {
                     if let Some(window) = j["modelUsage"]
                         .as_object()
@@ -102,14 +110,25 @@ impl Agent {
                     let result = j["result"].as_str().unwrap_or("").trim().to_string();
                     // 止めたときの結果は error_during_execution。本当のエラーと見分ける
                     if sent_interrupt && STOP.load(Ordering::SeqCst) {
+                        // うしろのサブエージェントは止めても動き続け、あとで出す行が次の頼みの返事に混ざる。
+                        // 使う人が止めたので、CLI ごと終わらせる（次の頼みで起動し直す。記憶は NEMU. 側にあるので消えない）
+                        if background > 0 {
+                            crate::ai::kill_tree(&mut self.child);
+                            let _ = self.child.wait();
+                        }
                         return Ok(Reply { text: streamed.trim().to_string(), stopped: true });
                     }
                     if sent_interrupt {
                         return Err(format!("{} から返事が来なくなったので、やめたよ", self.brain.label()));
                     }
                     if ok {
-                        let text = if result.is_empty() { streamed.trim().to_string() } else { result };
-                        return Ok(Reply { text, stopped: false });
+                        let text = if result.is_empty() { streamed[part_from..].trim().to_string() } else { result };
+                        parts.push(text);
+                        part_from = streamed.len();
+                        if background > 0 {
+                            continue;
+                        }
+                        return Ok(Reply { text: parts.join("\n\n"), stopped: false });
                     }
                     return Err(explain(self.brain, &format!("{} {result}", j["subtype"])));
                 }

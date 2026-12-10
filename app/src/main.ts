@@ -236,6 +236,17 @@ function handle(command: BodyCommand) {
       nemu.pocket(from, command.title, done, command.style);
       break;
     }
+    case "openTab": {
+      // 投げる先。大きさを省いたら小さな紙にする（場所を省いたら、actor が頭の上の少し横にする）
+      // 紙が画面の外へはみ出さないように寄せる（デモでは、画面のいちばん上の「新しいタブ」のボタンをめがけて投げる）
+      const { x, y } = command;
+      const width = command.width ?? 220 * SIZE;
+      const height = command.height ?? 150 * SIZE;
+      const inside = (v: number, size: number, max: number) => Math.min(Math.max(v, size / 2 + 8), Math.max(size / 2 + 8, max - size / 2 - 8));
+      const to = x != null && y != null ? { x: inside(x, width, stage.width), y: inside(y, height, stage.height), width, height } : null;
+      nemu.pocket(to, command.title || "新しいタブ", done, "out");
+      break;
+    }
     case "pressAt": {
       const touched = () => {
         ripple(command.x, command.y);

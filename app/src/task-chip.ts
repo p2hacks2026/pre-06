@@ -17,13 +17,13 @@ type Spot = `${"right" | "left"}${number}` | "below" | "above";
 export interface TaskChipPlace {
   /** NEMU. の真ん中 */
   x: number;
-  /** 頭のてっぺんより上（吹き出しと頭の上の印の下の端） */
+  /** 頭のてっぺんの少し上。札を頭の上に置くときは、札の下の端をここに合わせる */
   headY: number;
   /** 手もとの高さ */
   handY: number;
   /** 足もと */
   groundY: number;
-  /** 重ねたくないもの（裏操作モードのパネル・吹き出しなど） */
+  /** 重ねたくないもの（裏操作モードのパネルなど。吹き出し・頭の上の印は札の上に積むので入れない） */
   avoid: Rect[];
   /** 押しに行く場所（裏操作モード オフで、NEMU. が本物のマウスで押すところ）。なければ null */
   press: { x: number; y: number } | null;
@@ -31,7 +31,8 @@ export interface TaskChipPlace {
 
 /**
  * AI に任せた作業のあいだ（#434）、NEMU. のそばに出す札。「いまやっていること」のひとことと「止める」のボタン。
- * 体の横（手もとの高さ）に出し、押す場所・裏操作モードのパネル・吹き出しに重なるときは、反対の横・1 段上・1 段下・足もと・頭の上の順に移す。
+ * ふだんは頭のすぐ上に出し、吹き出し・頭の上の印・「！」はその上に積む（place が返す高さだけ、main.ts が上へずらす）。
+ * 頭の上が押す場所・裏操作モードのパネルに重なる・画面に入らないときは、体の横（手もとの高さ → 1 段上 → 1 段下、広いほうの横から）・足もとの順に移す。
  * 押す場所には、画面のふちにかかっても重ねない（クリックを下に通すところに札があると、押せなくなるため）。
  * 「止める」は 1 回押せば止まる（タスクトレイの「AI を止める」と同じ）。位置は毎フレーム main.ts が NEMU. に合わせて動かす
  */
@@ -74,8 +75,9 @@ export class TaskChip {
     this.el.hidden = false;
   }
 
-  place(at: TaskChipPlace) {
-    if (this.el.hidden) return;
+  /** 札を置き、頭の上に置いたなら、その上に積むものをずらす高さを返す（頭の上でなければ 0） */
+  place(at: TaskChipPlace): number {
+    if (this.el.hidden) return 0;
     const width = this.el.offsetWidth;
     const height = this.el.offsetHeight;
     const gap = SIDE_GAP * SIZE;
@@ -88,19 +90,21 @@ export class TaskChip {
       boxes.set(`left${i}`, box(at.x - gap - width, top, width, height));
     }
     boxes.set("below", box(at.x - width / 2, at.groundY + MARGIN, width, height));
-    boxes.set("above", box(at.x - width / 2, at.headY - height - MARGIN, width, height));
+    // 頭の上は、画面の横のふちにかかるなら横だけ内へ寄せる（真ん中からずれても頭の上に見える）
+    const aboveLeft = Math.max(MARGIN, Math.min(at.x - width / 2, window.innerWidth - width - MARGIN));
+    boxes.set("above", box(aboveLeft, at.headY - height - MARGIN, width, height));
     // 広いほうの横を先に。裏操作モードのパネルは画面のまん中の側に出るので、パネルがあれば自然と反対の横になる
     const wider = at.x < window.innerWidth / 2 ? "right" : "left";
     const other = wider === "right" ? "left" : "right";
-    const order: Spot[] = [...rows.keys()].flatMap((i): Spot[] => [`${wider}${i}`, `${other}${i}`]);
-    order.push("below", "above");
+    const order: Spot[] = ["above", ...[...rows.keys()].flatMap((i): Spot[] => [`${wider}${i}`, `${other}${i}`]), "below"];
     const pressBox = at.press && box(at.press.x - PRESS_CLEAR, at.press.y - PRESS_CLEAR, PRESS_CLEAR * 2, PRESS_CLEAR * 2);
     const fits = (spot: Spot) => inside(boxes.get(spot)!);
     const clear = (spot: Spot) =>
       fits(spot) && !at.avoid.some((r) => overlaps(boxes.get(spot)!, r)) && !(pressBox && overlaps(boxes.get(spot)!, pressBox));
     // 押す場所だけはどうしても重ねない（ほかのもの・画面のふちより先に）
     const notOnPress = (spot: Spot) => !(pressBox && overlaps(boxes.get(spot)!, pressBox));
-    const keep = this.spot && boxes.has(this.spot) && clear(this.spot) ? this.spot : null;
+    // 頭の上が空いたらすぐ戻る。横に出ているあいだは、重ならないかぎり同じ横に置き続ける（行ったり来たりしないように）
+    const keep = clear("above") ? "above" : this.spot && boxes.has(this.spot) && clear(this.spot) ? this.spot : null;
     this.spot = keep ?? order.find(clear) ?? order.find((s) => fits(s) && notOnPress(s)) ?? order.find(notOnPress) ?? order[0];
     const r = boxes.get(this.spot)!;
     const left = Math.max(MARGIN, Math.min(r.left, window.innerWidth - width - MARGIN));
@@ -111,6 +115,7 @@ export class TaskChip {
       top = up >= MARGIN ? up : pressBox.bottom;
     }
     this.el.style.transform = `translate(${left}px, ${top}px)`;
+    return this.spot === "above" ? Math.max(0, at.headY - top) : 0;
   }
 }
 

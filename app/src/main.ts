@@ -909,17 +909,15 @@ function placeMotionLabel() {
   motionLabel.style.transform = below ? "translateX(-50%)" : "none";
 }
 
-// ---- AI に任せた作業のそばの札（#434）。押す場所・パネル・吹き出し・頭の上の印に重ねない ----
+// ---- AI に任せた作業のそばの札（#434）。頭のすぐ上に出し、吹き出し・頭の上の印はその上に積む。押す場所・パネルには重ねない ----
 const panelElement = document.querySelector<HTMLDivElement>("#panel")!;
-const stateMarkElement = document.querySelector<HTMLDivElement>("#agent-state")!;
-function placeTaskChip() {
-  if (!taskChip.shown) return;
-  const avoid = [panelElement, bubbleElement, stateMarkElement, noticeButton, cue.mark, cue.card]
-    .filter((el) => !el.hidden && el.style.visibility !== "hidden")
-    .map((el) => el.getBoundingClientRect());
-  taskChip.place({
+/** 札を置き、頭の上に積むもの（吹き出し・印・「！」・カンペ）を上へずらす高さを返す */
+function placeTaskChip(): number {
+  if (!taskChip.shown) return 0;
+  const avoid = panelElement.hidden ? [] : [panelElement.getBoundingClientRect()];
+  return taskChip.place({
     x: nemu.x,
-    headY: nemu.headY,
+    headY: nemu.headY - 4,
     handY: nemu.handY,
     groundY: Math.max(nemu.groundY, nemu.feetY),
     avoid,
@@ -1354,24 +1352,26 @@ function frame(now: number) {
   stage.cut(nemu.footing);
   stage.occlude(nemu.hide.covers());
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight, nemu.seatWindow, nemu.seatDepth, dt);
+  // 裏操作モードのパネルを先に置く（作業の札がパネルをよけるため）
+  panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
+  // 作業の札（#434）が頭の上にあれば、吹き出し・印・「！」・カンペはその上に積む
+  const headY = nemu.headY - placeTaskChip();
   if (headBumpBubble) bubble.place(nemu.x, nemu.crownY - 12, nemu.headSpot.r + 26 * SIZE);
-  else bubble.place(nemu.x, nemu.headY - 12);
+  else bubble.place(nemu.x, headY - 12);
   const routineShown = notice.shown && !bubble.shown;
   const cueShown = !cue.mark.hidden;
   const bothShown = routineShown && cueShown;
-  notice.place(nemu.x - (bothShown ? 30 : 0), nemu.headY - 12, bubble.shown);
+  notice.place(nemu.x - (bothShown ? 30 : 0), headY - 12, bubble.shown);
   // 画面端で「考え中…」の印がカンペのボタンと重ならないよう、ボタンを優先する。
-  stateMark.place(nemu.x + (routineShown ? 52 : 0), nemu.headY - 12, bubble.shown || cueShown, clickThrough.hit);
+  stateMark.place(nemu.x + (routineShown ? 52 : 0), headY - 12, bubble.shown || cueShown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
   pocketView.update(nemu);
   placeZzz();
   drawEffects(dt);
   placeMotionLabel();
   showHandCursor();
-  panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
-  const cueHeadY = bubble.shown ? Math.min(nemu.headY, bubbleElement.getBoundingClientRect().top + 6) : nemu.headY;
+  const cueHeadY = bubble.shown ? Math.min(headY, bubbleElement.getBoundingClientRect().top + 6) : headY;
   cue.place(nemu.x + (bothShown ? 30 : 0), cueHeadY, nemu.cueBounds, cuePose);
-  placeTaskChip();
   if (inRoom && !quitting) {
     // 家にいるあいだは描かない。前に描いた絵は 1 回だけ消しておく
     if (!cleared) stage.clear();

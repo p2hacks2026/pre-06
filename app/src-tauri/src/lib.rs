@@ -16,7 +16,6 @@ mod extension;
 mod folder;
 mod frames;
 mod front;
-mod glass;
 mod hand;
 mod ledges;
 mod life;
@@ -58,7 +57,6 @@ pub fn run() {
             settings::set_shadow,
             cue::configure_cue,
             cue::cue_status,
-            glass::glass_backdrop,
             app_icon::app_icon,
             app_icon::set_app_icon,
             chat::chat_brains,

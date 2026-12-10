@@ -732,20 +732,7 @@ h2 { font-size: 17px; font-weight: 650; }
   text-shadow: 0 1px 3px #000c;
   pointer-events: none;
 }
-.house-chat-button,
 .home-button { display: none; }
-.house-chat-button {
-  position: absolute;
-  top: 8px;
-  right: 10px;
-  padding: 6px 12px;
-  color: #1b1530;
-  font-size: 13px;
-  border: none;
-  border-radius: 999px;
-  background: linear-gradient(155deg, #d9c6ff, #b796ff);
-  cursor: pointer;
-}
 /* ブラウザだけで開いたとき（npm run dev）の、ダミーの状態を変える操作（デバッグ用） */
 .house-debug {
   position: absolute;
@@ -762,19 +749,24 @@ h2 { font-size: 17px; font-weight: 650; }
 }
 .house-debug select { font: inherit; }
 
-/* せまいとき：家とチャットのどちらか一方を出し、左上の ⌂ と「チャット」で切り替える */
+/* せまいとき：家とチャットのどちらか一方を出し、左上の同じ位置の家・チャットのボタンで切り替える */
 @media (max-width: 759px) {
   .home { grid-template-columns: minmax(0, 1fr); }
   .home > .chat { border-right: none; }
   .home[data-narrow="chat"] > .house,
   .home[data-narrow="house"] > .chat { display: none; }
-  .house-chat-button { display: block; }
   .home-button {
     display: grid;
     position: absolute;
     top: 8px;
     left: 8px;
     z-index: 2;
+    /* 絶対配置では flex-basis が効かず、横がつぶれるので幅も決める */
+    width: 34px;
+    color: #f4f1fb;
+    border-color: var(--edge);
+    background: #1b1530cc;
   }
+  .house-status { top: 16px; left: 52px; right: 12px; }
   .home > .chat .messages { padding-top: 48px; }
 }

@@ -31,5 +31,7 @@ export function connect(): Backend {
     },
     setClickThrough: (through) => win.setIgnoreCursorEvents(through),
     findFrames: () => invoke<FrameRect[]>("find_frames"),
+    // バックエンドがまだ知らない（古い版）ときは、ウィンドウの中の地面なし
+    findGrounds: () => invoke<Ledge[]>("find_grounds").catch(() => []),
   };
 }

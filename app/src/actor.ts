@@ -134,6 +134,18 @@ export class Actor extends FollowActor {
   private readonly grooveClock = new GrooveClock();
   /** ウィンドウの後ろに隠れる（hideBehind）の段取り。後ろにいるあいだは main.ts が絵を切り抜く */
   readonly hide = new HideBehind(this);
+  /**
+   * 地面認識モード（#332）。オンのあいだは宙に立たない：宙で離された・宙へ移動した・乗っている地面がなくなった・地面の端から外へ出たら、
+   * 真下のいちばん近い地面（ウィンドウのふち・ウィンドウの中の地面・床）へ落ちる。乗っている地面が動いたら、いっしょに動く
+   */
+  groundMode = false;
+  /**
+   * 地面認識モードで、ウィンドウの中の地面を 1 回は読み終えたか（main.ts が入れる）。
+   * 読み終える前に落とすと、途中のツールバーなどを素通りして床まで落ちるので、それまでは落とさない
+   */
+  groundReady = false;
+  /** 地面認識モードで、いま立っている地面（床・よじ上った枠の上では null） */
+  private foot: Ledge | null = null;
 
   constructor(...args: ConstructorParameters<typeof FollowActor>) {
     super(...args);
@@ -303,6 +315,7 @@ export class Actor extends FollowActor {
    */
   setLedges(ledges: readonly Ledge[]) {
     this.ledges = ledges;
+    this.followFoot(ledges);
     const r = this.returnSeat;
     if (r && r.ledge.id > 0) {
       const now = ledges.find((l) => l.id === r.ledge.id);
@@ -323,11 +336,98 @@ export class Actor extends FollowActor {
     if (this.x < now.left - 4 || this.x > now.right + 4) this.fallOff();
   }
 
+  /** 地面認識モードで、立っている地面が動いたら、いっしょに動く（なくなったら、次のフレームの keepGrounded が落とす） */
+  private followFoot(ledges: readonly Ledge[]) {
+    const foot = this.foot;
+    if (!foot) return;
+    const now = ledges.find((l) => l.id === foot.id);
+    this.foot = now ?? null;
+    if (!now || this.drag || this.sitClock.active || this.jumping || this.climbing || this.flying) return;
+    if (this.ground === null || Math.abs(this.ground - foot.y) > 6) return;
+    const dx = now.left - foot.left;
+    if (dx === 0 && now.y === foot.y) return;
+    this.x += dx;
+    this.ground = now.y;
+    if (this.walk) {
+      this.walk.from += dx;
+      this.walk.to += dx;
+    }
+  }
+
+  /** 地面認識モードで、いま立っている地面の id。床なら 0（FLOOR_LEDGE）、よじ上った枠の上など分からないときは null */
+  get footId(): number | null {
+    if (this.groundY >= this.stage.floorY - 1) return FLOOR_LEDGE;
+    return this.foot?.id ?? null;
+  }
+
+  /** 足もと（x, y）を支えている地面（ウィンドウのふち・ウィンドウの中の地面）。なければ null */
+  private supportAt(x: number, y: number): Ledge | null {
+    return (
+      this.ledges.find(
+        (l) => Math.abs(l.y - y) <= 6 && (l.open ?? [[l.left, l.right]]).some(([a, b]) => x >= a - 2 && x <= b + 2),
+      ) ?? null
+    );
+  }
+
+  /**
+   * 地面認識モード：宙に立っていたら、真下のいちばん近い地面へ落ちる。毎フレーム呼ぶ。
+   * つかまれている・跳んでいる・よじ上っている・飛んでいる・押している・腰かけているあいだは見ない（その動きが終わってから見る）
+   */
+  private keepGrounded() {
+    if (!this.groundMode) {
+      this.foot = null;
+      return;
+    }
+    if (!this.groundReady) return;
+    if (this.drag || this.spinDrag || this.jumping || this.climbing || this.flying || this.press || this.sitClock.active) return;
+    const y = this.groundY;
+    if (y >= this.stage.floorY - 1) {
+      this.foot = null;
+      return;
+    }
+    const on = this.supportAt(this.x, y);
+    if (on) {
+      this.foot = on;
+      return;
+    }
+    // よじ上った枠（アイコン・ボタンなど）の上は、その枠の中なら立っていてよい
+    const s = this.standOn;
+    if (s && this.x >= s.left - 2 && this.x <= s.right + 2) return;
+    this.dropToGround();
+  }
+
+  /** 真下のいちばん近い地面へ落ちる（着地して、ひざで受けとめる）。なければ床へ */
+  private dropToGround() {
+    const from = this.groundY;
+    const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
+    let below: Ledge | null = null;
+    for (const l of this.ledges) {
+      if (l.y <= from + 2 || l.y >= this.stage.floorY - 4 || l.y - headroom < 0) continue;
+      if (!(l.open ?? [[l.left, l.right]]).some(([a, b]) => this.x >= a && this.x <= b)) continue;
+      if (!below || l.y < below.y) below = l;
+    }
+    const to = below ? below.y : this.stage.floorY;
+    const notify = this.interruptMotion(true);
+    this.standOn = null;
+    this.foot = below;
+    const air = JUMP_AIR + 0.2 * Math.sqrt(Math.max(0, to - from) / PX_PER_METER);
+    this.jumping = { t: JUMP_CROUCH, fromY: from, toY: to, air };
+    notify();
+  }
+
   /** 腰かけているふちがなくなった：床へ落ちる（着地して、ひざで受けとめる） */
   private fallOff() {
     this.sitClock.stop();
     this.returnSeat = null;
     const notify = this.interruptMotion(true);
+    if (this.groundMode) {
+      // 地面認識モードでは、真下のいちばん近い地面へ落とす（keepGrounded が、地面を読み直してから落とす）。
+      // ここで床へ落とすと、途中にあるステータスバーなどを素通りする
+      this.standOn = null;
+      this.foot = null;
+      notify();
+      return;
+    }
     const from = this.groundY;
     const to = this.stage.floorY;
     if (to - from > 4) {
@@ -1065,6 +1165,7 @@ export class Actor extends FollowActor {
   update(dt: number, cue: CuePose | null = null) {
     this.time += dt;
     this.hide.update(dt);
+    this.keepGrounded();
     const before = this.x;
     // 頭の場所は、前のコマで描いた高さで測る
     const headSpot = this.headSpot;

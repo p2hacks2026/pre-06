@@ -50,7 +50,7 @@ fn python(root: &Path) -> Option<PathBuf> {
 fn runtime_present(root: &Path) -> bool {
     python(root).is_some()
         && root.join("src/irodori_tts/inference_runtime.py").is_file()
-        && root.join("hf-cache/hub/models--Aratako--Irodori-TTS-v5-Small").is_dir()
+        && ["", "-MF"].iter().any(|name| root.join(format!("hf-cache/hub/models--Aratako--Irodori-TTS-v5-Small{name}")).is_dir())
         && root.join("hf-cache/hub/models--Aratako--Semantic-DACVAE-Japanese-32dim").is_dir()
 }
 

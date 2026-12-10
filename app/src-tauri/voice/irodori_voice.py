@@ -20,7 +20,9 @@ import time
 import wave as wav
 
 MODEL = "Aratako/Irodori-TTS-v5-Small"
-STEPS = 4
+# The distilled model is made for 4 steps. The normal one sounds robotic with so few, so it gets more on a GPU.
+FAST_MODEL = MODEL + "-MF"
+STEPS = {"fast": 4, "cuda": 20, "cpu": 4}
 THREADS = 6
 # Below this much VRAM the codec runs on the CPU, to leave room for NEMU. and other apps.
 SMALL_VRAM = 6 * 1024 ** 3
@@ -46,8 +48,8 @@ IDLE_SECONDS = 180
 CACHE_BYTES = 8 * 1024 * 1024
 STYLES = {
     "neutral": ("gentle", "友だちに話しかける。自然でやわらかく、少しだけ気だるそう。"),
-    "sleepy": ("sleepy", "眠そうにゆっくり。声を張らず、語尾はやわらかく。"),
-    "happy": ("cheerful", "うれしさがこぼれる。少し弾むが、声の大きさは自然に。"),
+    "sleepy": ("very sleepy, mumbling", "眠りに落ちる寸前。こもった小さな声で、文の終わりへ向けてどんどんゆっくり小さくなる。"),
+    "happy": ("bright and excited", "うれしさが弾けて大はしゃぎ。明るく高めの声で、元気いっぱいに。"),
     "awkward": ("embarrassed", "少し間をおいて、照れを隠すように小さく。"),
 }
 TIMING = os.environ.get("NEMU_VOICE_TIMING") == "1"
@@ -384,8 +386,10 @@ class Engine:
         device = os.environ.get("NEMU_VOICE_DEVICE") or ("cuda" if torch.cuda.is_available() else "cpu")
         precision = "bf16" if device.startswith("cuda") else "fp32"
         codec = "cpu" if device.startswith("cuda") and torch.cuda.get_device_properties(device).total_memory < SMALL_VRAM else device
+        fast = (root / "hf-cache/hub/models--Aratako--Irodori-TTS-v5-Small-MF").is_dir()
+        self.steps = STEPS["fast" if fast else "cuda" if device.startswith("cuda") else "cpu"]
         self.runtime = InferenceRuntime.from_key(RuntimeKey(
-            checkpoint=download_hf_checkpoint(MODEL), model_device=device, model_precision=precision,
+            checkpoint=download_hf_checkpoint(FAST_MODEL if fast else MODEL), model_device=device, model_precision=precision,
             codec_device=codec,
         ))
         timing("loaded", device=device, seconds=round(time.monotonic() - started, 3))
@@ -395,7 +399,7 @@ class Engine:
         started = time.monotonic()
         result = self.runtime.synthesize(self.request(
             text=f"[{tag}]{text}", style_caption=caption, **self.reference,
-            num_steps=STEPS, cfg_guidance_mode="alternating",
+            num_steps=self.steps, cfg_guidance_mode="alternating",
         ), log_fn=self.trace)
         wave = io.BytesIO()
         samples = result.audio.detach().to("cpu", self.torch.float32).mean(dim=0).numpy()

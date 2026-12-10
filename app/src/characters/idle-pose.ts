@@ -46,6 +46,7 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "fingerPlay",
   "lieDown",
   "palmWait",
+  "findLine",
   "nodOff",
   "sitSwingBack",
 ];
@@ -810,6 +811,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       addRotation(pose, "head", 0.06 * g, 0, -0.12 * s * g);
       break;
     }
+    case "findLine":
     case "phone": {
       // スマホを両手で持って、のぞきこむ。親指でときどきスクロール
       const g = keys(k, [
@@ -818,7 +820,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
         [0.94, 1],
         [1, 0],
       ]) * a;
-      const swipe = Math.max(0, Math.sin(i.t * 7)) * (Math.sin(i.t * 0.9) > 0.3 ? 1 : 0) * 0.06 * g;
+      const swipe = Math.max(0, Math.sin(i.t * 7)) * (Math.sin(i.t * 0.9) > 0.3 ? 1 : 0) * 0.06 * g * (i.act === "findLine" ? 0 : 1);
       // ひじを曲げて、両手を胸の前でそろえる（スマホの下半分を、左右から持つ）。
       // 腕が短いので、ひじを体の横につけたまま前腕を立てる
       for (const side of ["right", "left"] as const) {
@@ -832,6 +834,12 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       }
       arm("right", 0, 0, swipe * g);
       addRotation(pose, "head", 0.42 * g, 0, 0.06 * g);
+      if (i.act === "findLine") {
+        // 読んでいた行の少し上へ目を戻し、左右に一行だけ探してから、続きへ下りる
+        const up = keys(k, [[0.16, 0], [0.28, 1], [0.5, 0.7], [0.66, 0]]) * a;
+        const along = keys(k, [[0.28, 0], [0.4, -1], [0.54, 1], [0.64, 0]]) * a;
+        addRotation(pose, "head", -0.22 * up, 0.15 * along, 0);
+      }
       addRotation(pose, "spine", 0.06 * g, 0, 0);
       out.phone = g;
       out.swipe = swipe;

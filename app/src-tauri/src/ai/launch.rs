@@ -135,9 +135,35 @@ pub(super) fn launch(brain: Brain, setup: &Setup, url: &str, input: &str, work: 
             command.arg("-");
             command
         }
+        Brain::Antigravity => {
+            let exe = brain
+                .find()
+                .ok_or("Antigravity（agy）が見つからない。入れてログインしておいてね")?;
+            // nemu の道具は、起動する場所の .agents/mcp_config.json で渡す（agy に MCP の設定を渡す引数はない）。
+            // 起動するのは `work`、作業フォルダは --add-dir で足す
+            let agents = work.join(".agents");
+            std::fs::create_dir_all(&agents).map_err(|e| e.to_string())?;
+            let json = serde_json::json!({ "mcpServers": { "nemu": { "serverUrl": url } } });
+            std::fs::write(agents.join("mcp_config.json"), json.to_string()).map_err(|e| e.to_string())?;
+            let mut command = crate::cli::command(exe);
+            // 頼みは stream-json の 1 行で渡し、標準入力を閉じると、答え終わって終わる
+            command.args(["--input-format", "stream-json", "--output-format", "stream-json"]);
+            command.arg("--add-dir").arg(crate::folder::work()?);
+            // agy は途中で使う人に聞けない。オフなら、許可の要る道具は断られる（読むだけの道具と nemu の道具は使える）
+            if full {
+                command.arg("--dangerously-skip-permissions");
+            }
+            setup.apply_cli_args(&mut command, brain);
+            command
+        }
     };
+    let input = match brain {
+        Brain::Antigravity => format!("{}\n", crate::chat::agy_user_line(input)),
+        _ => input.to_string(),
+    };
+    let cwd = if brain == Brain::Antigravity { work.to_path_buf() } else { crate::folder::work()? };
     let mut child = command
-        .current_dir(crate::folder::work()?)
+        .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err))
@@ -154,13 +180,14 @@ pub(super) fn launch(brain: Brain, setup: &Setup, url: &str, input: &str, work: 
 /// AI の最後の答え（NEMU. が言う。長さは縛らず、吹き出しには頭だけ出して、全部はチャットに残す）。AI が失敗して終わったら、わけを短く返す（くわしくはログ）
 pub(super) fn answer(brain: Brain, task: &str, work: &Path, success: bool) -> Result<String, String> {
     let file = match brain {
-        Brain::Claude => work.join("out.txt"),
+        Brain::Claude | Brain::Antigravity => work.join("out.txt"),
         Brain::Codex => work.join("answer.txt"),
     };
     let text = std::fs::read_to_string(file).unwrap_or_default();
     let text = match brain {
         Brain::Claude => claude_result(&text)?,
         Brain::Codex => text,
+        Brain::Antigravity => agy_result(&text)?,
     };
     let text = text.trim();
     if success && !text.is_empty() {
@@ -181,7 +208,18 @@ pub(super) fn answered(brain: Brain, work: &Path) -> bool {
             .and_then(|out| out.lines().rev().find(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str::<serde_json::Value>(l).ok()))
             .is_some_and(|last| last["type"] == "result"),
         Brain::Codex => std::fs::read_to_string(work.join("answer.txt")).is_ok_and(|a| !a.trim().is_empty()),
+        Brain::Antigravity => std::fs::read_to_string(work.join("out.txt")).is_ok_and(|out| crate::chat::agy_last_result(&out).is_some()),
     }
+}
+
+/// agy の stream-json の出力から、最後の答えを取り出す
+fn agy_result(out: &str) -> Result<String, String> {
+    let Some(result) = crate::chat::agy_last_result(out) else { return Ok(String::new()) };
+    if !crate::chat::agy_result_ok(&result) {
+        let detail = result["error"].as_str().or_else(|| result["error"]["message"].as_str()).unwrap_or("error");
+        return Err(format!("Antigravity が作業を終えられなかった（{}）", detail.chars().take(180).collect::<String>()));
+    }
+    Ok(result["response"].as_str().unwrap_or("").trim().to_string())
 }
 
 /// Claude Code の stream-json の出力から、最後の答え（`result`）を取り出す

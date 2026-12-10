@@ -3,7 +3,8 @@ import "../fonts";
 import { setupTheme } from "../theme";
 import { BONES, type BoneName } from "../characters/motion";
 import { loadVrmCharacter } from "../characters/vrm";
-import { clips, previewActor } from "./clips";
+import { PX_PER_METER } from "../stage";
+import { clips, previewActor, previewFloorY } from "./clips";
 import { FPS, record } from "./timeline";
 import { axes, createView, jointLabel } from "./view";
 
@@ -19,18 +20,52 @@ const loading = el("loading");
 const status = el("status");
 const report = el<HTMLTextAreaElement>("report");
 const bookmarkKey = "nemu-motion-inspector";
-type Bookmark = { motion?: string; frame?: number; joint?: BoneName };
+type Bookmark = { blind?: boolean; motion?: string; frame?: number; joint?: BoneName };
 function readBookmark(): Bookmark {
   try { return JSON.parse(localStorage.getItem(bookmarkKey) ?? "{}") ?? {}; } catch { return {}; }
 }
 const saved = readBookmark();
+/** 動きの名前を伏せて見ている（提案6） */
+let blind = saved.blind === true;
 const clip = clips.find(c => c.id === saved.motion) ?? clips[0];
 for (const c of clips) motion.add(new Option(c.label, c.id));
 motion.value = clip.id;
 function save(id: string, frame: number, bone: string) {
-  localStorage.setItem(bookmarkKey, JSON.stringify({ motion: id, frame, joint: bone }));
+  localStorage.setItem(bookmarkKey, JSON.stringify({ motion: id, frame, joint: bone, blind }));
 }
 motion.disabled = false;
+// ---- 名前を伏せて見る：初めて見る人に、名前を言わずに「何が起きたと思う？」と聞くため ----
+function showBlind() {
+  const name = document.createElement("option");
+  name.id = "blind-name";
+  name.textContent = "？（名前を伏せています）";
+  if (blind) {
+    motion.add(name, 0);
+    motion.selectedIndex = 0;
+  }
+  motion.disabled = blind;
+  el("blind").hidden = blind;
+  for (const id of ["reveal", "blind-next", "blind-help"]) el(id).hidden = !blind;
+}
+function nextBlind() {
+  const others = clips.filter(c => c.id !== clip.id && (c.id.startsWith("idle-") || c.id.startsWith("state-")));
+  blind = true;
+  // pagehide で今の動きに書きもどされないよう、選択も変えておく
+  const next = others[Math.floor(Math.random() * others.length)];
+  motion.value = next.id;
+  save(next.id, 0, joint.value);
+  location.reload();
+}
+el("blind").onclick = nextBlind;
+el("blind-next").onclick = nextBlind;
+el("reveal").onclick = () => {
+  blind = false;
+  el("blind-name")?.remove();
+  motion.value = clip.id;
+  showBlind();
+  el("blind-next").hidden = false;
+  save(clip.id, Number(time.value), joint.value);
+};
 motion.onchange = () => {
   save(motion.value, 0, joint.value);
   location.reload();
@@ -44,6 +79,7 @@ function seededRandom() {
     return seed / 4294967296;
   };
 }
+showBlind();
 type Angles = [number, number, number];
 type Change = { before: Angles; after: Angles };
 const degrees = THREE.MathUtils.radToDeg;
@@ -54,6 +90,10 @@ async function openInspector() {
   const { body, vrm } = await loadVrmCharacter(import.meta.env.BASE_URL + "models/nemu.vrm", seededRandom());
   const scene = new THREE.Scene();
   const actor = previewActor(scene, body, seededRandom());
+  // 足の滑り・床へのめりこみが見えるように、床に目盛りを置く（1 目 10cm）
+  const floor = new THREE.GridHelper(4, 40, 0x9a86d8, 0x4a4468);
+  floor.position.set(actor.x / PX_PER_METER, previewFloorY, 0);
+  scene.add(floor);
   actor.update(0);
   clip.start(actor);
   const root = body.object.parent!;

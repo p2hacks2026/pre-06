@@ -47,6 +47,10 @@ export interface Backend {
    * 移らなかった（同じモニター・モニターが1枚・ブラウザ）ときは null（#33）
    */
   followCursor(): Promise<{ x: number; y: number } | null>;
+  /** 歩いて行けるとなりのモニターがあるか（[左, 右]。要望33） */
+  neighbors(): Promise<[boolean, boolean]>;
+  /** 画面の端から、となりのモニターへ移る。移したら true */
+  walkOver(dir: 1 | -1): Promise<boolean>;
   /** モニターを外したなどで、ウィンドウが別のモニターへ移されたときに呼ばれる */
   onStageMoved(handler: () => void): Promise<void>;
   /**
@@ -78,6 +82,8 @@ export interface Backend {
    * 調べられないときは空
    */
   findGrounds(): Promise<Ledge[]>;
+  /** 気になったアプリ（電卓）を開いて、短い操作をする（指示書 E） */
+  playApp(): Promise<void>;
   /** 使う人が聞いている曲の様子を受け取る（#204）。曲を聞いているあいだは 0.1 秒ごと、止まったときに 1 回届く */
   onMusic(handler: (music: Music) => void): Promise<void>;
   /** true でクリックを下のアプリに通し、false で NEMU. が受け取る */

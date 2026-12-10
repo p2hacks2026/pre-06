@@ -128,6 +128,12 @@ const SIT_SNAP_ABOVE = 0.3;
 const SIT_SNAP_BELOW = 0.2;
 /** ふちの両端から、これだけ内側に腰かける（メートル） */
 const SIT_MARGIN = 0.18;
+/** 地面認識モードで、乗っているウィンドウがこれだけ（CSS ピクセル）動いたら、使う人が動かしはじめたとみて飛び降りる（#451） */
+const MOVED = 3;
+/** 飛び降りるとき、ウィンドウの端からこれだけ（メートル）外へ跳ぶ */
+const JUMP_OFF_CLEAR = 0.35;
+/** 地面が入っているウィンドウ（ウィンドウの中の地面は window、ウィンドウの上のふちは id がウィンドウのハンドル） */
+const windowOf = (l: Ledge): number => l.window ?? l.id;
 /** タスクが終わってから、もとのふちへ戻って座り直すまで（秒） */
 const RETURN_DELAY = 1.6;
 /** 頭をぶつけた反応の時間割（秒） */
@@ -344,6 +350,13 @@ export class Actor extends FollowActor {
       this.fallOff();
       return;
     }
+    if (this.groundMode && Math.abs(now.left - seat.left) + Math.abs(now.y - seat.y) >= MOVED) {
+      // 地面認識モードでは、腰かけているウィンドウが動きはじめたら、立って飛び降りる（#451）
+      this.sitClock.stop();
+      this.returnSeat = null;
+      this.jumpOff(windowOf(now), ledges);
+      return;
+    }
     this.sitClock.ledge = now;
     if (now.left !== seat.left || now.y !== seat.y) {
       this.x += now.left - seat.left;
@@ -362,12 +375,53 @@ export class Actor extends FollowActor {
     if (this.ground === null || Math.abs(this.ground - foot.y) > 6) return;
     const dx = now.left - foot.left;
     if (dx === 0 && now.y === foot.y) return;
+    // 使う人がウィンドウを動かしはじめたら、いっしょに動かずに飛び降りる（#451）。AI が押しているあいだは、ついていく
+    if (!this.press && Math.abs(dx) + Math.abs(now.y - foot.y) >= MOVED) {
+      this.jumpOff(windowOf(now), ledges);
+      return;
+    }
     this.x += dx;
     this.ground = now.y;
     if (this.walk) {
       this.walk.from += dx;
       this.walk.to += dx;
     }
+  }
+
+  /**
+   * 地面認識モード：乗っているウィンドウ（win）が動きはじめた。ウィンドウの近いほうの横へ跳んで、
+   * そのウィンドウ以外の、真下のいちばん近い地面（なければ床）に着地する（#451）
+   */
+  private jumpOff(win: number, ledges: readonly Ledge[]) {
+    const from = this.groundY;
+    const mine = (l: Ledge) => windowOf(l) === win;
+    // ウィンドウの左右の端は、ウィンドウの上のふち（id がウィンドウのハンドル）から取る。なければ、乗っている地面の端
+    const edge = ledges.find((l) => l.id === win) ?? ledges.find(mine);
+    const left = edge?.left ?? this.x;
+    const right = edge?.right ?? this.x;
+    const clear = JUMP_OFF_CLEAR * PX_PER_METER;
+    // 近いほうの横へ跳ぶ。画面の端にかかるときは、画面の中に収めた位置へ（ウィンドウの外に出られれば、近いほうのまま）。
+    // ウィンドウの外に出られない側は使わない（遠いほうへウィンドウを横切って跳ぶのは、出られる場所がないときだけ）
+    const near = this.x < (left + right) / 2 ? [left - clear, right + clear] : [right + clear, left - clear];
+    const out = (x: number) => x < left - 2 || x > right + 2;
+    const sides = near.map((x) => this.clampX(x));
+    // 両側とも出られなければ、近いほうの画面の端へ（ウィンドウの上に着いたら、keepGrounded がもう一度落とす）
+    const toX = sides.find(out) ?? sides[0];
+    const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
+    let below: Ledge | null = null;
+    for (const l of ledges) {
+      if (mine(l) || l.y <= from + 2 || l.y >= this.stage.floorY - 4 || l.y - headroom < 0) continue;
+      if (!(l.open ?? [[l.left, l.right]]).some(([a, b]) => toX >= a && toX <= b)) continue;
+      if (!below || l.y < below.y) below = l;
+    }
+    const toY = below ? below.y : this.stage.floorY;
+    const notify = this.interruptMotion(true);
+    this.standOn = null;
+    this.foot = below;
+    this.atHome = false;
+    const meters = Math.max(0, toY - from) / PX_PER_METER;
+    this.jumping = { t: 0, fromY: from, toY, fromX: this.x, toX, air: JUMP_AIR + 0.2 * Math.sqrt(meters) };
+    notify();
   }
 
   /** 地面認識モードで、いま立っている地面の id。床なら 0（FLOOR_LEDGE）、よじ上った枠の上など分からないときは null */
@@ -1543,6 +1597,8 @@ export class Actor extends FollowActor {
       if (j.fromY !== undefined && j.toY !== undefined) {
         const e = k * k * (3 - 2 * k);
         this.ground = j.fromY + (j.toY - j.fromY) * e;
+        // 横へ跳ぶときは、横へはほぼ同じ速さで進む（放物線に見えるように）
+        if (j.fromX !== undefined && j.toX !== undefined) this.x = j.fromX + (j.toX - j.fromX) * k;
         this.lift += 4 * (JUMP_HEIGHT * 0.6) * k * (1 - k);
       } else {
         this.lift += 4 * JUMP_HEIGHT * k * (1 - k);
@@ -1553,6 +1609,10 @@ export class Actor extends FollowActor {
     if (j.toY !== undefined) {
       this.ground = j.toY >= this.stage.floorY - 1 ? null : j.toY;
       j.fromY = j.toY = undefined;
+    }
+    if (j.toX !== undefined) {
+      this.x = j.toX;
+      j.fromX = j.toX = undefined;
     }
     const k = Math.min(1, (j.t - crouch - j.air) / land);
     if (j.finishOnLanding || k >= 1) {

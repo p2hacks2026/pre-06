@@ -182,10 +182,12 @@ function renderTabs() {
   );
 }
 
-function bubble(turn: Turn): HTMLLIElement {
+function bubble(turn: Turn, prev?: Turn): HTMLLIElement {
   const item = document.createElement("li");
   const character = turn.from !== "user";
-  item.className = `message from-${character ? "character" : "user"} is-${turn.from}${turn.failed ? " failed" : ""}`;
+  // グループで同じ子が続けて言ったら、LINE のように名前とアイコンを 2 つ目から省く
+  const continued = character && room === "group" && prev?.from === turn.from;
+  item.className = `message from-${character ? "character" : "user"} is-${turn.from}${turn.failed ? " failed" : ""}${continued ? " is-continued" : ""}`;
   if (character) {
     const face = document.createElement("span");
     face.className = `avatar is-${turn.from}`;
@@ -193,7 +195,7 @@ function bubble(turn: Turn): HTMLLIElement {
     item.append(face);
   }
   // グループでは、だれの発言かを名前でも出す
-  if (character && room === "group") {
+  if (character && room === "group" && !continued) {
     const name = document.createElement("span");
     name.className = "message-name";
     name.textContent = NAMES[turn.from as Speaker];
@@ -232,15 +234,15 @@ function render() {
       list.append(bubble({ from: room, text: GREETINGS[room] }));
     }
   }
-  for (const turn of history) list.append(bubble(turn));
+  history.forEach((turn, i) => list.append(bubble(turn, history[i - 1])));
   // 返事の途中は、返事を作っている部屋にだけ出す
   if (waiting && busyRoom === room) {
     const who = busySpeaker ?? (room === "group" ? "nemu" : room);
     if (partial) {
       // 届いたところまで出す
-      list.append(bubble({ from: who, text: partial }));
+      list.append(bubble({ from: who, text: partial }, history.at(-1)));
     } else {
-      const item = bubble({ from: who, text: "" });
+      const item = bubble({ from: who, text: "" }, history.at(-1));
       item.classList.add("thinking");
       item.querySelector("p")!.innerHTML = "<span></span><span></span><span></span>";
       item.setAttribute("aria-label", `${NAMES[who]}が考えています`);

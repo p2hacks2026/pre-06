@@ -74,6 +74,8 @@
 .message:has(.message-name) { display: grid; grid-template-columns: 36px minmax(0, auto); column-gap: var(--space-sm); row-gap: 2px; }
 .message:has(.message-name) > .avatar { grid-row: 1 / span 2; }
 .message:has(.message-name) > :is(p, .md) { grid-column: 2; justify-self: start; }
+.message.is-continued { margin-top: calc(var(--space-xs) - var(--space-md)); }
+.message.is-continued > .avatar { visibility: hidden; }
 .message-name { grid-column: 2; padding-left: var(--space-xs); color: var(--color-on-surface-variant); font: var(--type-label-sm); }
 /* グループに、まだ何もないときの説明 */
 .room-note { align-self: center; max-width: 36ch; margin: var(--space-lg) 0; color: var(--color-on-surface-variant); font: var(--type-body-sm); text-align: center; }

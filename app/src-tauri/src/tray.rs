@@ -18,7 +18,7 @@ use tauri::{
 
 use crate::messages::{
     send_to_body, show_state, AgentState, BodyCommand, FollowMode, LowSample, PressStyle, SampleMotion,
-    PocketStyle, ScrollDirection,
+    PocketStyle, Reaction, ScrollDirection,
 };
 use crate::ui::{ui_list, Kind};
 
@@ -239,7 +239,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         motions.append(&item(m, m.label.clone())?)?;
     }
     for m in list.iter().filter(|m| m.group == "state") {
-        motions.append(&item(m, format!("状態：{}", m.label))?)?;
+        // 操作のあとの動き（#171、react-）は「操作のあと：」が名前に入っているので、「状態：」を付けない
+        let label = if m.id.starts_with("state-") { format!("状態：{}", m.label) } else { m.label.clone() };
+        motions.append(&item(m, label)?)?;
     }
     motions.append(&PredefinedMenuItem::separator(app)?)?;
     made.push(("motions", Built::Sub(motions.clone())));
@@ -530,6 +532,10 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "state-done" => show_state(app, AgentState::Done, None),
         "state-trouble" => show_state(app, AgentState::Trouble, None),
         "state-idle" => show_state(app, AgentState::Idle, None),
+        "react-success" => send_to_body(app, BodyCommand::React { kind: Reaction::Success }),
+        "react-failure" => send_to_body(app, BodyCommand::React { kind: Reaction::Failure }),
+        "react-waiting" => send_to_body(app, BodyCommand::React { kind: Reaction::Waiting }),
+        "react-search" => send_to_body(app, BodyCommand::React { kind: Reaction::Search }),
         "follow-chase" => follow(app, FollowMode::Chase),
         "follow-become" => follow(app, FollowMode::Become),
         "follow-off" => follow(app, FollowMode::Off),

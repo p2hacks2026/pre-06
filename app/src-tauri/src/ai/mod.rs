@@ -299,7 +299,7 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
             return Err("AI がしばらく何もしなくなったので、やめた".into());
         }
         match inbox.recv_timeout(Duration::from_millis(200)) {
-            Ok((job, reply)) => {
+            Ok((job, purpose, reply)) => {
                 // 承認の返事には CLI 専用の形式がある。画面操作は新しい指示を読んでから出し直してもらう。
                 if !matches!(job, hand::Job::Approve { .. }) {
                     let previous = *seen;
@@ -345,8 +345,13 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
                     log.detail(&hand::without_image(text));
                 }
                 crate::tasks::step(&format!("{name} {}", result.as_deref().map(|text| first_line(&hand::without_image(text))).unwrap_or_else(|e| format!("error: {e}"))));
+                let reaction = act::reaction(name, purpose, &result);
                 let _ = reply.send(result);
                 set_phase(performer.app(), false);
+                // 操作の中身と結果に合わせた動き（#171）。「考え中」に戻したあとに送る（状態の知らせで、体が待機の動きをやめるため）
+                if let Some(kind) = reaction {
+                    crate::messages::send_to_body(performer.app(), crate::messages::BodyCommand::React { kind });
+                }
                 heard = Instant::now();
             }
             Err(RecvTimeoutError::Timeout) => {}

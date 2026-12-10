@@ -19,7 +19,7 @@ use tauri::AppHandle;
 use crate::memory::Owner;
 
 /// 1 日に描く写真の数の上限（使う人のプランを使いすぎないように）
-pub const PER_DAY: usize = 1;
+pub const PER_DAY: usize = 3;
 /// 1 枚にかける時間の上限（PC で試すと 1〜3 分）
 const TIMEOUT: Duration = Duration::from_secs(12 * 60);
 /// 写真に添えるひとことの長さの上限

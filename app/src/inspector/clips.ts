@@ -66,10 +66,10 @@ for (const state of ["thinking", "working", "waiting", "done", "trouble"] as con
 }
 const idleActs: IdleAct[] = [
   "look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "swing", "wander",
-  "reachFront", "armsCrossed", "handsLow", "handsBelly", "chestOpen", "sigh", "deepBreath", "heelTap", "cough", "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "lieDown", "palmWait", "findLine", "wallLean", "chinRest", "handsBack", "deskNap", "tidy", "sleeves", "hairSweep", "wristLoosen", "kneeHug", "heelFix", "compare", "pointOut", "footTest", "scoot", "nodOff",
+  "reachFront", "armsCrossed", "handsLow", "handsBelly", "chestOpen", "sigh", "deepBreath", "heelTap", "cough", "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "lieDown", "palmWait", "findLine", "wallLean", "chinRest", "handsBack", "deskNap", "tidy", "sleeves", "hairSweep", "wristLoosen", "kneeHug", "heelFix", "compare", "pointOut", "footTest", "scoot", "nodOff", "sitSwingBack",
 ];
 /** 長い動きは、終わって戻るところまで入るように長めに撮る（nodOff は先に腰かける時間も入れる） */
-const IDLE_SECONDS: Partial<Record<IdleAct, number>> = { phone: 11, nodOff: 16, wander: 16, lieDown: 16, wallLean: 13, chinRest: 12, handsBack: 12, deskNap: 15, kneeHug: 12, heelFix: 8 };
+const IDLE_SECONDS: Partial<Record<IdleAct, number>> = { phone: 11, nodOff: 16, wander: 16, lieDown: 16, wallLean: 13, chinRest: 12, handsBack: 12, deskNap: 15, kneeHug: 12, heelFix: 8, sitSwingBack: 16 };
 for (const act of idleActs) {
   samples["idle-" + act] = clip(IDLE_SECONDS[act] ?? 7, a => a.playIdle(act));
 }

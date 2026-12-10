@@ -60,6 +60,11 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         }
         return;
     }
+    // 家に戻るけむりが晴れたら、体のウィンドウを隠す
+    if matches!(event, BodyEvent::Left) {
+        place::left(&app);
+        return;
+    }
     if perform::deliver(&event) {
         return;
     }
@@ -93,7 +98,8 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         | BodyEvent::QuitFinished
         | BodyEvent::Picked { .. }
         | BodyEvent::PickCancelled
-        | BodyEvent::Dropped { .. } => {}
+        | BodyEvent::Dropped { .. }
+        | BodyEvent::Left => {}
     }
 }
 

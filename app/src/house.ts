@@ -207,6 +207,8 @@ const DESK_LAMP = {
     [835, 230],
   ] as const,
   feather: 8,
+  /** 座っているネルカの顔のまわりは、もう少し明るく（顔の位置と、明るくする広さ・強さ） */
+  face: { x: 950, y: 236, r: 46, gain: 0.85 },
 };
 
 function placeAt(w: Walker, spot: Spot) {
@@ -820,6 +822,29 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     g.globalCompositeOperation = "lighter";
     g.globalAlpha = k;
     g.drawImage(lampc, x0, y0);
+    // 顔のまわり：明かりを足した絵をもう一度写して、顔からはなれるほど弱く足す
+    const f = L.face;
+    const fx0 = Math.max(0, Math.floor(toX(f.x - f.r)));
+    const fy0 = Math.max(0, Math.floor(toY(f.y - f.r)));
+    const fw = Math.min(canvas.width, Math.ceil(toX(f.x + f.r))) - fx0;
+    const fh = Math.min(canvas.height, Math.ceil(toY(f.y + f.r))) - fy0;
+    if (fw > 0 && fh > 0) {
+      lc.setTransform(1, 0, 0, 1, 0, 0);
+      lc.globalCompositeOperation = "copy";
+      lc.drawImage(canvas, fx0, fy0, fw, fh, 0, 0, fw, fh);
+      lc.globalCompositeOperation = "multiply";
+      lc.fillStyle = `rgb(${L.color.join(",")})`;
+      lc.fillRect(0, 0, fw, fh);
+      lc.globalCompositeOperation = "destination-in";
+      lc.drawImage(canvas, fx0, fy0, fw, fh, 0, 0, fw, fh);
+      const spot = lc.createRadialGradient(toX(f.x) - fx0, toY(f.y) - fy0, 0, toX(f.x) - fx0, toY(f.y) - fy0, f.r * scale);
+      spot.addColorStop(0, `rgba(0,0,0,${f.gain})`);
+      spot.addColorStop(0.5, `rgba(0,0,0,${f.gain * 0.6})`);
+      spot.addColorStop(1, "rgba(0,0,0,0)");
+      lc.fillStyle = spot;
+      lc.fillRect(0, 0, fw, fh);
+      g.drawImage(lampc, 0, 0, fw, fh, fx0, fy0, fw, fh);
+    }
     // 電球のまわりのにじみ
     g.setTransform(scale, 0, 0, scale, offX, offY);
     const [bx, by, br] = L.bulb;

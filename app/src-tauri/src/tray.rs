@@ -555,6 +555,9 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "motion-say" => send_to_body(app, BodyCommand::SaySample),
         // デバッグの「押しに行く途中で、押す相手が消える」（依頼文 A1）：手が半分出たところで消える
         "press-cancel-half" => send_to_body(app, BodyCommand::PressCancelSample { at: Some(0.5) }),
+        "scene-grumpy-wake" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::GrumpyWake }),
+        "scene-soft-wake" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::SoftWake }),
+        "scene-awkward" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::Awkward }),
         "motion-stroll" => send_to_body(app, BodyCommand::StrollNow),
         id if id.starts_with("idle-") => {
             let act = &id["idle-".len()..];

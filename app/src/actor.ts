@@ -115,6 +115,9 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   cough: "cough",
   earScratch: "earScratch",
   eyeRub: "eyeRub",
+  holdLaugh: "holdLaugh",
+  fingerPlay: "fingerPlay",
+  lieDown: "lieDown",
   nodOff: "nodOff",
   sitSwingBack: "ani_後ろに手をついてぶらぶら",
 };
@@ -124,7 +127,7 @@ const IDLE_NAMES: Record<IdleAct, string> = {
  */
 const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
   "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing", "sigh", "deepBreath", "nodOff",
-  "earScratch", "eyeRub", "sitSwingBack",
+  "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "sitSwingBack",
 ]);
 /**
  * AI に任せた操作のあとの動き（#171）で見せる待機の動き。専用の動きはまだないので、近い待機の動きで見せる。
@@ -804,6 +807,13 @@ export class Actor extends FollowActor {
   /** 何も指示がないまま待っている時間（秒） */
   get idleSeconds(): number {
     return this.idleClock.idleFor;
+  }
+
+  /** 居眠り（doze・nodOff）していた最後の時刻 */
+  private lastAsleep = -Infinity;
+  /** 最後に居眠りしていたときから何秒か（居眠りしたことがなければ Infinity） */
+  get secondsSinceAsleep(): number {
+    return this.time - this.lastAsleep;
   }
 
   /** 画面の (x, y) を見る（散歩で眺める）。null で見るのをやめる。ほかの動きが始まると消える */
@@ -1501,6 +1511,8 @@ export class Actor extends FollowActor {
     if (idleBusy || seatedIdle) this.rest = Math.max(0, this.rest - dt / REST_OUT);
     else if (this.idleClock.idleFor > REST_DELAY) this.rest = Math.min(1, this.rest + dt / REST_IN);
     const idle = this.idle;
+    // 居眠りしていた最後の時刻（起こされたときの反応に使う。scenes.ts）
+    if (idlePose && (idlePose.act === "doze" || idlePose.act === "nodOff")) this.lastAsleep = this.time;
     // 近くにカーソルがあれば、そちらを見る（#274）。ほかの動き・大きな待機の動きのあいだは見ない。
     // 撫でられているあいだは、撫でられる動きを先にする。手が離れたあとは、また見る（撫でる前は、近づく手を見上げる）
     const calm = !idle || idle.act === "shift" || idle.act === "toeTap" || (idle.act === "look" && attending);

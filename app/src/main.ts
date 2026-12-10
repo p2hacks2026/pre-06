@@ -904,8 +904,19 @@ function placeZzz() {
 }
 
 // ---- 登場：起動したとき、床の下から出てくる。見本（sample の enter・exit）でもう一度出すときも ----
+/** 腰かけたまま出てくるときに、ふわっと見えてくるまで（ミリ秒） */
+const SEATED_FADE_IN = 300;
 function playOpening() {
   opening?.cancel();
+  if (nemu.seated) {
+    // 腰かけたまま隠れていた（部屋に戻した・いったん消えた）：立って下から跳び出さず、腰かけたままその場に出てくる
+    viewport.classList.remove("opening");
+    opening = canvas.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: reducedMotion.matches ? 0 : SEATED_FADE_IN,
+      easing: "ease-out",
+    });
+    return;
+  }
   const rise = Math.max(0, stage.floorY - nemu.topY) + 8;
   viewport.classList.add("opening");
   const duration = JUMP_CROUCH + JUMP_AIR + JUMP_LAND;

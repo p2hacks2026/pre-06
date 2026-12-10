@@ -68,9 +68,12 @@ export type BodyCommand =
    * ani_ポケットにしまう：閉じたタブ・ウィンドウを、その場でぽんっと小さくして、腰のポーチ（ポケット）へ飛ばしてしまう。
    * x・y・width・height は閉じたものがあった場所（真ん中）と大きさ（CSS ピクセル）。紙はそこに出て、小さくなってからポーチへ飛ぶ。
    * 省くと、頭の上の少し横に出る。title は紙のタブに書く名前。ポーチをたたいて立ち直ったら done を返す。
-   * style が "fold" なら ani_たたんでしまう（紙が手もとへ飛んできて、両手で 2 回たたんでからポーチに入れる）
+   * style が "fold" なら ani_たたんでしまう（紙が手もとへ飛んできて、両手で 2 回たたんでからポーチに入れる）。
+   * しまっている途中に届いたら、最初からやり直さず、手もとの紙に重ねて束にするか、しまい終えてから 1 回だけまとめてしまう。
+   * count は閉じた枚数（省くと 1。ウィンドウごと閉じたらタブの数）。
+   * restored が true なら、閉じたタブが戻った（Chrome の拡張が知らせる）：紙がまだ手もとなら 1 枚減らし、なくなったら今の姿勢からしまうのをやめる。
+   * しまい終えていれば何もしない
    */
-  | { type: "pocket"; id?: number; x?: number; y?: number; width?: number; height?: number; title?: string; style?: "pop" | "fold" }
   /**
    * openTab（#344。名前はまだない）：ani_ポケットにしまう の逆。腰のポーチから光る粒をつまみ出して投げ、
    * x・y（新しいタブが出る場所の真ん中。CSS ピクセル）でぽんっとはじけて、width・height の紙のタブに広がる。
@@ -78,6 +81,18 @@ export type BodyCommand =
    * はじけるのは始めてから 0.95 秒（characters/open-tab-pose.ts の OPEN_POP）。紙が消えたら done を返す
    */
   | { type: "openTab"; id?: number; x?: number; y?: number; width?: number; height?: number; title?: string }
+  | {
+      type: "pocket";
+      id?: number;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      title?: string;
+      style?: "pop" | "fold";
+      count?: number;
+      restored?: boolean;
+    }
   /** seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**

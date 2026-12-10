@@ -156,6 +156,10 @@ export class ActorBase {
     t: number;
     from: { x: number; y: number; width: number; height: number } | null;
     title: string;
+    /** 手もとの紙の枚数（続けて閉じた分を重ねた束） */
+    count: number;
+    /** 紙が縮みはじめてから届いた分。しまい終えたら、まとめてもう 1 回だけしまう。止められたら捨てる（あとから最初から演じない） */
+    later: { count: number; from: { x: number; y: number; width: number; height: number } | null; title: string } | null;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
   /** 体の前の透明なパネルを出しているか（裏操作モード、#187）。shown は見えている度合い、next は次に押すまでの秒 */

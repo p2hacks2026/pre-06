@@ -229,6 +229,24 @@ pub enum BodyCommand {
     Appear { x: f64, y: f64 },
     /// 頭の上にリアクションのエフェクト（漫符、`app/src/effects.ts` の `EffectKind`）を出す
     Effect { kind: String },
+    /// ふだんの Chrome でタブ・ウィンドウを閉じた・戻した知らせ（`pocket.rs`）。体は `Pocket` と同じ "pocket" の指示として受け取る。
+    /// `count` 枚（ウィンドウごと閉じたらタブの数）を閉じた。ani_ポケットにしまう をしている途中なら、新しく始めずに、手もとの紙に重ねて束にするか、
+    /// しまい終えてから 1 回だけまとめてしまう。`restored` が true なら、閉じたタブが戻った：紙がまだ手もとなら 1 枚減らし、なくなったらしまうのをやめる
+    #[serde(rename = "pocket")]
+    PocketNotice {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        width: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        height: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        count: u32,
+        restored: bool,
+    },
 }
 
 /// ani_ポケットにしまう（`Pop`、ぽんっと小さくして飛ばす）と、ani_たたんでしまう（`Fold`、両手でたたんで入れる）

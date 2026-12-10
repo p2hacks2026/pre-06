@@ -2,6 +2,7 @@
 // デスクトップの NEMU.（アプリ）と WebSocket（127.0.0.1 だけ）でつながり、NEMU. に頼まれたタブを
 // chrome.debugger（Chrome DevTools Protocol）で読む・押す・打つ。ログインしたままのサイトを、そのまま操作できる。
 // タブやウィンドウを閉じたときは、その名前と場所を NEMU. に知らせる（NEMU. がポケットにしまう動きをする）。
+// 閉じたタブが戻ったときも知らせる（しまいかけていたら、NEMU. がしまうのをやめる）。
 //
 // つなぐ先は NEMU. の `app/src-tauri/src/extension.rs`（ポートは同じ番号にする）。
 // NEMU. が起動していないあいだは、30 秒ごとにつなぎ直す（chrome.alarms で Service Worker を起こす）。
@@ -413,20 +414,64 @@ function releaseAll() {
   }
 }
 
-// ---- タブ・ウィンドウを閉じたことを NEMU. に知らせる（ani_ポケットにしまう） ----
+// ---- タブ・ウィンドウを閉じた・戻したことを NEMU. に知らせる（ani_ポケットにしまう） ----
 // 閉じたあとは、タブの名前もウィンドウの場所も聞けないので、前もって覚えておく。
-// ウィンドウごと閉じたときは、タブの数だけではなく 1 回だけ知らせる。
+// ウィンドウごと閉じたときは、タブの数だけではなく 1 回だけ、そのウィンドウのタブの数（tabs）を付けて知らせる。
+// onRemoved は、実際に閉じたあとにだけ来る（「このサイトを離れますか？」で取り消したら来ない）。
+// 閉じたタブが戻った（Ctrl+Shift+T や「最近閉じたタブ」で開き直した）ときは restored を知らせる。
+// sessions の権限は使わず、少し前に閉じた URL と同じ URL の新しいタブができたら「戻った」とみなす（見積もり。手で同じ URL を開いても戻ったことになる）
 
-/** タブの名前（タブの id → 名前） */
-const titles = new Map();
+/** 覚えているタブ（タブの id → { title, url, windowId }） */
+const known = new Map();
 /** ウィンドウの場所と大きさ（画面の CSS ピクセル。ウィンドウの id → { left, top, width, height }） */
 const windows = new Map();
 /** もう知らせた、閉じたウィンドウ */
 const closedWindows = new Set();
+/** 少し前に閉じたタブ（新しいものが後ろ。{ url, title, at }） */
+const recentlyClosed = [];
+/** 閉じてからこの長さのうちに同じ URL のタブができたら「戻った」とみなす（ミリ秒） */
+const RESTORE_WITHIN = 10_000;
+/** できたばかりのタブ（タブの id → できた時刻）。URL があとから決まるタブも、この長さのうちは「戻った」かを見る */
+const fresh = new Map();
+const FRESH_FOR = 3_000;
 
 function remember(tab) {
   if (tab.id !== undefined && tab.id >= 0 && !tab.incognito) {
-    titles.set(tab.id, tab.title || "");
+    known.set(tab.id, { title: tab.title || "", url: tab.url || tab.pendingUrl || "", windowId: tab.windowId });
+  }
+}
+
+/** 戻ったとみなさない URL（新しいタブのページなど。閉じたあとに新しいタブを開いただけで「戻った」にしない） */
+function blankUrl(url) {
+  return !url || url === "about:blank" || url.startsWith("chrome://newtab") || url.startsWith("chrome-search://");
+}
+
+/** できたばかりのタブが、少し前に閉じたタブと同じ URL なら、NEMU. に「戻った」と知らせる（1 つのタブにつき 1 回） */
+function checkRestored(tab) {
+  const born = fresh.get(tab.id);
+  if (born === undefined || tab.incognito) {
+    return;
+  }
+  const now = Date.now();
+  if (now - born > FRESH_FOR) {
+    fresh.delete(tab.id);
+    return;
+  }
+  const url = tab.url || tab.pendingUrl || "";
+  if (blankUrl(url)) {
+    return;
+  }
+  fresh.delete(tab.id);
+  while (recentlyClosed.length && now - recentlyClosed[0].at > RESTORE_WITHIN) {
+    recentlyClosed.shift();
+  }
+  // 新しく閉じたものから探す（Ctrl+Shift+T は最後に閉じたものから戻す）
+  for (let i = recentlyClosed.length - 1; i >= 0; i--) {
+    if (recentlyClosed[i].url === url) {
+      const [closed] = recentlyClosed.splice(i, 1);
+      send({ type: "restored", title: tab.title || closed.title, url });
+      return;
+    }
   }
 }
 
@@ -445,22 +490,54 @@ async function rememberAll() {
   }
 }
 
-chrome.tabs.onCreated.addListener(remember);
-chrome.tabs.onUpdated.addListener((_id, _change, tab) => remember(tab));
+chrome.tabs.onCreated.addListener((tab) => {
+  remember(tab);
+  if (tab.id !== undefined && tab.id >= 0) {
+    fresh.set(tab.id, Date.now());
+    checkRestored(tab);
+  }
+});
+chrome.tabs.onUpdated.addListener((_id, change, tab) => {
+  remember(tab);
+  if (change.url) {
+    checkRestored(tab);
+  }
+});
+chrome.tabs.onAttached.addListener((tabId, { newWindowId }) => {
+  const tab = known.get(tabId);
+  if (tab) {
+    tab.windowId = newWindowId;
+  }
+});
 chrome.windows.onCreated.addListener(rememberWindow);
 chrome.windows.onBoundsChanged.addListener(rememberWindow);
 chrome.tabs.onRemoved.addListener(async (tabId, { windowId, isWindowClosing }) => {
-  const title = titles.get(tabId);
-  titles.delete(tabId);
+  const tab = known.get(tabId);
+  known.delete(tabId);
+  fresh.delete(tabId);
   // シークレットのタブ（名前を覚えていない）は知らせない
-  if (title === undefined) {
+  if (tab === undefined) {
     return;
   }
+  const title = tab.title;
+  if (!blankUrl(tab.url)) {
+    recentlyClosed.push({ url: tab.url, title, at: Date.now() });
+    if (recentlyClosed.length > 50) {
+      recentlyClosed.shift();
+    }
+  }
+  // 閉じたタブの数。ウィンドウごと閉じたときは、そのウィンドウに残っていると覚えているタブも数える（あとから来る onRemoved は知らせない）
+  let tabs = 1;
   if (isWindowClosing) {
     if (closedWindows.has(windowId)) {
       return;
     }
     closedWindows.add(windowId);
+    for (const other of known.values()) {
+      if (other.windowId === windowId) {
+        tabs += 1;
+      }
+    }
   }
   let bounds = windows.get(windowId) ?? null;
   if (!isWindowClosing) {
@@ -472,7 +549,7 @@ chrome.tabs.onRemoved.addListener(async (tabId, { windowId, isWindowClosing }) =
       // もうない
     }
   }
-  send({ type: "closed", title, window: isWindowClosing, bounds });
+  send({ type: "closed", title, window: isWindowClosing, tabs, bounds });
 });
 chrome.windows.onRemoved.addListener((windowId) => {
   windows.delete(windowId);

@@ -117,7 +117,9 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
     addRotation(pose, `${side}LowerArm`, 0, sign * HANDS.elbow * h * (1 - push), 0);
     addRotation(pose, `${side}Hand`, 0, 0, sign * HANDS.wrist * h);
   }
-  return { drop: before + (drop - before) * k, k, turn: -facing * 0.75 };
+  // 場所を譲る（scoot）：腰を少し浮かせる
+  const hover = act === "scoot" ? 0.035 * (gestureState(m)?.touch ?? 0) : 0;
+  return { drop: before + (drop - before) * k - hover, k, turn: -facing * 0.75 };
 }
 
 /** 腰かけた脚を、ぶらぶら振る（待機の swing）。じっと座っているあいだも、ゆっくり小さく振る */

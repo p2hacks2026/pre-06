@@ -2282,6 +2282,15 @@ export class HumanoidBody implements CharacterBody {
         reach(other, hold, g.other);
         break;
       }
+      case "scoot": {
+        const hips = finder.at("hips");
+        if (!hips) break;
+        const arm: Arm = i.side > 0 ? "left" : "right"; // 画面の右へ動くなら、体の左手
+        const at = hips.clone().addScaledVector(out(arm), 0.55 * L);
+        at.y = 0.04;
+        reach(arm, at, g.main, out(arm).addScaledVector(front, -0.6), out(arm), UP.clone());
+        break;
+      }
       case "pointOut": {
         const d = Math.sign(m.sights?.[0] ?? -0.5);
         const arm: Arm = d > 0 ? "left" : "right";

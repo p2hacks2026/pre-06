@@ -136,7 +136,7 @@ export type BodyCommand =
   /** デバッグ：待たずに今すぐ散歩して、気になるものを眺める（指示書 D） */
   | { type: "strollNow" }
   /** 性格の出る短い場面を見せる（デバッグ。scenes.ts）。grumpyWake：起こされて、とげのある返事から謝る。softWake：やわらかく起きる。awkward：気まずく「あー、うん」 */
-  | { type: "scene"; name: "grumpyWake" | "softWake" | "awkward" | "busyGlance" | "talkWait" | "quarrel" }
+  | { type: "scene"; name: "grumpyWake" | "softWake" | "awkward" | "busyGlance" | "talkWait" | "quarrel" | "yieldTalk" }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
   | { type: "say"; id?: number; text: string; emotion?: Emotion }
   /** 吹き出しにセリフを 1 つずつ続けて出す（「！」にたまった知らせを全部話す、#418）。途中でほかのセリフが来たら、残りは出さない */

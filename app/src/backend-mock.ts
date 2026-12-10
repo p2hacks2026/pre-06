@@ -27,6 +27,7 @@ export function connect(): Backend {
     followCursor: async () => null,
     async onStageMoved() {},
     // ブラウザでは、ページの中の data-nemu-frame を付けたものを枠とみなす（よじ上る動きを試すため）
+    playApp: async () => {},
     findFrames: async () =>
       [...document.querySelectorAll<HTMLElement>("[data-nemu-frame]")].map((e) => {
         const r = e.getBoundingClientRect();

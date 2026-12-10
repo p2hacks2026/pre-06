@@ -133,6 +133,7 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   compare: "compare",
   pointOut: "pointOut",
   footTest: "footTest",
+  scoot: "scoot",
   palmWait: "palmWait",
   findLine: "findLine",
   nodOff: "nodOff",
@@ -144,7 +145,7 @@ const IDLE_NAMES: Record<IdleAct, string> = {
 const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
   "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing", "sigh", "deepBreath", "nodOff",
   "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "palmWait", "findLine",
-  "chinRest", "handsBack", "deskNap", "kneeHug", "heelFix", "compare", "pointOut", "hairSweep", "tidy",
+  "chinRest", "handsBack", "deskNap", "kneeHug", "heelFix", "compare", "pointOut", "hairSweep", "tidy", "scoot",
 ]);
 /**
  * AI に任せた操作のあとの動き（#171）で見せる待機の動き。専用の動きはまだないので、近い待機の動きで見せる。
@@ -156,9 +157,11 @@ const REACTION_ACTS: Record<Exclude<Reaction, "success">, IdleAct> = {
   search: "look",
 };
 /** 座り専用の待機の動き。立っているときは選ばない */
-const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff", "chinRest", "handsBack", "deskNap", "kneeHug", "heelFix"]);
+const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff", "chinRest", "handsBack", "deskNap", "kneeHug", "heelFix", "scoot"]);
 /** 画面の端からこれより近ければ、寄りかかれる（メートル） */
 const WALL_NEAR = 0.36;
+/** 座ったまま場所を譲るとき、横へ動く長さ（メートル） */
+const SCOOT = 0.26;
 /** 束の端をそろえ始めるとき（たたむ版の時刻）と、その長さ（秒） */
 const ALIGN_AT = 0.8;
 const ALIGN_TIME = 0.6;
@@ -1453,6 +1456,39 @@ export class Actor extends FollowActor {
     if (!this.body.idleActs.includes(act) || this.random() > chance) return;
     this.soon = { act, t: 0 };
   }
+  private besideFor = 0;
+  private scootWait = 0;
+  /** 腰かけているふちの、dir の側に動ける長さ（ピクセル） */
+  private scootRoom(dir: number): number {
+    const l = this.sitClock.ledge;
+    if (!l) return 0;
+    const margin = SIT_MARGIN * PX_PER_METER;
+    const to = this.clampX(clamp(this.x + dir * SCOOT * PX_PER_METER, l.left + margin, l.right - margin));
+    // となりに別のウィンドウが重なっているところへは動かない
+    const open = l.open;
+    if (open && !open.some(([a, b]) => Math.min(to, this.x) >= a && Math.max(to, this.x) <= b)) return 0;
+    return Math.max(0, (to - this.x) * dir);
+  }
+  /** 座ったまま場所を譲る（A8）。となりにカーソルがしばらくいると、反対側へ寄る。幅が足りなければしない */
+  private updateScoot(dt: number) {
+    const i = this.idleClock.motion;
+    if (i?.act === "scoot" && this.sitClock.seated && i.t > 1 && i.t < 1.6 && i.w > 0.9) {
+      this.x += Math.sign(i.side) * Math.min(this.scootRoom(Math.sign(i.side)), (SCOOT * PX_PER_METER * dt) / 0.6);
+      return;
+    }
+    this.scootWait = Math.max(0, this.scootWait - dt);
+    const c = this.cursor;
+    const dx = c ? c.x - this.x : 0;
+    const beside = c && this.sitClock.seated && !this.dragging && Math.abs(dx) > 0.2 * PX_PER_METER && Math.abs(dx) < 0.6 * PX_PER_METER &&
+      c.y > this.groundY - this.body.height * PX_PER_METER && c.y < this.groundY + 0.15 * PX_PER_METER;
+    this.besideFor = beside ? this.besideFor + dt : 0;
+    if (this.besideFor < 3 || this.scootWait > 0 || i) return;
+    this.besideFor = 0;
+    const dir = dx > 0 ? -1 : 1;
+    if (this.scootRoom(dir) < SCOOT * 0.8 * PX_PER_METER) return;
+    this.scootWait = 90;
+    this.idleClock.play("scoot", dir);
+  }
   private wasSitting = false;
   private lastIdle: IdleAct | null = null;
   private updateSoon(dt: number, busy: boolean) {
@@ -1905,6 +1941,7 @@ export class Actor extends FollowActor {
       pointing.onTouch?.();
     }
     this.updateSoon(dt, idleBusy);
+    this.updateScoot(dt);
     if (this.leanSoon > 0) {
       this.leanSoon = idleBusy && this.leanSoon < 0.3 ? 0 : Math.max(0, this.leanSoon - dt);
       if (this.leanSoon === 0 && !idleBusy) this.idleClock.play("wallLean");

@@ -249,6 +249,7 @@ export type IdleAct =
   | "compare"
   | "pointOut"
   | "footTest"
+  | "scoot"
   | "palmWait"
   | "findLine"
   | "nodOff";

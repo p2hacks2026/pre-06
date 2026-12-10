@@ -5,17 +5,20 @@
 // - busyGlance（要望43）：作業中の軽いクリックに、目だけで気づいたと返して、仕事へ目を戻す。無視ではないと分かるように
 // - talkWait（要望44・提案4）：相手のほうを向いたまま、空いた手で「ちょっと待って」。会話が一区切りしてから、こちらに返事をする。
 //   ネルカがまだいないので、デバッグで試験の相手を立てるときだけ（いない人物と話しているように見せない）
+// - yieldTalk（依頼文 B15）：話し出しかけて、相手に譲る
 // - quarrel（要望42）：架空の投稿を読む → 目が止まる → 返事を打ちかける → 指が止まる → 読み返して言い直す。実際の X には送らない
 // どの場面を、いつ出すかは pickWakeScene（純粋。app/tests/scenes.test.mjs）。
 
 import type { Emotion } from "./messages";
 
-export type SceneName = "grumpyWake" | "softWake" | "awkward" | "busyGlance" | "talkWait" | "quarrel";
+export type SceneName = "grumpyWake" | "softWake" | "awkward" | "busyGlance" | "talkWait" | "quarrel" | "yieldTalk";
 
 /** 場面のために体に頼むこと */
 export interface SceneStage {
   say(text: string, emotion: Emotion): void;
   emotion(emotion: Emotion): void;
+  /** 話すのを途中でやめる（吹き出しを消す） */
+  hush?(): void;
   /** side：-1 で体の右下、1 で左下を見る。0 で見るのをやめる（ふだんの目線に戻す） */
   lookAside(side: -1 | 0 | 1): void;
   /** 待機の動きを 1 つ見せる */
@@ -65,6 +68,15 @@ const SCENES: Record<SceneName, Step[]> = {
     { at: 8.6, run: (s) => s.draft("（架空の投稿への返事）うちは、こう読んだ。") },
     { at: 10.4, run: (s) => { s.draft(null); s.say("……まあ、いいか。送らないでおく。", "neutral"); } },
     { at: 12.6, run: (s) => s.act("sigh") },
+  ],
+  // 話し出しかけて、相手に譲る（依頼文 B15。試験の相手）：顔を上げて話しかける → 相手が話し始める → 一拍残してやめ、聞く → 終わってから返す
+  yieldTalk: [
+    { at: 0, run: (s) => { s.lookAside(0); s.say("ねえ、さっきの……", "neutral"); } },
+    { at: 1.1, run: (s) => { s.lookAside(1); s.draft("（試験の相手）ごめん、先にいい？"); } },
+    { at: 1.5, run: (s) => { s.hush?.(); s.emotion("relaxed"); } },
+    { at: 4.2, run: (s) => s.draft(null) },
+    { at: 4.8, run: (s) => { s.lookAside(0); s.say("うん。それで？", "relaxed"); } },
+    { at: 6.6, run: (s) => s.emotion("neutral") },
   ],
   awkward: [
     { at: 0, run: (s) => { s.lookAside(-1); s.emotion("neutral"); } },

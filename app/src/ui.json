@@ -17,6 +17,7 @@
     {"id": "look", "kind": "user", "label": "影とアイコン"},
     {"id": "graphics", "kind": "user", "label": "グラフィック"},
     {"id": "stroll", "kind": "user", "label": "散歩"},
+    {"id": "play", "kind": "user", "label": "気になったアプリ"},
     {"id": "ground", "kind": "user", "label": "地面認識モード"},
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},
     {"id": "motion-inspector", "kind": "debug", "label": "モーション検証"},

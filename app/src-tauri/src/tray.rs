@@ -537,6 +537,7 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 style: Some(PocketStyle::Fold),
             },
         ),
+        "motion-calculator" => crate::play::start(app),
         "motion-panel" => {
             let on = !PANEL.fetch_xor(true, Ordering::Relaxed);
             send_to_body(app, BodyCommand::Panel { on });
@@ -566,6 +567,7 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "scene-busy-glance" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::BusyGlance }),
         "scene-talk-wait" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::TalkWait }),
         "scene-quarrel" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::Quarrel }),
+        "scene-yield-talk" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::YieldTalk }),
         "scene-awkward" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::Awkward }),
         "motion-stroll" => send_to_body(app, BodyCommand::StrollNow),
         "gait-kickBack" => send_to_body(app, BodyCommand::Gait { kind: "kickBack".to_string() }),

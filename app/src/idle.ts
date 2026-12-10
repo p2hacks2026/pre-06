@@ -166,6 +166,11 @@ export class IdleClock {
     return this.current;
   }
 
+  /** 居眠りする段階まで待っている */
+  get sleepy(): boolean {
+    return this.stage >= 3 && !this.fading;
+  }
+
   private get stage(): number {
     return STAGES.filter((s) => this.idleFor >= s).length;
   }

@@ -313,6 +313,11 @@ export class Actor extends FollowActor {
 
   // ---- ふちに腰かける（sit） ----
 
+  /** 床かウィンドウのふちに腰かけていて、眠れる（宙の見えない足場では眠らない） */
+  private get canSleep(): boolean {
+    return this.sitClock.seated && this.sitClock.ledge !== null && this.sitClock.ledge.id !== AIR_LEDGE;
+  }
+
   /** 腰を下ろしている度合い（0〜1） */
   private get sitAmount(): number {
     return this.sitMotion?.k ?? 0;
@@ -1237,7 +1242,8 @@ export class Actor extends FollowActor {
   /** 確かめるため：待機の動き act を今すぐ見せる。省くと、待ち時間を次の段階まで飛ばす */
   playIdle(act?: IdleAct) {
     // 座り専用の動き（足ぶらぶら・座って居眠りして起きる）は、立っていたら先に腰かけてから
-    if (act && SIT_ONLY_IDLE.has(act) && !this.sitClock.seated) {
+    // 居眠りも、立ったままはしない（要望40）。先に腰かけてから眠る
+    if (act && (SIT_ONLY_IDLE.has(act) || act === "doze") && !this.sitClock.seated) {
       this.sit(true);
       this.idleAfterSit = act;
       return;
@@ -1497,6 +1503,8 @@ export class Actor extends FollowActor {
     // ふらふら歩く動き（wander）は、歩く先に場所があるときだけ
     const idleActs = this.body.idleActs.filter((act) =>
       (seatedIdle ? SEATED_IDLE.has(act) : !SIT_ONLY_IDLE.has(act)) && !(attending && act === "look") &&
+      // 居眠りは、床かウィンドウのふちに腰かけて、体を支えているときだけ（要望40）
+      !((act === "doze" || act === "nodOff") && !this.canSleep) &&
       !(act === "wander" && this.wanderSide(1) === 0));
     // 考え中・作業中は、待機の動き（あくび・スマホなど）をしない。立って待つ体重の乗せかえだけは続ける
     const quiet = !reacting && (this.state === "thinking" || this.state === "working" || think !== null);
@@ -1655,6 +1663,12 @@ export class Actor extends FollowActor {
       pointing.onTouch?.();
     }
     this.updateReturn(dt);
+    // 眠くなった：立ったままでは眠らず、まず腰を下ろす（要望40）。宙に置かれているときは支えがないので眠らない
+    if (this.idleClock.sleepy && !idleBusy && !quiet && !this.idle && !this.sitClock.active &&
+      this.ledgeAt(this.x, this.groundY).id !== AIR_LEDGE && this.body.idleActs.includes("nodOff")) {
+      this.sit(true);
+      this.idleAfterSit = "nodOff";
+    }
     if (this.idleAfterSit) {
       if (this.sitClock.seated) this.idleClock.play(this.idleAfterSit);
       if (this.sitClock.seated || !this.sitClock.active) this.idleAfterSit = null;

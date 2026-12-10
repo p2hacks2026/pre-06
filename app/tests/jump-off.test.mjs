@@ -83,6 +83,22 @@ for (const side of [-1, 1]) {
   });
 }
 
+test("後ろを向いて座ると、近い側へ回る", () => {
+  for (const side of [-1, 1]) {
+    const { actor, body, ledge } = setup(side < 0 ? 500 : 1100);
+    actor.letGo();
+    advance(actor, 120);
+    actor.sitClock.stop();
+    body.setFacing(side * 3.05);
+    actor.ground = ledge.y;
+    actor.foot = ledge;
+    advance(actor, 2);
+    actor.sitClock.sit(ledge, false);
+    advance(actor, 150);
+    assert.ok(Math.abs(body.facing - side * 0.42) < 0.05);
+  }
+});
+
 test("画面の端では、画面に収まるところまで跳ぶ", () => {
   const { actor, ledge } = setup(1480);
   actor.letGo();
@@ -104,3 +120,37 @@ test("下にほかのウィンドウがあれば、そこに着地する", () =>
   advance(actor, 100);
   assert.equal(actor.groundY, other.y);
 });
+
+for (const side of [-1, 1]) {
+  test(`${side < 0 ? "左" : "右"}を向いて座ると、座っても、立っても、その側を向いたまま（決定 027）`, () => {
+    // 画面の真ん中が、向いている側の反対にある場所。待機の動き・自由な動きが混ざらないようにする
+    const { actor, body, ledge } = setup(side < 0 ? 500 : 1100);
+    body.idleActs.length = 0;
+    actor.links.update = () => null;
+    actor.letGo();
+    advance(actor, 120);
+    actor.sitClock.stop();
+    actor.ground = ledge.y;
+    actor.foot = ledge;
+    body.setFacing((side * Math.PI) / 2);
+    advance(actor, 10);
+    const log = [];
+    const seen = () => log.push(body.facing);
+    actor.sitClock.sit(ledge, false);
+    advance(actor, 150, seen);
+    assert.ok(actor.sitting && Math.abs(body.facing - side * 0.42) < 0.05, "座っても同じ側を向く");
+    actor.sitClock.stand(false);
+    advance(actor, 76, seen);
+    assert.equal(actor.sitting, false);
+    assert.ok(Math.abs(body.facing - side * 0.42) < 0.05, "立っても、座っていた向きのまま");
+    // 座る前の向きから、いちどだけ向きを変える（行ったり来たりしない）
+    for (let i = 1; i < log.length; i++) assert.ok((log[i - 1] - log[i]) * side > -0.01);
+    // 腰かけ直してから飛び降りても、その側へ跳ぶ
+    actor.sitClock.sit(ledge, false);
+    advance(actor, 120);
+    const x = actor.x;
+    move(actor, ledge, -10 * side);
+    advance(actor, 100);
+    assert.ok((actor.x - x) * side > 10, "向いていた側へ跳ぶ");
+  });
+}

@@ -6,7 +6,7 @@
 
 ## 決めたこと
 
-- 写真を描く CLI に、Codex のほかに agy（`generate_image` の道具）を足す。チャットで最後に使った頭脳が Antigravity なら agy を先に、それ以外なら Codex を先に使う。先に選んだほうで描けなければ、もう片方で描く。どちらも入っていなければ、写真の代わりに文だけを流す（030 と同じ）
+- 写真を描く CLI に、Codex のほかに agy（`generate_image` の道具）を足す。チャットで最後に使った頭脳が Antigravity なら agy を先に、それ以外なら Codex を先に使う。先に選んだほうで描けなければ、もう片方で描く。描けなかった CLI は 6 時間後回しにする（agy は Google 側が 500 を返すと、やり直しで 2 分半かかってから失敗するため）。どちらも入っていなければ、写真の代わりに文だけを流す（030 と同じ）
 - agy には `agy --input-format stream-json --output-format stream-json --dangerously-skip-permissions` に頼みを 1 行で渡す。参考画（nemu.jpg・nelka.jpg）は作業フォルダに置き、`generate_image` の `ImagePaths` に渡すよう頼む
 - できた写真は、作業フォルダの photo.*（なければ `~/.gemini/antigravity-cli/brain/` のいちばん新しい画像。agy が置く参考画の写しは外す）を写真のフォルダに置く。PNG 以外もあるので、1 日の枚数は PNG・JPEG・WebP を数える
 - チャットで添付した写真は、agy の stream-json が文しか受け取らないので、ファイルの場所をことばに書き足し、agy に開いて見てもらう（写真のフォルダは `--add-dir` で足す）

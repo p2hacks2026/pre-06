@@ -56,6 +56,7 @@ impl Screen {
     pub fn sound(&self) -> Option<bool> {
         None
     }
+    pub fn bring_up(&mut self) {}
     pub fn out_of_sight(&mut self) -> bool {
         false
     }

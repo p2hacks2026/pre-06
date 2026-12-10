@@ -20,6 +20,10 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
     // ふだんの Chrome のタブが使う人の画面に見えていない（後ろのタブ・ほかのウィンドウの後ろ）ときも、体は動かさずに裏で操作する。
     // 見えないところへ歩いていって、ほかのウィンドウの上で押すしぐさをしないように
     let behind = away || screen.out_of_sight();
+    // ほかのアプリのウィンドウは、全身で押す・打つ前に前に出す（後ろのウィンドウへ歩いていかないように）
+    if !behind && matches!(job, Job::Click { .. } | Job::ClickAt { .. } | Job::Type { .. } | Job::TypeHere { .. } | Job::Key { .. } | Job::Scroll { .. }) {
+        screen.bring_up();
+    }
     match job {
         Job::Checkpoint { .. } => unreachable!("checkpoint is handled by the worker loop"),
         Job::Windows => ("list_windows", list_windows(performer, screen)),

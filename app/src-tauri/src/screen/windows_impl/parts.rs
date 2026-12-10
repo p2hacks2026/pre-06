@@ -176,6 +176,7 @@ fn read(own: u32, blocked: &[String], scale: f64) -> Result<Parts, String> {
     }
     let _com = Com::new()?;
     let automation = client()?;
+    limit_wait(&automation);
     let request = cache_request(&automation)?;
     let shared = Shared { automation, request };
     let shared = &shared;
@@ -191,6 +192,23 @@ fn read(own: u32, blocked: &[String], scale: f64) -> Result<Parts, String> {
         grounds.extend(parts.grounds);
     }
     Ok(Parts { frames: dedup(frames), grounds: merge(grounds, scale) })
+}
+
+/// 応えないアプリを待つ長さ（ミリ秒）。ウィンドウは並べて読むので、全体はいちばん遅いウィンドウで決まる。
+/// 固まったアプリが 1 つあっても、読み取り全体（とそれを待つ、よじ上る・地面）がこれより長く止まらないようにする
+const WAIT_MS: u32 = 1500;
+
+/// UI Automation が相手のアプリを待つ長さを `WAIT_MS` にする（ふだんは 20 秒ほど待つ）。設定できなければそのまま
+fn limit_wait(automation: &uiautomation::UIAutomation) {
+    use windows::core::Interface;
+    use windows::Win32::UI::Accessibility::{IUIAutomation, IUIAutomation2};
+    let raw: &IUIAutomation = automation.as_ref();
+    if let Ok(newer) = raw.cast::<IUIAutomation2>() {
+        unsafe {
+            let _ = newer.SetTransactionTimeout(WAIT_MS);
+            let _ = newer.SetConnectionTimeout(WAIT_MS);
+        }
+    }
 }
 
 /// 読むスレッドみんなで使う UI Automation（スレッドごとに作ると、同時に作ったときに失敗する）

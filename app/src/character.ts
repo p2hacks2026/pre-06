@@ -363,8 +363,11 @@ export interface LowReach {
 export interface CharacterBody {
   /** その場で跳ぶモーションキャプチャの各段階の長さ（秒） */
   readonly mocapJump?: { crouch: number; air: number; land: number };
-  /** 待機の動き wander で、体が横へどこまで歩いて出るか（メートル。side の側へ）。wander をしない体にはない */
-  readonly wanderReach?: number;
+  /**
+   * 待機の動き wander を side の側（1 か -1）でするとき、体が画面の左右へどこまで出るか（メートル。left は 0 以下、right は 0 以上）。
+   * 体がいま向いている向きで変わる。wander をしない体にはない
+   */
+  wanderSpan?(side: 1 | -1): { left: number; right: number };
   /** 立ったまま手で押すとき、対象からどれだけ横に離れて立てるか（メートル）。 */
   pointTapOffset?(above: number): number | null;
   /** 3D の体。原点が足もとの真ん中、正面が +z。向き（体を回す）と形は、体が自分で決める */

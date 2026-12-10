@@ -1,5 +1,5 @@
 import { poseMocapJump } from "./mocap-jump";
-import { poseWander, WANDER_REACH } from "./wander-pose";
+import { poseWander, wanderSpan } from "./wander-pose";
 import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion } from "../character";
@@ -294,7 +294,6 @@ export class HumanoidBody implements CharacterBody {
   readonly head?: { y: number; r: number };
   readonly poseObjects: readonly THREE.Object3D[];
   readonly idleActs: readonly IdleAct[] = HUMANOID_IDLE_ACTS;
-  readonly wanderReach: number;
   drop = 0;
   rise = 0;
   top: number;
@@ -349,6 +348,8 @@ export class HumanoidBody implements CharacterBody {
   private scrollSway = 1;
   /** 体の向き（ラジアン。0 が正面、プラスで画面の右を向く） */
   private yaw = 0;
+  /** 使う人が体を回した角度（Motion.spin。前のフレームの値） */
+  private spin = 0;
   private cueYaw = 0;
   /** 目を向ける向き（-1〜1。x は画面の右、y は上がプラス）。見るものがなければ 0 */
   private eyeX = 0;
@@ -448,7 +449,6 @@ export class HumanoidBody implements CharacterBody {
     this.jetpack = this.makeJetpack();
     this.hipsY = this.rig.bones.hips?.getWorldPosition(new THREE.Vector3()).y ?? model.height * 0.5;
     this.climbs = new ClimbPoser(this.hipsY);
-    this.wanderReach = WANDER_REACH * this.hipsY;
     this.low = this.measureLow();
     // 腰かける高さ：脚のつけ根の骨から、お尻の厚みの分だけ下。脚はふちから、すねの長さと少しだけ下がる
     const legRoot = this.rig.bones.leftUpperLeg?.getWorldPosition(new THREE.Vector3()).y ?? this.hipsY;
@@ -681,6 +681,7 @@ export class HumanoidBody implements CharacterBody {
   pose(m: Motion) {
     const pose = this.pose_;
     const dt = m.dt;
+    this.spin = m.spin;
     for (const name of Object.keys(pose) as BoneName[]) pose[name]!.set(0, 0, 0);
     addRotation(pose, "rightUpperArm", 0, 0, ARM_DOWN);
     addRotation(pose, "leftUpperArm", 0, 0, -ARM_DOWN);
@@ -861,7 +862,7 @@ export class HumanoidBody implements CharacterBody {
         // しゃがむときは、足を置いたまま（向きを変えるなら踏みかえて）ひざを曲げるので、働かせたままにする
         enabled:
           !m.leap && !tap && (!m.low || m.low.kind === "squat") && !m.jump && !m.climb && !m.fly && !m.sit && !m.pocket &&
-          m.held < 0.01 && m.floating < 0.01 && !scrollFeet && !m.cue && m.lift === 0 && m.hop === 0,
+          m.held < 0.01 && m.floating < 0.01 && !scrollFeet && !m.cue && m.lift === 0 && m.hop === 0 && wander.w === 0,
       });
     }
     if (idle.plant > 0) {
@@ -1249,6 +1250,12 @@ export class HumanoidBody implements CharacterBody {
     return this.object.localToWorld(at);
   }
 
+  /** wander を side の側でするとき、いまの向きで、体が画面の左右へどこまで出るか（メートル） */
+  wanderSpan(side: 1 | -1): { left: number; right: number } {
+    const span = wanderSpan(side, this.yaw + this.spin);
+    return { left: span.left * this.hipsY, right: span.right * this.hipsY };
+  }
+
   dispose() {
     this.phone.dispose();
     this.card.dispose();
@@ -1355,7 +1362,7 @@ export class HumanoidBody implements CharacterBody {
     o.position.set(
       x - (x * c + y * sn) + this.shift * Math.cos(this.yaw) + this.slide * Math.sin(this.yaw),
       y - (-x * sn + y * c),
-      this.slide * Math.cos(this.yaw),
+      this.slide * Math.cos(this.yaw) - this.shift * Math.sin(this.yaw),
     );
   }
 
@@ -2372,7 +2379,10 @@ export class HumanoidBody implements CharacterBody {
       this.wanderT = REST_WANDER[0] + Math.random() * (REST_WANDER[1] - REST_WANDER[0]);
       return this.restYaw;
     }
-    const free = still > 0.9 && !m.sit && !m.pocket && !m.fly && !m.climb && this.reachK === 0 && this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0;
+    // wander は、そのときの向きのまま全身を撮った動きに置きかえる。向きを変えている途中なら、そこでやめる
+    if (m.idle?.act === "wander") this.restTarget = this.restYaw;
+    // 待機の動き wander のあいだは、立つ向きを変えない
+    const free = still > 0.9 && !m.sit && !m.pocket && !m.fly && !m.climb && this.reachK === 0 && this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0 && m.idle?.act !== "wander";
     const look = m.look && !m.look.screen ? m.look : null;
     this.attendT = look ? this.attendT + dt : 0;
     if (m.talking) {

@@ -29,10 +29,23 @@ const last = frames.length - 1;
 /** 動きの長さ（秒） */
 export const WANDER_TIME = last * clip.frameTime;
 /**
- * side が 1 のとき、体が画面の右へどこまで出るか（腰の高さの何倍か）。腰が動く量に、足と腕の分を足した長さ。
+ * 体が facing（ラジアン。0 が正面、プラスで画面の右を向く）を向いて side の側の動きをするとき、
+ * 体が画面の左右へどこまで出るか（腰の高さの何倍か。left は 0 以下、right は 0 以上）。腰が動く量に、足と腕の分を足した長さ。
+ * 動きは体の向きのまま流すので（体から見て左へ歩き、前へ出て、振り返る）、画面の上での行き先は体の向きで変わる。
  * 画面の端や乗っている枠の端で、歩く先に場所があるかを見るのに使う
  */
-export const WANDER_REACH = Math.max(...frames.map((f) => f.hips.x)) + 0.3;
+export function wanderSpan(side: number, facing: number): { left: number; right: number } {
+  const c = Math.cos(facing);
+  const s = Math.sin(facing);
+  let left = 0;
+  let right = 0;
+  for (const f of side < 0 ? mirrored : frames) {
+    const x = f.hips.x * c + f.hips.z * s;
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+  }
+  return { left: left - 0.3, right: right + 0.3 };
+}
 
 const q = new THREE.Quaternion();
 const from = new THREE.Quaternion();

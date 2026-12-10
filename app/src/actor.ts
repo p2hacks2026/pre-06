@@ -757,12 +757,16 @@ export class Actor extends FollowActor {
    * どちらの側も、画面の端や乗っている枠の端までに場所がなければ 0
    */
   private wanderSide(prefer: 1 | -1): 1 | -1 | 0 {
-    const reach = (this.body.wanderReach ?? 0) * PX_PER_METER;
-    const room = (side: number) => {
-      const to = this.x + side * reach;
-      return Math.abs(this.clampX(to) - to) < 1 && this.onSameSurface(to);
+    // 体はどの向きを向いていてもよいので、動きのあいだに画面の左右へ出る両方の端を見る
+    const room = (side: 1 | -1) => {
+      const span = this.body.wanderSpan?.(side);
+      return !!span && [span.left, span.right].every((reach) => {
+        const to = this.x + reach * PX_PER_METER;
+        return Math.abs(this.clampX(to) - to) < 1 && this.onSameSurface(to);
+      });
     };
-    return room(prefer) ? prefer : room(-prefer) ? (prefer === 1 ? -1 : 1) : 0;
+    const other = prefer === 1 ? -1 : 1;
+    return room(prefer) ? prefer : room(other) ? other : 0;
   }
 
   /** x へ、いまの高さのまま歩いて行けるか（床にいる、またはよじ上った枠の上で、x がその枠の中） */

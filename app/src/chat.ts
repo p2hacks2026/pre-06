@@ -226,21 +226,17 @@ function bubble(turn: Turn, prev?: Turn): HTMLLIElement {
     note.textContent = "（ここで止めたよ）";
     text.append(note);
   }
-  // リアクションは、発言の下のすみに重ねて出す（グループでは、だれのリアクションかをアイコンでも見せる）
+  // リアクションは、LINE のように発言の下のすみに絵文字だけ重ねて出す（同じ絵文字は 1 つにまとめて数を付ける）
   if (turn.reactions?.length) {
     const reactions = document.createElement("span");
     reactions.className = "reactions";
-    for (const reaction of turn.reactions) {
+    const groups = new Map<string, Speaker[]>();
+    for (const reaction of turn.reactions) groups.set(reaction.emoji, [...(groups.get(reaction.emoji) ?? []), reaction.from]);
+    for (const [emoji, from] of groups) {
       const pill = document.createElement("span");
       pill.className = "reaction";
-      pill.title = `${NAMES[reaction.from]}のリアクション`;
-      if (room === "group") {
-        const face = document.createElement("span");
-        face.className = `avatar is-${reaction.from}`;
-        face.setAttribute("aria-hidden", "true");
-        pill.append(face);
-      }
-      pill.append(reaction.emoji);
+      pill.title = `${from.map((who) => NAMES[who]).join("と")}のリアクション`;
+      pill.textContent = from.length > 1 ? `${emoji} ${from.length}` : emoji;
       reactions.append(pill);
     }
     text.append(reactions);

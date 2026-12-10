@@ -92,7 +92,6 @@
 .reaction {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
   padding: 1px 6px;
   font: var(--type-label-md);
   line-height: 20px;
@@ -101,7 +100,6 @@
   border-radius: var(--radius-full);
   background: var(--color-surface);
 }
-.reaction .avatar { width: 16px; height: 16px; }
 
 /* ネムとネルカの発言の横のアイコン（public/nemu-avatar.png・nelka-avatar.png） */
 .avatar {

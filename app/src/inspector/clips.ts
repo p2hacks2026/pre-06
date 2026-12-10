@@ -53,12 +53,15 @@ const idleActs: IdleAct[] = [
   "reachFront", "armsCrossed", "handsLow", "handsBelly", "chestOpen", "sigh", "deepBreath", "heelTap", "cough", "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "lieDown", "nodOff",
 ];
 /** 長い動きは、終わって戻るところまで入るように長めに撮る（nodOff は先に腰かける時間も入れる） */
-const IDLE_SECONDS: Partial<Record<IdleAct, number>> = { phone: 11, nodOff: 16, wander: 16 };
+const IDLE_SECONDS: Partial<Record<IdleAct, number>> = { phone: 11, nodOff: 16, wander: 16, lieDown: 16 };
 for (const act of idleActs) {
   samples["idle-" + act] = clip(IDLE_SECONDS[act] ?? 7, a => a.playIdle(act));
 }
 
 export const clips = catalog.filter(entry => samples[entry.id]).map(entry => ({ ...entry, ...samples[entry.id] }));
+
+/** 検証画面の床の高さ（メートル。previewActor の height・floorY と合わせる） */
+export const previewFloorY = (800 - 760) / PX_PER_METER;
 
 /** OS のウィンドウやカーソルに左右されず、同じ開始位置から本体の Actor を動かす。 */
 export function previewActor(scene: Scene, body: CharacterBody, random: () => number) {

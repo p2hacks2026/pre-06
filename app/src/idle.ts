@@ -32,7 +32,7 @@ const TIMES: Record<IdleAct, number> = {
   eyeRub: 2.8,
   holdLaugh: 5.6,
   fingerPlay: 5.2,
-  lieDown: 12,
+  lieDown: 16,
   nodOff: 10,
 };
 /**
@@ -41,6 +41,7 @@ const TIMES: Record<IdleAct, number> = {
 const STAGES = [20, 90, 180];
 /** ほかの動きが来たとき、待機の動きを消すまでの時間（秒） */
 const FADE_OUT = 0.25;
+const LIE_FADE_OUT = 0.7;
 /** 考え中・作業中のあいだ、待ち時間をこれより進めない（秒）。終わってから、あくびなどが出るまで 10 秒ほどあく */
 const QUIET_MAX = 10;
 /** 動きと動きのあいだに、ただ立っている時間（秒。この範囲でばらつかせる） */
@@ -64,7 +65,7 @@ function choices(stage: number): [IdleAct, number][] {
       ["earScratch", 0.4], ["eyeRub", 0.4], ["fingerPlay", 0.5],
     );
   }
-  if (stage >= 2) list.push(["phone", 4]);
+  if (stage >= 2) list.push(["phone", 4], ["lieDown", 1.5]);
   return list;
 }
 
@@ -118,7 +119,7 @@ export class IdleClock {
       this.current = this.start(act);
       this.fading = false;
       // あとで選ぶ動きが、見せた動きと同じ段階になるように
-      const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" ? 2 : ["look", "shift", "swing"].includes(act) ? 0 : 1;
+      const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" || act === "lieDown" ? 2 : ["look", "shift", "swing"].includes(act) ? 0 : 1;
       this.idleFor = Math.max(this.idleFor, stage > 0 ? STAGES[stage - 1] : 0);
       return;
     }
@@ -148,7 +149,8 @@ export class IdleClock {
     }
     const c = this.current;
     if (c && this.fading) {
-      c.w -= dt / FADE_OUT;
+      // 寝っ転がった体を一瞬で立たせない
+      c.w -= dt / (c.act === "lieDown" ? LIE_FADE_OUT : FADE_OUT);
       if (c.w <= 0) this.end();
       return this.current;
     }

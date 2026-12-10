@@ -441,6 +441,24 @@ export interface Hip {
   down: number;
 }
 
+/**
+ * 寝っ転がる（lieDown）の進み（どれも 0〜1）：crouch しゃがむ、sit 床に腰を下ろす、hand 床に手をつく、
+ * hips 腰が横に倒れる、body 上体が横に倒れる
+ */
+export function lieState(m: Motion) {
+  const i = m.idle;
+  if (!i || i.act !== "lieDown") return { crouch: 0, sit: 0, hand: 0, hips: 0, body: 0 };
+  const k = i.t / i.time;
+  const at = (frames: [number, number][]) => keys(k, frames) * i.w;
+  return {
+    crouch: at([[0, 0], [0.12, 1], [0.88, 1], [1, 0]]),
+    sit: at([[0.08, 0], [0.18, 1], [0.83, 1], [0.92, 0]]),
+    hand: at([[0.12, 0], [0.2, 1], [0.8, 1], [0.87, 0]]),
+    hips: at([[0.2, 0], [0.34, 1], [0.75, 1], [0.85, 0]]),
+    body: at([[0.25, 0], [0.4, 1], [0.69, 1], [0.8, 0]]),
+  };
+}
+
 /** 待機の動きを、ポーズに足す */
 export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: Hip = { half: 0, front: 0, down: 0 }): IdleResult {
   const out: IdleResult = { drop: 0, rise: 0, yaw: 0, phone: 0, swipe: 0, shift: 0, plant: 0, slide: 0 };
@@ -1054,37 +1072,32 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       break;
     }
     case "lieDown": {
-      // 寝っ転がる（要望37。下書き）：床に腰を下ろす（しゃがむ）→ 片手を床へ → 体を横へ倒し、下になる腕を頭の下へ伸ばして枕にする →
-      // 横になったまま、ゆっくり呼吸して目だけで周りを見る → 起きるときは上の手で床を押し、上体、腰の順に起こす → しゃがみから立つ。
-      // 角度・下がる量は NEMU. のモデルで測っていない目安。モーション検証（待機の動き → lieDown）で直す。
-      // ふだんの抽選には入れていない（idle.ts の choices）。デバッグ・モーション検証から、床に立っているときに見る
-      const crouch = keys(k, [[0, 0], [0.14, 1], [0.86, 1], [1, 0]]) * a;
-      const hand = keys(k, [[0.1, 0], [0.2, 1], [0.34, 1], [0.42, 0.4], [0.72, 0.4], [0.8, 1], [0.88, 1], [0.95, 0]]) * a;
-      const tip = keys(k, [[0.16, 0], [0.38, 1], [0.76, 1], [0.9, 0]]) * a;
-      const down = R; // 下になる側（side が 1 なら体の右）
-      const up = L;
-      const leg = rig.thigh + rig.shin;
-      // 腰を下ろす（足の裏は床のまま。脚はたたんだまま横になる）
-      out.drop += bendLegs(pose, rig, 0.9 * crouch, true);
-      weight.loose *= 1 - crouch;
-      weight.on *= 1 - crouch;
-      weight.free *= 1 - crouch;
-      hang.left *= 1 - crouch;
-      hang.right *= 1 - crouch;
-      // 腰の骨から、下になる側へ倒す（z をプラスに回すと体の左の腰が上がる＝体の右が下になる）。そのぶん体を床まで下ろす
-      addRotation(pose, "hips", 0, 0, s * (Math.PI / 2) * tip);
-      out.drop += 0.3 * leg * tip;
-      // 先に床へつく手（下になる側）：倒れはじめに床へ伸ばし、横になったら頭の下へ伸ばして枕にする
-      arm(down, -0.3 * hand * (1 - tip), -1.5 * tip, 0.4 * hand + 1.2 * tip);
-      // 上になる手は体の上に置き、起きるときに床を押す（腕を前へ、ひじを伸ばす）
-      const push = keys(k, [[0.74, 0], [0.8, 1], [0.9, 0]]) * a;
-      arm(up, -0.5 * push, 0.15 * tip, 0.5 * tip * (1 - push));
-      // 頭は腕に預ける（倒れた分を少し戻す）。横になっているあいだは、目だけで周りを見る（顔は動かさない）
-      addRotation(pose, "head", 0.05 * tip, 0, -s * 0.4 * tip);
-      // 横になっているあいだの、ゆっくりした呼吸
-      addRotation(pose, "spine", Math.sin(i.t * 1.3) * 0.02 * tip, 0, 0);
-      holdBreath(tip);
-      settle(crouch);
+      // 寝っ転がる（要望37）：しゃがむ → 床に腰を下ろす → 片手をつく → 腰から先に倒れ、上体は手と肘で支えて遅れて倒れる →
+      // 下になる腕を枕にし、上の手は胸の前の床に置く → 目だけで周りを見る → 上の手で押して、上体、腰の順に起きる → 立つ。
+      // 体を床に乗せる高さと腕は、骨にポーズを当てたあとに解く（humanoid.ts の reachLie）
+      const l = lieState(m);
+      out.drop += bendLegs(pose, rig, 0.9 * l.crouch, true);
+      weight.loose *= 1 - l.crouch;
+      weight.on *= 1 - l.crouch;
+      weight.free *= 1 - l.crouch;
+      hang.left *= 1 - l.crouch;
+      hang.right *= 1 - l.crouch;
+      // 腰を床に下ろす：ひざを立てて座る形。横になったら、ひざを少し伸ばして楽にする（上の脚を多めに曲げ、左右をそろえない）
+      for (const side of ["left", "right"] as const) {
+        const more = side === L ? 0.25 : -0.1;
+        addRotation(pose, `${side}UpperLeg`, -0.85 * l.sit + (0.75 - more) * l.hips, 0, 0);
+        addRotation(pose, `${side}LowerLeg`, 0.3 * l.sit + (more - 0.45) * l.hips, 0, 0);
+        addRotation(pose, `${side}Foot`, 0.45 * l.sit * (1 - l.hips) + 0.5 * l.hips, 0, 0);
+      }
+      // 腰が先に倒れ、上体は遅れてついてくる（起きるときは上体が先）
+      addRotation(pose, "hips", 0, 0, s * (Math.PI / 2) * l.hips);
+      const lag = (l.hips - l.body) * s;
+      addRotation(pose, "spine", 0.12 * l.sit * (1 - l.hips) + Math.sin(i.t * 1.3) * 0.02 * l.body, 0, -0.45 * lag);
+      addRotation(pose, "chest", 0, 0, -0.35 * lag);
+      // 起きているあいだは頭をまっすぐに近く保ち、横になったら腕に預ける
+      addRotation(pose, "head", 0.06 * l.body, 0, -s * (0.3 * l.hips * (1 - l.body) + 0.28 * l.body));
+      holdBreath(l.hips);
+      settle(l.crouch);
       break;
     }
     case "fingerPlay": {
@@ -1223,7 +1236,7 @@ export function idleFace(m: Motion): { expression: string | null; closed: number
       return k > 0.08 && k < 0.88 ? { expression: null, closed: 0.25 } : none;
     case "lieDown":
       // 横になっているあいだは、楽な顔で目を半分伏せる
-      return k > 0.36 && k < 0.78 ? { expression: "sleepy", closed: 0.4 } : none;
+      return k > 0.4 && k < 0.7 ? { expression: "sleepy", closed: 0.4 } : none;
     case "fingerPlay":
       // 手もとを見る（目を少し伏せる）
       return k > 0.16 && k < 0.86 ? { expression: null, closed: 0.3 } : none;

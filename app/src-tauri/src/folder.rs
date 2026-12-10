@@ -19,6 +19,12 @@ pub fn init(app: &AppHandle) {
     let _ = ROOT.set(docs.join("NEMU"));
 }
 
+/// eval（#359）：ケースごとの一時フォルダを NEMU. 専用フォルダにする（使う人の記憶・作業フォルダを使わない）
+#[cfg(test)]
+pub fn set_root_for_eval(path: PathBuf) {
+    let _ = ROOT.set(path);
+}
+
 /// NEMU. 専用フォルダ（ドキュメント\NEMU）
 pub fn root() -> PathBuf {
     ROOT.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("NEMU"))

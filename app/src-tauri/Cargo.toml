@@ -44,6 +44,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 [dev-dependencies]
 # NEMU. の Chrome 拡張の ID が manifest.json の key と合っているかをテストで確かめる（Tauri がもう使っている版）
 sha2 = "0.11"
+# eval（#359）で、AI が作った Word・PowerPoint・Excel のファイルから文字を読む
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.release]
 opt-level = "s"

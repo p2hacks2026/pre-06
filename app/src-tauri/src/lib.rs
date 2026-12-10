@@ -10,6 +10,8 @@ mod confirm;
 mod cue;
 mod cursor;
 mod demo;
+#[cfg(test)]
+mod eval;
 mod extension;
 mod folder;
 mod frames;

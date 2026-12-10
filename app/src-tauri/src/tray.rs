@@ -291,10 +291,10 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
             "ai-claude" => {
-                crate::ai::start(app, crate::cli::Brain::Claude, crate::ai::TASK, false);
+                crate::ai::start(app, crate::cli::Brain::Claude, crate::ai::TASK, crate::ai::Report::Bubble);
             }
             "ai-codex" => {
-                crate::ai::start(app, crate::cli::Brain::Codex, crate::ai::TASK, false);
+                crate::ai::start(app, crate::cli::Brain::Codex, crate::ai::TASK, crate::ai::Report::Bubble);
             }
             "ai-stop" => crate::ai::stop(),
             "ai-chrome-extension" => crate::extension::open_install(app),
@@ -440,6 +440,17 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 height: None,
                 title: Some("明日の天気".into()),
                 style: Some(PocketStyle::Pop),
+            },
+        ),
+        "motion-open-tab" => send_to_body(
+            app,
+            BodyCommand::OpenTab {
+                id: None,
+                x: None,
+                y: None,
+                width: None,
+                height: None,
+                title: Some("明日の天気".into()),
             },
         ),
         "motion-fold" => send_to_body(

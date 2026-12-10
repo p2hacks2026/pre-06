@@ -73,6 +73,8 @@ export function connect(): Backend {
     },
     // ブラウザでは曲を聞いているかが分からないので、何も届かない（「動きを見る」→「曲に合わせて揺れる」で見られる）
     async onMusic() {},
+    // ブラウザには家のウィンドウとの行き来がないので、いつもデスクトップにいる
+    async onPlace() {},
     // ブラウザではほかのアプリにクリックを通せないので、ページの中（ダミーのウィンドウ）に通す
     setClickThrough: async (through) => {
       document.body.classList.toggle("click-through", through);

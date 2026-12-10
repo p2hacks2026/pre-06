@@ -32,7 +32,8 @@ export type Room = "nemu" | "nelka" | "group";
 type Speaker = "nemu" | "nelka";
 /** LINE のように、発言に付いた絵文字のリアクション（だれが, 絵文字） */
 type Reaction = { from: Speaker; emoji: string };
-/** at は送った・届いた時刻（ミリ秒）。scene は、兄妹が家で顔を合わせて話した会話の 1 行目に付く、何があったか（#501） */
+/** at は送った・届いた時刻（ミリ秒）。scene は、兄妹が家で顔を合わせて話した会話の 1 行目に付く、何があったか（#501）。
+ * photo は写真（写真のフォルダのファイル名。ブラウザのダミーでは data: の URL）。写真の発言は text が空（#505） */
 type Turn = {
   from: "user" | Speaker;
   text: string;
@@ -41,6 +42,7 @@ type Turn = {
   reactions?: Reaction[];
   at?: number;
   scene?: string;
+  photo?: string;
 };
 /** chat/ の Answer と同じ。reaction は、その部屋でこの子でない人の最後の発言に付ける（本文が空ならリアクションだけ） */
 type Answer = {
@@ -51,6 +53,7 @@ type Answer = {
   speaker: Speaker;
   reaction?: string | null;
   scene?: string | null;
+  photo?: string | null;
 };
 /** chat/ の ChatStatus と同じ */
 type ChatStatus = { busy: boolean; room: Room | null; speaker: Speaker | null; partial: string; done: Answer[]; forgot: string[] };
@@ -84,6 +87,9 @@ const list = document.querySelector<HTMLOListElement>("#messages")!;
 const form = document.querySelector<HTMLFormElement>("#composer")!;
 const input = document.querySelector<HTMLTextAreaElement>("#input")!;
 const sendButton = document.querySelector<HTMLButtonElement>("#send")!;
+const attachButton = document.querySelector<HTMLButtonElement>("#attach")!;
+const attachFile = document.querySelector<HTMLInputElement>("#attach-file")!;
+const attachment = document.querySelector<HTMLElement>("#attachment")!;
 const modelButton = document.querySelector<HTMLButtonElement>("#model-button")!;
 const modelName = document.querySelector<HTMLElement>("#model-name")!;
 const modelMenu = document.querySelector<HTMLElement>("#model-menu")!;
@@ -231,8 +237,11 @@ function bubble(turn: Turn, prev?: Turn): HTMLLIElement {
   }
   // ネムとネルカの返事は Markdown と数式で見せる（markdown.ts）。考え中・失敗・使う人の発言は、そのままの文字
   const rich = character && !turn.failed && turn.text !== "";
-  const text = document.createElement(rich ? "div" : "p");
-  if (rich) {
+  // 写真の発言は、LINE のように写真だけ（押すと大きく開く）
+  const text = turn.photo ? photoFrame(turn) : document.createElement(rich ? "div" : "p");
+  if (turn.photo) {
+    // 写真は photoFrame で中身を入れた
+  } else if (rich) {
     text.className = "md";
     renderMarkdown(text, turn.text);
   } else {
@@ -312,6 +321,96 @@ function notice(className: string, text: string, iconName?: IconName): HTMLLIEle
   label.textContent = text;
   item.append(label);
   return item;
+}
+
+/** 読んだ写真（名前 → data: の URL）。画面を描き直すたびに読み直さない */
+const photos = new Map<string, string>();
+
+/** 写真の発言の中身：押すと Windows の写真のアプリで開く */
+function photoFrame(turn: Turn): HTMLButtonElement {
+  const frame = document.createElement("button");
+  frame.type = "button";
+  frame.className = "photo";
+  frame.setAttribute("aria-label", `${turn.from === "user" ? "送った" : `${NAMES[turn.from as Speaker]}の`}写真を開く`);
+  const image = document.createElement("img");
+  image.alt = "";
+  image.addEventListener("load", () => {
+    // 読み終わって高さが変わったら、いちばん下を見せたまま
+    if (list.scrollHeight - list.scrollTop - list.clientHeight < image.height + 80) list.scrollTop = list.scrollHeight;
+  });
+  void photoSource(turn.photo!).then((src) => {
+    if (src) image.src = src;
+  });
+  frame.append(image);
+  frame.addEventListener("click", () => {
+    if (desktop) void invoke("chat_open_photo", { name: turn.photo }).catch(console.error);
+  });
+  return frame;
+}
+
+async function photoSource(name: string): Promise<string | null> {
+  if (name.startsWith("data:") || name.startsWith("/")) return name;
+  if (!desktop) return null;
+  const cached = photos.get(name);
+  if (cached) return cached;
+  try {
+    const src = await invoke<string>("chat_photo", { name });
+    photos.set(name, src);
+    return src;
+  } catch (error) {
+    console.error(error);
+    return null;
+  }
+}
+
+/** 送る前の写真（1600px までの JPEG の data: の URL） */
+let pending: string | null = null;
+
+/** 写真を 1600px までの JPEG に縮める（頭脳に渡せる大きさにする） */
+async function shrink(file: Blob): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
+async function attach(file: Blob) {
+  try {
+    pending = await shrink(file);
+  } catch (error) {
+    console.error(error);
+    pending = null;
+  }
+  showAttachment();
+  input.focus();
+}
+
+/** 入力欄の上に、送る前の写真を小さく出す（× で外す） */
+function showAttachment() {
+  attachment.hidden = !pending;
+  attachment.replaceChildren();
+  if (!pending) return;
+  const image = document.createElement("img");
+  image.src = pending;
+  image.alt = "添付する写真";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "icon-button attachment-remove";
+  remove.title = "写真を外す";
+  remove.setAttribute("aria-label", "写真を外す");
+  remove.append(icon("close"));
+  remove.addEventListener("click", () => {
+    pending = null;
+    showAttachment();
+    input.focus();
+  });
+  // 入力欄が高くなった分、いちばん下の発言が隠れないように（写真を読み終えてから高さが決まる）
+  image.addEventListener("load", () => (list.scrollTop = list.scrollHeight));
+  attachment.append(image, remove);
 }
 
 /** リアクションを押したときに出す、だれが付けたかの一覧（いつも 1 つだけ） */
@@ -621,9 +720,22 @@ function showWaiting(on: boolean) {
   sendButton.title = on && !here ? `${busyRoom === "group" ? "グループ" : NAMES[busyRoom as Speaker]}の返事を考えています` : "";
 }
 
-async function send(text: string) {
+async function send(text: string, photo: string | null = null) {
   const to = room;
-  push(to, { from: "user", text });
+  // 写真は先に写真のフォルダに置いて、名前で記録する（ブラウザのダミーでは data: の URL のまま）
+  let name: string | null = photo;
+  if (photo && desktop) {
+    try {
+      name = await invoke<string>("chat_attach", { data: photo });
+    } catch (error) {
+      push(to, { from: to === "group" ? "nemu" : to, text: error instanceof Error ? error.message : String(error), failed: true });
+      save();
+      render();
+      return;
+    }
+  }
+  if (name) push(to, { from: "user", text: "", photo: name });
+  if (text) push(to, { from: "user", text });
   save();
   partial = "";
   busyRoom = to;
@@ -634,7 +746,7 @@ async function send(text: string) {
     if (desktop) {
       // 返事は chat-done のあとに chat_status で受け取る（画面を閉じても届くように）
       const brain = chosenBrain();
-      await invoke("chat_send", { room: to, brain: brain?.id ?? null, ...chosenSetup(brain), text });
+      await invoke("chat_send", { room: to, brain: brain?.id ?? null, ...chosenSetup(brain), text, photo: name });
     } else {
       // ブラウザのダミー：グループでは、ネムとネルカが 1 回ずつ答える
       const speakers: Speaker[] = to === "group" ? (/ネルカ/.test(text) ? ["nelka", "nemu"] : ["nemu", "nelka"]) : [to];
@@ -645,7 +757,7 @@ async function send(text: string) {
         let sent = "";
         // ダミーでも、ときどきリアクションを付ける（！や？の入った文に）。本物と同じく、返事を書く前に出す
         if (/[！!？?]/.test(text) && Math.random() < 0.5) react(to, who, who === "nemu" ? "👀" : "👍");
-        const reply = await mockReply(text, (delta) => onDelta((sent += delta)), who);
+        const reply = await mockReply(text || "（写真）", (delta) => onDelta((sent += delta)), who);
         if (reply.text || !reply.stopped) {
           push(to, { from: who, text: reply.text, stopped: reply.stopped });
         }
@@ -691,7 +803,14 @@ async function collect() {
     if (answer.reaction) react(to, from, answer.reaction);
     // リアクションだけの返事は、発言を足さない
     if (answer.text || answer.failed || answer.stopped || !answer.reaction) {
-      push(to, { from, text: answer.text, stopped: answer.stopped, failed: answer.failed, scene: answer.scene ?? undefined });
+      push(to, {
+        from,
+        text: answer.text,
+        stopped: answer.stopped,
+        failed: answer.failed,
+        scene: answer.scene ?? undefined,
+        photo: answer.photo ?? undefined,
+      });
     }
   }
   partial = status.busy ? status.partial : "";
@@ -777,10 +896,26 @@ form.addEventListener("submit", (event) => {
     return;
   }
   const text = input.value.trim();
-  if (!text) return;
+  const photo = pending;
+  if (!text && !photo) return;
   input.value = "";
+  pending = null;
+  showAttachment();
   fitInput();
-  void send(text);
+  void send(text, photo);
+});
+attachButton.addEventListener("click", () => attachFile.click());
+attachFile.addEventListener("change", () => {
+  const file = attachFile.files?.[0];
+  attachFile.value = "";
+  if (file) void attach(file);
+});
+// 写真を貼り付けても添付する
+input.addEventListener("paste", (event) => {
+  const file = [...(event.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+  if (!file) return;
+  event.preventDefault();
+  void attach(file);
 });
 input.addEventListener("input", fitInput);
 document.querySelector("#confirm-ok")!.addEventListener("click", () => void answerConfirm(true));

@@ -45,6 +45,7 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "holdLaugh",
   "fingerPlay",
   "lieDown",
+  "palmWait",
   "nodOff",
 ];
 
@@ -439,6 +440,13 @@ export interface Hip {
   half: number;
   front: number;
   down: number;
+}
+
+/** 「ちょっと待って」の手（palmWait）を出している度合い（0〜1） */
+export function palmAmount(m: Motion): number {
+  const i = m.idle;
+  if (!i || i.act !== "palmWait") return 0;
+  return keys(i.t / i.time, [[0.02, 0], [0.22, 1], [0.8, 1], [0.98, 0]]) * i.w;
 }
 
 /**
@@ -1098,6 +1106,15 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       addRotation(pose, "head", 0.06 * l.body, 0, -s * (0.3 * l.hips * (1 - l.body) + 0.28 * l.body));
       holdBreath(l.hips);
       settle(l.crouch);
+      break;
+    }
+    case "palmWait": {
+      // 空いた手で「ちょっと待って」（提案4）。腕は骨にポーズを当てたあとに解く（humanoid.ts の reachPalm）。顔は相手に向けたまま
+      const w = palmAmount(m);
+      // 上げた手を、一度だけ小さく押し出す
+      shrug(0.02 * w);
+      hang.left *= 1 - w;
+      hang.right *= 1 - w;
       break;
     }
     case "fingerPlay": {

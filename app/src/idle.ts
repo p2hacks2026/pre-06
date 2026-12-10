@@ -33,6 +33,7 @@ const TIMES: Record<IdleAct, number> = {
   holdLaugh: 5.6,
   fingerPlay: 5.2,
   lieDown: 16,
+  palmWait: 2.6,
   nodOff: 10,
 };
 /**

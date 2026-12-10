@@ -558,6 +558,9 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "press-cancel-half" => send_to_body(app, BodyCommand::PressCancelSample { at: Some(0.5) }),
         "scene-grumpy-wake" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::GrumpyWake }),
         "scene-soft-wake" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::SoftWake }),
+        "scene-busy-glance" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::BusyGlance }),
+        "scene-talk-wait" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::TalkWait }),
+        "scene-quarrel" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::Quarrel }),
         "scene-awkward" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::Awkward }),
         "motion-stroll" => send_to_body(app, BodyCommand::StrollNow),
         id if id.starts_with("idle-") => {

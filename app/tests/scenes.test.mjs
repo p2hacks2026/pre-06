@@ -13,7 +13,7 @@ const vite = await createServer({
 });
 after(() => vite.close());
 
-const { ScenePlayer, pickWakeScene, sceneLength } = await vite.ssrLoadModule("/src/scenes.ts");
+const { answersNow, ScenePlayer, pickWakeScene, sceneLength } = await vite.ssrLoadModule("/src/scenes.ts");
 
 /** 時計を手で進める偽のタイマー */
 function fakeTimers() {
@@ -50,6 +50,8 @@ function recorder() {
       say: (text, emotion) => log.push(["say", text, emotion]),
       emotion: (e) => log.push(["emotion", e]),
       lookAside: (side) => log.push(["look", side]),
+      act: (name) => log.push(["act", name]),
+      draft: (text) => log.push(["draft", text]),
     },
   };
 }
@@ -113,4 +115,35 @@ test("気まずい返事：目をそらしてから少し遅れて「あー」�
   assert.ok(kinds.indexOf("look") < kinds.indexOf("say:あー……"));
   assert.ok(kinds.indexOf("say:あー……") < kinds.indexOf("say:……うん。"));
   assert.deepEqual(r.log.at(-1), ["look", 0]);
+});
+
+test("作業中は、1 回目は目だけ。続けて呼ばれたら応じる。作業中でなければすぐ応じる", () => {
+  assert.equal(answersNow(false, Infinity), true);
+  assert.equal(answersNow(true, Infinity), false);
+  assert.equal(answersNow(true, 2), true);
+});
+
+test("会話中：手で待ってもらい、一区切りしてから返事をする", () => {
+  const t = fakeTimers();
+  const r = recorder();
+  const player = new ScenePlayer(r.stage, t.set, t.clear, t.clock);
+  player.play("talkWait");
+  t.advance(5000);
+  assert.ok(r.log.some((e) => e[0] === "act" && e[1] === "palmWait"));
+  assert.ok(!r.log.some((e) => e[0] === "say"));
+  t.advance(5000);
+  assert.ok(r.log.some((e) => e[0] === "say"));
+  assert.equal(player.current, null);
+});
+
+test("返しかけた文は、最後に消す。途中でやめても残さない", () => {
+  for (const stop of [4000, 20000]) {
+    const t = fakeTimers();
+    const r = recorder();
+    const player = new ScenePlayer(r.stage, t.set, t.clear, t.clock);
+    player.play("quarrel");
+    t.advance(stop);
+    player.cancel();
+    assert.deepEqual(r.log.filter((e) => e[0] === "draft").at(-1), ["draft", null]);
+  }
 });

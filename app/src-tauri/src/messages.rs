@@ -225,6 +225,8 @@ pub enum BodyCommand {
     },
     /// 終了のセリフを出してから姿を消す
     Quit,
+    /// ボフッとけむりを出して、すぐ姿を消す（家のウィンドウの × で終了するとき、`tray::quit_from_window`）
+    Vanish,
     /// 家から出てくる（`place.rs`）：(x, y)（ウィンドウの左上からの CSS ピクセル）でつかまれた形で現れ、その下に下りる
     Appear { x: f64, y: f64 },
     /// 頭の上にリアクションのエフェクト（漫符、`app/src/effects.ts` の `EffectKind`）を出す

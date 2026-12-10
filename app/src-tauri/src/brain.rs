@@ -2,7 +2,7 @@
 //! いまは、クリックされたら「！」と言うだけ。ルーティン（`routine.rs`）が「！」を出していたら、話したかったことを話す。操作を演じているあいだ（`perform.rs`）は、体で起きたことをそちらに渡す。
 //! AI に操作を任せているあいだ（`ai/`）にクリックされたら：「！」が出ていれば、その話をするだけ（止めない）。
 //! 出ていなければ「止める？」と聞き、少しのあいだにもう一回クリックされたら、任せるのをやめる。
-//! チャットのウィンドウが開いていたら、クリックで閉じる（「！」は言わない）。
+//! チャットのウィンドウが開いていたら、クリックで最小化する（「！」は言わない。閉じるとアプリが終わるので閉じない）。
 //! 返事のしかたを変えるときは、ブラウザ用のダミー `app/src/backend-mock.ts` も合わせる。
 
 use std::sync::Mutex;
@@ -29,7 +29,7 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
     if tray::is_quitting() {
         match event {
             // 起動中に終了が選ばれた場合は、体の準備ができた時点でも指示を送る。
-            BodyEvent::Ready => send_to_body(&app, BodyCommand::Quit),
+            BodyEvent::Ready => send_to_body(&app, tray::quit_command()),
             BodyEvent::QuitFinished => {
                 crate::chat::shutdown();
                 app.exit(0)
@@ -72,8 +72,8 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
     if matches!(event, BodyEvent::Clicked) && routine::deliver(&app) {
         return;
     }
-    // チャットのウィンドウが開いていたら、クリックで閉じる
-    if matches!(event, BodyEvent::Clicked) && settings::close_settings(&app) {
+    // チャットのウィンドウが開いていたら、クリックで最小化する
+    if matches!(event, BodyEvent::Clicked) && settings::minimize_settings(&app) {
         return;
     }
     match event {

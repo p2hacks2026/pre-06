@@ -87,9 +87,20 @@ pub fn nemu_hidden() -> bool {
 }
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
+/// 家のウィンドウの × で終わるか（セリフを出さずに、ボフッと消える）
+static VANISH: AtomicBool = AtomicBool::new(false);
 
 pub fn is_quitting() -> bool {
     QUITTING.load(Ordering::Relaxed)
+}
+
+/// 終わるときに体へ送る指示。メニューの「終了」はセリフを出してから、家のウィンドウの × はボフッと消える
+pub fn quit_command() -> BodyCommand {
+    if VANISH.load(Ordering::Relaxed) {
+        BodyCommand::Vanish
+    } else {
+        BodyCommand::Quit
+    }
 }
 
 fn request_quit(app: &AppHandle) {
@@ -97,8 +108,35 @@ fn request_quit(app: &AppHandle) {
         return;
     }
     send_to_body(app, BodyCommand::Quit);
+    exit_later(app);
+}
 
-    // WebView が準備中だったり応答しなかったりしても終了できるようにする。
+/// 家のウィンドウ（アプリの本体）の × を押したとき：ウィンドウを閉じて、アプリも終わる。
+/// ネムがデスクトップにいれば、ボフッと消えてから。家にいれば、体は見えていないのですぐ終わる
+pub fn quit_from_window(app: &AppHandle) {
+    if QUITTING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    VANISH.store(true, Ordering::Relaxed);
+    if let Some(window) = app.get_webview_window("settings") {
+        if let Err(e) = window.hide() {
+            eprintln!("家のウィンドウを隠せなかった: {e}");
+        }
+    }
+    if crate::place::current() == crate::place::Place::Room {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            crate::chat::shutdown();
+            app.exit(0);
+        });
+        return;
+    }
+    send_to_body(app, BodyCommand::Vanish);
+    exit_later(app);
+}
+
+/// WebView が準備中だったり応答しなかったりしても終了できるようにする。
+fn exit_later(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(5));

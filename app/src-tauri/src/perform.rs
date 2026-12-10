@@ -168,7 +168,8 @@ impl Performer {
     }
 
     /// ポーチから光る粒を出して投げ、`at`（新しいタブが出る場所。省くと頭の上の少し横）ではじけさせる動きをする。
-    /// 粒がはじけるとき（OPEN_POP のあと）に `opening` で本当にタブを開き、紙が消えるまで待つ
+    /// 粒がはじけるとき（OPEN_POP のあと）に `opening` で本当にタブを開く。
+    /// 紙が消える・うなずくのは待たない（そのあいだに AI が次へ進める。次の動きが来たら、体がそこで切りかえる）
     pub fn open_tab(
         &self,
         at: Option<Point>,
@@ -202,12 +203,7 @@ impl Performer {
         {
             return Err("タブを開く前に止められた".into());
         }
-        let opened = opening();
-        self.wait(Duration::from_secs(10), |e| match e {
-            BodyEvent::Done { id: done, .. } if *done == id => Some(()),
-            _ => None,
-        })?;
-        opened
+        opening()
     }
 
     /// デバッグ用の「クリックを試す」：使う人が画面のどこかを押すのを待ち、その点（画面の物理ピクセル）を返す。

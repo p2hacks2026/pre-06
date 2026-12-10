@@ -43,6 +43,8 @@ pub struct Frame {
     pub right: i32,
     pub bottom: i32,
     pub kind: &'static str,
+    /// 名前（ボタンの文字・アイコンの名前など。ないときは空）
+    pub name: String,
 }
 
 /// AI が選べるウィンドウ

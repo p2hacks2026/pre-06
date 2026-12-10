@@ -176,6 +176,15 @@ pub enum BodyCommand {
     Sample { motion: SampleMotion },
     /// `PressAt` で押したまま待っている体を、着地させる（クリックを送り終えたとき）
     Release { id: u32 },
+    /// 押す相手が消えた・止められたので、`PressAt` の id をやめる（依頼文 A1）。体は伸ばしかけた手を、いまの出具合のまま引いて `Done` を返す。
+    /// 指がもう届いていたら `Release` と同じ。違う id なら何もしない
+    CancelPress { id: u32 },
+    /// 見本（デバッグ）：体の横を押しに行き、手の出具合が `at`（0〜1）になったところで押す相手が消えたことにする（依頼文 A1）。
+    /// `at` を省くと最後まで押す。本当にはクリックしない
+    PressCancelSample {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        at: Option<f64>,
+    },
     /// デバッグ：待たずに今すぐ散歩して、気になるもの（画面に見えている枠のあるもの）を眺める（指示書 D）
     StrollNow,
     /// 吹き出しにセリフを出し、そのあいだ表情を変える

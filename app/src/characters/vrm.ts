@@ -116,6 +116,45 @@ const MOUTH_ONLY = "cat";
 const HAND_RADIUS = 0.045;
 const HAND_DEPTH = 0.4;
 
+/** 絵の 1 辺の上限（ピクセル）。NEMU. は画面の上で高さ 200〜900 ピクセルほどなので、これより大きくしても見た目は変わらない */
+const TEXTURE_MAX = 2048;
+
+/**
+ * 大きすぎる絵を小さくする（要望35）。NEMU. のモデルには 4096 × 4096 の絵が 5 枚あり、そのままだと GPU のメモリを 500 MB 以上使って、
+ * メモリの少ない PC では、ほかのアプリまで遅くなる。横長の口・目の絵（1 枚にいくつも並んでいる）は、細部が要るのでそのままにする
+ */
+async function shrinkTextures(vrm: VRM) {
+  const sources = new Set<THREE.Texture["source"]>();
+  vrm.scene.traverse((o) => {
+    const material = (o as THREE.Mesh).material;
+    for (const m of Array.isArray(material) ? material : material ? [material] : []) {
+      const uniforms = (m as THREE.ShaderMaterial).uniforms ?? {};
+      for (const v of [...Object.values(m), ...Object.values(uniforms).map((u) => u.value)]) {
+        if (v instanceof THREE.Texture) sources.add(v.source);
+      }
+    }
+  });
+  for (const source of sources) {
+    const image = source.data as unknown;
+    if (!(image instanceof ImageBitmap) || Math.min(image.width, image.height) <= TEXTURE_MAX) continue;
+    try {
+      const scale = TEXTURE_MAX / Math.min(image.width, image.height);
+      source.data = await createImageBitmap(image, {
+        resizeWidth: Math.round(image.width * scale),
+        resizeHeight: Math.round(image.height * scale),
+        resizeQuality: "high",
+        premultiplyAlpha: "none",
+        colorSpaceConversion: "none",
+      });
+      source.needsUpdate = true;
+      image.close();
+    } catch (error) {
+      // 小さくできなくても、元の絵のまま使える
+      console.warn("絵を小さくできなかった", error);
+    }
+  }
+}
+
 /** VRM を読んで、人型の体にする。url か、ドラッグ＆ドロップされたファイル */
 export async function loadVrmBody(source: string | File): Promise<HumanoidBody> {
   return (await loadVrmCharacter(source)).body;
@@ -130,6 +169,7 @@ export async function loadVrmCharacter(source: string | File, random = Math.rand
       : await loader.parseAsync(await source.arrayBuffer(), "");
   const vrm = (gltf.userData as { vrm?: VRM }).vrm;
   if (!vrm) throw new Error("VRM ではないファイルです");
+  await shrinkTextures(vrm);
   return { vrm, body: new HumanoidBody(vrmModel(vrm, random), random) };
 }
 
@@ -306,7 +346,8 @@ function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
     if (em.getExpression(BLUSH)) em.setValue(BLUSH, ownBlush ? 0 : pat?.blush ?? 0);
 
     const t = m.time - nextBlink; // まばたきを始めてからの時間
-    const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
+    // 0（開いている）〜1（閉じている）。カーソルが顔のごく近くに入ったときの一度だけのまばたき（m.look.blink）も重ねる
+    const blink = Math.max(t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0, m.look?.blink ?? 0);
     if (t > BLINK_TIME) nextBlink = m.time + 2 + random() * 3;
     const closed = Math.max(blink, expression && expression !== MOUTH_ONLY ? 0 : pat ? 0 : Math.max(idle.closed, groove?.closed ?? 0));
     if (!flatFace) {

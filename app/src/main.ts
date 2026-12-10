@@ -1,5 +1,5 @@
 import "./fonts";
-import { Effects } from "./effects";
+import { BODY_SMOKE_SECONDS, Effects, drawBodySmoke } from "./effects";
 import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
 import { JUMP_AIR, JUMP_CROUCH, JUMP_LAND, SPIN_PER_PX } from "./actor/timing";
@@ -26,7 +26,9 @@ import { setupMotionDemo } from "./motion-demo";
 import { Panel } from "./panel";
 import { pickClimbTarget } from "./climb-target";
 import { PocketView } from "./pocket-view";
-import { setDesk } from "./desk";
+import type { Ledge } from "./actor/sit";
+import { setDesk, type DeskWindow } from "./desk";
+import { GroundView } from "./ground-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 
@@ -73,6 +75,29 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let opening: Animation | undefined;
 let quitting = false;
 
+// ---- 描く回数 ----
+// モニターのリフレッシュレートのままにしない（決めた理由と実測は docs/decisions/029-draw-only-when-needed.md）：
+// 動いているあいだは 1 秒に 75 回まで、ほとんど動いていないあいだ（Actor.calm）は 30 回まで（#461）。
+// 家にいるあいだ（体のウィンドウは隠れている）は描かず、動かすものがなければ体も進めない
+/** 1 秒に描く回数の上限。動いているとき・ほとんど動いていないとき */
+const BUSY_FPS = 75;
+const CALM_FPS = 30;
+/** フレームの間隔のゆらぎをこれだけ見こんで、早めに来たフレームも描く（ミリ秒） */
+const FRAME_SLACK = 4;
+/** 動きが止まってから、ほとんど動いていないときの回数に落とすまで（ミリ秒）。髪や服のゆれが収まるのを待つ */
+const BUSY_HOLD = 800;
+/** 指示が来てから、動きはじめるのを待つあいだ（ミリ秒） */
+const COMMAND_BUSY = 1500;
+let busyUntil = 0;
+/** しばらく（ms ミリ秒）は、動いているときの回数で描く。指示が来たなど、これから動きそうなときに呼ぶ */
+function keepBusy(ms = BUSY_HOLD) {
+  busyUntil = Math.max(busyUntil, performance.now() + ms);
+}
+/** ネムが家の中にいるか（src-tauri/src/place.rs。体のウィンドウは隠れている） */
+let inRoom = false;
+/** 家に入ってから、前に描いた絵を消したか（消しておかないと、次に出てきたとき、前にいた場所の絵が一瞬見える） */
+let cleared = false;
+
 async function fadeOut() {
   cue.stop();
   await canvas.animate([{ opacity: 1 }, { opacity: 0 }], {
@@ -81,6 +106,75 @@ async function fadeOut() {
     fill: "forwards",
   }).finished;
   await backend.send({ type: "quitFinished" });
+}
+
+/** × で消えるとき、体が縮んで消えるまで（ミリ秒）。はじめの半分はけむりがふくらんで体を隠すのを待つ */
+const VANISH_BODY_MS = 220;
+
+/** ボフッ：体ぜんぶを包むけむりを出し、けむりに隠れたところで体を縮めて消す（家のウィンドウの × で終了するとき） */
+async function vanish() {
+  cue.stop();
+  const quick = reducedMotion.matches;
+  // 消えはじめたときの体の場所にけむりを置く（体が縮んでも、けむりは動かさない）
+  const x = nemu.x;
+  const top = nemu.crownY;
+  const bottom = nemu.feetY;
+  const smoke = quick ? undefined : playBodySmoke(x, top, bottom);
+  // キャンバスは体についていく大きさ・位置なので、縮める中心はキャンバスの左上から測る
+  const box = canvas.getBoundingClientRect();
+  canvas.style.transformOrigin = `${x - box.left}px ${(top + bottom) / 2 - box.top}px`;
+  await canvas.animate(
+    [
+      { opacity: 1, transform: "scale(1)" },
+      { opacity: 1, transform: "scale(1)", offset: 0.45 },
+      { opacity: 0, transform: "scale(0.3)" },
+    ],
+    { duration: quick ? 0 : VANISH_BODY_MS, easing: "ease-in", fill: "forwards" },
+  ).finished;
+  // けむりが晴れるのを待ってから終える
+  await smoke;
+  await backend.send({ type: "quitFinished" });
+}
+
+/**
+ * 体を包むけむり（effects.ts の drawBodySmoke）を、体のまわりだけの canvas に描いて流す。晴れたら canvas を消す。
+ * 頭の漫符の canvas（fxCanvas）は頭のまわりだけの大きさなので、別に持つ
+ */
+function playBodySmoke(x: number, top: number, bottom: number): Promise<void> {
+  const h = bottom - top;
+  const cy = (top + bottom) / 2;
+  // けむりが広がりきったときに入る広さ（体の高さの何倍か）
+  const left = Math.round(x - h * 0.9);
+  const boxTop = Math.round(cy - h * 1.1);
+  const width = Math.round(h * 1.8);
+  const height = Math.round(h * 2.1);
+  const layer = document.createElement("canvas");
+  layer.className = "effects";
+  layer.setAttribute("aria-hidden", "true");
+  layer.width = Math.round(width * devicePixelRatio);
+  layer.height = Math.round(height * devicePixelRatio);
+  layer.style.width = `${width}px`;
+  layer.style.height = `${height}px`;
+  layer.style.transform = `translate(${left}px, ${boxTop}px)`;
+  document.body.append(layer);
+  const g = layer.getContext("2d")!;
+  const start = performance.now();
+  return new Promise((done) => {
+    const frame = (now: number) => {
+      const t = (now - start) / 1000;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, layer.width, layer.height);
+      if (t >= BODY_SMOKE_SECONDS) {
+        layer.remove();
+        done();
+        return;
+      }
+      g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, -left * devicePixelRatio, -boxTop * devicePixelRatio);
+      drawBodySmoke(g, x, top, bottom, t);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
 }
 
 // ---- 舞台：床の高さをバックエンドに聞く ----
@@ -114,6 +208,8 @@ function applyCharacter(load: number, body: CharacterBody, character?: Character
     body.dispose();
     return false;
   }
+  // 出てきたときの向きは、360° のどの向きにもなる（使う人のほうを向いて出てくるとは決めない）
+  body.setFacing?.((Math.random() * 2 - 1) * Math.PI);
   nemu.setBody(body);
   activeCharacter = character;
   lastSample = undefined;
@@ -185,10 +281,13 @@ function speak(lines: string[], emotion: Emotion | undefined, onEnd: (interrupte
 
 function handle(command: BodyCommand) {
   if (quitting) return;
+  // 指示が来たら、すぐ動けるように描く回数を上げる（家にいて休んでいるあいだも、ここで起きる）
+  keepBusy(COMMAND_BUSY);
   // 見本で人の手の代わりに動かしていたら、そこで終える（影を変えるのは動きの指示ではないので除く）
   if (command.type !== "setShadow" && command.type !== "motionLabel") stopScript();
   // 指示が来たら、待機の動きはすぐやめる（影を変える・待機を見るは、動きの指示ではないので除く）
-  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle") nemu.wake();
+  // 操作のあとの動き（react、#171）は待機の動きで見せるので、待機の動きを止めない
+  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle" && command.type !== "react") nemu.wake();
   // ほかの動きの指示が来たら、ウィンドウの後ろから出てくる（後ろで待っているあいだは歩いていないので、ここで止める）
   if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "hideBehind") nemu.hide.stop(true);
   const id = "id" in command ? command.id : undefined;
@@ -197,7 +296,7 @@ function handle(command: BodyCommand) {
   };
   switch (command.type) {
     case "walkTo":
-      nemu.walkTo(command.x, done);
+      nemu.walkTo(command.x, done, command.slow ?? "instructed");
       break;
     case "moveTo":
       nemu.moveTo(command.x, command.y, done);
@@ -246,6 +345,7 @@ function handle(command: BodyCommand) {
       setPicking(command.on);
       break;
     case "panel":
+      if (command.on && nemu.panelAmount < 0.02) panel.clear();
       nemu.panel(command.on, () => {
         const tip = nemu.fingertip;
         if (tip) panel.poke(tip.x, tip.y, nemu.x, nemu.handY);
@@ -258,9 +358,20 @@ function handle(command: BodyCommand) {
       nemu.scroll(command.direction !== "up", command.seconds, done);
       break;
     case "pocket": {
+      // 閉じたタブが戻った：紙がまだ手もとなら、しまうのをやめる。紙はいまの場所から、元のウィンドウのほうへ戻りながら消える
+      if (command.restored) {
+        if (nemu.stopPocket()) pocketView.giveBack();
+        done(false);
+        break;
+      }
       const { x, y, width, height } = command;
       const from = x != null && y != null ? { x, y, width: width ?? 0, height: height ?? 0 } : null;
-      nemu.pocket(from, command.title, done, command.style);
+      // しまっている途中なら、最初からやり直さず、束に重ねるか、しまい終えてからまとめてしまう
+      if (nemu.pocketMore(from, command.title, command.count)) {
+        done(false);
+        break;
+      }
+      nemu.pocket(from, command.title, done, command.style, command.count);
       break;
     }
     case "openTab": {
@@ -314,12 +425,17 @@ function handle(command: BodyCommand) {
       nemu.release(command.id);
       break;
     case "say":
+      if (nemu.panelAmount > 0.02) panel.step(command.text);
       speak([command.text], command.emotion, done);
       break;
     case "sayLines":
       speak(command.lines, command.emotion, done);
       break;
     case "status":
+      if (nemu.panelAmount > 0.02) {
+        if (command.state === "done" || command.state === "trouble") panel.finish(command.state);
+        else if (command.text) panel.step(command.text);
+      }
       if (command.state === "done") fx.play("sparkle");
       else if (command.state === "trouble") fx.play("sweat");
       else if (command.state === "waiting") fx.play("question");
@@ -372,6 +488,12 @@ function handle(command: BodyCommand) {
     case "effect":
       fx.play(command.kind);
       break;
+    case "react":
+      // うまくいった・うまくいかなかったは、頭の上にも漫符を出す（作業の「できた」「困った」と同じ）
+      if (command.kind === "success") fx.play("sparkle");
+      else if (command.kind === "failure") fx.play("sweat");
+      nemu.react(command.kind);
+      break;
     case "quit": {
       // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
       if (!opening) break;
@@ -389,11 +511,31 @@ function handle(command: BodyCommand) {
       bubble.show(line, () => void fadeOut().catch(console.error));
       break;
     }
+    case "vanish": {
+      // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
+      if (!opening || quitting) break;
+      quitting = true;
+      opening.finish();
+      canvas.getAnimations().forEach((a) => a.cancel());
+      if (nemu.holding) nemu.letGo();
+      if (nemu.spinning) nemu.endSpin();
+      nemu.setFollow(null);
+      stateMark.set("idle");
+      notice.setCount(0);
+      bubble.clear();
+      fx.clear();
+      void vanish().catch(console.error);
+      break;
+    }
     default:
       command satisfies never;
   }
 }
 await backend.onCommand(handle);
+await backend.onPlace((place) => {
+  inRoom = place === "room";
+  keepBusy(COMMAND_BUSY);
+});
 window.nemu = { send: handle };
 if (import.meta.env.DEV) window.nemu.previewCue = (raised = false) => cue.preview(shuffleTopics(), raised);
 setupMotionDemo(
@@ -494,6 +636,8 @@ function showHandCursor() {
 }
 
 // ---- リアクションのエフェクト（漫符、effects.ts）。体の canvas の上に重ねた 2D の canvas に、頭のてっぺんを基準に描く ----
+// canvas は頭のまわりだけの大きさにして、頭についていかせる。ウィンドウ（＝画面）全体の大きさにすると、
+// エフェクトが出ているあいだ、画面全体を毎フレーム合成し直すことになる
 const fxCanvas = document.createElement("canvas");
 fxCanvas.className = "effects";
 fxCanvas.setAttribute("aria-hidden", "true");
@@ -501,22 +645,34 @@ document.body.append(fxCanvas);
 const fxCtx = fxCanvas.getContext("2d")!;
 const fx = new Effects();
 let fxDrawn = false;
+/** canvas の広さ（エフェクトの大きさ s の何倍か。頭のてっぺんから左右・上・下）。いちばん広がるエフェクト（ぽんっ・ガーン）が入る広さ */
+const FX_BOX = { side: 3, up: 3, down: 4.5 };
 function drawEffects(dt: number) {
   fx.update(dt);
   if (!fx.active && !fxDrawn) return;
-  const w = Math.round(innerWidth * devicePixelRatio);
-  const h = Math.round(innerHeight * devicePixelRatio);
+  const head = nemu.headSpot;
+  const s = head.r * 0.85;
+  const y = nemu.crownY + head.r * 0.35;
+  // 大きさは 16 px 刻みで決める（頭の半径が少し変わるたびに canvas を作り直さないように）
+  const width = Math.ceil((s * FX_BOX.side * 2) / 16) * 16;
+  const height = Math.ceil((s * (FX_BOX.up + FX_BOX.down)) / 16) * 16;
+  const w = Math.round(width * devicePixelRatio);
+  const h = Math.round(height * devicePixelRatio);
   if (fxCanvas.width !== w || fxCanvas.height !== h) {
     fxCanvas.width = w;
     fxCanvas.height = h;
+    fxCanvas.style.width = `${width}px`;
+    fxCanvas.style.height = `${height}px`;
   }
+  const left = Math.round(head.x - width / 2);
+  const top = Math.round(y - s * FX_BOX.up);
+  fxCanvas.style.transform = `translate(${left}px, ${top}px)`;
   fxCtx.setTransform(1, 0, 0, 1, 0, 0);
   fxCtx.clearRect(0, 0, w, h);
   fxDrawn = fx.active;
   if (!fx.active) return;
-  fxCtx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-  const head = nemu.headSpot;
-  fx.draw(fxCtx, head.x, nemu.crownY + head.r * 0.35, head.r * 0.85);
+  fxCtx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, -left * devicePixelRatio, -top * devicePixelRatio);
+  fx.draw(fxCtx, head.x, y, s);
 }
 
 /** 家から出てくるとき、離したカーソルから足もとまで（CSS ピクセル）。つまんだのは胸のあたり */
@@ -525,34 +681,66 @@ const APPEAR_BELOW_CURSOR = 70;
 // ---- NEMU. をクリック・ドラッグ ----
 // 押して動かさずに離したらクリック、動かしたらドラッグ（離した場所に置く）。
 // Ctrl を押しながらドラッグすると、3D のソフトでモデルを回すように左右に回す（#170）。Ctrl＋クリックで正面に戻す
+/**
+ * マウスでつかんでいる・回しているか。「動きを見る」の見本（grab・spin など）がつかんでいるあいだは false。
+ * 下の後始末（捕捉を失ったら離すなど）は、マウスでつかんだときだけにする（見本を途中で切らないように）
+ */
+let pointerDrag = false;
 canvas.addEventListener("pointerdown", (e) => {
   if (quitting || e.button !== 0 || !clickThrough.hit) return;
+  // 前のドラッグが残っていたら、ここで静かに終える（すぐ再度つかんだときに、古いずれを使わない）
+  dropQuietly();
+  // NEMU. の外で押したまま入ってきた押下（範囲選択など）では、つかまない。
+  // pressFrom は Rust が見た「押し始めた場所」。NEMU. の上で押していれば pressOnNemu が true になっている
+  if (pressFrom && !pressOnNemu && Math.hypot(e.clientX - pressFrom.x, e.clientY - pressFrom.y) >= OUTSIDE_DRAG_START) return;
   stopScript();
   canvas.setPointerCapture(e.pointerId);
   if (e.ctrlKey) nemu.startSpin(e.clientX);
   else nemu.grab(e.clientX, e.clientY);
+  pointerDrag = nemu.spinning || nemu.holding;
 });
 canvas.addEventListener("pointermove", (e) => {
+  if (!pointerDrag) return;
+  // ボタンを離したのに pointerup が届かなかった（ほかのアプリが押下を横取りした）なら、ここで終える
+  if ((e.buttons & 1) === 0) {
+    dropQuietly();
+    return;
+  }
   if (nemu.spinning) nemu.spinTo(e.clientX);
-  else if (nemu.holding) nemu.dragTo(e.clientX, e.clientY);
+  else nemu.dragTo(e.clientX, e.clientY);
 });
 const release = (event: PointerEvent) => {
+  if (!pointerDrag) return;
+  pointerDrag = false;
   if (nemu.spinning) {
     nemu.endSpin();
     return;
   }
   if (!nemu.holding) return;
   if (!nemu.letGo()) {
-    if (event.type === "pointerup" && (!notice.shown || bubble.shown) && cue.request()) return;
+    if ((!notice.shown || bubble.shown) && cue.request()) return;
     nemu.hop();
     void backend.send({ type: "clicked" });
     return;
   }
   // 家のウィンドウの上で離したら、家に戻る（バックエンドが決める）
-  if (event.type === "pointerup") void backend.send({ type: "dropped", x: event.clientX, y: event.clientY });
+  void backend.send({ type: "dropped", x: event.clientX, y: event.clientY });
 };
+/**
+ * 押下が途中で終わった（捕捉を失った・取り消された・ウィンドウが選ばれなくなった）ときの終わり方。
+ * クリック扱い（はねる・clicked を送る）にはしない。動かしていた分だけ、離した場所に置く
+ */
+function dropQuietly() {
+  if (!pointerDrag) return;
+  pointerDrag = false;
+  if (nemu.spinning) nemu.endSpin();
+  if (nemu.holding) nemu.letGo();
+}
 canvas.addEventListener("pointerup", release);
-canvas.addEventListener("pointercancel", release);
+canvas.addEventListener("pointercancel", dropQuietly);
+// pointerup のあとにも来るが、そのときはもう離しているので何もしない
+canvas.addEventListener("lostpointercapture", dropQuietly);
+window.addEventListener("blur", dropQuietly);
 
 // ---- ほかのアプリで何かをドラッグしているか（近づいたら NEMU. がよける） ----
 // NEMU. の外でボタンを押して、押したまま少し動かしたらドラッグ中とみなす。
@@ -560,10 +748,26 @@ canvas.addEventListener("pointercancel", release);
 const OUTSIDE_DRAG_START = 8; // CSS ピクセル
 let pressFrom: { x: number; y: number } | null = null;
 let pressOnNemu = false;
+/** Rust が最後に知らせた、マウスのボタンを押しているか */
+let buttonDown = false;
+/**
+ * ボタンを離したのに、WebView に pointerup も pointermove も届かないことがある（範囲選択の画面が押下を横取りしたときなど）。
+ * そのときは Rust が見たボタンの状態で、少し待ってからつかむのを終える。
+ * すぐ終えないのは、ふつうのクリックで pointerup より先に Rust の知らせが届いても、クリックとして扱うため
+ */
+const STUCK_DRAG_WAIT = 250; // ミリ秒
+let stuckDragTimer: number | undefined;
 function watchOutsideDrag(x: number, y: number, button: boolean) {
+  buttonDown = button;
   if (!button) {
     pressFrom = null;
     nemu.setOutsideDrag(false);
+    if (pointerDrag && stuckDragTimer === undefined) {
+      stuckDragTimer = window.setTimeout(() => {
+        stuckDragTimer = undefined;
+        if (!buttonDown) dropQuietly();
+      }, STUCK_DRAG_WAIT);
+    }
     return;
   }
   if (!pressFrom) {
@@ -934,11 +1138,59 @@ const DESK_QUIET = 6;
 let ledgeWait = 0;
 let ledgeAsking = false;
 let deskQuiet = Infinity;
+/** ウィンドウのふち（画面の地図から）と、地面認識モードのときのウィンドウの中の地面 */
+let edgeLedges: Ledge[] = [];
+let groundLedges: Ledge[] = [];
+function useLedges() {
+  nemu.setLedges(groundMode ? [...edgeLedges, ...groundLedges] : edgeLedges);
+}
 void backend.onDesk((map) => {
   deskQuiet = 0;
   setDesk(map.windows);
-  nemu.setLedges(map.ledges);
+  edgeLedges = map.ledges;
+  const key = JSON.stringify(map.windows);
+  if (key !== deskKey) {
+    deskKey = key;
+    // ウィンドウが動いた・閉じたら、中の地面もいっしょに動かし、早めに読み直す。読み直すまでは落とさない
+    // （古い地面のまま落とすと、下にある途中の地面を素通りして床まで落ちる）
+    moveGrounds(map.windows);
+    deskChanges++;
+    nemu.groundReady = false;
+    groundWait = Math.min(groundWait, GROUND_EVERY.changed);
+  }
+  useLedges();
 });
+/** 前に知らせが来たときの、ウィンドウの左上（id ごと） */
+let windowSpots = new Map<number, { left: number; top: number }>();
+/**
+ * ウィンドウが動いた分だけ、その中の地面もすぐ動かす（中の地面を読み直すのは少しあとなので、それまでのあいだ、
+ * 乗っている NEMU. が置いていかれないように）。なくなったウィンドウの地面は消す
+ */
+function moveGrounds(windows: readonly DeskWindow[]) {
+  const now = new Map(windows.map((w) => [w.id, { left: w.left, top: w.top }]));
+  if (groundLedges.length > 0) {
+    groundLedges = groundLedges.flatMap((g) => {
+      if (g.window === undefined) return [g];
+      const to = now.get(g.window);
+      const from = windowSpots.get(g.window);
+      if (!to) return [];
+      if (!from || (to.left === from.left && to.top === from.top)) return [g];
+      const dx = to.left - from.left;
+      const dy = to.top - from.top;
+      return [
+        {
+          ...g,
+          left: g.left + dx,
+          right: g.right + dx,
+          y: g.y + dy,
+          bottom: g.bottom === undefined ? undefined : g.bottom + dy,
+          open: g.open?.map(([a, b]) => [a + dx, b + dx] as const),
+        },
+      ];
+    });
+  }
+  windowSpots = now;
+}
 function pollLedges(dt: number) {
   deskQuiet += dt;
   ledgeWait -= dt;
@@ -947,17 +1199,99 @@ function pollLedges(dt: number) {
   ledgeAsking = true;
   void backend
     .ledges()
-    .then((ledges) => nemu.setLedges(ledges))
+    .then((ledges) => {
+      edgeLedges = ledges;
+      useLedges();
+    })
     .finally(() => (ledgeAsking = false));
 }
 
+// ---- 地面認識モード（#332）。設定画面が localStorage を書きかえると、storage のイベントで合わせる ----
+// オンのあいだは NEMU. が宙に立たない（Actor.groundMode）。ウィンドウの中の地面（ツールバーなど）は UI Automation で読むので少し重く、
+// ウィンドウが動いたあと（少し待って）と、ときどきだけ読む
+const GROUND_MODE_KEY = "nemu.groundMode";
+const GROUND_VIEW_KEY = "nemu.groundView";
+const GROUND_EVERY = { changed: 0.3, idle: 4 };
+/** 画面の地図が変わった回数（中の地面を読んでいるあいだに変わったら、読んだものは古い） */
+let deskChanges = 0;
+let deskKey = "";
+let groundMode = false;
+let groundWait = 0;
+let groundAsking = false;
+const groundView = new GroundView(document.body);
+function useGroundMode() {
+  groundMode = localStorage.getItem(GROUND_MODE_KEY) === "on";
+  nemu.groundMode = groundMode;
+  groundView.shown = groundMode && localStorage.getItem(GROUND_VIEW_KEY) === "on";
+  if (!groundMode) {
+    groundLedges = [];
+    nemu.groundReady = false;
+  }
+  groundWait = 0;
+  useLedges();
+}
+useGroundMode();
+window.addEventListener("storage", (event) => {
+  if (event.key === GROUND_MODE_KEY || event.key === GROUND_VIEW_KEY) useGroundMode();
+});
+function pollGrounds(dt: number) {
+  if (!groundMode) return;
+  groundWait -= dt;
+  if (groundWait <= 0 && !groundAsking) {
+    groundWait = GROUND_EVERY.idle;
+    groundAsking = true;
+    const asked = deskChanges;
+    void backend
+      .findGrounds()
+      .then((grounds) => {
+        if (!groundMode) return;
+        // 読んでいるあいだにウィンドウが動いていたら、読んだものは使わずに（枠と部品の位置が別の瞬間のものになる）、すぐ読み直す
+        if (asked !== deskChanges) {
+          groundWait = 0;
+          return;
+        }
+        groundLedges = grounds;
+        useLedges();
+        nemu.groundReady = true;
+      })
+      .finally(() => (groundAsking = false));
+  }
+  groundView.draw(groundMode ? [...edgeLedges, ...groundLedges] : [], stage.floorY, stage.width, nemu.footId);
+}
+
 // ---- 毎フレーム ----
+/** 登場の途中か（まだ始まっていないときも） */
+function entering(): boolean {
+  return opening === undefined || opening.playState === "running" || opening.playState === "paused";
+}
+/** 家にいて、体を動かすものが何もないか。このあいだは体を進めない */
+function resting(now: number): boolean {
+  return inRoom && !quitting && !script && !bubble.shown && !entering() && now >= busyUntil && nemu.calm;
+}
+/**
+ * いまは 1 秒に何回まで体を進めるか。早すぎるフレームは飛ばし、飛ばした時間は、次に描くフレームの dt に入る。
+ * カーソルが近くにあるあいだは、Actor.calm が false になるので減らさない（クリックの受け取りを遅らせない）
+ */
+function frameRate(): number {
+  if (inRoom && !quitting) return CALM_FPS; // 見えていないので、少なくてよい
+  const moving = !nemu.calm || bubble.shown || quitting || script !== null || fx.active || entering();
+  if (moving) keepBusy();
+  return performance.now() < busyUntil ? BUSY_FPS : CALM_FPS;
+}
+
 let last = performance.now();
 function frame(now: number) {
+  requestAnimationFrame(frame);
+  if (resting(now)) {
+    last = now;
+    return;
+  }
+  if (now - last < 1000 / frameRate() - FRAME_SLACK) return;
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   stepScript(dt);
   pollLedges(dt);
+  pollGrounds(dt);
   // 描画が遅れた場合も、体と登場位置を同じ時間だけ進める。
   if (opening?.playState === "paused") {
     opening.currentTime = Number(opening.currentTime) + dt * 1000;
@@ -991,18 +1325,25 @@ function frame(now: number) {
   panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
   const cueHeadY = bubble.shown ? Math.min(nemu.headY, bubbleElement.getBoundingClientRect().top + 6) : nemu.headY;
   cue.place(nemu.x + (bothShown ? 30 : 0), cueHeadY, nemu.cueBounds, cuePose);
+  if (inRoom && !quitting) {
+    // 家にいるあいだは描かない。前に描いた絵は 1 回だけ消しておく
+    if (!cleared) stage.clear();
+    cleared = true;
+    return;
+  }
+  cleared = false;
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
   clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card, noticeButton);
   if (import.meta.env.DEV) renderStatus(now);
-  requestAnimationFrame(frame);
 }
 
 await useCharacter(localStorage.getItem(CHARACTER_KEY) ?? DEFAULT_CHARACTER);
 useShadow(localStorage.getItem(SHADOW_KEY) !== "off");
 await clickThrough.start();
 await backend.onCursor((x, y, inside, button) => {
-  if (!fakeCursor) nemu.setCursor(inside ? { x, y } : null);
+  // 家にいるあいだは、カーソルを体に渡さない（隠れた体が、カーソルを見たりよけたりしないように）
+  if (!fakeCursor) nemu.setCursor(inside && !inRoom ? { x, y } : null);
   if (!quitting && backend.name === "tauri") cue.desktopPointer(x, y, inside, button);
   watchOutsideDrag(x, y, button);
 });
@@ -1011,5 +1352,5 @@ await backend.onMusic((music) => nemu.setMusic(music));
 playOpening();
 requestAnimationFrame(frame);
 await backend.send({ type: "ready" });
-// npm run dev のときだけ、コマ撮りの道具（ブラウザで動きを撮って比べる）から NEMU. を動かせるようにする
-if (import.meta.env.DEV) (window as unknown as { __actor: typeof nemu }).__actor = nemu;
+// npm run dev のときだけ、コマ撮りの道具（ブラウザで動きを撮って比べる）から NEMU. を動かせるように、描いた回数・三角形の数（stage.renderer.info）を読めるようにする
+if (import.meta.env.DEV) Object.assign(window, { __actor: nemu, __stage: stage });

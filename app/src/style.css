@@ -340,6 +340,41 @@ body.in-browser {
   }
 }
 
+/* 実際の操作の行。いまの行を明るく、終わった行を薄く */
+.panel-line.step {
+  width: auto;
+  height: auto;
+  flex: none;
+  background: none;
+  animation: none;
+  color: rgb(235 250 255);
+  font-size: 9px;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 0 3px rgb(20 60 100 / 90%);
+  opacity: 0.6;
+}
+
+.panel-line.step[data-step="now"] {
+  opacity: 1;
+  background: rgb(190 240 255 / 35%);
+}
+
+.panel-line.step[data-step="done"],
+.panel-line.step[data-step="trouble"] {
+  opacity: 1;
+}
+
+.panel-line.step[data-step="done"]::before {
+  content: "✓ ";
+}
+
+.panel-line.step[data-step="trouble"]::before {
+  content: "× ";
+}
+
 /* 指がパネルに届いたところの光 */
 .panel-poke {
   position: absolute;
@@ -783,11 +818,41 @@ body.click-through #stage {
   cursor: pointer;
 }
 
-/* リアクションのエフェクト（漫符、effects.ts）を描く 2D のキャンバス。体の上に重ねる */
-canvas.effects {
+/* 地面認識モードの「認識した地面を見せる」（ground-view.ts）。クリックは下に通す */
+#ground-view {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  pointer-events: none;
+  z-index: 5;
+}
+.ground-line {
+  position: absolute;
+  height: 0;
+  border-top: 3px solid rgb(64 156 255 / 0.85);
+  transform: translateY(-1.5px);
+}
+.ground-line.ground-part { border-top-color: rgb(255 153 51 / 0.9); }
+/* ウィンドウの中の地面の札は、線の下に出す（ウィンドウのふちの札は線の上。重ならないように） */
+.ground-line.ground-part span { bottom: auto; top: 4px; }
+.ground-line.ground-floor { border-top-color: rgb(80 200 120 / 0.85); }
+.ground-line.ground-here { border-top-width: 5px; box-shadow: 0 0 8px rgb(255 255 255 / 0.9); }
+.ground-line span {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: #fff;
+  background: rgb(20 24 32 / 0.72);
+}
+
+/* リアクションのエフェクト（漫符、effects.ts）を描く 2D のキャンバス。体の上に重ねる。大きさと位置は main.ts が決める（頭についていく） */
+canvas.effects {
+  position: absolute;
+  left: 0;
+  top: 0;
   pointer-events: none;
 }

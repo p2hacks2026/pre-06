@@ -39,6 +39,31 @@ impl Rect {
     }
 }
 
+/// 高さ `y` の横の線 `[left, right]` のうち、`fronts`（前にあるものの枠）に隠れていない部分。`min` より短い残りは捨てる
+pub fn open_spans(left: i32, right: i32, y: i32, fronts: &[Rect], min: i32) -> Vec<(i32, i32)> {
+    let mut open = vec![(left, right)];
+    for f in fronts {
+        if f.top > y || f.bottom <= y {
+            continue;
+        }
+        open = open
+            .into_iter()
+            .flat_map(|(a, b)| {
+                let mut out = Vec::new();
+                if f.left > a {
+                    out.push((a, b.min(f.left)));
+                }
+                if f.right < b {
+                    out.push((a.max(f.right), b));
+                }
+                out
+            })
+            .filter(|(a, b)| b - a >= min)
+            .collect();
+    }
+    open
+}
+
 /// デスクトップに出ている、いちばん上のウィンドウ
 #[derive(Clone, Debug)]
 pub struct DeskWindow {

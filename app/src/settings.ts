@@ -79,7 +79,7 @@ if (location.hash === "#debug") {
   showTab(sessionStorage.getItem(TAB_KEY) ?? panels[0].id);
 }
 
-// ---- 家（箱庭、#383）。幅が広いときは左にチャット・右に家、せまいときは左上の ⌂ と「チャット」で切り替える（settings.css の .home） ----
+// ---- 家（箱庭、#383）。幅が広いときは左にチャット・右に家、せまいときは左右端の三角で切り替える ----
 function showNarrow(which: "house" | "chat") {
   homeView.dataset.narrow = which;
   if (which === "chat") document.querySelector<HTMLTextAreaElement>("#input")!.focus();
@@ -88,11 +88,29 @@ function showNarrow(which: "house" | "chat") {
 matchMedia("(max-width: 600px)").addEventListener("change", ({ matches }) => {
   if (matches) homeView.dataset.narrow = "chat";
 });
-document.querySelector("#show-house")!.addEventListener("click", () => showNarrow("house"));
-document.querySelector("#show-chat")!.addEventListener("click", () => showNarrow("chat"));
+const showHouseButton = document.querySelector<HTMLButtonElement>("#show-house")!;
+const showChatButton = document.querySelector<HTMLButtonElement>("#show-chat")!;
+showHouseButton.addEventListener("click", () => {
+  showNarrow("house");
+  showChatButton.focus();
+});
+showChatButton.addEventListener("click", () => {
+  showNarrow("chat");
+  showHouseButton.focus();
+});
 // ネムを押すと、ネムに話しかける（チャットの入力欄へ）
-const house = setupHouse(document.querySelector<HTMLElement>("#house")!, { onNemuClick: () => showNarrow("chat") });
+const house = setupHouse(document.querySelector<HTMLElement>("#house")!, {
+  onNemuClick: () => showNarrow("chat"),
+  chatPlaceButton: document.querySelector<HTMLButtonElement>("#chat-place")!,
+});
 house.catch(console.error);
+// ショートカットキー（Ctrl+Alt+N、#430。src-tauri/src/shortcut.rs）で開いたら、設定や家を見ていてもチャットの入力欄へ
+if (isTauri()) {
+  void listen("show-chat", () => {
+    showView("chat");
+    showNarrow("chat");
+  });
+}
 
 // ---- リアクションのエフェクト（デバッグ用）：家のネムとデスクトップの NEMU. の両方に出す ----
 for (const kind of EFFECT_KINDS) {
@@ -248,6 +266,30 @@ motionLabelSwitch.addEventListener("change", () => {
   const on = motionLabelSwitch.checked;
   localStorage.setItem(MOTION_LABEL_KEY, on ? "on" : "off");
   debugStatus.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
+});
+
+// ---- 地面認識モード（#332）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる（main.ts の GROUND_MODE_KEY） ----
+const GROUND_MODE_KEY = "nemu.groundMode";
+const GROUND_VIEW_KEY = "nemu.groundView";
+const groundModeSwitch = document.querySelector<HTMLInputElement>("#ground-mode")!;
+const groundViewSwitch = document.querySelector<HTMLInputElement>("#ground-view")!;
+const showGround = () => {
+  groundModeSwitch.checked = localStorage.getItem(GROUND_MODE_KEY) === "on";
+  groundViewSwitch.checked = localStorage.getItem(GROUND_VIEW_KEY) === "on";
+  // 地面の表示は、地面認識モードの中の設定
+  groundViewSwitch.disabled = !groundModeSwitch.checked;
+};
+showGround();
+window.addEventListener("storage", (event) => {
+  if (event.key === GROUND_MODE_KEY || event.key === GROUND_VIEW_KEY) showGround();
+});
+window.addEventListener("focus", showGround);
+groundModeSwitch.addEventListener("change", () => {
+  localStorage.setItem(GROUND_MODE_KEY, groundModeSwitch.checked ? "on" : "off");
+  showGround();
+});
+groundViewSwitch.addEventListener("change", () => {
+  localStorage.setItem(GROUND_VIEW_KEY, groundViewSwitch.checked ? "on" : "off");
 });
 
 // ---- AI に任せる（#164）：フルアクセスモード。オンなら、取り消せない操作の前にも聞かない ----

@@ -19,6 +19,8 @@ const TIP_MARGIN = 0.008;
 const TIP_NEAR = 0.03;
 /** 折りきった角度（π より少し開けて、厚みに見せる） */
 const FOLDED = Math.PI * 0.96;
+/** 途中で止められた紙が消えるまで（ミリ秒） */
+const FADE_MS = 260;
 
 const smooth = THREE.MathUtils.smoothstep;
 
@@ -33,6 +35,9 @@ export class PocketCardProp {
   private readonly materials: THREE.Material[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private title: string | null = null;
+  /** 最後に置いたときの見えている度合いと、止められて消しはじめた時刻（ミリ秒） */
+  private shown = 0;
+  private fadeStart: number | null = null;
 
   constructor() {
     if (this.canvas) {
@@ -139,8 +144,14 @@ export class PocketCardProp {
     fromScale: THREE.Vector2,
     tips: THREE.Vector3[] = [],
   ) {
-    this.object.visible = !!card && card.show > 0.001;
-    if (!card || !this.object.visible) return;
+    if (!card) {
+      this.fadeOut();
+      return;
+    }
+    this.fadeStart = null;
+    this.shown = card.show;
+    this.object.visible = card.show > 0.001;
+    if (!this.object.visible) return;
     if (title !== this.title) {
       this.title = title;
       this.draw(title);
@@ -180,6 +191,30 @@ export class PocketCardProp {
       need = Math.max(need, depth + TIP_MARGIN + 3 * GAP);
     }
     this.object.position.addScaledVector(normal, need * k * (1 - card.sink));
+  }
+
+  /**
+   * 持っている途中で止められた（ドラッグ・ほかの指示・閉じたタブが戻った。#51）。紙を最初からやり直さず、
+   * 止められたときの場所・折り方のまま、少し沈めながら薄くして消す。しまい終えた（見えていない）なら何もしない
+   */
+  private fadeOut() {
+    if (!this.object.visible || this.shown <= 0.001) {
+      this.object.visible = false;
+      this.shown = 0;
+      this.fadeStart = null;
+      return;
+    }
+    const now = performance.now();
+    this.fadeStart ??= now;
+    const u = (now - this.fadeStart) / FADE_MS;
+    if (u >= 1) {
+      this.object.visible = false;
+      this.shown = 0;
+      this.fadeStart = null;
+      return;
+    }
+    for (const m of this.materials) (m as THREE.MeshBasicMaterial).opacity = this.shown * (1 - u);
+    this.object.position.y -= 0.0015;
   }
 
   dispose() {

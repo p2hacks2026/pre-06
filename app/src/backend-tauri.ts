@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Ledge } from "./actor/sit";
-import type { Backend, FrameRect, Music, StageInfo } from "./backend";
+import type { Backend, FrameRect, Music, Place, StageInfo } from "./backend";
 import type { DeskMap } from "./desk";
 import type { BodyCommand } from "./messages";
 
@@ -31,5 +31,11 @@ export function connect(): Backend {
     },
     setClickThrough: (through) => win.setIgnoreCursorEvents(through),
     findFrames: () => invoke<FrameRect[]>("find_frames"),
+    // バックエンドがまだ知らない（古い版）ときは、ウィンドウの中の地面なし
+    findGrounds: () => invoke<Ledge[]>("find_grounds").catch(() => []),
+    async onPlace(handler) {
+      await listen<Place>("nemu-place", ({ payload }) => handler(payload));
+      handler(await invoke<Place>("nemu_place"));
+    },
   };
 }

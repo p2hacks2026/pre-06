@@ -49,7 +49,7 @@ fn compare(brain: Brain) {
                     kill_tree(&mut child);
                     panic!("{mode} timed out");
                 }
-                if let Ok((job, reply)) = inbox.recv_timeout(Duration::from_millis(100)) {
+                if let Ok((job, _, reply)) = inbox.recv_timeout(Duration::from_millis(100)) {
                     calls += 1;
                     let answer = match job {
                         Job::Windows => Ok("1 予約一覧".to_string()),

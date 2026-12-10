@@ -47,6 +47,24 @@ pub struct Frame {
     pub name: String,
 }
 
+/// 地面認識モードの、ウィンドウの中の地面（タイトルバー・タブの列・ツールバーなどの上の端。画面の物理ピクセル）
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ground {
+    /// 入っているウィンドウ（ハンドル）
+    pub window: isize,
+    /// 種類（titlebar、tabs、toolbar、menubar、statusbar、header、panel、bar、field）
+    pub kind: &'static str,
+    pub name: String,
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    /// ウィンドウの左上からの位置（ウィンドウが動いても同じ地面だと見分けるため）
+    pub offset: (i32, i32),
+    /// ほかのウィンドウに隠れていない部分（左, 右）
+    pub open: Vec<(i32, i32)>,
+}
+
 /// AI が選べるウィンドウ
 #[derive(Debug, Clone)]
 pub struct Window {
@@ -97,17 +115,19 @@ pub enum Wheel {
 
 mod files;
 mod keys;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod patch;
 
 pub use files::{find_files, media_files};
 pub use keys::{parse_key, BaseKey, KeySpec};
 
 #[cfg(windows)]
-pub use windows_impl::{click_anywhere, find_frames, fullscreen_app_running, Screen};
+pub use windows_impl::{click_anywhere, find_frames, find_grounds, fullscreen_app_running, Screen};
 #[cfg(windows)]
 pub(crate) use windows_impl::hide_current_cursor;
 
 #[cfg(not(windows))]
-pub use stub::{click_anywhere, find_frames, fullscreen_app_running, Screen};
+pub use stub::{click_anywhere, find_frames, find_grounds, fullscreen_app_running, Screen};
 
 #[cfg(windows)]
 mod windows_impl;

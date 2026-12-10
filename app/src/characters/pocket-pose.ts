@@ -12,6 +12,10 @@ export const POCKET_TIME = 2.2;
 const SQUASH: [number, number] = [0.32, 0.46];
 const SHRINK: [number, number] = [0.46, 0.62];
 const FLY: [number, number] = [0.62, 0.94];
+/** 続けて閉じた紙を、手もとの紙に重ねて束にできるのは、紙が縮みはじめるまで（秒）。それより後に届いた分は、しまい終えてからまとめてしまう */
+export const POCKET_JOIN_UNTIL = SHRINK[0];
+/** 紙がポーチに入りきる（秒）。ここより前に閉じたタブが戻ったら、しまうのをやめる。後なら、しまい終えている */
+export const POCKET_STORED = FLY[1];
 /** はねる（秒）と高さ（メートル） */
 const HOP: [number, number] = [0.94, 1.34];
 const HOP_HEIGHT = 0.06;
@@ -32,6 +36,8 @@ export interface PocketPop {
   squash: number;
   shrink: number;
   fly: number;
+  /** 束（続けて閉じた紙）の端がそろった度合い（0〜1。ふくらむまでにそろう） */
+  align: number;
   /** 紙が縮んだところ・ポーチで散るきらきらの進み（0〜1。0 と 1 では見えない） */
   burst: number;
   pouchBurst: number;
@@ -48,6 +54,7 @@ export function popTimeline(t: number): PocketPop {
     squash: Math.sin(Math.PI * linear(t, SQUASH)) * (1 - shrink),
     shrink,
     fly: span(t, FLY),
+    align: span(t, [0.12, SQUASH[0] + 0.06]),
     burst: linear(t, [SHRINK[1] - 0.06, SHRINK[1] + 0.4]),
     pouchBurst: linear(t, [FLY[1] - 0.02, FLY[1] + 0.35]),
   };

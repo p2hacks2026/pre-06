@@ -12,11 +12,13 @@ use tauri::AppHandle;
 
 use crate::cli::Brain;
 use crate::memory::Owner;
-use super::{instructions, Agent, Reply, Setup, DEFAULT_CONTEXT_WINDOW};
+use super::{instructions, Agent, Reply, Setup, DEFAULT_CONTEXT_WINDOW, ROUTINE_TOOLS};
 
 impl Agent {
-    /// `owner` の頭脳を起動する（性格・記憶はその子のもの。`mcp_url` はその子の記憶の道具のサーバー）
-    pub(super) fn start(brain: Brain, exe: &Path, owner: Owner, mcp_url: &str, setup: &Setup, desktop: bool) -> Result<Self, String> {
+    /// `owner` の頭脳を起動する（性格・記憶はその子のもの。`mcp_url` はその子の記憶の道具のサーバー）。
+    /// `light` ならルーティン用の軽い頭脳：Claude Code の組みこみの道具は Web 検索・Web を読むだけにする（`ROUTINE_TOOLS`）。
+    /// 記憶の道具とコネクタ（MCP）はそのまま使え、重い作業は `start_task`・`use_pc` で任せる
+    pub(super) fn start(brain: Brain, exe: &Path, owner: Owner, mcp_url: &str, setup: &Setup, desktop: bool, light: bool) -> Result<Self, String> {
         let work = work_dir()?;
         let mut command = crate::cli::command(exe);
         match brain {
@@ -46,6 +48,11 @@ impl Agent {
                     "--permission-prompt-tool",
                     "stdio",
                 ]);
+                // 組みこみの道具の説明だけで 1 回あたり約 17k トークンある（30 個。12/10 にクラウドで測った）。
+                // ひとことを作るルーティンには要らないので、軽い頭脳では Web の 2 つだけにする（MCP の道具は `--tools` の外）
+                if light {
+                    command.arg("--tools").arg(ROUTINE_TOOLS);
+                }
                 setup.apply_cli_args(&mut command, brain);
             }
             Brain::Codex => {
@@ -55,6 +62,7 @@ impl Agent {
         let mut agent = Agent::spawn(brain, command, work)?;
         agent.setup = setup.clone();
         agent.owner = owner;
+        agent.light = light;
         if brain == Brain::Codex {
             agent.codex_start(mcp_url, desktop)?;
         }
@@ -101,6 +109,7 @@ impl Agent {
             room: None,
             group_seen: 0,
             transcript: Vec::new(),
+            light: false,
             context_tokens: 0,
             context_window: DEFAULT_CONTEXT_WINDOW,
             flushed: false,

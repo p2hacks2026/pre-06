@@ -14,8 +14,8 @@ export type Emotion = "neutral" | "happy" | "angry" | "sad" | "relaxed" | "surpr
  * id を付けると、終わったときに体が { type: "done", id, interrupted } を返す。
  */
 export type BodyCommand =
-  /** (x, y) の真下（真上）まで、いま立っている高さのまま歩く。y は使わない（高さを変えるのは moveTo） */
-  | { type: "walkTo"; id?: number; x: number; y: number }
+  /** (x, y) の真下（真上）まで、いま立っている高さのまま歩く。y は使わない（高さを変えるのは moveTo）。slow を省くと距離で歩き方を決める（walkPace）。true・false なら必ずその歩き */
+  | { type: "walkTo"; id?: number; x: number; y: number; slow?: boolean }
   /**
    * 画面の中の (x, y) へ移動する：いまの高さのまま x の真下（真上）まで歩き、y の高さへ跳び移る。
    * y は足もとの高さ。床（タスクバーの上）より下なら床に下りる。着いて立ったら done を返す
@@ -68,9 +68,12 @@ export type BodyCommand =
    * ani_ポケットにしまう：閉じたタブ・ウィンドウを、その場でぽんっと小さくして、腰のポーチ（ポケット）へ飛ばしてしまう。
    * x・y・width・height は閉じたものがあった場所（真ん中）と大きさ（CSS ピクセル）。紙はそこに出て、小さくなってからポーチへ飛ぶ。
    * 省くと、頭の上の少し横に出る。title は紙のタブに書く名前。ポーチをたたいて立ち直ったら done を返す。
-   * style が "fold" なら ani_たたんでしまう（紙が手もとへ飛んできて、両手で 2 回たたんでからポーチに入れる）
+   * style が "fold" なら ani_たたんでしまう（紙が手もとへ飛んできて、両手で 2 回たたんでからポーチに入れる）。
+   * しまっている途中に届いたら、最初からやり直さず、手もとの紙に重ねて束にするか、しまい終えてから 1 回だけまとめてしまう。
+   * count は閉じた枚数（省くと 1。ウィンドウごと閉じたらタブの数）。
+   * restored が true なら、閉じたタブが戻った（Chrome の拡張が知らせる）：紙がまだ手もとなら 1 枚減らし、なくなったら今の姿勢からしまうのをやめる。
+   * しまい終えていれば何もしない
    */
-  | { type: "pocket"; id?: number; x?: number; y?: number; width?: number; height?: number; title?: string; style?: "pop" | "fold" }
   /**
    * openTab（#344。名前はまだない）：ani_ポケットにしまう の逆。腰のポーチから光る粒をつまみ出して投げ、
    * x・y（新しいタブが出る場所の真ん中。CSS ピクセル）でぽんっとはじけて、width・height の紙のタブに広がる。
@@ -78,6 +81,18 @@ export type BodyCommand =
    * はじけるのは始めてから 0.95 秒（characters/open-tab-pose.ts の OPEN_POP）。紙が消えたら done を返す
    */
   | { type: "openTab"; id?: number; x?: number; y?: number; width?: number; height?: number; title?: string }
+  | {
+      type: "pocket";
+      id?: number;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+      title?: string;
+      style?: "pop" | "fold";
+      count?: number;
+      restored?: boolean;
+    }
   /** seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**
@@ -144,10 +159,17 @@ export type BodyCommand =
   | { type: "sit"; on?: boolean }
   /** 終了のセリフを出してから姿を消す */
   | { type: "quit" }
+  /** セリフなしで、体ぜんぶを包むけむりをボフッと出してすぐ姿を消す（家のウィンドウの × で終了するとき） */
+  | { type: "vanish" }
   /** 家から出てくる（place.rs）：(x, y)（ウィンドウの左上からの CSS ピクセル）でつかまれた形で現れ、その下に下りる */
   | { type: "appear"; x: number; y: number }
   /** 頭の上にリアクションのエフェクト（漫符、effects.ts）を出す */
-  | { type: "effect"; kind: EffectKind };
+  | { type: "effect"; kind: EffectKind }
+  /** AI に任せた操作のあとに、操作の中身と結果に合わせた動きをする（#171、actor.ts の react） */
+  | { type: "react"; kind: Reaction };
+
+/** AI に任せた操作のあとの動き（#171）：うまくいった・うまくいかなかった・待っている・調べている */
+export type Reaction = "success" | "failure" | "waiting" | "search";
 
 /**
  * pressAt の押し方。省くと、正面を向いて手を伸ばす（届かなければ跳ぶ）。

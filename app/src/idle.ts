@@ -17,6 +17,18 @@ const TIMES: Record<IdleAct, number> = {
   doze: Infinity,
   startle: 0.9,
   swing: 6.5,
+  // characters/clips/wander-mocap.json の長さ
+  wander: 15,
+  reachFront: 4.2,
+  armsCrossed: 5.5,
+  handsLow: 4.6,
+  handsBelly: 4.6,
+  chestOpen: 4.4,
+  sigh: 4.2,
+  deepBreath: 5.4,
+  heelTap: 3.4,
+  cough: 3.4,
+  nodOff: 10,
 };
 /**
  * 段階が上がる待ち時間（秒）。1：あくび・のびなど、2：スマホ、3：居眠り
@@ -39,7 +51,12 @@ function choices(stage: number): [IdleAct, number][] {
     ["swing", 3],
   ];
   if (stage >= 1) {
-    list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1]);
+    list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1], ["wander", 1.2]);
+    // 立ったしぐさ（指示書 I）。座っているときは、上半身だけでできるもの（溜息・深呼吸）だけが残る
+    list.push(
+      ["reachFront", 0.6], ["armsCrossed", 0.8], ["handsLow", 0.5], ["handsBelly", 0.5], ["chestOpen", 0.6],
+      ["sigh", 0.7], ["deepBreath", 0.6], ["heelTap", 0.6], ["cough", 0.3],
+    );
   }
   if (stage >= 2) list.push(["phone", 4]);
   return list;
@@ -51,6 +68,11 @@ export class IdleClock {
   /** 何も指示がないまま待っている時間（秒） */
   idleFor = 0;
   private current: IdleMotion | null = null;
+
+  /** いま見せている（消えていく途中は含まない）待機の動き */
+  get playing(): IdleAct | null {
+    return this.current && !this.fading ? this.current.act : null;
+  }
   /** ほかの動きが来て、消している途中 */
   private fading = false;
   private gap = GAP_MIN;
@@ -70,7 +92,7 @@ export class IdleClock {
     this.idleFor = 0;
     const c = this.current;
     if (!c || this.fading || c.act === "startle") return;
-    if (poke && (c.act === "phone" || c.act === "doze")) {
+    if (poke && (c.act === "phone" || c.act === "doze" || c.act === "nodOff")) {
       this.current = { ...this.start("startle"), prev: { ...c } };
     } else {
       this.fading = true;
@@ -90,7 +112,7 @@ export class IdleClock {
       this.current = this.start(act);
       this.fading = false;
       // あとで選ぶ動きが、見せた動きと同じ段階になるように
-      const stage = act === "doze" ? 3 : act === "phone" ? 2 : ["look", "shift", "swing"].includes(act) ? 0 : 1;
+      const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" ? 2 : ["look", "shift", "swing"].includes(act) ? 0 : 1;
       this.idleFor = Math.max(this.idleFor, stage > 0 ? STAGES[stage - 1] : 0);
       return;
     }
@@ -153,10 +175,16 @@ export class IdleClock {
     this.gap = GAP_MIN + this.random() * (GAP_MAX - GAP_MIN);
   }
 
-  /** 次の動きを選ぶ。居眠りの段階なら居眠り。同じ動きを続けない */
+  /**
+   * 次の動きを選ぶ。居眠りの段階なら居眠り。座っているときは、先に一度だけ、居眠りで倒れかけてはっと起きる（nodOff）を見せ、
+   * そのあと静かに眠る（doze）。同じ動きを続けない
+   */
   private pick(acts: readonly IdleAct[]): IdleAct | null {
     const stage = this.stage;
-    if (stage >= 3 && acts.includes("doze")) return "doze";
+    if (stage >= 3) {
+      if (acts.includes("nodOff") && this.last !== "nodOff") return "nodOff";
+      if (acts.includes("doze")) return "doze";
+    }
     const list = choices(stage).filter(([a, w]) => acts.includes(a) && a !== this.last && w > 0);
     const total = list.reduce((sum, [, w]) => sum + w, 0);
     let r = this.random() * total;

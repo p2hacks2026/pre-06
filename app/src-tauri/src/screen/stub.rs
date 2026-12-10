@@ -11,6 +11,10 @@ pub fn find_frames(_own: u32, _blocked: &[String], _scale: f64) -> Result<Vec<Fr
     Ok(Vec::new())
 }
 
+pub fn find_grounds(_own: u32, _blocked: &[String], _scale: f64) -> Result<Vec<super::Ground>, String> {
+    Ok(Vec::new())
+}
+
 pub fn click_anywhere(_at: Point) -> Result<(), String> {
     Err(ONLY_WINDOWS.into())
 }
@@ -67,6 +71,9 @@ impl Screen {
         Err(ONLY_WINDOWS.into())
     }
     pub fn shot_point(&self, _x: f64, _y: f64) -> Result<Point, String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn check_shot(&self, _x: f64, _y: f64) -> Result<(), String> {
         Err(ONLY_WINDOWS.into())
     }
     pub fn click_quietly(&mut self, _at: Point, _kind: super::ClickKind) -> Result<Done, String> {

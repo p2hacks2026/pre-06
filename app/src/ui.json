@@ -16,6 +16,7 @@
     {"id": "cue", "kind": "user", "label": "通話のカンペ"},
     {"id": "look", "kind": "user", "label": "影とアイコン"},
     {"id": "graphics", "kind": "user", "label": "グラフィック"},
+    {"id": "ground", "kind": "user", "label": "地面認識モード"},
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},
     {"id": "motion-inspector", "kind": "debug", "label": "モーション検証"},
     {"id": "state-actions", "kind": "debug", "label": "状態ごとの動き"},

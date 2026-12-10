@@ -1,5 +1,5 @@
 import type { Backend } from "./backend";
-import { dummyDesk, dummyLedges } from "./dummy-windows";
+import { dummyDesk, dummyGrounds, dummyLedges } from "./dummy-windows";
 import type { BodyCommand } from "./messages";
 
 /**
@@ -31,6 +31,7 @@ export function connect(): Backend {
       }),
     // 本物のウィンドウの代わりに、ダミーのウィンドウ（「ダミーのウィンドウ」のボタンで出す）
     ledges: async () => dummyLedges(),
+    findGrounds: async () => dummyGrounds(),
     // ダミーのウィンドウは通知を出さないので、ときどき地図を作り直して送る
     async onDesk(handler) {
       setInterval(() => handler({ windows: dummyDesk(), ledges: dummyLedges() }), 200);
@@ -72,6 +73,8 @@ export function connect(): Backend {
     },
     // ブラウザでは曲を聞いているかが分からないので、何も届かない（「動きを見る」→「曲に合わせて揺れる」で見られる）
     async onMusic() {},
+    // ブラウザには家のウィンドウとの行き来がないので、いつもデスクトップにいる
+    async onPlace() {},
     // ブラウザではほかのアプリにクリックを通せないので、ページの中（ダミーのウィンドウ）に通す
     setClickThrough: async (through) => {
       document.body.classList.toggle("click-through", through);

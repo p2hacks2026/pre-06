@@ -1,11 +1,12 @@
 //! ネムがいるところ：家（箱庭のウィンドウの中）か、デスクトップか（#337 の 3）。
 //! アプリの本体は家のウィンドウ（`settings.rs`）。起動したらネムは家にいて、デスクトップの体（main のウィンドウ）は隠しておく。
 //! 出す：家の SD をウィンドウの外へドラッグ・家の「デスクトップに出す」・タスクトレイ。体はドラッグを離したところ（なければ下から）に出る。
-//! 戻す：デスクトップのネムを家のウィンドウの上へドラッグ・家の「部屋に戻す」・タスクトレイ。
+//! 戻す：デスクトップのネムを家のウィンドウの上へドラッグ・家の「部屋に戻す」・タスクトレイ。体はボフッとけむりの中に消えてから隠れる。
 //! 操作を演じるあいだ（AI に任せる・デモ、`perform.rs`）は体が要るので、家にいたら自分で出てきて、終わったら家に戻る。
 //! 変わったら、すべてのウィンドウに `nemu-place` を知らせる（家の絵・タスクトレイの文言を合わせる）
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
@@ -62,13 +63,23 @@ pub fn set_nemu_place(
     }
 }
 
-/// 家に戻す：体を隠して、家のウィンドウを開く
+/// 家に戻す：家のウィンドウを開き、体を隠す。
+/// デスクトップにネムが見えていたら、体はボフッとけむりの中に消えてから隠す（`BodyCommand::Leave` → `BodyEvent::Left`。こうのすけ 12/10）
 pub fn to_room(app: &AppHandle) {
-    IN_ROOM.store(true, Ordering::Relaxed);
-    if let Some(body) = app.get_webview_window("main") {
-        if let Err(e) = body.hide() {
-            eprintln!("ネムを家に戻せなかった: {e}");
-        }
+    let was_out = !IN_ROOM.swap(true, Ordering::Relaxed);
+    let shown = app
+        .get_webview_window("main")
+        .is_some_and(|body| body.is_visible().unwrap_or(false));
+    if was_out && shown {
+        send_to_body(app, BodyCommand::Leave);
+        // 体が答えなくても、けむりが晴れるころには隠す
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(LEAVE_TIMEOUT);
+            hide_body(&handle);
+        });
+    } else {
+        hide_body(app);
     }
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -77,6 +88,26 @@ pub fn to_room(app: &AppHandle) {
         }
     });
     changed(app);
+}
+
+/// 体のけむり（`Leave`）が晴れた
+pub fn left(app: &AppHandle) {
+    hide_body(app);
+}
+
+/// `Leave` の返事を待つ長さ（けむりは 0.9 秒）
+const LEAVE_TIMEOUT: Duration = Duration::from_millis(1600);
+
+/// 体のウィンドウを隠す。けむりのあいだにまた出されていたら、隠さない
+fn hide_body(app: &AppHandle) {
+    if !IN_ROOM.load(Ordering::Relaxed) {
+        return;
+    }
+    if let Some(body) = app.get_webview_window("main") {
+        if let Err(e) = body.hide() {
+            eprintln!("ネムを家に戻せなかった: {e}");
+        }
+    }
 }
 
 /// デスクトップに出す。`at`（画面の物理ピクセル）があればそこに、なければ下から出てくる

@@ -28,6 +28,11 @@ const last = frames.length - 1;
 
 /** 動きの長さ（秒） */
 export const WANDER_TIME = last * clip.frameTime;
+/**
+ * side が 1 のとき、体が画面の右へどこまで出るか（腰の高さの何倍か）。腰が動く量に、足と腕の分を足した長さ。
+ * 画面の端や乗っている枠の端で、歩く先に場所があるかを見るのに使う
+ */
+export const WANDER_REACH = Math.max(...frames.map((f) => f.hips.x)) + 0.3;
 
 const q = new THREE.Quaternion();
 const from = new THREE.Quaternion();

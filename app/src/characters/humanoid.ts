@@ -1,5 +1,5 @@
 import { poseMocapJump } from "./mocap-jump";
-import { poseWander } from "./wander-pose";
+import { poseWander, WANDER_REACH } from "./wander-pose";
 import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion } from "../character";
@@ -257,6 +257,7 @@ export class HumanoidBody implements CharacterBody {
   readonly head?: { y: number; r: number };
   readonly poseObjects: readonly THREE.Object3D[];
   readonly idleActs: readonly IdleAct[] = HUMANOID_IDLE_ACTS;
+  readonly wanderReach: number;
   drop = 0;
   rise = 0;
   top: number;
@@ -378,6 +379,7 @@ export class HumanoidBody implements CharacterBody {
     this.jetpack = this.makeJetpack();
     this.hipsY = this.rig.bones.hips?.getWorldPosition(new THREE.Vector3()).y ?? model.height * 0.5;
     this.climbs = new ClimbPoser(this.hipsY);
+    this.wanderReach = WANDER_REACH * this.hipsY;
     this.low = this.measureLow();
     // 腰かける高さ：脚のつけ根の骨から、お尻の厚みの分だけ下。脚はふちから、すねの長さと少しだけ下がる
     const legRoot = this.rig.bones.leftUpperLeg?.getWorldPosition(new THREE.Vector3()).y ?? this.hipsY;

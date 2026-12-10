@@ -5,7 +5,10 @@ from fk import fk, SK, PAR
 from scipy.spatial.transform import Rotation as R, Slerp
 from scipy.ndimage import gaussian_filter1d
 src = json.load(open(sys.argv[1])); out_path = sys.argv[2]
-FPS = src['fps']; HIPS_Y = SK['hips'][1]; unit = HIPS_Y / src['hipsRest']
+FPS = src['fps']; HIPS_Y = SK['hips'][1]
+# 長さの倍率：脚の長さの比（腰の高さの比だと、NEMU. は脚が短いぶん歩幅が広すぎて、足が届かない）
+LEG = np.linalg.norm(SK['leftLowerLeg'] - SK['leftUpperLeg']) + np.linalg.norm(SK['leftFoot'] - SK['leftLowerLeg'])
+unit = LEG / src['legLen']
 BONES = list(src['bones'].keys())
 Y = np.array([0, 1., 0])
 def ry(a): return R.from_rotvec(np.outer(np.atleast_1d(a), Y))
@@ -16,6 +19,7 @@ def yaw_of(rot):
 def clip_from(c, a, b):
     L = {k: np.array(v[a:b]) for k, v in c['bones'].items()}
     hp = np.array(c['hipsPos'][a:b]) * unit
+    hp[:, 1] = HIPS_Y + (np.array(c['hipsPos'][a:b])[:, 1] - src['hipsRest']) * unit
     return {'q': L, 'hp': hp}
 def n_of(c): return len(c['hp'])
 def mirror(c):

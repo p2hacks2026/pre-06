@@ -50,8 +50,10 @@ for side in ('left', 'right'):
                    f'{side}UpperLeg': 'hips', f'{side}LowerLeg': f'{side}UpperLeg', f'{side}Foot': f'{side}LowerLeg'})
 L = {k: (Q[k] if parent[k] is None else Q[parent[k]].inv() * Q[k]) for k in Q}
 out = {'fps': d['fps'], 'frames': N - 1,
-       # 立っているときの腰の高さ（cm）。NEMU. の腰の高さとの比で、長さをメートルに直す
+       # 立っているときの腰の高さ（cm）。腰の上下は、ここからの差で持つ
        'hipsRest': float(np.median(P[B('Pelvis')][:, 1])),
+       # 脚の長さ（cm。もも + すね）。NEMU. の脚の長さとの比で、歩幅と腰の上下を縮める
+       'legLen': float(np.mean([np.linalg.norm(P[B(f'{s}_Calf')] - P[B(f'{s}_Thigh')], axis=1).mean() + np.linalg.norm(P[B(f'{s}_Foot')] - P[B(f'{s}_Calf')], axis=1).mean() for s in 'LR'])),
        'hipsPos': np.round(P[B('Pelvis')][:N - 1], 2).tolist(),
        'feet': {s: np.round(P[B(f'{s}_Toe0')][:N - 1], 2).tolist() for s in 'LR'},
        'heels': {s: np.round(P[B(f'{s}_Foot')][:N - 1], 2).tolist() for s in 'LR'},

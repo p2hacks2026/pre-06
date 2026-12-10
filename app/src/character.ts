@@ -158,7 +158,7 @@ export interface Motion {
  * neck（首を回す）、toeTap（つま先でトントン）、scratch（頭をかく）、phone（スマホをいじる）、
  * doze（こっくりこっくり → しゃがんで寝る。座っているときは、船をこいで → 背中を丸めて寝る。起こされるまで続く）、startle（はっと気づく）、
  * swing（座ったまま、足をぶらぶらさせる。座っているときだけ）、
- * wander（ふらふら歩いて振り返り、画面の奥を眺めてから、正面へ戻る。人の動きを撮った動画から作った動き。立っているときだけ）
+ * wander（ふらふら歩いて振り返り、画面の奥を眺めてから、正面へ戻る。人の動きを撮った動画から作った動き。立っていて、横に歩く場所があるときだけ）
  */
 export type IdleAct =
   | "look"
@@ -354,6 +354,8 @@ export interface LowReach {
 export interface CharacterBody {
   /** その場で跳ぶモーションキャプチャの各段階の長さ（秒） */
   readonly mocapJump?: { crouch: number; air: number; land: number };
+  /** 待機の動き wander で、体が横へどこまで歩いて出るか（メートル。side の側へ）。wander をしない体にはない */
+  readonly wanderReach?: number;
   /** 立ったまま手で押すとき、対象からどれだけ横に離れて立てるか（メートル）。 */
   pointTapOffset?(above: number): number | null;
   /** 3D の体。原点が足もとの真ん中、正面が +z。向き（体を回す）と形は、体が自分で決める */

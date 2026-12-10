@@ -149,6 +149,8 @@ export class Actor extends FollowActor {
   private returnQuiet = 0;
   /** 腰かけきったら見せる待機の動き（座り専用の動きを、立っているときに頼まれた） */
   private idleAfterSit: IdleAct | null = null;
+  /** 歩く側を決めた wander（始まったときに 1 回だけ決める） */
+  private wanderStarted: IdleMotion | null = null;
   private headBumpTime: number | null = null;
   private headAtCeiling = false;
   /** 頭頂が新しく画面上端に触れたコマで呼ぶ */
@@ -734,6 +736,19 @@ export class Actor extends FollowActor {
     return this.stage.floorY;
   }
 
+  /**
+   * 待機の動き wander で歩く側（1 = 画面の右、-1 = 左）。prefer の側に歩く場所があればそちら、なければ反対側。
+   * どちらの側も、画面の端や乗っている枠の端までに場所がなければ 0
+   */
+  private wanderSide(prefer: 1 | -1): 1 | -1 | 0 {
+    const reach = (this.body.wanderReach ?? 0) * PX_PER_METER;
+    const room = (side: number) => {
+      const to = this.x + side * reach;
+      return Math.abs(this.clampX(to) - to) < 1 && this.onSameSurface(to);
+    };
+    return room(prefer) ? prefer : room(-prefer) ? (prefer === 1 ? -1 : 1) : 0;
+  }
+
   /** x へ、いまの高さのまま歩いて行けるか（床にいる、またはよじ上った枠の上で、x がその枠の中） */
   onSameSurface(x: number): boolean {
     if (this.groundY >= this.stage.floorY - 1) return true;
@@ -1093,11 +1108,16 @@ export class Actor extends FollowActor {
     if (attending) this.idleClock.drop("look");
     // 腰かけているあいだは、座ってできる動きだけ。立っているあいだは、座り専用の動きを選ばない
     const seatedIdle = this.sitClock.active;
+    // ふらふら歩く動き（wander）は、歩く先に場所があるときだけ
     const idleActs = this.body.idleActs.filter((act) =>
-      (seatedIdle ? SEATED_IDLE.has(act) : !SIT_ONLY_IDLE.has(act)) && !(attending && act === "look"));
+      (seatedIdle ? SEATED_IDLE.has(act) : !SIT_ONLY_IDLE.has(act)) && !(attending && act === "look") &&
+      !(act === "wander" && this.wanderSide(1) === 0));
     // 考え中・作業中は、待機の動き（あくび・スマホなど）をしない。立って待つ体重の乗せかえだけは続ける
     const quiet = this.state === "thinking" || this.state === "working" || think !== null;
     const idlePose = this.idleClock.update(dt, idleBusy, idleActs, quiet);
+    // wander を始めるときに、歩く側を、場所があるほうにする（画面の外や、乗っている枠の外へ歩いて出ないように）
+    if (idlePose?.act === "wander" && idlePose !== this.wanderStarted) idlePose.side = this.wanderSide(idlePose.side < 0 ? -1 : 1) || idlePose.side;
+    this.wanderStarted = idlePose?.act === "wander" ? idlePose : null;
     this.idle = this.commandActive || this.drag || activeCue ? null : idlePose;
     // 立って待っている度合い。止まって少ししてからゆっくり上がり、何か始まったらすぐ下がる
     // 腰かけているあいだは、足に体重を乗せかえない

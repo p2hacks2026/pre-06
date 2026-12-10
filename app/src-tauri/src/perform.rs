@@ -448,9 +448,10 @@ fn press_flow<B: Body, C>(
     (PressPhase::Sent, clicked)
 }
 
-/// 押す前にやめる：押したまま待っている手を戻させ（`Release`）、戻るのを待つ。入力は送らない。`reason` をそのまま返す
+/// 押す前にやめる：伸ばしかけた手を、いまの出具合のまま引かせ（`CancelPress`。届いていたら体は `Release` と同じにする）、
+/// 戻るのを待つ。入力は送らない。`reason` をそのまま返す
 fn withdraw(body: &impl Body, press: u32, reason: String) -> String {
-    body.send(BodyCommand::Release { id: press });
+    body.send(BodyCommand::CancelPress { id: press });
     let _ = wait_for(body, PRESS_REPLY, |e| match e {
         BodyEvent::Done { id, .. } if *id == press => Some(()),
         _ => None,
@@ -535,13 +536,23 @@ mod tests {
                 .filter(|c| matches!(c, BodyCommand::Release { id } if *id == of))
                 .count()
         }
+
+        /// 押す前にやめた（手を引かせた）回数
+        fn cancels(&self, of: u32) -> usize {
+            self.sent
+                .borrow()
+                .iter()
+                .filter(|c| matches!(c, BodyCommand::CancelPress { id } if *id == of))
+                .count()
+        }
     }
 
     impl Body for FakeBody {
         fn send(&self, command: BodyCommand) {
             let reply = match &command {
                 BodyCommand::PressAt { .. } => self.on_press.clone(),
-                BodyCommand::Release { .. } => self.on_release.clone(),
+                // 手を引かせても、戻ったら Done が来る（戻し方が違うだけ）
+                BodyCommand::Release { .. } | BodyCommand::CancelPress { .. } => self.on_release.clone(),
                 _ => Vec::new(),
             };
             self.queue.borrow_mut().extend(reply);
@@ -615,7 +626,9 @@ mod tests {
         assert_eq!(phase, PressPhase::Reaching);
         assert!(result.is_err());
         assert_eq!(sends, 0);
-        assert_eq!(body.releases(ID), 1);
+        // 押し終えた戻し方（Release）ではなく、伸ばしかけた手を引かせる（CancelPress）
+        assert_eq!(body.cancels(ID), 1);
+        assert_eq!(body.releases(ID), 0);
     }
 
     /// 04・05：手が届いた（Touched）あとでも、押す直前の確かめで消えていれば押さない（0 回）
@@ -627,7 +640,8 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(checks, 2);
         assert_eq!(sends, 0);
-        assert_eq!(body.releases(ID), 1);
+        assert_eq!(body.cancels(ID), 1);
+        assert_eq!(body.releases(ID), 0);
     }
 
     /// 09：手が届いたあと、押す前に体が止められた（つかまれたなど）なら押さない（0 回）
@@ -688,6 +702,7 @@ mod tests {
         assert!(result.is_ok());
         assert_eq!(sends, 1);
         assert_eq!(body.releases(OLD), 0);
+        assert_eq!(body.cancels(OLD), 0);
         assert_eq!(body.releases(ID), 1);
     }
 

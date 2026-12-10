@@ -33,7 +33,28 @@ impl Agent {
     }
 
     pub(super) fn claude_turn(&mut self, app: Option<&AppHandle>, text: &str) -> Result<Reply, String> {
-        self.write(&json!({ "type": "user", "message": { "role": "user", "content": text } }))?;
+        // 写真の印（［写真：名前］）があれば、その画像もことばと一緒に渡す（#505）
+        let photos = crate::photo::attached(text);
+        let content = if photos.is_empty() {
+            json!(text)
+        } else {
+            use base64::Engine;
+            let mut blocks = vec![json!({ "type": "text", "text": text })];
+            for path in &photos {
+                let Ok(bytes) = std::fs::read(path) else { continue };
+                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                blocks.push(json!({
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": crate::photo::mime_of(&name),
+                        "data": base64::engine::general_purpose::STANDARD.encode(bytes),
+                    },
+                }));
+            }
+            json!(blocks)
+        };
+        self.write(&json!({ "type": "user", "message": { "role": "user", "content": content } }))?;
         // CLI が最後に何か出したとき（使う人に確認しているあいだも数えない）
         let mut heard = Instant::now();
         let mut sent_interrupt = false;

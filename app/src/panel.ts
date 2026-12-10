@@ -2,7 +2,8 @@ import { SIZE } from "./stage";
 
 /**
  * 裏操作モードで AI に任せているあいだ（#187）、NEMU. の体の前に浮かぶ透明なパネル。
- * NEMU. が指でちょんちょん押すと、押したところが光る。中の線は、何かを操作しているように流れる（中身に意味はない）。
+ * NEMU. が指でちょんちょん押すと、押したところが光る。中の行は、AI が実際に始めた操作（届いたセリフと状態の文字）を新しい順に出す。
+ * まだ何も届いていなければ、線だけが流れる。
  * 位置は毎フレーム main.ts が NEMU. に合わせて動かす。押した指先の位置へ少しずつ寄せて、指がパネルに届いて見えるようにする
  */
 /** パネルの真ん中を、指先からどれだけ外へずらすか（CSS ピクセル。NEMU. の大きさ 100% のとき） */
@@ -16,12 +17,46 @@ export class Panel {
   /** パネルの真ん中の、NEMU. の足もとからのずれ（CSS ピクセル） */
   private offset: { x: number; y: number } | null = null;
 
+  /** 届いた操作（古い順）と、終わり方 */
+  private steps: string[] = [];
+  private lines: HTMLElement[] = [];
+
+  /** 操作が 1 つ始まった。いまの行として出す */
+  step(text: string) {
+    const t = text.trim();
+    if (!t || this.steps.at(-1) === t) return;
+    this.steps.push(t);
+    this.steps = this.steps.slice(-this.lines.length);
+    this.show("now");
+  }
+
+  /** 終わった：結果を見せる。失敗・取り消しは、最後の行をそう見せる */
+  finish(result: "done" | "trouble") {
+    if (this.steps.length) this.show(result);
+  }
+
+  /** 中身を消す（次の操作に残さない） */
+  clear() {
+    this.steps = [];
+    this.show("now");
+  }
+
+  private show(last: "now" | "done" | "trouble") {
+    this.lines.forEach((line, i) => {
+      const text = this.steps[i] ?? "";
+      line.textContent = text;
+      line.classList.toggle("step", text !== "");
+      line.dataset.step = text === "" ? "" : i === this.steps.length - 1 ? last : "past";
+    });
+  }
+
   constructor(private readonly el: HTMLElement) {
     for (let i = 0; i < 5; i++) {
       const line = document.createElement("span");
       line.className = "panel-line";
       line.style.setProperty("--i", String(i));
       el.append(line);
+      this.lines.push(line);
     }
   }
 

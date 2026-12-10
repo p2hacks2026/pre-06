@@ -250,6 +250,7 @@ function handle(command: BodyCommand) {
       setPicking(command.on);
       break;
     case "panel":
+      if (command.on && nemu.panelAmount < 0.02) panel.clear();
       nemu.panel(command.on, () => {
         const tip = nemu.fingertip;
         if (tip) panel.poke(tip.x, tip.y, nemu.x, nemu.handY);
@@ -318,12 +319,17 @@ function handle(command: BodyCommand) {
       nemu.release(command.id);
       break;
     case "say":
+      if (nemu.panelAmount > 0.02) panel.step(command.text);
       speak([command.text], command.emotion, done);
       break;
     case "sayLines":
       speak(command.lines, command.emotion, done);
       break;
     case "status":
+      if (nemu.panelAmount > 0.02) {
+        if (command.state === "done" || command.state === "trouble") panel.finish(command.state);
+        else if (command.text) panel.step(command.text);
+      }
       if (command.state === "done") fx.play("sparkle");
       else if (command.state === "trouble") fx.play("sweat");
       else if (command.state === "waiting") fx.play("question");

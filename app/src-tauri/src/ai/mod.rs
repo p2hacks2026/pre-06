@@ -88,6 +88,11 @@ pub fn doing() -> String {
     DOING.lock().map(|d| d.clone()).unwrap_or_default()
 }
 
+/// 止めてと言われているか（時間のかかる道具が、待つあいだに見る）
+pub fn stopping() -> bool {
+    STOP.load(Ordering::Relaxed)
+}
+
 /// 任せているのをやめる（NEMU. のクリック、タスクトレイの「AI を止める」）
 pub fn stop() {
     if is_running() {

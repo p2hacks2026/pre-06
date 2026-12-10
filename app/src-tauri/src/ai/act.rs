@@ -55,6 +55,13 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
             }),
         ),
         Job::FindFiles { query, folder } => ("find_files", find_files(performer, &query, folder.as_deref())),
+        Job::Download { url, say } => (
+            "download",
+            not_stopped().and_then(|_| {
+                speak(performer, say);
+                screen.download(url.as_deref())
+            }),
+        ),
         Job::OpenFiles { paths, app, say } => (
             "open_files",
             {

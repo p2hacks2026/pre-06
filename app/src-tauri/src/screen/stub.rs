@@ -56,6 +56,9 @@ impl Screen {
     pub fn sound(&self) -> Option<bool> {
         None
     }
+    pub fn download(&mut self, _url: Option<&str>) -> Result<String, String> {
+        Err(ONLY_WINDOWS.into())
+    }
     pub fn see(&mut self) -> Result<(Vec<u8>, u32, u32), String> {
         Err(ONLY_WINDOWS.into())
     }

@@ -27,6 +27,7 @@ pub enum Job {
     Key { key: String, say: Option<String> },
     FindFiles { query: String, folder: Option<String> },
     See,
+    Download { url: Option<String>, say: Option<String> },
     ClickAt { x: f64, y: f64, kind: crate::screen::ClickKind, irreversible: bool, say: Option<String> },
     TypeHere { text: String, submit: bool, irreversible: bool, say: Option<String> },
     OpenFiles { paths: Vec<String>, app: Option<String>, say: Option<String> },
@@ -148,6 +149,14 @@ struct TypeHereArgs {
     #[serde(default)]
     irreversible: bool,
     /// 入れる前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
+    say: Option<String>,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct DownloadArgs {
+    /// 落とすファイルの URL（リンク先など）。なければ、いま選んでいるタブで開いているページ（Chrome で表示している PDF など）を落とす
+    url: Option<String>,
+    /// 落とす前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
     say: Option<String>,
 }
 
@@ -285,6 +294,13 @@ impl Hand {
     )]
     async fn type_here(&self, Parameters(args): Parameters<TypeHereArgs>) -> Result<String, ErrorData> {
         ask(Job::TypeHere { text: args.text, submit: args.submit, irreversible: args.irreversible, say: args.say }).await
+    }
+
+    #[tool(
+        description = "ふだんの Chrome（使う人がログインしたまま）で、ファイルをダウンロードする。保存の画面は出さず、終わったら保存した場所（フルパス）を返す。Chrome で表示している PDF や、リンク先のファイル（講義資料など）を落とすときに使う（Ctrl+S やリンクのクリックより確か）。url がなければ、いま選んでいるタブのページを落とす。"
+    )]
+    async fn download(&self, Parameters(args): Parameters<DownloadArgs>) -> Result<String, ErrorData> {
+        ask(Job::Download { url: args.url, say: args.say }).await
     }
 
     #[tool(

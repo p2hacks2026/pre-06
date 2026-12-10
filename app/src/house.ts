@@ -186,6 +186,14 @@ type Walker = {
 const SPEED = 170; // 家の絵の px / 秒
 /** これだけ動かしたらドラッグ（それより小さければクリック）。CSS ピクセル */
 const DRAG_START = 6;
+/** つままれて揺れる振り子：重さ（px/秒²）、つまんだところから重心までの長さ、揺れのおさまりやすさ、いちばん大きく振れる角度、じたばたし始める回る速さ */
+const SWING_GRAVITY = 2200;
+const SWING_LENGTH = 90;
+const SWING_DAMP = 1.8;
+const SWING_MAX = 1.1;
+const FLAIL_SPIN = 5;
+/** 宙につまみ上げたときは、まわりが暗くてもこれより暗くしない（夜でも見えるように） */
+const HELD_LIGHT = 0.6;
 
 function placeAt(w: Walker, spot: Spot) {
   w.visible = true;
@@ -414,6 +422,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
 
   /** 頭のてっぺん（家の絵の px）。座っている・寝ているところは描き込んだ絵の上の端 */
   function headTop(w: Walker): [number, number] {
+    // つままれているあいだは、つまんだ指（カーソル）を避けて少し横に
+    if (held?.w === w && pinchTarget) return [held.px + HEAD_R * 1.4, held.py + HEAD_R * 0.8];
     const name = sceneName(w);
     if (name) {
       const sc = data.scenes[name];
@@ -458,7 +468,25 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
 
   let place: Place = "room";
   /** ネムをつかんで動かしているあいだ（家の絵の px のずれ） */
-  let held: { dx: number; dy: number; moved: number; sx: number; sy: number } | null = null;
+  /**
+   * つまんでいるキャラ。頭のてっぺん（pivot）をつまみ、体はそこからぶら下がる振り子（angle：真下から右回りのラジアン）。
+   * マウスを速く振ると、つまんだところの加速度で揺れる
+   */
+  let held: {
+    w: Walker;
+    moved: number;
+    sx: number;
+    sy: number;
+    /** つまんだところ（家の絵の px）と、その速さ */
+    px: number;
+    py: number;
+    vx: number;
+    vy: number;
+    angle: number;
+    spin: number;
+    /** じたばたを見せる残り秒 */
+    flail: number;
+  } | null = null;
 
   let view: LifeView | null = null;
   let started = false;
@@ -485,8 +513,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
         nemu.visible = false;
         nemu.path = [];
         nemu.spot = null;
-      } else if (!held) goTo(nemu, nemuTo);
-      goTo(nelka, nelkaTo);
+      } else if (held?.w !== nemu) goTo(nemu, nemuTo);
+      if (held?.w !== nelka) goTo(nelka, nelkaTo);
     }
     nemu.label = next.label;
     nelka.label = NELKA_LABELS.get(nelkaTo) ?? next.nelka;
@@ -570,11 +598,33 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     g.fillStyle = shadow;
     g.fillRect(w.x - 28, w.y - 28, 56, 56);
     g.restore();
+    const [src, sx, sy] = lit(w, f, day, w.x, w.y - f.h * 0.45);
+    g.save();
+    g.translate(w.x, w.y);
+    if (flip) g.scale(-1, 1);
+    g.drawImage(src, sx, sy, f.w, f.h, -f.w / 2, -f.h, f.w, f.h);
+    g.restore();
+  }
+
+  /** つままれているキャラ：つまんだところ（頭のてっぺん）からぶら下げて、揺れの角度だけ回す。宙にいるので足もとの影はなし */
+  function drawHeld(w: Walker, h: NonNullable<typeof held>, day: number) {
+    const f = pinchFrame(w, h);
+    if (!f) return;
+    const [src, sx, sy] = lit(w, f, day, w.x, w.y, HELD_LIGHT);
+    g.save();
+    g.translate(h.px, h.py);
+    g.rotate(-h.angle);
+    g.drawImage(src, sx, sy, f.w, f.h, -f.w / 2, -f.h * 0.04, f.w, f.h);
+    g.restore();
+  }
+
+  /** コマに、その場所の明るさを掛けたもの（昼はアトラスのまま） */
+  function lit(w: Walker, f: Rect, day: number, lx: number, ly: number, floor = 0): [CanvasImageSource, number, number] {
     let src: CanvasImageSource = atlas[w.who];
     let [sx, sy] = [f.x, f.y];
     if (day < 1) {
-      // 胸のあたりの明るさを、昼の 1 から夜の比へ混ぜて掛ける（multiply のあと、コマの形で切り抜く）
-      const c = mix([1, 1, 1], lightAt(w.x, w.y - f.h * 0.45), 1 - day).map((v) => v * 255) as Rgb;
+      // その場所の明るさを、昼の 1 から夜の比へ混ぜて掛ける（multiply のあと、コマの形で切り抜く）
+      const c = mix([1, 1, 1], lightAt(lx, ly), 1 - day).map((v) => Math.max(floor, v) * 255) as Rgb;
       if (tint.width < f.w || tint.height < f.h) {
         tint.width = Math.max(tint.width, f.w);
         tint.height = Math.max(tint.height, f.h);
@@ -591,11 +641,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       src = tint;
       [sx, sy] = [0, 0];
     }
-    g.save();
-    g.translate(w.x, w.y);
-    if (flip) g.scale(-1, 1);
-    g.drawImage(src, sx, sy, f.w, f.h, -f.w / 2, -f.h, f.w, f.h);
-    g.restore();
+    return [src, sx, sy];
   }
 
   /**
@@ -652,6 +698,12 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     const drawn = new Set<string>();
     for (const w of [nemu, nelka]) {
       if (!w.visible) continue;
+      const h = held;
+      if (h?.w === w && pinchTarget) {
+        // つまみ上げているあいだは、家具より手前に
+        items.push({ y: Infinity, draw: () => drawHeld(w, h, day) });
+        continue;
+      }
       const name = sceneName(w);
       if (!name) {
         items.push({ y: w.y, draw: () => drawWalker(w, day) });
@@ -695,7 +747,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       w.tag.hidden = !w.visible;
       if (!w.visible) continue;
       const name = sceneName(w);
-      const top = name ? data.scenes[name].y : w.y - (data.sprites[w.who][frameOf(w).frame]?.h ?? 150);
+      const top = held?.w === w && pinchTarget ? held.py : name ? data.scenes[name].y : w.y - (data.sprites[w.who][frameOf(w).frame]?.h ?? 150);
       const x = (w.x * scale + offX) / devicePixelRatio;
       // 頭の上はエフェクト（漫符）のために空けておく
       let y = ((top - HEAD_R * FX_SCALE * 1.4) * scale + offY) / devicePixelRatio;
@@ -709,78 +761,126 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     }
   }
 
-  // ---- ネムを押すとチャットへ ----
-  function onNemu(event: MouseEvent) {
-    if (!nemu.visible) return false;
-    const rect = canvas.getBoundingClientRect();
-    const hx = ((event.clientX - rect.left) * devicePixelRatio - offX) / scale;
-    const hy = ((event.clientY - rect.top) * devicePixelRatio - offY) / scale;
-    const name = sceneName(nemu);
-    if (name) {
-      // 描き込んだ絵の四角。2 人で 1 枚のときは、ネム側の半分だけ
-      const sc = data.scenes[name];
-      const right = name === "both-eat" ? (nemu.x + nelka.x) / 2 : sc.x + sc.w;
-      return hx > sc.x && hx < right && hy > sc.y && hy < sc.y + sc.h;
-    }
-    const f = data.sprites.nemu[frameOf(nemu).frame] ?? data.sprites.nemu["walk-fr-0"];
-    if (!f) return false;
-    return Math.abs(hx - nemu.x) < f.w / 2 && hy < nemu.y && hy > nemu.y - f.h;
-  }
-  // ---- ネムをつかんで動かす。ウィンドウの外で離すとデスクトップへ、家の中で離すと元の場所へ ----
   const toHouse = (event: MouseEvent): [number, number] => {
     const rect = canvas.getBoundingClientRect();
     return [((event.clientX - rect.left) * devicePixelRatio - offX) / scale, ((event.clientY - rect.top) * devicePixelRatio - offY) / scale];
   };
-  canvas.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !onNemu(event)) return;
+  // ---- ネム・ネルカに当たったか（ネムを押すとチャットへ） ----
+  function hitWalker(w: Walker, event: MouseEvent) {
+    if (!w.visible) return false;
     const [hx, hy] = toHouse(event);
+    const name = sceneName(w);
+    if (name) {
+      // 描き込んだ絵の四角。2 人で 1 枚のときは、ネムは左・ネルカは右の半分
+      const sc = data.scenes[name];
+      let [left, right] = [sc.x, sc.x + sc.w];
+      if (name === "both-eat") {
+        const mid = (nemu.x + nelka.x) / 2;
+        if (w === nemu) right = mid;
+        else left = mid;
+      }
+      return hx > left && hx < right && hy > sc.y && hy < sc.y + sc.h;
+    }
+    const f = data.sprites[w.who][frameOf(w).frame] ?? data.sprites[w.who]["walk-fr-0"];
+    if (!f) return false;
+    return Math.abs(hx - w.x) < f.w / 2 && hy < w.y && hy > w.y - f.h;
+  }
+  // ---- ネム・ネルカをつまんで動かす。ネムはウィンドウの外で離すとデスクトップへ。家の中で離すと元の場所へ ----
+  /** カーソルの位置（つまんだところが向かう先）。動かすのは毎フレームの stepHeld */
+  let pinchTarget: [number, number] | null = null;
+  const walkerAt = (event: MouseEvent) => (hitWalker(nemu, event) ? nemu : hitWalker(nelka, event) ? nelka : null);
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    const w = walkerAt(event);
+    if (!w) return;
     canvas.setPointerCapture(event.pointerId);
-    held = { dx: nemu.x - hx, dy: nemu.y - hy, moved: 0, sx: event.clientX, sy: event.clientY };
+    held = { w, moved: 0, sx: event.clientX, sy: event.clientY, px: 0, py: 0, vx: 0, vy: 0, angle: 0, spin: 0, flail: 0 };
   });
   canvas.addEventListener("pointermove", (event) => {
     if (!held) {
-      canvas.style.cursor = onNemu(event) ? "grab" : "";
+      canvas.style.cursor = walkerAt(event) ? "grab" : "";
       return;
     }
+    const w = held.w;
     held.moved = Math.max(held.moved, Math.hypot(event.clientX - held.sx, event.clientY - held.sy));
     if (held.moved < DRAG_START) return;
     canvas.style.cursor = "grabbing";
-    // つまんだところ（胸のあたり）の下に足がくるように、つかんだ形（歩きのコマ）で持ち上げる
     const [hx, hy] = toHouse(event);
-    if (nemu.spot) {
-      nemu.spot = null;
-      nemu.fx.play("sweat");
+    if (!pinchTarget) {
+      // つまみ上げた：座っていた絵・歩きから、つままれた絵に替える
+      w.spot = null;
+      w.path = [];
+      held.px = hx;
+      held.py = hy;
+      w.fx.play("sweat");
     }
-    nemu.path = [];
-    nemu.x = hx;
-    nemu.y = hy + 70;
+    pinchTarget = [hx, hy];
   });
   const letGo = (event: PointerEvent) => {
     const h = held;
     held = null;
+    pinchTarget = null;
     canvas.style.cursor = "";
     if (!h) return;
+    const w = h.w;
     if (h.moved < DRAG_START) {
       if (event.type === "pointerup") {
-        nemu.fx.play("exclaim");
-        options.onNemuClick();
+        w.fx.play("exclaim");
+        if (w === nemu) options.onNemuClick();
       }
       return;
     }
     const outside = event.clientX < 0 || event.clientY < 0 || event.clientX >= innerWidth || event.clientY >= innerHeight;
-    if (outside && event.type === "pointerup") {
+    if (w === nemu && outside && event.type === "pointerup") {
       void setPlace("desktop", event.screenX, event.screenY);
       return;
     }
     // 家の中で離した：ぽんっと元の場所へ
-    puffAt(nemu);
-    const spot = view ? nemuSpot(view.act) : null;
-    if (spot) placeAt(nemu, spot);
-    else nemu.visible = false;
-    puffAt(nemu);
+    puffAt(w);
+    const spot = view ? (w === nemu ? (place === "desktop" ? null : nemuSpot(view.act)) : nelkaSpot(view, hourNow())) : null;
+    if (spot) placeAt(w, spot);
+    else w.visible = false;
+    if (w.visible) puffAt(w);
   };
   canvas.addEventListener("pointerup", letGo);
   canvas.addEventListener("pointercancel", letGo);
+
+  /** つまんでいるあいだ：つまんだところをカーソルへ寄せ、その加速度で体を振り子のように揺らす */
+  function stepHeld(dt: number) {
+    if (!held || !pinchTarget || dt <= 0) return;
+    const h = held;
+    const [tx, ty] = pinchTarget;
+    const vx = (tx - h.px) / dt;
+    const vy = (ty - h.py) / dt;
+    // 加速度はカーソルのがたつきで暴れないよう、少しならす
+    const ax = ((vx - h.vx) / dt) * 0.5;
+    const ay = ((vy - h.vy) / dt) * 0.5;
+    h.vx += (vx - h.vx) * 0.5;
+    h.vy += (vy - h.vy) * 0.5;
+    h.px = tx;
+    h.py = ty;
+    // 振り子：重さで真下へ戻り、つまんだところが加速すると反対へふられる
+    const g = SWING_GRAVITY + ay;
+    const acc = (-g * Math.sin(h.angle) - ax * Math.cos(h.angle)) / SWING_LENGTH - SWING_DAMP * h.spin;
+    h.spin += acc * dt;
+    h.angle = Math.max(-SWING_MAX, Math.min(SWING_MAX, h.angle + h.spin * dt));
+    if (Math.abs(h.angle) >= SWING_MAX) h.spin *= -0.3;
+    // 大きく揺れたら、しばらくじたばた
+    h.flail = Math.abs(h.spin) > FLAIL_SPIN ? 0.6 : Math.max(0, h.flail - dt);
+    if (h.flail > 0 && !h.w.fx.has("sweat") && Math.random() < dt * 1.5) h.w.fx.play("sweat");
+    const w = h.w;
+    w.visible = true;
+    // 足もと（重なりの順と札に使う）：つまんだところから体の長さぶん下、揺れの向きへ
+    const f = pinchFrame(w, h);
+    w.x = h.px + Math.sin(h.angle) * f.h * 0.9;
+    w.y = h.py + Math.cos(h.angle) * f.h;
+  }
+
+  /** つままれた絵（なければ歩きの正面のコマ）。じたばた中は 2 枚目 */
+  function pinchFrame(w: Walker, h: { flail: number }): Rect {
+    const sprites = data.sprites[w.who];
+    return (h.flail > 0 ? sprites["pinch-1"] : undefined) ?? sprites["pinch-0"] ?? sprites["walk-fr-0"];
+  }
 
   // ---- ネムを出す・戻す ----
   const placeButton = document.createElement("button");
@@ -831,8 +931,9 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (!container.offsetParent || document.hidden) return;
-    if (!held) stepWalker(nemu, dt);
-    stepWalker(nelka, dt);
+    if (held?.w !== nemu) stepWalker(nemu, dt);
+    if (held?.w !== nelka) stepWalker(nelka, dt);
+    stepHeld(dt);
     stepFx(nemu, dt);
     stepFx(nelka, dt);
     for (const p of puffs) p.fx.update(dt);

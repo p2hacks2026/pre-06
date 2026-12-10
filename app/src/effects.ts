@@ -50,7 +50,10 @@ const DURATION: Record<EffectKind, number> = {
   shock: 1.4,
 };
 
-const OUTLINE = "#2b2140";
+/** ふちの線。真っ黒にせず、半分すけた濃い紫で、細めに引く（ふちを柔らかく見せる） */
+const OUTLINE = "rgba(58,40,92,0.5)";
+/** ふちの線の太さにかける数 */
+const EDGE = 0.6;
 
 type Live = { kind: EffectKind; t: number; seed: number };
 
@@ -86,6 +89,9 @@ export class Effects {
   draw(g: CanvasRenderingContext2D, x: number, y: number, s: number) {
     for (const l of this.live) {
       g.save();
+      // まわりに白いぼかしを薄くかけて、背景から浮かせつつ、ふちを柔らかくする
+      g.shadowColor = "rgba(255,255,255,0.55)";
+      g.shadowBlur = s * 0.35;
       DRAW[l.kind](g, x, y, s, l.t, l.t / DURATION[l.kind], l.seed);
       g.restore();
     }
@@ -108,7 +114,7 @@ function outlined(g: CanvasRenderingContext2D, fill: string, width: number) {
   g.lineJoin = "round";
   g.lineCap = "round";
   g.strokeStyle = OUTLINE;
-  g.lineWidth = width;
+  g.lineWidth = width * EDGE;
   g.stroke();
   g.fillStyle = fill;
   g.fill();
@@ -191,7 +197,7 @@ const DRAW: Record<EffectKind, Draw> = {
     g.arc(0, -s * 0.38, s * 0.33, Math.PI * 1.05, Math.PI * 2.3);
     g.quadraticCurveTo(0, -s * 0.05, 0, s * 0.18);
     g.strokeStyle = OUTLINE;
-    g.lineWidth = s * 0.26;
+    g.lineWidth = s * 0.19;
     g.lineCap = "round";
     g.stroke();
     g.strokeStyle = "#8f7bff";
@@ -212,11 +218,11 @@ const DRAW: Record<EffectKind, Draw> = {
       const bottom = top + s * (1.05 + (i % 2) * 0.3) * grow;
       // 暗い壁の前でも見えるように、ふちの線の上に明るい紫を重ねる
       for (const [color, width] of [
-        ["43,33,64", 0.16],
+        ["58,40,92", 0.12],
         ["176,156,255", 0.08],
       ] as const) {
         const grad = g.createLinearGradient(0, top, 0, bottom);
-        grad.addColorStop(0, `rgba(${color},${0.95 * a})`);
+        grad.addColorStop(0, `rgba(${color},${(color === "58,40,92" ? 0.5 : 0.95) * a})`);
         grad.addColorStop(1, `rgba(${color},0)`);
         g.strokeStyle = grad;
         g.lineWidth = s * width;
@@ -280,7 +286,7 @@ const DRAW: Record<EffectKind, Draw> = {
       g.moveTo(s * 0.1, -s * 0.48);
       g.quadraticCurveTo(s * 0.1, -s * 0.1, s * 0.48, -s * 0.1);
       g.strokeStyle = OUTLINE;
-      g.lineWidth = s * 0.2;
+      g.lineWidth = s * 0.16;
       g.lineCap = "round";
       g.stroke();
       g.strokeStyle = "#ff4b5c";
@@ -304,7 +310,7 @@ const DRAW: Record<EffectKind, Draw> = {
       g.rotate(-0.2);
       g.scale(size, size);
       g.strokeStyle = OUTLINE;
-      g.lineWidth = s * 0.14;
+      g.lineWidth = s * 0.1;
       g.strokeText("Z", 0, 0);
       g.fillStyle = "#a9b8ff";
       g.fillText("Z", 0, 0);
@@ -348,7 +354,7 @@ const DRAW: Record<EffectKind, Draw> = {
       g.moveTo(x + Math.cos(a) * r0, y + s * 0.7 + Math.sin(a) * r0);
       g.lineTo(x + Math.cos(a) * r1, y + s * 0.7 + Math.sin(a) * r1);
       g.strokeStyle = OUTLINE;
-      g.lineWidth = s * 0.17;
+      g.lineWidth = s * 0.13;
       g.lineCap = "round";
       g.stroke();
       g.strokeStyle = "#ffd84a";
@@ -393,7 +399,7 @@ const DRAW: Record<EffectKind, Draw> = {
       g.lineTo(cx + Math.cos(a) * mid + Math.cos(a + Math.PI / 2) * side, cy + Math.sin(a) * mid + Math.sin(a + Math.PI / 2) * side);
       g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
       g.strokeStyle = OUTLINE;
-      g.lineWidth = s * 0.14;
+      g.lineWidth = s * 0.11;
       g.lineJoin = "round";
       g.lineCap = "round";
       g.stroke();

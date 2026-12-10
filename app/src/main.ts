@@ -92,6 +92,21 @@ async function syncStage() {
 }
 window.addEventListener("resize", () => void syncStage());
 await syncStage();
+// モニターを外して、ウィンドウが残った画面へ移された（#33）。NEMU. は毎フレーム舞台の中に収まるので、床を合わせ直すだけ
+void backend.onStageMoved(() => void syncStage());
+
+/** ウィンドウの大きさが変わるのを待つ（別のモニターへ移したあと）。変わらなくても ms ミリ秒で進む */
+function nextResize(ms = 600): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      window.removeEventListener("resize", done);
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(done, ms);
+    window.addEventListener("resize", done);
+  });
+}
 
 // ---- 押した場所に出る波紋（ani_クリック など）。クリックは通すので、操作のじゃまはしない ----
 function ripple(x: number, y: number, typing = false) {
@@ -560,6 +575,7 @@ canvas.addEventListener("pointerdown", (e) => {
   if (pressFrom && !pressOnNemu && Math.hypot(e.clientX - pressFrom.x, e.clientY - pressFrom.y) >= OUTSIDE_DRAG_START) return;
   stopScript();
   canvas.setPointerCapture(e.pointerId);
+  lastDragPoint = { x: e.clientX, y: e.clientY };
   if (e.ctrlKey) nemu.startSpin(e.clientX);
   else nemu.grab(e.clientX, e.clientY);
   pointerDrag = nemu.spinning || nemu.holding;
@@ -571,9 +587,36 @@ canvas.addEventListener("pointermove", (e) => {
     dropQuietly();
     return;
   }
+  lastDragPoint = { x: e.clientX, y: e.clientY };
   if (nemu.spinning) nemu.spinTo(e.clientX);
   else nemu.dragTo(e.clientX, e.clientY);
 });
+
+// ---- つかんだまま別のモニターへ運ぶ（#33） ----
+// NEMU. のウィンドウは1枚のモニターだけを覆う。ウィンドウの外（別のモニター）で離したら、
+// ウィンドウごとそのモニターへ移し、離した場所に NEMU. を置く。モニターの判定と移動は Rust（stage.rs の stage_follow_cursor）
+/** つかんでいるあいだに最後に見たカーソルの位置（ウィンドウの外に出ると、範囲の外の値になる） */
+let lastDragPoint = { x: 0, y: 0 };
+const pointOutsideStage = () =>
+  lastDragPoint.x < 0 || lastDragPoint.y < 0 || lastDragPoint.x >= window.innerWidth || lastDragPoint.y >= window.innerHeight;
+/** ウィンドウの外で離したなら、ウィンドウをそのモニターへ移してから離す。移したら true */
+function dropOnOtherMonitor(): boolean {
+  if (!nemu.holding || nemu.spinning || !pointOutsideStage()) return false;
+  void (async () => {
+    try {
+      const at = await backend.followCursor();
+      if (at) {
+        await nextResize();
+        await syncStage();
+        nemu.dragTo(at.x, at.y);
+      }
+    } finally {
+      if (nemu.holding) nemu.letGo();
+    }
+  })();
+  return true;
+}
+
 const release = (event: PointerEvent) => {
   if (!pointerDrag) return;
   pointerDrag = false;
@@ -582,6 +625,7 @@ const release = (event: PointerEvent) => {
     return;
   }
   if (!nemu.holding) return;
+  if (dropOnOtherMonitor()) return;
   if (!nemu.letGo()) {
     if ((!notice.shown || bubble.shown) && cue.request()) return;
     nemu.hop();
@@ -599,6 +643,7 @@ function dropQuietly() {
   if (!pointerDrag) return;
   pointerDrag = false;
   if (nemu.spinning) nemu.endSpin();
+  if (dropOnOtherMonitor()) return;
   if (nemu.holding) nemu.letGo();
 }
 canvas.addEventListener("pointerup", release);
@@ -1186,6 +1231,8 @@ await backend.onCursor((x, y, inside, button) => {
   if (!fakeCursor) nemu.setCursor(inside ? { x, y } : null);
   if (!quitting && backend.name === "tauri") cue.desktopPointer(x, y, inside, button);
   watchOutsideDrag(x, y, button);
+  // つかんだままウィンドウの外へ出たら、WebView に pointermove が届かなくても位置を覚えておく（別のモニターへ運ぶため）
+  if (pointerDrag && button) lastDragPoint = { x, y };
 });
 // 使う人が曲を聞いていたら、それに合わせて揺れる（#204）
 await backend.onMusic((music) => nemu.setMusic(music));

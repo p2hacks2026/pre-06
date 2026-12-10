@@ -9,6 +9,7 @@
     "core:window:allow-set-ignore-cursor-events",
     "allow-body-event",
     "allow-stage-info",
+    "allow-stage-follow-cursor",
     "allow-find-frames",
     "allow-find-grounds",
     "allow-window-ledges",

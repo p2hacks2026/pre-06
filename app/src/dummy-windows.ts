@@ -61,7 +61,7 @@ export function dummyGrounds(): Ledge[] {
       });
     }
     if (open.length === 0) return [];
-    return [{ id: d.id * 65536 + 1, left: d.x, right: d.x + d.w, y, bottom: d.y + d.h, open, kind: "toolbar", name: "ダミーのツールバー" }];
+    return [{ id: d.id * 65536 + 1, left: d.x, right: d.x + d.w, y, bottom: d.y + d.h, open, kind: "toolbar", name: "ダミーのツールバー", window: d.id }];
   });
 }
 

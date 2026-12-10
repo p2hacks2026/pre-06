@@ -1,7 +1,8 @@
 //! ウィンドウの中のパーツを UI Automation で読むところ。よじ上る先（`frames.rs`）と地面認識モードの地面（`grounds.rs`）は、
 //! 同じ 1 回の読み取りから作る（#450。前は 2 か所が同じウィンドウの木を別々に読んでいた）。
 //!
-//! ウィンドウの一覧と重なりの順は画面の地図（`crate::desk`）から取り、前にあるウィンドウから順に読む。
+//! ウィンドウの一覧と重なりの順は画面の地図（`crate::desk`）から取り、見えているウィンドウを並べて（1 つに 1 スレッド）読む。
+//! 前のウィンドウにすっかり隠れたウィンドウは読まない。
 //! 1 つのウィンドウの中は、キャッシュの要求（TreeScope::Subtree）で木をまとめて 1 回で読み、手もとでたどる。
 //! - よじ上る先：スクロールする場所（ScrollPattern のあるもの・ページ表示部分）の中へも入り、その場所の外にはみ出たパーツを除く
 //! - 地面：スクロールする場所の中へは入らない（中身はスクロールで動く）。画面の外にあるパーツの中へも入らない
@@ -30,8 +31,6 @@ const GROUND_WINDOWS: usize = 6;
 /// 1 つのウィンドウでたどる要素の数。地面は、スクロールする場所の外の要素を `GROUND_NODES` 個まで
 const MAX_NODES: usize = 6000;
 const GROUND_NODES: usize = 4000;
-/// 読むのにかける時間の目安（秒）。越えたら、それまでに見つけたものを返す
-const BUDGET: f64 = 1.5;
 /// 読んだ結果を使い回す長さ（秒）。ページをスクロールするとよじ上る先は動くので、短くする
 const FRESH: f64 = 1.5;
 
@@ -100,22 +99,53 @@ fn parts(own: u32, blocked: &[String], scale: f64) -> Result<Parts, String> {
     Ok(parts)
 }
 
-/// 前にあるウィンドウから順に読む。`own` は NEMU. のプロセス（自分の体は読まない）、`scale` は拡大率（大きさの判定に使う）
+/// 読むウィンドウ 1 つ分の仕事
+struct Job {
+    hwnd: isize,
+    /// 見えている枠。デスクトップのアイコンは、読むときに UI Automation から取る（`None`）
+    frame: Option<Rect>,
+    /// 前にあるウィンドウの見えている枠
+    front: Vec<Rect>,
+    grounds_on: bool,
+}
+
+/// 前にあるウィンドウの裏に、すっかり隠れているか
+fn covered(rect: Rect, fronts: &[Rect]) -> bool {
+    let mut left = vec![rect];
+    for f in fronts {
+        left = left
+            .into_iter()
+            .flat_map(|r| {
+                let hit = r.intersect(f);
+                if hit.is_empty() {
+                    return vec![r];
+                }
+                [
+                    Rect { bottom: hit.top, ..r },
+                    Rect { top: hit.bottom, ..r },
+                    Rect { top: hit.top, bottom: hit.bottom, right: hit.left, ..r },
+                    Rect { top: hit.top, bottom: hit.bottom, left: hit.right, ..r },
+                ]
+                .into_iter()
+                .filter(|r| !r.is_empty())
+                .collect()
+            })
+            .collect();
+        if left.is_empty() {
+            return true;
+        }
+    }
+    false
+}
+
+/// 見えているウィンドウを並べて読む。`own` は NEMU. のプロセス（自分の体は読まない）、`scale` は拡大率（大きさの判定に使う）
 fn read(own: u32, blocked: &[String], scale: f64) -> Result<Parts, String> {
-    let started = Instant::now();
-    let _com = Com::new()?;
-    let automation = client()?;
-    let request = cache_request(&automation)?;
     let own_name = if own == 0 { String::new() } else { process_name(own) };
     // 前にあるウィンドウの見えている枠（タスクバー・最前面のもの・NEMU. のチャットと設定もふくむ）。この裏に隠れたものは使わない
     let mut front: Vec<Rect> = Vec::new();
-    let mut frames = Vec::new();
-    let mut grounds = Vec::new();
+    let mut jobs: Vec<Job> = Vec::new();
     let mut read = 0;
     for window in desk::windows().into_iter().filter(|w| !w.minimized) {
-        if started.elapsed().as_secs_f64() > BUDGET {
-            break;
-        }
         // NEMU. の体のウィンドウは画面全体をおおう透明なウィンドウなので、読まず、ほかのものを隠すものにも数えない
         if window.body {
             continue;
@@ -129,55 +159,96 @@ fn read(own: u32, blocked: &[String], scale: f64) -> Result<Parts, String> {
         if !own_name.is_empty() && process_name(window.pid).eq_ignore_ascii_case(&own_name) {
             continue;
         }
-        // タスクバーの中は読まない（床としてフロントエンドが持っている）。前にあるものとしてだけ数える
-        if !window.taskbar && read < MAX_WINDOWS {
+        // タスクバーの中は読まない（床としてフロントエンドが持っている）。前にあるものとしてだけ数える。
+        // すっかり隠れたウィンドウは、読んでも使えるパーツがないので読まない
+        let skip = covered(window.rect, &front);
+        if !window.taskbar && read < MAX_WINDOWS && !skip {
             read += 1;
             if !is_blocked(&process_name(window.pid), blocked) {
-                if let Ok(element) = automation.element_from_handle(hwnd(window.hwnd).into()) {
-                    if let Ok(root) = element.build_updated_cache(&request) {
-                        let mut walk = Walk {
-                            window: window.hwnd,
-                            frame: window.rect,
-                            front: &front,
-                            scale,
-                            grounds_on: read <= GROUND_WINDOWS,
-                            frames: &mut frames,
-                            grounds: &mut grounds,
-                            seen: 0,
-                            nodes: 0,
-                            ground_nodes: 0,
-                        };
-                        walk.children(&root, window.rect, Some(window.rect));
-                    }
-                }
+                jobs.push(Job { hwnd: window.hwnd, frame: Some(window.rect), front: front.clone(), grounds_on: read <= GROUND_WINDOWS });
             }
         }
         front.push(window.rect);
     }
     // デスクトップのアイコン（よじ上る先だけ）。入っている Progman は地図に入れていない。いちばん後ろにあるものとして読む
-    if started.elapsed().as_secs_f64() <= BUDGET {
-        if let Some(icons) = desktop_icons() {
-            if let Ok(element) = automation.element_from_handle(icons.into()) {
-                if let (Ok(frame), Ok(root)) = (element.get_bounding_rectangle(), element.build_updated_cache(&request)) {
-                    let frame = rect_of(&frame);
-                    let mut walk = Walk {
-                        window: icons.0 as isize,
-                        frame,
-                        front: &front,
-                        scale,
-                        grounds_on: false,
-                        frames: &mut frames,
-                        grounds: &mut grounds,
-                        seen: 0,
-                        nodes: 0,
-                        ground_nodes: 0,
-                    };
-                    walk.children(&root, frame, None);
-                }
-            }
-        }
+    if let Some(icons) = desktop_icons() {
+        jobs.push(Job { hwnd: icons.0 as isize, frame: None, front, grounds_on: false });
+    }
+    let _com = Com::new()?;
+    let automation = client()?;
+    limit_wait(&automation);
+    let request = cache_request(&automation)?;
+    let shared = Shared { automation, request };
+    let shared = &shared;
+    let found: Vec<Result<Parts, String>> = std::thread::scope(|s| {
+        let threads: Vec<_> = jobs.iter().map(|job| s.spawn(move || read_one(shared, job, scale))).collect();
+        threads.into_iter().map(|t| t.join().unwrap_or_else(|_| Err("ウィンドウを読むスレッドが落ちた".into()))).collect()
+    });
+    let mut frames = Vec::new();
+    let mut grounds = Vec::new();
+    for parts in found {
+        let parts = parts?;
+        frames.extend(parts.frames);
+        grounds.extend(parts.grounds);
     }
     Ok(Parts { frames: dedup(frames), grounds: merge(grounds, scale) })
+}
+
+/// 応えないアプリを待つ長さ（ミリ秒）。ウィンドウは並べて読むので、全体はいちばん遅いウィンドウで決まる。
+/// 固まったアプリが 1 つあっても、読み取り全体（とそれを待つ、よじ上る・地面）がこれより長く止まらないようにする
+const WAIT_MS: u32 = 1500;
+
+/// UI Automation が相手のアプリを待つ長さを `WAIT_MS` にする（ふだんは 20 秒ほど待つ）。設定できなければそのまま
+fn limit_wait(automation: &uiautomation::UIAutomation) {
+    use windows::core::Interface;
+    use windows::Win32::UI::Accessibility::{IUIAutomation, IUIAutomation2};
+    let raw: &IUIAutomation = automation.as_ref();
+    if let Ok(newer) = raw.cast::<IUIAutomation2>() {
+        unsafe {
+            let _ = newer.SetTransactionTimeout(WAIT_MS);
+            let _ = newer.SetConnectionTimeout(WAIT_MS);
+        }
+    }
+}
+
+/// 読むスレッドみんなで使う UI Automation（スレッドごとに作ると、同時に作ったときに失敗する）
+struct Shared {
+    automation: uiautomation::UIAutomation,
+    request: uiautomation::core::UICacheRequest,
+}
+
+// SAFETY: 使うスレッドはみんな `Com`（MTA）で初期化していて、UI Automation の COM オブジェクトは MTA の中ならどのスレッドから呼んでもよい。
+// 中身を変える呼び出しは、スレッドを始める前に済ませる
+unsafe impl Sync for Shared {}
+
+/// ウィンドウ 1 つを読む。途中で閉じたウィンドウなど、読めないものは空で返す
+fn read_one(shared: &Shared, job: &Job, scale: f64) -> Result<Parts, String> {
+    let _com = Com::new()?;
+    let Shared { automation, request } = shared;
+    let mut parts = Parts::default();
+    let Ok(element) = automation.element_from_handle(hwnd(job.hwnd).into()) else { return Ok(parts) };
+    let frame = match job.frame {
+        Some(frame) => frame,
+        None => match element.get_bounding_rectangle() {
+            Ok(r) => rect_of(&r),
+            Err(_) => return Ok(parts),
+        },
+    };
+    let Ok(root) = element.build_updated_cache(request) else { return Ok(parts) };
+    let mut walk = Walk {
+        window: job.hwnd,
+        frame,
+        front: &job.front,
+        scale,
+        grounds_on: job.grounds_on,
+        frames: &mut parts.frames,
+        grounds: &mut parts.grounds,
+        seen: 0,
+        nodes: 0,
+        ground_nodes: 0,
+    };
+    walk.children(&root, frame, job.grounds_on.then_some(frame));
+    Ok(parts)
 }
 
 /// 1 つのウィンドウの木をたどる
@@ -247,6 +318,24 @@ impl Walk<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::{covered, Rect};
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        Rect { left, top, right, bottom }
+    }
+
+    #[test]
+    fn a_window_is_covered_only_when_no_part_is_left() {
+        let back = rect(100, 100, 500, 400);
+        assert!(!covered(back, &[]));
+        assert!(covered(back, &[rect(0, 0, 1920, 1080)]));
+        // 2 つのウィンドウで、ちょうど左右を分けて隠す
+        assert!(covered(back, &[rect(0, 0, 300, 1080), rect(300, 0, 1920, 1080)]));
+        // 1 ピクセルでも見えていれば読む
+        assert!(!covered(back, &[rect(0, 0, 300, 1080), rect(301, 0, 1920, 1080)]));
+        assert!(!covered(back, &[rect(150, 150, 450, 350)]));
+    }
+
     /// 実機で、1 回の読み取りの時間と、続けて頼んだときに使い回せるかを出す（`cargo test prints_parts -- --ignored --nocapture`）
     #[test]
     #[ignore]

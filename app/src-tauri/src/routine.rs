@@ -2,8 +2,11 @@
 //!
 //! 時刻になると、チャットの頭脳（`chat/` の起動しっぱなしの CLI）に「NEMU. から話しかけるひとこと」を作らせ、
 //! できたら NEMU. の頭に「！」を出す。「！」をクリックすると、ひとことを吹き出しに出し、チャットの記録にも足す。
-//! 頭脳はチャットと同じ会話を使うので、使う人がチャットで返事をすると、そのまま話の続きになる。
-//! 頭脳に渡す道具はチャットと同じ（記憶の `memory_search`・`memory_write` など #284 と、使う人がつないだコネクタ #183）。
+//! 「！」を読んだら、何と話しかけたかをチャットの頭脳に渡すので、使う人がチャットで返事をすると、そのまま話の続きになる。
+//! 頭脳はチャットとは別の、ルーティン用の軽い頭脳（`chat::ask_quietly`）。組みこみの道具は Web 検索・Web を読むだけにして、
+//! 1 回に読むトークンを約 3 分の 1 にした（12/10 にクラウドで測った。Claude Code・Opus で約 24k → 約 8k）。
+//! 記憶の道具（`memory_search`・`memory_write` など #284）と、使う人がつないだコネクタ（#183）はそのまま使える。
+//! ファイル作りや PC の操作がいるルーティンは、チャットと同じく `start_task`・`use_pc` で「AI に任せる」に渡す。
 //! 道具の許可もチャットと同じ（フルアクセスモードなら聞かずに使う。`chat/` の `tool_allowed`）。
 //!
 //! 「◯分ごとに見る」ルーティン（#183）は、コネクタで予定やメールを見て、知らせることがあるときだけ「！」を出す。
@@ -227,7 +230,8 @@ fn run(app: &AppHandle, routine: &Routine, brain: Option<Brain>) -> Result<Optio
         let checking = matches!(routine.when, When::Every { .. });
         let doing = if checking { "見回っているよ" } else { "話しかけることを考えているよ" };
         show_state(app, AgentState::Thinking, Some(doing));
-        let line = chat::ask_quietly(app, brain, &prompt(routine, &told(&routine.id), &crate::tasks::recent_states(TASKS_SHOWN)));
+        let text = prompt(routine, &told(&routine.id), &crate::tasks::recent_states(TASKS_SHOWN));
+        let line = chat::ask_quietly(app, brain, &text, Some(routine.ask.trim()));
         show_state(app, AgentState::Idle, None);
         let line = line?;
         if checking && is_nothing(&line) {
@@ -297,7 +301,8 @@ fn prompt(routine: &Routine, told: &[String], tasks: &[String]) -> String {
          NEMU. のほうから使う人に話しかける、最初のひとことを作って。\n\
          - いまは {}月{}日（{weekday}）{}:{:02}。きっかけ：{}。\n\
          - してほしいこと：{}\n\
-         - 使う人のことを思い出したほうがよければ memory_search で探す。してほしいことのために、ほかの道具（コネクタ・use_pc など）も使ってよい。\n",
+         - 使う人のことを思い出したほうがよければ memory_search で探す。してほしいことのために、ほかの道具（コネクタ・Web 検索など）も使ってよい。\n\
+         - ファイル作り・コマンド・何段階もある作業がいるときは、自分でやらずに start_task で任せる。画面の操作 1 つなら use_pc で任せる。任せたら、任せたことをひとことで言う。\n",
         now.month(),
         now.day(),
         now.hour(),

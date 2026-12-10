@@ -4,8 +4,8 @@ use std::sync::atomic::Ordering;
 
 use crate::{confirm, preview};
 use crate::chrome::Chrome;
-use crate::hand::{self, Job};
-use crate::messages::{AgentState, Emotion, ScrollDirection};
+use crate::hand::{self, Job, Purpose};
+use crate::messages::{AgentState, Emotion, Reaction, ScrollDirection};
 use crate::perform::{self, Performer, Point, Touch};
 use crate::screen::{Done, Screen, Wheel};
 use super::{clip, not_stopped, STOP};
@@ -153,7 +153,7 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
             screen.shot_point(x, y).and_then(|at| {
                 if !press_ok(performer, "", irreversible, "ここを押していい？")
                 {
-                    return Ok(format!("使う人の OK が出なかったので、({x}, {y}) は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}", look(screen)?));
+                    return Ok(format!("{DECLINED}、({x}, {y}) は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}", look(screen)?));
                 }
                 not_stopped()?;
                 speak(performer, say);
@@ -213,7 +213,7 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
                     settle(300);
                     let after = look_after_action(performer, screen, &before)?;
                     Ok(if declined {
-                        format!("「{text}」を入れたが、使う人の OK が出なかったので Enter は押さなかった。ここでやめて、そう答える。\n{after}")
+                        format!("「{text}」を入れたが、{DECLINED} Enter は押さなかった。ここでやめて、そう答える。\n{after}")
                     } else {
                         format!("「{text}」を入れた{}。入ったかは see で確かめる。\n{after}", if submit { "（Enter も押した）" } else { "" })
                     })
@@ -227,7 +227,7 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
                 if !press_ok(performer, &item.name, irreversible, &format!("「{}」を押していい？", clip(&item.name, 20)))
                 {
                     return Ok(format!(
-                        "使う人の OK が出なかったので、{} 「{}」は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}",
+                        "{DECLINED}、{} 「{}」は押さなかった。押さずにできることがなければ、ここでやめて、そう答える。\n{}",
                         item.kind,
                         item.name,
                         look(screen)?
@@ -299,7 +299,7 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
                     && !press_ok(performer, &item.name, irreversible, &format!("「{}」を送っていい？", clip(&text, 20)));
                 if declined {
                     return Ok(format!(
-                        "「{text}」を入れたが、使う人の OK が出なかったので Enter は押さなかった。ここでやめて、そう答える。\n{}",
+                        "「{text}」を入れたが、{DECLINED} Enter は押さなかった。ここでやめて、そう答える。\n{}",
                         look(screen)?
                     ));
                 }
@@ -360,6 +360,12 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
         }
     }
 }
+
+/// 使う人が OK を出さなかったので、操作をしなかったときに AI に返すことば（`reaction` も、これで見分ける）
+const DECLINED: &str = "使う人の OK が出なかったので";
+
+/// find_files で何も見つからなかったときに AI に返すことば（`reaction` も、これで見分ける）
+const NOT_FOUND: &str = "は見つからなかった（探したところ";
 
 /// 裏で操作しているときに、本物のマウス・キーボードが要るものを頼まれたら AI に返すことば
 const NO_MOUSE: &str = "本物のマウス・キーボードがないとできないが、いまは裏で操作している（裏操作モードか、NEMU. が見えていない）ので、しなかった。ほかのやり方を探すか、できなければここでやめて、そう答える。";
@@ -457,7 +463,7 @@ fn find_files(performer: &Performer, query: &str, folder: Option<&str>) -> Resul
     };
     let found = crate::screen::find_files(&roots, query, 30);
     if found.is_empty() {
-        return Ok(format!("「{query}」は見つからなかった（探したところ：{}）", roots.iter().map(|r| r.display().to_string()).collect::<Vec<_>>().join("、")));
+        return Ok(format!("「{query}」{NOT_FOUND}：{}）", roots.iter().map(|r| r.display().to_string()).collect::<Vec<_>>().join("、")));
     }
     let mut text = format!("「{query}」で見つかったもの：\n");
     for path in found {
@@ -470,5 +476,63 @@ fn find_files(performer: &Performer, query: &str, folder: Option<&str>) -> Resul
 fn speak(performer: &Performer, say: Option<String>) {
     if let Some(text) = say.filter(|t| !t.trim().is_empty()) {
         performer.say(&clip(&text, 30), Emotion::Happy);
+    }
+}
+
+/// 操作のあとに NEMU. がする動きを、操作の中身（AI が書いた `purpose`）と結果から選ぶ（#171）。
+/// うまくいかなかったら、中身によらず「うまくいかなかった」。うまくいったら、中身ごとに選ぶ。
+/// 止められた・使う人が OK を出さなかったときは、何もしない（使う人が決めたことなので）
+pub(super) fn reaction(tool: &str, purpose: Option<Purpose>, result: &Result<String, String>) -> Option<Reaction> {
+    let text = match result {
+        Err(e) if e.contains("止められた") => return None,
+        Err(_) => return Some(Reaction::Failure),
+        Ok(text) => text,
+    };
+    if text.contains(DECLINED) {
+        return None;
+    }
+    if text.contains(NO_MOUSE) || text.contains(NOT_FOUND) {
+        return Some(Reaction::Failure);
+    }
+    // AI が書かなかったときは、道具から決まるものだけ（探す道具は調べもの、ダウンロードは仕上げ）
+    let purpose = purpose.or(match tool {
+        "find_files" => Some(Purpose::Search),
+        "download" => Some(Purpose::Finish),
+        _ => None,
+    })?;
+    Some(match purpose {
+        Purpose::Finish => Reaction::Success,
+        Purpose::Search => Reaction::Search,
+        Purpose::Wait => Reaction::Waiting,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{reaction, NO_MOUSE};
+    use crate::hand::Purpose;
+    use crate::messages::Reaction;
+
+    #[test]
+    fn picks_reaction_from_purpose_and_result() {
+        let ok = |text: &str| Ok::<String, String>(text.to_string());
+        assert_eq!(reaction("click", Some(Purpose::Finish), &ok("button 「送信」を押した。")), Some(Reaction::Success));
+        assert_eq!(reaction("type_text", Some(Purpose::Search), &ok("「天気」を入れた。")), Some(Reaction::Search));
+        assert_eq!(reaction("press_key", Some(Purpose::Wait), &ok("「play_pause」を押した。")), Some(Reaction::Waiting));
+        // 中身が分からない、ふつうの操作は何もしない
+        assert_eq!(reaction("click", None, &ok("button 「次へ」を押した。")), None);
+        // 道具から決まるもの
+        assert_eq!(reaction("find_files", None, &ok("「macico」で見つかったもの：")), Some(Reaction::Search));
+        assert_eq!(reaction("download", None, &ok("C:\\a.pdf")), Some(Reaction::Success));
+        // うまくいかなかったら、中身によらず困る
+        assert_eq!(reaction("click", Some(Purpose::Finish), &Err("番号 9 は一覧にない".into())), Some(Reaction::Failure));
+        assert_eq!(reaction("find_files", None, &ok("「x」は見つからなかった（探したところ：C:\\）")), Some(Reaction::Failure));
+        assert_eq!(reaction("scroll", None, &ok(&format!("スクロールは{NO_MOUSE}"))), Some(Reaction::Failure));
+        // 止められた・使う人が OK を出さなかったときは何もしない
+        assert_eq!(reaction("click", Some(Purpose::Finish), &Err("止められたので、しなかった".into())), None);
+        assert_eq!(
+            reaction("click", Some(Purpose::Finish), &ok("使う人の OK が出なかったので、button 「送信」は押さなかった。")),
+            None
+        );
     }
 }

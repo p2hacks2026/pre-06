@@ -68,6 +68,11 @@ export class IdleClock {
   /** 何も指示がないまま待っている時間（秒） */
   idleFor = 0;
   private current: IdleMotion | null = null;
+
+  /** いま見せている（消えていく途中は含まない）待機の動き */
+  get playing(): IdleAct | null {
+    return this.current && !this.fading ? this.current.act : null;
+  }
   /** ほかの動きが来て、消している途中 */
   private fading = false;
   private gap = GAP_MIN;

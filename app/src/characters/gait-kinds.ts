@@ -16,6 +16,8 @@ export const GAITS: Record<GaitKind, { step: number; speed: number; face: number
   cross: { step: 0.17, speed: 0.24, face: 0.22 },
   /** 回転しながら進む */
   twirl: { step: 0.2, speed: 0.34, face: 1.0 },
+  /** 音楽に乗って、拍に合わせて進む（指示書 G。速さは曲のテンポで決める） */
+  beat: { step: 0.12, speed: 0.2, face: 0.4 },
 };
 /** 回り始める歩・回り終わる歩と、次に回るまでの歩 */
 const TWIRL: [number, number] = [1.4, 5];
@@ -197,6 +199,8 @@ export class GaitWalker {
     } else if (g.kind === "pebble") {
       up = 0.03;
       if (n % 3 === 2) kick = 0.7 * bump(u, 0.55, 0.3);
+    } else if (g.kind === "beat") {
+      up = 0.035;
     } else if (g.kind === "twirl") {
       up = 0.035;
     }

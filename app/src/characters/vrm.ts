@@ -18,6 +18,7 @@ import { HumanoidBody, type HumanoidModel } from "./humanoid";
 import { idleFace } from "./idle-pose";
 import { patFace } from "./pat-pose";
 import { grooveFace } from "./groove-pose";
+import { headphones } from "./headphones";
 import { seatDepthOf } from "./sit-pose";
 import { thinkFace } from "./think-pose";
 import { BONES, type BoneName, type Rig } from "./motion";
@@ -237,6 +238,7 @@ function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
     thighFront: legs ? Math.atan2(knee.z - hip.z, hip.y - knee.y) : 0,
     shinBack: legs ? Math.atan2(knee.z - ankle.z, knee.y - ankle.y) : 0,
     sole: ankle ? measureSole(loaded, ankle) : undefined,
+    headphones: headphones(loaded.scene, bones),
   };
 
   clipIris(loaded.scene);
@@ -430,6 +432,7 @@ function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
       // ゆれの計算は、骨の長さを前のコマの位置から測る。体を動かしたあとで位置をそろえておかないと、速く動いたときに長さがくるう
       loaded.scene.updateWorldMatrix(true, true);
       loaded.update(dt);
+      rig.headphones?.place(m.headphones?.k ?? 0, !!m.headphones);
     },
     addCollider(parent, offset, tail) {
       const shape = new VRMSpringBoneColliderShapeCapsule({ offset, tail, radius: 0 });

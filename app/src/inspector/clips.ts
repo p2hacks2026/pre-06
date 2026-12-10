@@ -9,6 +9,8 @@ import type { CharacterBody } from "../character";
 
 type Clip = { seconds: number; start(actor: Actor): void };
 const clip = (seconds: number, start: Clip["start"]): Clip => ({ seconds, start });
+/** 外すところの見本：すぐ着けた状態にしてから外す */
+const setHeadphonesOff = (a: Actor) => a.wearHeadphones();
 let previewScene: Scene | null = null;
 const samples: Record<string, Clip> = {
   "motion-walk": clip(3, a => a.walkTo(a.x - 320, undefined, false)),
@@ -36,6 +38,11 @@ const samples: Record<string, Clip> = {
   "gait-pebble": clip(14, a => a.sampleGait("pebble")),
   "gait-gaze": clip(14, a => a.sampleGait("gaze")),
   "gait-cross": clip(14, a => a.sampleGait("cross")),
+  "headphones-on": clip(6, a => a.headphones("on")),
+  "headphones-press": clip(10, a => a.headphones("press")),
+  "headphones-off": clip(9, setHeadphonesOff),
+  "headphones-full": clip(10, a => a.headphones("press")),
+  "gait-beat": clip(14, a => a.sampleGait("beat")),
   "gait-twirl": clip(14, a => a.sampleGait("twirl")),
   "motion-read": clip(14, a => a.playReadScene(0.5)),
   "read-scene-full": clip(14, a => a.playReadScene(null)),

@@ -35,7 +35,18 @@ export interface Climb {
 }
 
 /** 移動する歩き方（指示書 H）：後ろ重心の蹴り歩き、足元を見ながらの蹴り歩き、周囲を眺めながら、足をクロス、回転しながら */
-export type GaitKind = "kickBack" | "pebble" | "gaze" | "cross" | "twirl";
+export type GaitKind = "kickBack" | "pebble" | "gaze" | "cross" | "twirl" | "beat";
+
+/** 首に掛けたヘッドホンの様子（指示書 G。actor/headphones.ts）。k は 0 = 首、1 = 耳。left・right は、その手がカップに触れている度合い */
+export interface Headphones {
+  k: number;
+  left: number;
+  right: number;
+  /** 目を下げる・頭を迎えに行かせる度合い */
+  dip: number;
+  /** 片耳を押さえている度合い（+ は体の左手、- は右手） */
+  press: number;
+}
 
 export interface Motion {
   /** 見比べる・指さす相手のある向き（-1〜1。画面の右がプラス）。画面のウィンドウから決める */
@@ -173,6 +184,8 @@ export interface Motion {
   headBump: { flinch: number; hold: number; pain: number } | null;
   /** 曲に合わせて揺れている（`groove`。#204）。揺れていなければ null */
   groove: Groove | null;
+  /** ヘッドホンを着けている・着けている途中（指示書 G）。首に掛けているだけなら null か省く */
+  headphones?: Headphones | null;
   /** ふち（ウィンドウの上のふち・タスクバーの上の端）に腰かけている（`sit`）。座っていなければ null */
   sit: Sit | null;
   /**

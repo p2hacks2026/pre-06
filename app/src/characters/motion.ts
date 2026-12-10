@@ -62,6 +62,8 @@ export interface Rig {
    * 足首の高さ（ankle）。省くと、脚の長さからの目安を使う
    */
   sole?: { toe: number; heel: number; ankle: number };
+  /** 首に掛けたヘッドホン（あるモデルだけ） */
+  headphones?: import("./headphones").HeadphoneRig;
 }
 
 /** 骨の角度（ラジアン。x・y・z の順に回す）。入っていない骨は T ポーズのまま */

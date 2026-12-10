@@ -809,6 +809,13 @@ export class HumanoidBody implements CharacterBody {
     const groove = poseGroove(pose, this.rig, m);
     this.drop += groove.drop;
     this.rise += groove.rise;
+    // ヘッドホン：着ける・外すときは目を下げて、頭を少し迎えに行かせる。片耳を押さえるときは、その手へ少し傾ける
+    const hp = m.headphones;
+    if (hp) {
+      addRotation(pose, "neck", 0.1 * hp.dip, 0, 0);
+      addRotation(pose, "head", 0.14 * hp.dip, 0, -0.14 * hp.press);
+      addRotation(pose, "neck", 0.04 * Math.abs(hp.press), 0, -0.05 * hp.press);
+    }
     // 考え中（ほかの動きをしていないときだけ来る。上半身だけ）
     const think = poseThink(pose, m);
     this.handsFront += (front - this.handsFront) * Math.min(1, dt * 8);
@@ -1005,6 +1012,7 @@ export class HumanoidBody implements CharacterBody {
     this.reachLie(m);
     this.reachRest(m);
     this.reachGesture(m);
+    this.reachHeadphones(m);
     this.reachPalm(m);
     this.reachBehind(m);
     this.reachPage(m);
@@ -1469,7 +1477,10 @@ export class HumanoidBody implements CharacterBody {
     // 開いた足が床に届くよう、腰を下げる
     let wide = 0;
     for (const side of ["left", "right"] as const) wide = Math.max(wide, Math.min(leg * 0.6, Math.hypot(g.feet[side].forward, g.feet[side].left)) * (g.feet[side].up > 0.02 ? 0.5 : 1));
-    const soft = kind === "kickBack" ? 0.02 : 0.008;
+    // 拍に乗って歩くときは、着いたところで沈み、次の一歩までに戻る
+    const into = g.phase - Math.floor(g.phase);
+    const land = Math.max(Math.exp(-((into / 0.32) ** 2)), Math.exp(-(((1 - into) / 0.1) ** 2)));
+    const soft = kind === "beat" ? 0.012 + 0.03 * land : kind === "kickBack" ? 0.02 : 0.008;
     const sink = leg - Math.sqrt(leg * leg - wide * wide) + soft * w;
     this.drop += sink;
     for (const side of ["left", "right"] as const) {
@@ -1490,6 +1501,17 @@ export class HumanoidBody implements CharacterBody {
       addRotation(pose, "rightLowerArm", 0, bend * w, 0);
     };
     switch (kind) {
+      case "beat": {
+        // 片足で拍を受け、腰が乗ってから胴が戻る。頭は遅れてうなずく
+        const stance = g.swing === "left" ? -1 : 1; // 体の左に乗っているとき +
+        const ride = stance * Math.sin(Math.PI * clamp(into * 1.1, 0, 1));
+        addRotation(pose, "hips", 0, 0, 0.05 * ride * w);
+        addRotation(pose, "spine", 0.03 * land * w, 0, -0.1 * ride * w);
+        addRotation(pose, "chest", 0.03 * land * w, 0.06 * ride * w, 0);
+        addRotation(pose, "head", 0.1 * Math.exp(-(((into - 0.12) / 0.25) ** 2)) * w, 0, 0.05 * ride * w);
+        arms(0.12, 0.35);
+        break;
+      }
       case "kickBack":
         // 上体を少し後ろに残し、蹴り出した足先の形を見せる
         addRotation(pose, "hips", -0.04 * w, 0, 0);
@@ -2331,6 +2353,37 @@ export class HumanoidBody implements CharacterBody {
     this.desk.position.set(Math.sin(this.yaw) * ahead, -up, Math.cos(this.yaw) * ahead);
     this.desk.rotation.y = this.yaw;
     this.desk.scale.setScalar(THREE.MathUtils.smoothstep(k, 0, 1));
+  }
+
+  /** 両手をヘッドホンのカップに添える。ヘッドホンを先に置いて、手をその外側へ合わせる（頭が動いても離れない） */
+  private reachHeadphones(m: Motion) {
+    const hp = m.headphones;
+    const rig = this.rig.headphones;
+    if (!hp || !rig || (hp.left < 0.005 && hp.right < 0.005)) return;
+    const { up } = this.boneFinder(m);
+    const root = this.object.parent ?? this.object;
+    rig.place(hp.k, true);
+    const turn = root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const front = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    for (const arm of ["left", "right"] as const) {
+      const w = hp[arm];
+      if (w < 0.005) continue;
+      const cup = rig.cup(arm);
+      const out = cup.out.applyQuaternion(turn);
+      const at = root.worldToLocal(cup.at);
+      at.y += up;
+      // 手のひらの真ん中がカップに当たるよう、手首は手の長さの半分だけ下、手の厚みだけ外
+      at.addScaledVector(out, 0.02);
+      at.y -= 0.16 * this.armLength;
+      at.addScaledVector(front, -0.02);
+      const side = new THREE.Vector3(front.z, 0, -front.x).multiplyScalar(arm === "left" ? 1 : -1);
+      // ひじは外へ逃がす。押さえているあいだは、拍とは別のゆっくりした揺れで、少しだけ上下する
+      const drift = Math.abs(hp.press) * (0.18 * Math.sin(m.time * 1.3) + 0.1 * Math.sin(m.time * 0.47 + 1));
+      const pole = side.clone().add(new THREE.Vector3(0, -0.55 + drift, 0)).addScaledVector(front, 0.15);
+      const wrist = this.rig.bones[`${arm}Hand`];
+      this.reachArm(arm, at, pole, w, up, wrist);
+      if (wrist) this.orientHand(arm, wrist, new THREE.Vector3(arm === "left" ? 1 : -1, 0, 0), new THREE.Vector3(0, 1, 0).addScaledVector(side, -0.15).normalize(), out, w);
+    }
   }
 
   /** 腕を背中の後ろで組む（足元を見ながらの蹴り歩き） */

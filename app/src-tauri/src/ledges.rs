@@ -36,28 +36,8 @@ pub fn ledges_of(all: &[DeskWindow], own: u32, origin: (i32, i32), scale: f64) -
         .filter(|(_, w)| !w.taskbar && w.pid != own)
         .map(|(i, w)| {
             let r = w.rect;
-            let mut open = vec![(r.left, r.right)];
-            // 上のふちの高さで重なっている、前のウィンドウに隠れた部分を除く
-            for front in &shown[..i] {
-                let f = front.rect;
-                if f.top > r.top || f.bottom <= r.top {
-                    continue;
-                }
-                open = open
-                    .into_iter()
-                    .flat_map(|(a, b)| {
-                        let mut out = Vec::new();
-                        if f.left > a {
-                            out.push((a, b.min(f.left)));
-                        }
-                        if f.right < b {
-                            out.push((a.max(f.right), b));
-                        }
-                        out
-                    })
-                    .filter(|(a, b)| b - a >= MIN_SPAN)
-                    .collect();
-            }
+            let fronts: Vec<desk::Rect> = shown[..i].iter().map(|f| f.rect).collect();
+            let open = desk::open_spans(r.left, r.right, r.top, &fronts, MIN_SPAN);
             Ledge {
                 id: w.hwnd as f64,
                 left: css(r.left, origin.0),

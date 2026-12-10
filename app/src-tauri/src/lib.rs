@@ -52,6 +52,7 @@ pub fn run() {
             brain::body_event,
             stage::stage_info,
             frames::find_frames,
+            frames::find_grounds,
             ledges::window_ledges,
             settings::toggle_settings,
             settings::play_motion,

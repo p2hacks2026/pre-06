@@ -194,7 +194,19 @@ body.in-browser {
   color: #3a2410;
   font: 800 30px/1 var(--font-ui);
   box-shadow: 0 3px 10px rgb(45 25 62 / 30%);
-  pointer-events: none;
+  padding: 0;
+  /* 押すと知らせを話す（#418） */
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+#notice:hover {
+  filter: brightness(1.08);
+}
+
+#notice:focus-visible {
+  outline: 2px solid #815db6;
+  outline-offset: 3px;
 }
 
 #notice:not([hidden]) {

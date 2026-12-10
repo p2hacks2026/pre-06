@@ -65,7 +65,15 @@ const stateMark = new StateMark(document.querySelector<HTMLDivElement>("#agent-s
   nemu.setState("idle");
   if (!bubble.shown) nemu.setEmotion("neutral");
 });
-const notice = new Notice(document.querySelector<HTMLDivElement>("#notice")!);
+const noticeButton = document.querySelector<HTMLButtonElement>("#notice")!;
+const notice = new Notice(noticeButton);
+// 「！」そのものを押しても、NEMU. を押したときと同じく知らせを話す（#418。本能的に押したくなるのは「！」のほう）
+noticeButton.addEventListener("click", () => {
+  if (quitting) return;
+  stopScript();
+  nemu.hop();
+  void backend.send({ type: "clicked" });
+});
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const pocketView = new PocketView(document.body);
 const panel = new Panel(document.querySelector<HTMLDivElement>("#panel")!);
@@ -980,7 +988,7 @@ function frame(now: number) {
   cue.place(nemu.x + (bothShown ? 30 : 0), cueHeadY, nemu.cueBounds, cuePose);
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
-  clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card);
+  clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card, noticeButton);
   if (import.meta.env.DEV) renderStatus(now);
   requestAnimationFrame(frame);
 }

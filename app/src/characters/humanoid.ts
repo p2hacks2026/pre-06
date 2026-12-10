@@ -744,9 +744,14 @@ export class HumanoidBody implements CharacterBody {
       addRotation(pose, "head", -clamp(Math.atan2(tap.above - this.height + 0.12, GAZE_DEPTH), -0.55, 0.55) * look,
         clamp(yaw, -0.65, 0.65) * look, 0);
     } else if (m.poke) {
-      // つつく指先を見る：つつく側へ向き、少し下を見る。触れたときに小さくうなずく
+      // つつく指先を見る：つつく側へ向き、少し下を見る。
+      // つつくたびに上体は乗り出す（posePoke）が、頭はその分を打ち消して、指先を見たままほぼ動かさない
+      // （頭までいっしょに揺れると、首がガクガクして見える。#368）
       const p = m.poke;
-      addRotation(pose, "head", (0.14 + 0.07 * p.bend) * p.ready, p.side * 0.42 * p.ready, 0);
+      const lean = Math.max(0, p.push) * p.ready;
+      const back = Math.max(0, -p.push) * p.ready;
+      addRotation(pose, "head", (0.14 + 0.015 * p.bend) * p.ready - 0.05 * lean + 0.02 * back,
+        p.side * (0.42 * p.ready - 0.04 * lean), 0);
       this.eyeX = p.side * 0.7 * p.ready;
       this.eyeY = -0.35 * p.ready;
     } else if (!m.cue) {

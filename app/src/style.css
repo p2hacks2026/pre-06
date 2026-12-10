@@ -271,7 +271,8 @@ body.in-browser {
   }
 }
 
-/* 裏操作モードで、NEMU. の体の前に浮かぶ透明なパネル（#187）。left・top・opacity・transform は main.ts が動かす */
+/* 裏操作モードで、NEMU. の体の前に浮かぶ透明なパネル（#187）。left・top・opacity・transform は main.ts が動かす。
+   NEMU.（#stage-viewport）より手前に重ねる（後ろに重ねると、体の奥にあるように見える。#368） */
 #panel {
   position: absolute;
   width: 132px;
@@ -734,7 +735,9 @@ body.picking, body.picking canvas { cursor: crosshair; }
 #notice,
 #zzz,
 #pat-hand,
-.pat-heart {
+.pat-heart,
+#panel,
+.panel-poke {
   z-index: 11;
 }
 

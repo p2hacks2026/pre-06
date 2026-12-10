@@ -216,11 +216,13 @@ pub struct Answer {
     speaker: &'static str,
     /// 相手の発言（その部屋で、この子でない人の最後の発言）に付けるリアクション。本文が空ならリアクションだけ
     reaction: Option<String>,
+    /// 兄妹が家で顔を合わせて話した会話の 1 行目に付ける、何があったか（画面は LINE のお知らせのように、発言の上に出す）
+    scene: Option<String>,
 }
 
 impl Answer {
     fn new(room: Room, owner: Owner, text: String, stopped: bool, failed: bool) -> Answer {
-        Answer { text, stopped, failed, room, speaker: speaker_id(owner), reaction: None }
+        Answer { text, stopped, failed, room, speaker: speaker_id(owner), reaction: None, scene: None }
     }
 }
 
@@ -760,12 +762,31 @@ pub fn report_session(app: &AppHandle, origin: Origin, line: &str) {
 /// 箱庭で兄妹が LINE でやりとりしたことを、グループチャットに 2 人の発言として出す（#435）。
 /// 頭脳には、次にグループで話しかけられたときに、ほかの発言と一緒に渡る
 pub fn post_to_group(app: &AppHandle, lines: Vec<(Owner, String)>) {
+    post(app, None, lines);
+}
+
+/// 箱庭で兄妹が家で顔を合わせて話したこと（`scene` は何があったか）を、グループチャットに 2 人の発言として出す。
+/// 頭脳には、LINE でなく部屋で直接話したことだと分かるように渡す
+pub fn post_scene(app: &AppHandle, scene: Option<String>, lines: Vec<(Owner, String)>) {
+    post(app, Some(scene.unwrap_or_default()), lines);
+}
+
+/// `scene` が Some なら、部屋で直接話した会話（中身が空でなければ、1 行目に何があったかを付ける）
+fn post(app: &AppHandle, scene: Option<String>, lines: Vec<(Owner, String)>) {
     if lines.is_empty() {
         return;
     }
-    GROUP.lock().unwrap_or_else(|e| e.into_inner()).extend(lines.iter().map(|(owner, text)| (Some(*owner), text.clone())));
+    let mark = if scene.is_some() { "（部屋で直接）" } else { "" };
+    GROUP
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend(lines.iter().map(|(owner, text)| (Some(*owner), format!("{mark}{text}"))));
+    let mut scene = scene.filter(|s| !s.is_empty());
     if let Ok(mut inbox) = INBOX.lock() {
-        inbox.done.extend(lines.into_iter().map(|(owner, text)| Answer::new(Room::Group, owner, text, false, false)));
+        inbox.done.extend(lines.into_iter().map(|(owner, text)| Answer {
+            scene: scene.take(),
+            ..Answer::new(Room::Group, owner, text, false, false)
+        }));
     }
     let _ = app.emit_to("settings", "chat-done", ());
 }

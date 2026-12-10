@@ -332,10 +332,7 @@
 
 @media (max-width: 600px) {
   .home { grid-template-columns: minmax(0, 1fr); }
-  .home > .chat {
-    margin: var(--space-sm);
-    margin-right: calc(var(--space-control) + 2 * var(--space-sm));
-  }
+  .home > .chat { margin: var(--space-sm); }
   .home[data-narrow="chat"] > .house,
   .home[data-narrow="house"] > .chat { display: none; }
   .home[data-narrow="chat"] > #show-house,

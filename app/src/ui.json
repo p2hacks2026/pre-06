@@ -18,7 +18,6 @@
     {"id": "graphics", "kind": "user", "label": "グラフィック"},
     {"id": "stroll", "kind": "user", "label": "散歩"},
     {"id": "play", "kind": "user", "label": "気になったアプリ"},
-    {"id": "ground", "kind": "user", "label": "地面認識モード"},
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},
     {"id": "motion-inspector", "kind": "debug", "label": "モーション検証"},
     {"id": "state-actions", "kind": "debug", "label": "状態ごとの動き"},
@@ -27,7 +26,8 @@
     {"id": "routine-try", "kind": "debug", "label": "ルーティンを試す"},
     {"id": "manual-ai", "kind": "debug", "label": "クリックを試す"},
     {"id": "motion-label", "kind": "debug", "label": "動きの名前を出す"},
-    {"id": "effects", "kind": "debug", "label": "リアクションのエフェクト"}
+    {"id": "effects", "kind": "debug", "label": "リアクションのエフェクト"},
+    {"id": "ground", "kind": "debug", "label": "地面認識モード"}
   ],
   "tray": [
     {"id": "house", "kind": "user", "label": "家を開く"},

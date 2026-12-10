@@ -29,7 +29,10 @@ type FrontPart = Rect & { id: string; baseY: number; ax: number; ay: number };
  *  frames は動きのコマ：元の絵との差分だけを切り抜いたもので、元の絵の上に重ねる */
 type Scene = Rect & { ax: number; ay: number; baseY: number; frames: (Rect & { ax: number; ay: number })[] };
 type HouseData = {
+  /** 家の絵の大きさ。座標はすべてこの大きさの px で書く */
   size: [number, number];
+  /** 絵（house-*.webp と各アトラス）が、座標の何倍の画素で描いてあるか。ないときは 1 */
+  res?: number;
   front: FrontPart[];
   /** 歩きのコマと、つままれた絵（pinch-0・pinch-1）。つままれた絵は、つまむ点（コマの中の px・py）を持つ */
   sprites: Record<Who, Record<string, Rect & { px?: number; py?: number }>>;
@@ -365,6 +368,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     loadImage(base + "lightmap.webp"),
   ]);
   const [W, H] = data.size;
+  /** 絵の画素 ÷ 座標。アトラスから切り出すときは座標にこれを掛ける */
+  const R = data.res ?? 1;
   const atlas: Record<Who, HTMLImageElement> = { nemu: nemuImg, nelka: nelkaImg };
   // 夜と昼の明るさの比（家の絵の 1/8）。歩いているキャラの色に掛ける
   const light = (() => {
@@ -603,7 +608,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     g.save();
     g.translate(w.x, w.y);
     if (flip) g.scale(-1, 1);
-    g.drawImage(src, sx, sy, f.w, f.h, -f.w / 2, -f.h, f.w, f.h);
+    g.drawImage(src, sx, sy, f.w * R, f.h * R, -f.w / 2, -f.h, f.w, f.h);
     g.restore();
   }
 
@@ -615,29 +620,30 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     g.save();
     g.translate(h.px, h.py);
     g.rotate(-h.angle);
-    g.drawImage(src, sx, sy, f.w, f.h, -(f.px ?? f.w / 2), -(f.py ?? f.h * 0.04), f.w, f.h);
+    g.drawImage(src, sx, sy, f.w * R, f.h * R, -(f.px ?? f.w / 2), -(f.py ?? f.h * 0.04), f.w, f.h);
     g.restore();
   }
 
-  /** コマに、その場所の明るさを掛けたもの（昼はアトラスのまま） */
+  /** コマに、その場所の明るさを掛けたもの（昼はアトラスのまま）。返す切り出し位置は絵の画素（座標の R 倍） */
   function lit(w: Walker, f: Rect, day: number, lx: number, ly: number, floor = 0): [CanvasImageSource, number, number] {
     let src: CanvasImageSource = atlas[w.who];
-    let [sx, sy] = [f.x, f.y];
+    let [sx, sy] = [f.x * R, f.y * R];
     if (day < 1) {
       // その場所の明るさを、昼の 1 から夜の比へ混ぜて掛ける（multiply のあと、コマの形で切り抜く）
       const c = mix([1, 1, 1], lightAt(lx, ly), 1 - day).map((v) => Math.max(floor, v) * 255) as Rgb;
-      if (tint.width < f.w || tint.height < f.h) {
-        tint.width = Math.max(tint.width, f.w);
-        tint.height = Math.max(tint.height, f.h);
+      const [fw, fh] = [f.w * R, f.h * R];
+      if (tint.width < fw || tint.height < fh) {
+        tint.width = Math.max(tint.width, fw);
+        tint.height = Math.max(tint.height, fh);
       }
       tg.clearRect(0, 0, tint.width, tint.height);
       tg.globalCompositeOperation = "source-over";
-      tg.drawImage(atlas[w.who], f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+      tg.drawImage(atlas[w.who], f.x * R, f.y * R, fw, fh, 0, 0, fw, fh);
       tg.globalCompositeOperation = "multiply";
       tg.fillStyle = css(c);
-      tg.fillRect(0, 0, f.w, f.h);
+      tg.fillRect(0, 0, fw, fh);
       tg.globalCompositeOperation = "destination-in";
-      tg.drawImage(atlas[w.who], f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
+      tg.drawImage(atlas[w.who], f.x * R, f.y * R, fw, fh, 0, 0, fw, fh);
       tg.globalCompositeOperation = "source-over";
       src = tint;
       [sx, sy] = [0, 0];
@@ -654,23 +660,24 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   const mg = mixc.getContext("2d")!;
   function drawPair(night: HTMLImageElement, dayAtlas: HTMLImageElement, p: Rect & { ax: number; ay: number }, day: number) {
     if (day >= 1 || day <= 0) {
-      g.drawImage(day >= 1 ? dayAtlas : night, p.ax, p.ay, p.w, p.h, p.x, p.y, p.w, p.h);
+      g.drawImage(day >= 1 ? dayAtlas : night, p.ax * R, p.ay * R, p.w * R, p.h * R, p.x, p.y, p.w, p.h);
       return;
     }
+    const [sx, sy, sw, sh] = [p.ax * R, p.ay * R, p.w * R, p.h * R];
     // まわりに 2px の透明なすき間を取る（前に描いたかけらの残りを拾わないように、毎回ぜんぶ消す）
-    if (mixc.width < p.w + 4 || mixc.height < p.h + 4) {
-      mixc.width = Math.max(mixc.width, p.w + 4);
-      mixc.height = Math.max(mixc.height, p.h + 4);
+    if (mixc.width < sw + 4 || mixc.height < sh + 4) {
+      mixc.width = Math.max(mixc.width, sw + 4);
+      mixc.height = Math.max(mixc.height, sh + 4);
     }
     mg.globalCompositeOperation = "source-over";
     mg.globalAlpha = 1;
     mg.clearRect(0, 0, mixc.width, mixc.height);
     mg.globalCompositeOperation = "lighter";
     mg.globalAlpha = 1 - day;
-    mg.drawImage(night, p.ax, p.ay, p.w, p.h, 2, 2, p.w, p.h);
+    mg.drawImage(night, sx, sy, sw, sh, 2, 2, sw, sh);
     mg.globalAlpha = day;
-    mg.drawImage(dayAtlas, p.ax, p.ay, p.w, p.h, 2, 2, p.w, p.h);
-    g.drawImage(mixc, 2, 2, p.w, p.h, p.x, p.y, p.w, p.h);
+    mg.drawImage(dayAtlas, sx, sy, sw, sh, 2, 2, sw, sh);
+    g.drawImage(mixc, 2, 2, sw, sh, p.x, p.y, p.w, p.h);
   }
 
   function draw() {

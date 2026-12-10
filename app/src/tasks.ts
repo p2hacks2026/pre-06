@@ -84,11 +84,31 @@ function row(task: Task): HTMLElement {
   return li;
 }
 
+/** 「できた」の知らせを見せておく時間。人が選ぶことはないので、確かめられるだけ見せて自動で閉じる（#406） */
+const DONE_SHOW_MS = 2000;
+/** 自動で閉じる予定の作業の番号（同じ作業に何度も予定を入れない） */
+const closing = new Set<number>();
+
+function closeLater(id: number) {
+  if (closing.has(id)) return;
+  closing.add(id);
+  setTimeout(() => {
+    // 先に「閉じる」が押されていても、閉じるだけなので同じことをもう一度してよい
+    invoke("task_close", { id })
+      .catch(() => {})
+      .finally(() => {
+        closing.delete(id);
+        void showTasks();
+      });
+  }, DONE_SHOW_MS);
+}
+
 /** 作業の一覧を出し直す（閉じていないものだけ。なければ隠す） */
 export async function showTasks() {
   const tasks = desktop ? await invoke<Task[]>("tasks_list").catch(() => []) : [];
   box.replaceChildren(...tasks.map(row));
   box.hidden = tasks.length === 0;
+  for (const task of tasks) if (task.state === "done") closeLater(task.id);
 }
 
 export async function setupTasks() {

@@ -1,6 +1,6 @@
 //! ショートカットキー（#430）：どのアプリを使っている途中でも、Ctrl+Alt+N でチャットのウィンドウを開き、すぐ打てるようにする。
-//! チャットのウィンドウがいちばん前にあるときに押すと閉じる（Windows が、前に使っていたアプリを前に戻す）。
-//! ほかのアプリのうしろにあるときや、最小化しているときは、閉じずに前に出す。
+//! チャットのウィンドウがいちばん前にあるときに押すと最小化する（Windows が、前に使っていたアプリを前に戻す。× と違ってアプリは終わらない）。
+//! ほかのアプリのうしろにあるときや、最小化しているときは、前に出す。
 //!
 //! キーは Ctrl+Alt+N（N は NEMU. の N）。Ctrl+Shift+N は Chrome・Edge のシークレットウィンドウ、エクスプローラーの新しいフォルダ、
 //! Alt+Space は Windows のウィンドウのメニュー、Win+N は Windows 11 の通知センターで使われているので避けた。
@@ -39,14 +39,14 @@ pub fn register(app: &AppHandle) {
     }
 }
 
-/// チャットのウィンドウがいちばん前にあれば閉じ、なければ開いて（開いていれば前に出して）チャットの入力欄に打てるようにする
+/// チャットのウィンドウがいちばん前にあれば最小化し、なければ開いて（開いていれば前に出して）チャットの入力欄に打てるようにする
 fn toggle_chat(app: &AppHandle) {
     if crate::tray::is_quitting() {
         return;
     }
     if let Some(window) = app.get_webview_window("settings") {
         let front = window.is_focused().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
-        if front && crate::settings::close_settings(app) {
+        if front && crate::settings::minimize_settings(app) {
             return;
         }
     }

@@ -1,14 +1,16 @@
-//! ネムとネルカが撮った写真（#505）。箱庭で起きたことを、Codex CLI の画像生成（ChatGPT のプランの GPT Image）で
-//! 1 枚の絵にして、グループチャットに LINE の写真として流す。
+//! ネムとネルカが撮った写真（#505）。箱庭で起きたことを、Codex CLI の画像生成（ChatGPT のプランの GPT Image）か
+//! Antigravity CLI（agy）の画像生成（generate_image）で 1 枚の絵にして、グループチャットに LINE の写真として流す。
 //!
 //! - 描くのは時間がかかる（1 枚 数分）ので、1 枚ずつ裏で描く。描けたら `chat::post_photo` で流す
-//! - 1 日に描くのは `PER_DAY` 枚まで。Codex が入っていなければ何もしない
+//! - どちらで描くかは、チャットで最後に使った頭脳が Antigravity なら agy、それ以外は Codex（`makers`）。
+//!   先に選んだほうで描けなければ、もう片方でもう一度描く
+//! - 1 日に描くのは `PER_DAY` 枚まで。Codex も agy も入っていなければ何もしない
 //! - 写真は ドキュメント\NEMU\photos\ に残す（チャットの記録には名前だけ）
 //! - 使う人もチャットに写真を添付できる（`chat_attach`）。頭脳には、ことばの中の「［写真：名前］」の印と一緒に画像を渡す
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
@@ -59,7 +61,7 @@ static QUEUE: Mutex<VecDeque<Shot>> = Mutex::new(VecDeque::new());
 static DRAWING: AtomicBool = AtomicBool::new(false);
 
 /// 写真のフォルダ（ドキュメント\NEMU\photos）
-fn folder() -> Result<PathBuf, String> {
+pub(crate) fn folder() -> Result<PathBuf, String> {
     let dir = crate::folder::root().join("photos");
     std::fs::create_dir_all(&dir).map_err(|e| format!("写真のフォルダを作れなかった: {e}"))?;
     Ok(dir)
@@ -70,7 +72,7 @@ pub fn request(app: &AppHandle, shot: Shot) {
     let today = shot.at.date().format("%Y%m%d").to_string();
     let queued = QUEUE.lock().map(|q| q.len()).unwrap_or(0);
     let taken = folder().map(|dir| taken_on(&dir, &today)).unwrap_or(PER_DAY);
-    if taken + queued >= PER_DAY || crate::cli::Brain::Codex.find().is_none() {
+    if taken + queued >= PER_DAY || makers(crate::routine::last_brain()).is_empty() {
         crate::chat::post_to_group(app, shot.instead);
         return;
     }
@@ -110,11 +112,49 @@ fn taken_on(dir: &Path, day: &str) -> usize {
                 .flatten()
                 .filter(|e| {
                     let name = e.file_name().to_string_lossy().to_string();
-                    name.starts_with(day) && name.ends_with(".png")
+                    name.starts_with(day) && is_image(&name)
                 })
                 .count()
         })
         .unwrap_or(0)
+}
+
+/// 画像のファイルか（agy は PNG 以外で描くこともある）
+fn is_image(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg", ".webp"].iter().any(|ext| lower.ends_with(ext))
+}
+
+/// 写真を描く CLI
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Maker {
+    /// Codex CLI の `$imagegen`（ChatGPT のプランの GPT Image）
+    Codex,
+    /// Antigravity CLI の `generate_image`（Google アカウントの Nano Banana）
+    Antigravity,
+}
+
+impl Maker {
+    fn brain(self) -> crate::cli::Brain {
+        match self {
+            Maker::Codex => crate::cli::Brain::Codex,
+            Maker::Antigravity => crate::cli::Brain::Antigravity,
+        }
+    }
+}
+
+/// 描くのに使う CLI を、試す順に（入っているものだけ）。チャットで最後に使った頭脳が Antigravity なら agy が先
+fn makers(last: Option<crate::cli::Brain>) -> Vec<Maker> {
+    makers_in(last, |maker| maker.brain().find().is_some())
+}
+
+fn makers_in(last: Option<crate::cli::Brain>, installed: impl Fn(Maker) -> bool) -> Vec<Maker> {
+    let order = if last == Some(crate::cli::Brain::Antigravity) {
+        [Maker::Antigravity, Maker::Codex]
+    } else {
+        [Maker::Codex, Maker::Antigravity]
+    };
+    order.into_iter().filter(|m| installed(*m)).collect()
 }
 
 /// ファイル名に使う、キャラの名前
@@ -125,8 +165,8 @@ fn file_id(owner: Owner) -> &'static str {
     }
 }
 
-/// Codex に渡す頼み方
-pub fn prompt(shot: &Shot) -> String {
+/// CLI に渡す頼み方
+pub fn prompt(shot: &Shot, maker: Maker) -> String {
     let who = shot.owner.name();
     let time = shot.at.format("%H:%M");
     let scene = match shot.kind {
@@ -146,11 +186,24 @@ pub fn prompt(shot: &Shot) -> String {
         Owner::Nemu => "ネムの口調：お調子者の話し言葉、一人称は「ネム」、語尾をときどきのばす",
         Owner::Nelka => "ネルカの口調：やわらかい話し言葉、兄らしく少し世話焼き",
     };
+    // Codex は `$imagegen` と添付（-i）、agy は generate_image の道具と、作業フォルダの参考画像のパス（ImagePaths）
+    let (how, refs) = match maker {
+        Maker::Codex => (
+            "$imagegen を使って、写真を 1 枚作ってください（組みこみの画像生成の道具を使う。API キーや別のスクリプトは使わない）。",
+            "添付の画像は、キャラの設定画（1 枚目がネム、2 枚目がネルカ）。",
+        ),
+        Maker::Antigravity => (
+            "generate_image の道具を使って、写真を 1 枚作ってください（組みこみの画像生成の道具を使う。API キーや別のスクリプトは使わない）。\
+             縦横比は 2:3、ImageName は photo にする。",
+            "いまの作業フォルダの nemu.jpg と nelka.jpg は、キャラの設定画（nemu.jpg がネム、nelka.jpg がネルカ）。\
+             写るキャラの設定画のパスを、generate_image の ImagePaths に渡す。",
+        ),
+    };
     format!(
-        "$imagegen を使って、写真を 1 枚作ってください（組みこみの画像生成の道具を使う。API キーや別のスクリプトは使わない）。\n\n\
+        "{how}\n\n\
          どんな写真か：{scene}\n\n\
          決まり：\n\
-         - 添付の画像は、キャラの設定画（1 枚目がネム、2 枚目がネルカ）。写るキャラの顔・髪・服は設定画にそろえる。\
+         - {refs}写るキャラの顔・髪・服は設定画にそろえる。\
          ネムの目はぐるぐる目でなく、ふつうのぱっちりした目にする\n\
          - 絵柄は設定画と同じアニメ調のイラスト。構図はスマホで撮った写真のように、縦長（2:3）\n\
          - 文字・ロゴ・透かし・吹き出しは入れない\n\
@@ -169,9 +222,20 @@ pub fn caption_of(answer: &str) -> Option<String> {
     Some(line.chars().take(CAPTION_CHARS).collect())
 }
 
-/// Codex の画像生成で 1 枚描く。写真のファイル名と、添えるひとことを返す
+/// 1 枚描く。写真のファイル名と、添えるひとことを返す。先に選んだ CLI で描けなければ、もう片方で描く
 fn draw(shot: &Shot) -> Option<(String, Option<String>)> {
-    let exe = crate::cli::Brain::Codex.find()?;
+    makers(crate::routine::last_brain()).into_iter().find_map(|maker| {
+        let drawn = draw_with(shot, maker);
+        if drawn.is_none() {
+            eprintln!("{} で写真を描けなかった", maker.brain().label());
+        }
+        drawn
+    })
+}
+
+/// `maker` の画像生成で 1 枚描く
+fn draw_with(shot: &Shot, maker: Maker) -> Option<(String, Option<String>)> {
+    let exe = maker.brain().find()?;
     let dir = folder().ok()?;
     let work = dir.join("work");
     let _ = std::fs::remove_dir_all(&work);
@@ -183,23 +247,34 @@ fn draw(shot: &Shot) -> Option<(String, Option<String>)> {
     });
     let out_file = work.join("answer.txt");
     let started = SystemTime::now();
-    let mut child = crate::chrome::hidden(Command::new(exe))
-        .args(["exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "-o"])
-        .arg(&out_file)
-        .arg("-i")
-        .arg(&refs[0])
-        .arg("-i")
-        .arg(&refs[1])
-        .args(["--", "-"])
-        .current_dir(&work)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    let mut command = crate::cli::command(exe);
+    let input = match maker {
+        Maker::Codex => {
+            command
+                .args(["exec", "--skip-git-repo-check", "--sandbox", "workspace-write", "-o"])
+                .arg(&out_file)
+                .arg("-i")
+                .arg(&refs[0])
+                .arg("-i")
+                .arg(&refs[1])
+                .args(["--", "-"])
+                .stdout(Stdio::null());
+            prompt(shot, maker)
+        }
+        // agy は頼みを stream-json の 1 行で受け、標準入力を閉じると描き終えて終わる。答えは out の `result`。
+        // 画像を描く道具とファイルの書きこみは、聞かれても答えられないので全部許す
+        Maker::Antigravity => {
+            let out = std::fs::File::create(&out_file).ok()?;
+            command
+                .args(["--input-format", "stream-json", "--output-format", "stream-json", "--dangerously-skip-permissions"])
+                .stdout(Stdio::from(out));
+            format!("{}\n", crate::chat::agy_user_line(&prompt(shot, maker)))
+        }
+    };
+    let mut child = command.current_dir(&work).stdin(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     {
         use std::io::Write;
-        child.stdin.take()?.write_all(prompt(shot).as_bytes()).ok()?;
+        child.stdin.take()?.write_all(input.as_bytes()).ok()?;
     }
     let clock = Instant::now();
     loop {
@@ -213,22 +288,42 @@ fn draw(shot: &Shot) -> Option<(String, Option<String>)> {
             Err(_) => return None,
         }
     }
-    let made = work.join("photo.png");
-    let made = if made.is_file() { made } else { newest_generated(started)? };
-    let name = format!("{}-{}.png", Local::now().format("%Y%m%d-%H%M%S"), file_id(shot.owner));
+    let answer = std::fs::read_to_string(&out_file).unwrap_or_default();
+    let answer = match maker {
+        Maker::Codex => answer,
+        Maker::Antigravity => crate::chat::agy_last_result(&answer)
+            .filter(crate::chat::agy_result_ok)
+            .and_then(|r| r["response"].as_str().map(str::to_string))
+            .unwrap_or_default(),
+    };
+    let made = made_in(&work).or_else(|| newest_generated(maker, started))?;
+    let ext = made.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_else(|| "png".into());
+    let name = format!("{}-{}.{ext}", Local::now().format("%Y%m%d-%H%M%S"), file_id(shot.owner));
     std::fs::copy(&made, dir.join(&name)).ok()?;
-    let caption = std::fs::read_to_string(&out_file).ok().as_deref().and_then(caption_of);
+    let caption = caption_of(&answer);
     let _ = std::fs::remove_dir_all(&work);
     Some((name, caption))
 }
 
-/// Codex が描いた絵の置き場所（`$CODEX_HOME/generated_images/<会話>/`）から、`since` より新しいいちばん新しい PNG
-fn newest_generated(since: SystemTime) -> Option<PathBuf> {
-    let home = std::env::var_os("CODEX_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join(".codex")))?;
+/// 作業フォルダにできた写真（photo.png。agy は photo.jpg・photo.webp のこともある）
+fn made_in(work: &Path) -> Option<PathBuf> {
+    ["photo.png", "photo.jpg", "photo.jpeg", "photo.webp"].iter().map(|n| work.join(n)).find(|p| p.is_file())
+}
+
+/// 描いた絵の置き場所から、`since` より新しいいちばん新しい画像。
+/// Codex は `$CODEX_HOME/generated_images/<会話>/`、agy は `~/.gemini/antigravity-cli/brain/<会話>/`
+/// （agy はここに、読んだ参考画の写しも置くので、参考画と同じ大きさのファイルは外す）
+fn newest_generated(maker: Maker, since: SystemTime) -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)?;
+    let (root, refs) = match maker {
+        Maker::Codex => (std::env::var_os("CODEX_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".codex")).join("generated_images"), Vec::new()),
+        Maker::Antigravity => (
+            home.join(".gemini").join("antigravity-cli").join("brain"),
+            vec![REF_NEMU.len() as u64, REF_NELKA.len() as u64],
+        ),
+    };
     let mut best: Option<(SystemTime, PathBuf)> = None;
-    let mut dirs = vec![home.join("generated_images")];
+    let mut dirs = vec![root];
     while let Some(dir) = dirs.pop() {
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
             let path = entry.path();
@@ -236,9 +331,10 @@ fn newest_generated(since: SystemTime) -> Option<PathBuf> {
                 dirs.push(path);
                 continue;
             }
-            let Ok(modified) = entry.metadata().and_then(|m| m.modified()) else { continue };
-            let png = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
-            if png && modified >= since && best.as_ref().is_none_or(|(t, _)| modified > *t) {
+            let Ok(meta) = entry.metadata() else { continue };
+            let Ok(modified) = meta.modified() else { continue };
+            let image = is_image(&path.file_name().unwrap_or_default().to_string_lossy());
+            if image && !refs.contains(&meta.len()) && modified >= since && best.as_ref().is_none_or(|(t, _)| modified > *t) {
                 best = Some((modified, path));
             }
         }
@@ -363,10 +459,26 @@ mod tests {
 
     #[test]
     fn prompt_says_what_and_where_to_save() {
-        let p = prompt(&shot(Kind::Selfie));
+        let p = prompt(&shot(Kind::Selfie), Maker::Codex);
         assert!(p.contains("$imagegen") && p.contains("ネムの自撮り") && p.contains("ガチャで最高レアが出た"));
         assert!(p.contains("22:05") && p.contains("photo.png") && p.contains("ぐるぐる目でなく"));
-        assert!(prompt(&shot(Kind::Thing)).contains("ネム自身は写らない"));
+        assert!(prompt(&shot(Kind::Thing), Maker::Codex).contains("ネム自身は写らない"));
+        // agy は generate_image の道具と、参考画のパス
+        let agy = prompt(&shot(Kind::Selfie), Maker::Antigravity);
+        assert!(agy.contains("generate_image") && agy.contains("ImagePaths") && agy.contains("nemu.jpg") && !agy.contains("$imagegen"));
+        assert!(agy.contains("ネムの自撮り") && agy.contains("photo.png"));
+    }
+
+    #[test]
+    fn draws_with_antigravity_first_when_it_is_the_brain() {
+        use crate::cli::Brain;
+        let all = |_| true;
+        assert_eq!(makers_in(Some(Brain::Antigravity), all), [Maker::Antigravity, Maker::Codex]);
+        assert_eq!(makers_in(Some(Brain::Claude), all), [Maker::Codex, Maker::Antigravity]);
+        assert_eq!(makers_in(None, all), [Maker::Codex, Maker::Antigravity]);
+        // 入っていないものは使わない
+        assert_eq!(makers_in(Some(Brain::Antigravity), |m| m == Maker::Codex), [Maker::Codex]);
+        assert!(makers_in(None, |_| false).is_empty());
     }
 
     #[test]
@@ -410,10 +522,20 @@ mod tests {
     fn counts_the_photos_of_the_day() {
         let dir = std::env::temp_dir().join(format!("nemu-photo-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for name in ["20261210-1-nemu.png", "20261210-2-nelka.png", "20261209-1-nemu.png", "20261210-x.txt"] {
+        for name in ["20261210-1-nemu.png", "20261210-2-nelka.png", "20261210-3-nemu.jpg", "20261209-1-nemu.png", "20261210-x.txt"] {
             std::fs::write(dir.join(name), b"").unwrap();
         }
-        assert_eq!(taken_on(&dir, "20261210"), 2);
+        assert_eq!(taken_on(&dir, "20261210"), 3);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// この PC の agy（ログイン済み）で、本当に 1 枚描く。`cargo test --lib photo_real_agy -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn photo_real_agy() {
+        let started = Instant::now();
+        let drawn = draw_with(&shot(Kind::Selfie), Maker::Antigravity);
+        println!("[{:.0}s] {drawn:?}（写真のフォルダ：{}）", started.elapsed().as_secs_f64(), folder().unwrap().display());
+        assert!(drawn.is_some(), "agy で写真を描けなかった（ログは写真のフォルダの work）");
     }
 }

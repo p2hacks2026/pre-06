@@ -192,6 +192,11 @@ pub fn touch(brain: Option<Brain>) {
     }
 }
 
+/// チャットで最後に使った頭脳（アプリを起動してからまだ話していなければ None）
+pub fn last_brain() -> Option<Brain> {
+    LAST_BRAIN.lock().ok().and_then(|b| *b)
+}
+
 /// いま出すルーティン。出すと決めたものは、出したことにして返す
 fn due() -> Option<Routine> {
     if RUNNING.load(Ordering::SeqCst) || crate::ai::is_running() {

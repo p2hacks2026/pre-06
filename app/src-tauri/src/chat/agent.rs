@@ -65,6 +65,8 @@ impl Agent {
                 super::antigravity::setup_files(&work, &instructions(owner, desktop), mcp_url)?;
                 command.args(["--input-format", "stream-json", "--output-format", "stream-json"]);
                 command.arg("--add-dir").arg(crate::folder::work()?);
+                // 添付の写真は、写真のフォルダのファイルを開いて見てもらう（#505）
+                command.arg("--add-dir").arg(crate::photo::folder()?);
                 // agy は道具を使う前に聞いてこない（聞くはずの道具は断られる）。フルアクセスモードなら全部許す
                 if full {
                     command.arg("--dangerously-skip-permissions");

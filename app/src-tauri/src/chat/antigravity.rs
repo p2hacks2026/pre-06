@@ -32,6 +32,17 @@ pub fn user_line(text: &str) -> Value {
     json!({ "event": "user", "message": { "content": text } })
 }
 
+/// 写真の印（［写真：名前］）があれば、そのファイルの場所を書き足す（#505）。
+/// agy の stream-json は文しか受け取らないので、画像は agy にファイルを開いて見てもらう（view_file は画像も読める）
+fn with_photo_paths(text: &str) -> String {
+    let photos = crate::photo::attached(text);
+    if photos.is_empty() {
+        return text.to_string();
+    }
+    let paths: Vec<String> = photos.iter().map(|p| p.display().to_string()).collect();
+    format!("{text}\n\n（添付の写真のファイル：{}。返事の前に、このファイルを開いて画像を見る）", paths.join("、"))
+}
+
 /// `step_update` のうち、返事の文の続き（道具の呼び出しや、使う人のことばの写しは外す）
 fn reply_delta(j: &Value) -> Option<&str> {
     let step = &j["step_update"];
@@ -65,7 +76,7 @@ fn result_tokens(result: &Value) -> u64 {
 
 impl Agent {
     pub(super) fn agy_turn(&mut self, app: Option<&AppHandle>, text: &str) -> Result<Reply, String> {
-        self.write(&user_line(text))?;
+        self.write(&user_line(&with_photo_paths(text)))?;
         let mut heard = Instant::now();
         let mut streamed = String::new();
         loop {
@@ -145,6 +156,8 @@ mod tests {
         assert_eq!(result_tokens(&no_total), 12);
         assert!(!result_ok(&json!({ "status": "ERROR", "error": "authentication required" })));
         assert_eq!(user_line("hi"), json!({ "event": "user", "message": { "content": "hi" } }));
+        // 写真の印がなければ、ことばはそのまま
+        assert_eq!(with_photo_paths("見て"), "見て");
         let out = format!("{}\nnot json\n{}\n{}\n", json!({ "event": "init" }), json!({ "event": "result", "result": { "status": "SUCCESS", "response": "1" } }), json!({ "event": "result", "result": { "status": "SUCCESS", "response": "2" } }));
         assert_eq!(last_result(&out).unwrap()["response"], "2");
         assert!(last_result("").is_none());

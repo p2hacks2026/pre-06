@@ -31,6 +31,7 @@ import { setDesk, type DeskWindow } from "./desk";
 import { GroundView } from "./ground-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
+import { readStrollLevel, STROLL_KEY, StrollDirector } from "./stroll";
 
 declare global {
   interface Window {
@@ -69,6 +70,18 @@ const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const pocketView = new PocketView(document.body);
 const panel = new Panel(document.querySelector<HTMLDivElement>("#panel")!);
 const clickThrough = new ClickThrough(stage, nemu, backend);
+// 指示がない時間の散歩と観察（指示書 D）。頻度は設定の画面（localStorage の STROLL_KEY）
+let strollLevel = readStrollLevel(localStorage.getItem(STROLL_KEY));
+window.addEventListener("storage", (event) => {
+  if (event.key === STROLL_KEY) strollLevel = readStrollLevel(event.newValue);
+});
+const stroll = new StrollDirector(
+  nemu,
+  () => backend.findFrames(),
+  () => stage.width,
+  () => SIZE,
+  () => strollLevel,
+);
 const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLButtonElement>("#cue-card")!);
 if (backend.name === "tauri") await cue.connect().catch(console.error);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -196,6 +209,7 @@ async function syncStage() {
 }
 window.addEventListener("resize", () => void syncStage());
 await syncStage();
+
 // ---- 見本（デバッグ）：押す途中で相手が消える（依頼文 A1）。体だけで動かし、本当にはクリックしない ----
 // 体の横の、手が届く高さを押しに行き、手の出具合が at になったところで cancelPress を受けたことにする。
 // 通常の操作と同じ pressForAction・cancelPress を通る（バックエンドの withdraw が送るのと同じ取り消し）
@@ -339,6 +353,8 @@ function handle(command: BodyCommand) {
   if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle" && command.type !== "react") nemu.wake();
   // ほかの動きの指示が来たら、ウィンドウの後ろから出てくる（後ろで待っているあいだは歩いていないので、ここで止める）
   if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "hideBehind") nemu.hide.stop(true);
+  // 散歩・観察は、明示の指示が来たらすぐ譲る（指示書 D）
+  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "strollNow") stroll.cancel("指示が来た");
   const id = "id" in command ? command.id : undefined;
   const done = (interrupted: boolean) => {
     if (id != null) void backend.send({ type: "done", id, interrupted });
@@ -478,6 +494,9 @@ function handle(command: BodyCommand) {
       break;
     case "pressCancelSample":
       pressCancelSample(command.at);
+      break;
+    case "strollNow":
+      stroll.startNow();
       break;
     case "say":
       if (nemu.panelAmount > 0.02) panel.step(command.text);
@@ -1383,6 +1402,7 @@ function frame(now: number) {
     opening.currentTime = Number(opening.currentTime) + dt * 1000;
   }
   const cuePose = cue.pose(now);
+  if (!quitting) stroll.tick(dt);
   nemu.update(dt, cuePose);
   if (nemu.typedThisFrame) {
     for (const side of ["left", "right"] as const) {

@@ -100,6 +100,9 @@ async function run(m) {
     case "release":
       await release(m.tabId);
       return null;
+    case "navigate":
+      // アドレスバーに入れたのと同じに、ブラウザのほうで開く（描かれていないタブでも、DevTools の Page.navigate より確か）
+      return info(await chrome.tabs.update(m.tabId, { url: m.url }));
     case "download_start":
       return await downloadStart(m.url, m.tabId);
     case "download_state":

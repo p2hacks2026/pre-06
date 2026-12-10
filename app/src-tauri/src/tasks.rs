@@ -32,6 +32,8 @@ pub enum TaskState {
     Trouble,
     /// AI が答えを返したが、頼まれたことが全部できたかを書かなかった（#373。できたとはみなさない）
     Unconfirmed,
+    /// 1 回しかできない操作の手前などで、使う人の判断を待って止めた
+    NeedsAnswer,
     /// 使う人が止めた
     Stopped,
     /// 使う人が引き取った（作業中の画面を押した・「自分でやる」）
@@ -424,6 +426,7 @@ fn state_word(state: &TaskState) -> &'static str {
         TaskState::Done => "できた",
         TaskState::Trouble => "うまくいかなかった",
         TaskState::Unconfirmed => "終わったが、できたか分からない",
+        TaskState::NeedsAnswer => "使う人の判断待ちで止めた",
         TaskState::Stopped => "使う人が止めた",
         TaskState::TakenOver => "使う人が引き取った",
         TaskState::Interrupted => "途中で止まった（NEMU. が終わったため）",

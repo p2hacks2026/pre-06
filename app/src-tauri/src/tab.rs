@@ -126,10 +126,12 @@ impl Tab {
         )];
         for raw in page["items"].as_array().cloned().unwrap_or_default() {
             let (x, y) = (raw["x"].as_f64().unwrap_or(0.0), raw["y"].as_f64().unwrap_or(0.0));
+            let kind = kind_name(raw["kind"].as_str().unwrap_or("button"));
             let item = Item {
                 id: items.len() + 1,
-                kind: kind_name(raw["kind"].as_str().unwrap_or("button")),
-                name: clip(raw["name"].as_str().unwrap_or(""), 80),
+                kind,
+                // 文は設問や課題文なので、長めに残す
+                name: clip(raw["name"].as_str().unwrap_or(""), if kind == "text" { 300 } else { 80 }),
                 value: raw["value"].as_str().map(|v| clip(v, 120)),
                 at: self.to_screen(x, y),
                 in_page: true,
@@ -242,20 +244,28 @@ impl Tab {
             cdp.enter("")?;
         } else {
             let before = self.eval("location.href").ok();
-            cdp.open("", text)?;
+            // ブラウザのほうで開く（拡張 0.3.1 から）。古い拡張なら DevTools で開く
+            match crate::extension::call("navigate", json!({ "tabId": self.id, "url": crate::cdp::address(text) })) {
+                Err(e) if e.contains("知らない頼み") => cdp.open("", text)?,
+                result => {
+                    result?;
+                }
+            }
             let before = before.as_ref().and_then(Value::as_str);
             // 同じ URL を開き直すときは、URL が変わらなくてよい
             let same = before == Some(crate::cdp::address(text).as_str());
-            self.wait_for_page(before.filter(|_| !same))?;
+            self.wait_for_page(before.filter(|_| !same), &crate::cdp::address(text))?;
         }
         Ok(Done::Quietly)
     }
 
     /// 開いたページを読み終わるまで待つ（すぐ read_screen すると、前のページを読んでしまう）。
-    /// `before` は開く前の URL（URL が変わるまで待つ。`None` なら変わらなくてよい）。変わらないまま時間が過ぎたら、開けなかったとことわる
-    fn wait_for_page(&self, before: Option<&str>) -> Result<(), String> {
+    /// `before` は開く前の URL（URL が変わるまで待つ。`None` なら変わらなくてよい）。`target` は開こうとした URL。
+    /// 変わらないまま時間が過ぎたら、開けなかったとことわる（新しいタブが about:blank のままなのを「開いた」にしない）
+    fn wait_for_page(&self, before: Option<&str>, target: &str) -> Result<(), String> {
         use std::time::{Duration, Instant};
         const LIMIT: Duration = Duration::from_secs(10);
+        let blank = |href: &str| href == "about:blank" && target != "about:blank";
         let since = Instant::now();
         let mut last = None;
         while since.elapsed() < LIMIT {
@@ -263,13 +273,22 @@ impl Tab {
             // 移っている途中は、答えないことや、ことわることがある
             let Ok(now) = self.eval("[location.href, document.readyState]") else { continue };
             let href = now[0].as_str().unwrap_or("").to_string();
-            let moved = before != Some(href.as_str());
+            let moved = before != Some(href.as_str()) && !blank(&href);
             if moved && now[1].as_str() == Some("complete") {
                 return Ok(());
             }
             last = Some(href);
         }
+        // ページが一度も答えなかったときは、ブラウザに聞く（成功にしてしまうと、開けていないのに AI が進む）
+        if last.is_none() {
+            last = crate::extension::call("tab", json!({ "tabId": self.id }))
+                .ok()
+                .and_then(|t| t["url"].as_str().map(str::to_string));
+        }
         match last {
+            Some(href) if blank(&href) => {
+                Err("ページが開かなかった（about:blank のまま）。もう一度アドレスバーに入れるか、開いているタブを使う".into())
+            }
             Some(href) if before == Some(href.as_str()) => Err(format!("ページが移らなかった（いまも {href}）")),
             // 移ったが、読み終わらない（重いページ）。読める分だけ読めばよい
             _ => Ok(()),
@@ -369,6 +388,8 @@ fn kind_name(kind: &str) -> &'static str {
         "treeitem" => "treeitem",
         "checkbox" => "checkbox",
         "radio" => "radio",
+        // 押せない文（設問・課題文・説明など）
+        "text" => "text",
         _ => "button",
     }
 }
@@ -545,6 +566,8 @@ mod tests {
             let mut tab = Tab::open_new()?;
             // ページは小さな HTTP サーバーで出す（拡張からは data: の URL に移れないため）
             let html = "<!doctype html><meta charset=utf-8><title>Test</title>\
+                <p>問1 <b>正しいもの</b>を選べ</p><label><input type=radio name=r>盲点は見えない</label>\
+                <input type=radio name=r aria-labelledby=a2><div id=a2>b. 色は恒常</div>\
                 <label>名前 <input id=q></label>\
                 <button onclick=\"document.title='clicked:'+q.value\">go</button>\
                 <select id=s onchange=\"document.title='picked:'+s.value\"><option value=a>りんご</option><option value=b>みかん</option></select>\
@@ -579,6 +602,11 @@ mod tests {
             let items = tab.read()?;
             let find = |items: &[Item], name: &str| items.iter().find(|i| i.name == name).map(|i| i.id).unwrap_or_else(|| panic!("「{name}」がない: {items:?}"));
             assert_eq!(items[0].name, "アドレスバー");
+            // 設問の文は text で読め、ラベル・ボタンの文はくり返さない
+            let texts: Vec<&str> = items.iter().filter(|i| i.kind == "text").map(|i| i.name.as_str()).collect();
+            assert!(texts.contains(&"問1 正しいものを選べ"), "{texts:?}");
+            assert!(!texts.iter().any(|t| t.contains("盲点") || t.contains("恒常") || t.contains("go") || t.contains("名前")), "{texts:?}");
+            assert!(items.iter().any(|i| i.kind == "radio" && i.name == "盲点は見えない"), "{items:?}");
             assert!(items.iter().all(|i| i.name != "いちばん下"), "画面の外のものは出さない: {items:?}");
             let input = find(&items, "名前");
             let button = find(&items, "go");

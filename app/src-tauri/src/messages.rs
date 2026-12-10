@@ -176,6 +176,13 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         emotion: Option<Emotion>,
     },
+    /// 吹き出しにセリフを 1 つずつ続けて出す（「！」にたまった知らせを 1 回のクリックで全部話す、#418）。
+    /// 前のセリフが消えたら次を出す。途中でほかのセリフが来たら、残りは出さない
+    SayLines {
+        lines: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        emotion: Option<Emotion>,
+    },
     /// いま何をしているか（#163）を、体の動きと頭の上の印で見せる。`text` はカーソルを重ねたときのひとこと。
     /// `Done`・`Trouble` は、しばらくたつと体が自分で `Idle` に戻す
     Status {
@@ -183,9 +190,9 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },
-    /// 頭の上に「！」を出す・消す（ルーティン #162 で、NEMU. が話したいことがあるとき）。
-    /// 出しているあいだは、クリックされるまで消えない
-    Notice { on: bool },
+    /// 頭の上の「！」に、読んでいない知らせの数を伝える（ルーティン #162 で、NEMU. が話したいことがあるとき）。
+    /// 0 なら消す。2 以上なら、右上に赤丸で件数を出す（#418）。出しているあいだは、クリックされるまで消えない
+    Notice { count: usize },
     /// 表示中のキャラのサンプルからセリフを一つ選んで出す
     SaySample,
     /// キャラを替える。`character` は `app/src/characters/index.ts` の一覧の id

@@ -25,6 +25,7 @@ mod memory;
 mod messages;
 mod music;
 mod perform;
+mod photo;
 mod place;
 mod pocket;
 mod policy;
@@ -74,6 +75,9 @@ pub fn run() {
             chat::memory_forget,
             memory::memory_dreaming,
             life::life_now,
+            photo::chat_photo,
+            photo::chat_open_photo,
+            photo::chat_attach,
             place::nemu_place,
             place::set_nemu_place,
             settings::show_effect,

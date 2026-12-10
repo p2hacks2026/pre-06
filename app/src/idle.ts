@@ -51,6 +51,8 @@ const TIMES: Record<IdleAct, number> = {
   palmWait: 2.6,
   findLine: 6,
   nodOff: 10,
+  // 撮った動きの長さ。後ろへ手をつく・戻る時刻は characters/sit-pose.ts の LEAN_BACK
+  sitSwingBack: 12.3,
 };
 /**
  * 段階が上がる待ち時間（秒）。1：あくび・のびなど、2：スマホ、3：居眠り
@@ -72,6 +74,8 @@ function choices(stage: number): [IdleAct, number][] {
     ["look", 3],
     ["shift", 2],
     ["swing", 3],
+    // 後ろに手をついてぶらぶらも、腰かけているときだけ
+    ["sitSwingBack", 1.5],
   ];
   if (stage >= 1) {
     // 体重を預ける姿勢（指示書 J）。場所が合うとき（画面の端・座っているとき）だけ、体が見せられる動きに残る
@@ -141,7 +145,7 @@ export class IdleClock {
       this.current = this.start(act);
       this.fading = false;
       // あとで選ぶ動きが、見せた動きと同じ段階になるように
-      const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" || act === "lieDown" ? 2 : ["look", "shift", "swing"].includes(act) ? 0 : 1;
+      const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" || act === "lieDown" ? 2 : ["look", "shift", "swing", "sitSwingBack"].includes(act) ? 0 : 1;
       this.idleFor = Math.max(this.idleFor, stage > 0 ? STAGES[stage - 1] : 0);
       return;
     }

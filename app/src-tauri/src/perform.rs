@@ -129,6 +129,7 @@ impl Performer {
         adaptive: bool,
         target: impl FnMut(Touch) -> Result<(), String>,
     ) -> Result<(), String> {
+        self.same_monitor(at);
         let (x, y) = self.to_css(at)?;
         if !adaptive {
             self.walk_to(x, y)?;
@@ -152,6 +153,7 @@ impl Performer {
     ) -> Result<(), String> {
         let _cursor = crate::screen::hide_current_cursor();
         if let Some(at) = at {
+            self.same_monitor(at);
             let (x, y) = self.to_css(at)?;
             self.walk_to(x, y)?;
         }
@@ -277,6 +279,14 @@ impl Performer {
             Ok(())
         } else {
             Err("歩いている途中で止められた".into())
+        }
+    }
+
+    /// 相手が別のモニターにあれば、先にそのモニターへ移る（要望33）
+    fn same_monitor(&self, at: Point) {
+        if self.app.get_webview_window("main").is_some_and(|w| crate::stage::go_to_point(&w, at.x, at.y)) {
+            // ウィンドウの大きさ・表示倍率が変わり、体が新しい舞台の床に乗るのを待つ
+            std::thread::sleep(Duration::from_millis(450));
         }
     }
 

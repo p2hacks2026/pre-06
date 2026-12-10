@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import type { Over } from "./characters/over-pose";
 import type { CuePose } from "./cue-board";
 import type { Emotion } from "./messages";
 
@@ -33,7 +34,27 @@ export interface Climb {
   turn: number;
 }
 
+/** 移動する歩き方（指示書 H）：後ろ重心の蹴り歩き、足元を見ながらの蹴り歩き、周囲を眺めながら、足をクロス、回転しながら */
+export type GaitKind = "kickBack" | "pebble" | "gaze" | "cross" | "twirl" | "beat";
+
+/** 首に掛けたヘッドホンの様子（指示書 G。actor/headphones.ts）。k は 0 = 首、1 = 耳。left・right は、その手がカップに触れている度合い */
+export interface Headphones {
+  k: number;
+  left: number;
+  right: number;
+  /** 目を下げる・頭を迎えに行かせる度合い */
+  dip: number;
+  /** 片耳を押さえている度合い（+ は体の左手、- は右手） */
+  press: number;
+}
+
 export interface Motion {
+  /** 見比べる・指さす相手のある向き（-1〜1。画面の右がプラス）。画面のウィンドウから決める */
+  sights?: [number, number];
+  /** 寄りかかれる壁（画面の端）：どちら側（1 = 画面の右）か、足もとの真ん中からの距離（メートル）。なければ省く */
+  wall?: { side: 1 | -1; dist: number } | null;
+  /** 変わった歩き方で歩いている（characters/gait-kinds.ts）。ふつうに歩くあいだは null か省く */
+  gait?: { kind: GaitKind; dir: 1 | -1; dist: number; total: number } | null;
   /** 前のフレームからの時間と、動き始めてからの時間 */
   dt: number;
   /** 話している（吹き出しを出している）あいだ。モニター側の人間を見て話すのは、look の human で伝える */
@@ -112,6 +133,8 @@ export interface Motion {
       indexBend: number;
       roll: number;
       extend: number;
+      /** 途中でやめて、手を胸の前へ引き寄せている度合い（0〜1。省くと 0） */
+      tuck?: number;
     };
   } | null;
   /**
@@ -133,6 +156,10 @@ export interface Motion {
     // out：openTab（#344。ポーチから光る粒を出して投げ、新しいタブの紙に広げる。時間割は characters/open-tab-pose.ts。from は投げる先）
     style: "pop" | "fold" | "out";
     t: number;
+    /** 束の端をそろえている進み（0〜1。していなければ 0） */
+    align?: number;
+    /** 閉じたタブが戻って、手を止めている・紙を開き直している */
+    back?: boolean;
     title: string;
     from: { dx: number; above: number; width: number; height: number } | null;
   } | null;
@@ -165,6 +192,10 @@ export interface Motion {
     tuck?: number;
   } | null;
   emotion: Emotion;
+  /** 片手に紙を持って読んでいる（actor/reading.ts）。押す動き・歩く動きと重なる。持っていなければ null か省く */
+  reading?: Reading | null;
+  /** 柵をまたぐ（stepOver。characters/over-pose.ts） */
+  over?: Over | null;
   /** 待機の動き（何も指示がないあいだ）。ほかの動きをしているあいだは null（重ねない。#146） */
   idle: IdleMotion | null;
   /** 使う人がマウスで頭を撫でている（`pat`）。撫でられていなければ null */
@@ -173,6 +204,8 @@ export interface Motion {
   headBump: { flinch: number; hold: number; pain: number } | null;
   /** 曲に合わせて揺れている（`groove`。#204）。揺れていなければ null */
   groove: Groove | null;
+  /** ヘッドホンを着けている・着けている途中（指示書 G）。首に掛けているだけなら null か省く */
+  headphones?: Headphones | null;
   /** ふち（ウィンドウの上のふち・タスクバーの上の端）に腰かけている（`sit`）。座っていなければ null */
   sit: Sit | null;
   /**
@@ -202,7 +235,13 @@ export interface Motion {
  * handsLow（腕を下へ伸ばして、骨盤の前で手を合わせる）、handsBelly（おなかの前で手を重ねる）、chestOpen（ひじを後ろへ引いて胸を開く）、
  * sigh（溜息）、deepBreath（深呼吸）、heelTap（つま先を残して、かかとでトントン）、cough（口を覆って咳）、
  * earScratch（反対側の手で耳をかく）、eyeRub（目尻を指先で軽くかく）。
- * nodOff（座って居眠りし、上体が支えから外れかけて、はっと起きる。座っているときだけ）
+ * holdLaugh（何かを見て笑いをこらえる。肩に漏れ、一度顔をそらし、見直してまた少し崩れる）、
+ * fingerPlay（指遊び。片方の親指で反対の手の指先を小指から順に触り、人差し指で少し止まる）、
+ * lieDown（床に腰を下ろし、片手をついて横になり、腕を枕にする。起きるときは手で床を押す。床にいるときだけ）、
+ * palmWait（空いた手で、小さく「ちょっと待って」と手のひらを見せる）、
+ * findLine（居眠りから起きたあと、スマホで読んでいた行を探して、続きを読む）、
+ * nodOff（座って居眠りし、上体が支えから外れかけて、はっと起きる。座っているときだけ）、
+ * sitSwingBack（足をぶらぶらさせたまま、後ろに手をついて体を倒し、また戻る。人の動きを撮って測った振り。swing とは別の動き。座っているときだけ）
  */
 export type IdleAct =
   | "look"
@@ -228,7 +267,28 @@ export type IdleAct =
   | "cough"
   | "earScratch"
   | "eyeRub"
-  | "nodOff";
+  | "holdLaugh"
+  | "fingerPlay"
+  | "lieDown"
+  | "wallLean"
+  | "wallDoze"
+  | "chinRest"
+  | "handsBack"
+  | "deskNap"
+  | "tidy"
+  | "sleeves"
+  | "hairSweep"
+  | "wristLoosen"
+  | "kneeHug"
+  | "heelFix"
+  | "compare"
+  | "pointOut"
+  | "footTest"
+  | "scoot"
+  | "palmWait"
+  | "findLine"
+  | "nodOff"
+  | "sitSwingBack";
 
 /** 待機の動きの、いまの様子 */
 export interface IdleMotion {
@@ -292,6 +352,24 @@ export interface Pat {
   after: number;
   /** 手（カーソル）の場所：足もとの真ん中から画面の右へ dx、上へ above（メートル）。髪を手でよけるのに使う。手が頭になければ null */
   hand: { dx: number; above: number } | null;
+}
+
+/** 片手に紙を持って読んでいる様子。いつ・どこを読むかはアプリ（actor/reading.ts）が決める */
+export interface Reading {
+  /** 紙を胸の前に出している度合い（0 = ポケット、1 = 読む場所） */
+  k: number;
+  /** 折ってある度合い（1 = 小さく折った形、0 = 開いた形）と、紙が見えている度合い */
+  fold: number;
+  show: number;
+  /** 目と顔を紙に向けている度合い（0〜1） */
+  eyes: number;
+  /** 読んでいるところ：紙の上から下（0〜1）と、行の左から右（-1〜1） */
+  line: number;
+  sweep: number;
+  /** 紙を持つ手（1 = 体の左手、-1 = 右手）と、反対の手から持ち替えた進み（0〜1。1 で持ち替え終わり） */
+  hand: 1 | -1;
+  pass: number;
+  title: string;
 }
 
 /** 考え中の様子（ani_考え中）。いつ・どのくらいかはアプリ（actor/think.ts）が決め、度合いで渡す */

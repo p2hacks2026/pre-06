@@ -39,7 +39,8 @@ export class PocketCardProp {
   private shown = 0;
   private fadeStart: number | null = null;
 
-  constructor() {
+  /** seeThrough なら、裏からも中身がうっすら見える（NEMU. のほうへ表を向けて読む紙） */
+  constructor(seeThrough = false) {
     if (this.canvas) {
       this.canvas.width = 384;
       this.canvas.height = 270;
@@ -47,7 +48,7 @@ export class PocketCardProp {
     this.texture = new THREE.CanvasTexture(this.canvas ?? undefined);
     this.texture.colorSpace = THREE.SRGBColorSpace;
     const front = new THREE.MeshBasicMaterial({ map: this.texture, side: THREE.FrontSide, transparent: true });
-    const back = new THREE.MeshBasicMaterial({ color: 0xe4e2ec, side: THREE.BackSide, transparent: true });
+    const back = new THREE.MeshBasicMaterial({ color: seeThrough ? 0xf4f1fb : 0xe4e2ec, map: seeThrough ? this.texture : null, side: THREE.BackSide, transparent: true });
     this.materials.push(front, back);
     this.paper = new THREE.Group();
     this.object.add(this.paper);
@@ -191,6 +192,34 @@ export class PocketCardProp {
       need = Math.max(need, depth + TIP_MARGIN + 3 * GAP);
     }
     this.object.position.addScaledVector(normal, need * k * (1 - card.sink));
+  }
+
+  /** 読む紙を、向き quaternion で at に置く。fold は折ってある度合い（1 = 4 つ折り）。show が 0 なら隠す */
+  hold(title: string, at: THREE.Vector3, quaternion: THREE.Quaternion, scale: number, fold: number, show: number) {
+    this.object.visible = show > 0.001;
+    if (!this.object.visible) return;
+    if (title !== this.title) {
+      this.title = title;
+      this.draw(title);
+    }
+    for (const m of this.materials) (m as THREE.MeshBasicMaterial).opacity = show;
+    const first = smooth(fold, 0, 0.6);
+    const second = smooth(fold, 0.4, 1);
+    for (const hinge of this.hingeH) {
+      hinge.rotation.x = FOLDED * second;
+      hinge.position.z = GAP * second;
+    }
+    this.hingeV.rotation.y = -FOLDED * first;
+    this.hingeV.position.z = 2 * GAP * first;
+    this.paper.position.set((WIDTH / 4) * first, (HEIGHT / 4) * second, 0);
+    this.object.position.copy(at);
+    this.object.quaternion.copy(quaternion);
+    this.object.scale.setScalar(scale);
+  }
+
+  /** 隠す */
+  hide() {
+    this.object.visible = false;
   }
 
   /**

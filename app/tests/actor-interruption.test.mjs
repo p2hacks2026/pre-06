@@ -400,9 +400,9 @@ test("an identified low press responds only to its own release", () => {
 
 test("an explicit motion replaces the idle pose on its first frame", () => {
   const actor = makeActor(createPlaceholderBody());
-  actor.playIdle("doze");
+  actor.playIdle("phone");
   advance(actor, 90);
-  assert.equal(actor.idleMotion?.act, "doze");
+  assert.equal(actor.idleMotion?.act, "phone");
   actor.jump();
   advance(actor, 1);
   assert.equal(actor.idleMotion, null);
@@ -419,4 +419,22 @@ test("an AI press chosen by height finishes on its own identified release", () =
   // 押しっぱなしの上限（5 秒）を待たずに、離してから 2 秒以内に終わる
   advance(actor, 120);
   assert.deepEqual(done, [false]);
+});
+
+test("a sleepy actor sits down before it dozes (never dozes standing)", () => {
+  const body = createPlaceholderBody();
+  body.idleActs = ["look", "phone", "doze", "nodOff"];
+  const actor = makeActor(body);
+  let satFirst = null;
+  // 居眠りの段階（180 秒）を過ぎるまで、0.1 秒ずつ進める
+  for (let i = 0; i < 2600; i++) {
+    actor.update(0.1);
+    const act = actor.idleMotion?.act;
+    if (act === "doze" || act === "nodOff") {
+      assert.equal(actor.sitting, true, "眠るときは腰かけている");
+      satFirst ??= act;
+    }
+  }
+  assert.equal(satFirst, "nodOff");
+  assert.equal(actor.idleMotion?.act, "doze");
 });

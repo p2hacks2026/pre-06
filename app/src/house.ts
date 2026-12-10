@@ -8,6 +8,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Effects, type EffectKind } from "./effects";
+import { daylight, glow, setThemeHour } from "./theme";
 
 /** ネムがしていること（src-tauri/src/life/sim.rs の Act と同じ名前） */
 export type Act = "sleep" | "shorts" | "gacha" | "fight" | "dev" | "anime" | "eat" | "laze" | "outing";
@@ -138,30 +139,10 @@ const NELKA_LABELS = new Map<Spot | null, string>([
   [SPOTS.diningNelka, "ごはんを食べてる"],
 ]);
 
-// ---- 時刻の明るさ ----
-const smooth = (a: number, b: number, t: number) => {
-  const x = Math.min(1, Math.max(0, (t - a) / (b - a)));
-  return x * x * (3 - 2 * x);
-};
-/** 0（夜）〜 1（昼）。昼の絵を重ねる濃さ */
-export function daylight(hour: number) {
-  return smooth(5, 7, hour) * (1 - smooth(17, 19, hour));
-}
-/** 朝焼け・夕焼けの強さ（0〜1） */
-function glow(hour: number) {
-  const bell = (c: number) => Math.max(0, 1 - Math.abs(hour - c) / 1.2);
-  return Math.max(bell(6), bell(18));
-}
+// 時刻の明るさ（daylight）と空の色は theme.ts。ウィンドウの背景とシートの明るさも、同じ時刻で決まる
 type Rgb = [number, number, number];
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * t) as Rgb;
 const css = (c: Rgb) => `rgb(${c.map(Math.round).join(",")})`;
-function sky(hour: number): [string, string] {
-  const d = daylight(hour);
-  const g = glow(hour);
-  const top = mix(mix([15, 19, 48], [120, 190, 245], d), [240, 140, 110], g * 0.6);
-  const bottom = mix(mix([39, 42, 85], [205, 233, 255], d), [255, 196, 150], g * 0.7);
-  return [css(top), css(bottom)];
-}
 
 // ---- 歩かせる ----
 type Walker = {
@@ -387,7 +368,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
 
   const makeTag = (cls: string) => {
     const tag = document.createElement("div");
-    tag.className = `house-tag ${cls}`;
+    tag.className = `house-tag chip ${cls}`;
     tag.hidden = true;
     tags.append(tag);
     return tag;
@@ -676,13 +657,9 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   function draw() {
     const hour = hourNow();
     const day = daylight(hour);
-    const [top, bottom] = sky(hour);
-    const grad = g.createLinearGradient(0, 0, 0, canvas.height);
-    grad.addColorStop(0, top);
-    grad.addColorStop(1, bottom);
+    // 空は描かない。うしろのウィンドウの背景（ui.css の body。色は theme.ts）が、そのまま空として見える
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = grad;
-    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.clearRect(0, 0, canvas.width, canvas.height);
     g.setTransform(scale, 0, 0, scale, offX, offY);
     g.imageSmoothingQuality = "high";
     // 夜の絵の上に、昼の絵を明るさの分だけ重ねる
@@ -727,8 +704,9 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     // 朝焼け・夕焼けの色を少し
     const warm = glow(hour);
     if (warm > 0) {
-      g.globalCompositeOperation = "soft-light";
-      g.fillStyle = `rgba(255,150,90,${warm * 0.45})`;
+      // 描いた絵の上だけに色をのせる（空は透明のままにして、うしろの空とつながるように）
+      g.globalCompositeOperation = "source-atop";
+      g.fillStyle = `rgba(255,150,90,${warm * 0.2})`;
       g.fillRect(0, 0, W, H);
       g.globalCompositeOperation = "source-over";
     }
@@ -886,7 +864,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   // ---- ネムを出す・戻す ----
   const placeButton = document.createElement("button");
   placeButton.type = "button";
-  placeButton.className = "house-place";
+  placeButton.className = "button is-primary house-place";
   container.append(placeButton);
   placeButton.addEventListener("click", () => void setPlace(place === "room" ? "desktop" : "room"));
   function showPlace(next: Place) {
@@ -968,6 +946,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   } else {
     setupMock(container, apply, (h) => {
       hourOverride = h;
+      setThemeHour(h);
       showStatus();
     });
   }
@@ -979,9 +958,11 @@ function setupMock(container: HTMLElement, apply: (v: LifeView) => void, setHour
   const panel = document.createElement("div");
   panel.className = "house-debug";
   const actSelect = document.createElement("select");
+  actSelect.className = "select is-small";
   actSelect.setAttribute("aria-label", "ネムがしていること（ダミー）");
   for (const act of Object.keys(MOCK_LABELS) as Act[]) actSelect.add(new Option(MOCK_LABELS[act], act));
   const nelkaSelect = document.createElement("select");
+  nelkaSelect.className = "select is-small";
   nelkaSelect.setAttribute("aria-label", "ネルカのいるところ（ダミー）");
   for (const n of ["家にいる", "寝てる", "学校", "出かけてる"]) nelkaSelect.add(new Option(`ネルカ：${n}`, n));
   const hour = document.createElement("input");
@@ -992,6 +973,7 @@ function setupMock(container: HTMLElement, apply: (v: LifeView) => void, setHour
   hour.value = String(new Date().getHours() + new Date().getMinutes() / 60);
   hour.setAttribute("aria-label", "時刻（ダミー）");
   const auto = document.createElement("label");
+  auto.className = "check";
   const autoBox = document.createElement("input");
   autoBox.type = "checkbox";
   auto.append(autoBox, "自動で変える");

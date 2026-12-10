@@ -107,6 +107,8 @@ struct Stepped {
     chats: Vec<(Owner, String)>,
     /// 撮って送る写真（`photo::request` に渡す。描けたらグループに流れる、#505）
     shots: Vec<crate::photo::Shot>,
+    /// 兄妹が家で顔を合わせた場面（場面ごとに 1 つ）
+    scenes: Vec<Scene>,
 }
 
 /// 進めて、出来事を日記と記録に書く
@@ -116,6 +118,7 @@ fn step(rt: &mut Runtime, now: NaiveDateTime) -> Stepped {
     let happened = rt.saved.state.advance(now);
     let awake = rt.saved.state.act != sim::Act::Sleep;
     let (chats, shots) = photo_shots(line_chats_of(&happened, awake, now), &happened, awake, now);
+    let scenes = scene_prompts(&happened, awake, now);
     for h in &happened {
         if h.diary {
             crate::memory::append_life(Owner::Nemu, h.at, &h.text);
@@ -130,7 +133,7 @@ fn step(rt: &mut Runtime, now: NaiveDateTime) -> Stepped {
     rt.saved.log.extend(happened);
     let over = rt.saved.log.len().saturating_sub(LOG_KEEP);
     rt.saved.log.drain(..over);
-    Stepped { changed: rt.saved.state.act != before, chats, shots }
+    Stepped { changed: rt.saved.state.act != before, chats, shots, scenes }
 }
 
 /// ネムの返事を、LINE が来てからこの長さのうちならグループに出す（閉じていたあいだの分は、寝ていたか分からないので出さない）
@@ -221,6 +224,93 @@ fn snaps(h: &Happening) -> bool {
     hasher.finish() % 1000 < SNAP_PER_MILLE
 }
 
+/// 兄妹が家で顔を合わせて話した出来事か（LINE のやりとりと、ネルカがひとりでしたことは除く）
+fn is_scene(h: &Happening) -> bool {
+    let Some(fact) = &h.fact else { return false };
+    let line = h.nelka.as_deref().is_some_and(|view| !catalog::line_chat(view).is_empty());
+    !line && !fact.starts_with("ネルカ：") && fact.contains("ネム")
+}
+
+/// 兄妹が家で顔を合わせた場面：会話を書かせる頼み方と、ネムがいま起きているか（寝ていれば、ネムのせりふは流さない）
+struct Scene {
+    prompt: String,
+    nemu_awake: bool,
+}
+
+/// 出来事のうち、兄妹が家で顔を合わせた場面を、同じ時刻ごとに 1 つにまとめて、会話を書かせる頼み方にする。
+/// 閉じていたあいだの分は、まとめて流れてくると読めないので出さない
+fn scene_prompts(happened: &[Happening], awake: bool, now: NaiveDateTime) -> Vec<Scene> {
+    let mut scenes: Vec<(NaiveDateTime, Vec<String>)> = Vec::new();
+    for h in happened.iter().filter(|h| is_scene(h) && now - h.at < REPLY_WITHIN) {
+        let fact = h.fact.as_deref().unwrap_or_default();
+        let mut line = format!("- {fact}（ネムから見ると：{}", h.text);
+        if let Some(view) = &h.nelka {
+            line.push_str(&format!("／ネルカから見ると：{view}"));
+        }
+        line.push('）');
+        match scenes.last_mut() {
+            Some((at, lines)) if *at == h.at => lines.push(line),
+            _ => scenes.push((h.at, vec![line])),
+        }
+    }
+    scenes
+        .into_iter()
+        .map(|(at, mut lines)| {
+            if !awake {
+                lines.push("- ネムはいま寝ている（ネムのせりふは書かない）".to_string());
+            }
+            let prompt =
+                catalog::SCENE_PROMPT.replace("{time}", &at.format("%H:%M").to_string()).replace("{facts}", &lines.join("\n"));
+            Scene { prompt, nemu_awake: awake }
+        })
+        .collect()
+}
+
+/// 会話の 1 行の長さの上限（頭脳が長く書いても、LINE の 1 発言に収める）
+const SCENE_LINE_CHARS: usize = 80;
+/// 1 つの場面の会話の行数の上限（頼むのは 4 行までだが、少し多めに書いてきても落ちまで流す）
+const SCENE_LINES_MAX: usize = 5;
+
+/// 場面の会話：何があったか（あれば）と、（だれが, 文）の行
+type SceneLines = (Option<String>, Vec<(Owner, String)>);
+
+/// 頭脳が書いた場面の会話を読む：「場面：…」と、「ネム：…」「ネルカ：…」の行。会話の行がなければ None
+fn parse_scene(answer: &str) -> Option<SceneLines> {
+    let mut scene = None;
+    let mut lines = Vec::new();
+    for raw in answer.lines() {
+        let line = raw.trim().trim_start_matches(['-', '・', '*']).trim();
+        let Some((who, text)) = line.split_once(['：', ':']) else { continue };
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let text: String = text.chars().take(SCENE_LINE_CHARS).collect();
+        match who.trim() {
+            "場面" if scene.is_none() && lines.is_empty() => scene = Some(text),
+            "ネム" => lines.push((Owner::Nemu, text)),
+            "ネルカ" => lines.push((Owner::Nelka, text)),
+            _ => {}
+        }
+    }
+    lines.truncate(SCENE_LINES_MAX);
+    (!lines.is_empty()).then_some((scene, lines))
+}
+
+/// 場面の会話を頭脳に書かせて、グループチャットに流す（時間がかかるので、鍵をかけずに待つ）。書けなければ何も流さない
+fn talk_scene(app: &AppHandle, scene: Scene) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let Some((title, mut lines)) = crate::memory::ask_once(&scene.prompt).as_deref().and_then(parse_scene) else {
+            return;
+        };
+        if !scene.nemu_awake {
+            lines.retain(|(owner, _)| *owner == Owner::Nelka);
+        }
+        crate::chat::post_scene(&app, title, lines);
+    });
+}
+
 /// 頭脳に出来事を書かせるのは、まだ使っていないものがこの数より少ないとき
 const GENERATED_LOW: usize = 3;
 
@@ -294,6 +384,9 @@ pub fn start(app: AppHandle) {
     for shot in stepped.shots {
         crate::photo::request(&app, shot);
     }
+    for scene in stepped.scenes {
+        talk_scene(&app, scene);
+    }
     if let Ok(mut slot) = RUNTIME.lock() {
         *slot = Some(rt);
     }
@@ -302,7 +395,7 @@ pub fn start(app: AppHandle) {
         if crate::tray::is_quitting() {
             break;
         }
-        let (view, prompt, chats, shots) = {
+        let (view, prompt, chats, shots, scenes) = {
             let Ok(mut slot) = RUNTIME.lock() else {
                 continue;
             };
@@ -310,11 +403,14 @@ pub fn start(app: AppHandle) {
             let stepped = step(rt, now());
             let prompt = generation_due(rt);
             save(&rt.saved);
-            (stepped.changed.then(|| rt.saved.state.view()), prompt, stepped.chats, stepped.shots)
+            (stepped.changed.then(|| rt.saved.state.view()), prompt, stepped.chats, stepped.shots, stepped.scenes)
         };
         crate::chat::post_to_group(&app, chats);
         for shot in shots {
             crate::photo::request(&app, shot);
+        }
+        for scene in scenes {
+            talk_scene(&app, scene);
         }
         if let Some(view) = view {
             let _ = app.emit("life", view);
@@ -469,6 +565,62 @@ mod tests {
             assert!((7..=60).contains(&total), "seed {seed}: 2 週間で {total} 枚 {per_day:?}");
         }
         assert!(is_photo_line("（雪だるまの写真）") && !is_photo_line("写真撮った"));
+    }
+
+    /// 兄妹が家で顔を合わせた場面は、同じ時刻ごとに 1 つの頼み方にしてグループに流す。LINE・ネルカひとり・閉じていた分は流さない
+    #[test]
+    fn scenes_go_to_the_group() {
+        let h = |text: &str, view: Option<&str>, fact: &str, at: NaiveDateTime| Happening {
+            nelka: view.map(str::to_string),
+            fact: Some(fact.to_string()),
+            ..Happening::new(at, text.to_string(), true)
+        };
+        let visit = [
+            h("ネルカの学校の話", None, "ネルカがネムに外の話をした：文化祭の準備", at(3, 21)),
+            h("ネルカに「はよ寝ろ」って言われた", Some("ネムに「はよ寝ろ」と言った"), "ネルカがネムの部屋に来た（ネムはゲーム）", at(3, 21)),
+        ];
+        let scenes = scene_prompts(&visit, true, at(3, 21));
+        assert_eq!(scenes.len(), 1, "同じ時刻は 1 つの場面");
+        let p = &scenes[0].prompt;
+        assert!(p.contains("文化祭の準備") && p.contains("ネルカから見ると：ネムに「はよ寝ろ」と言った"), "{p}");
+        assert!(!p.contains('{') && p.contains("21:00") && !p.contains("寝ている"));
+        // ネムが寝ていれば、そう伝える
+        let asleep = scene_prompts(&visit, false, at(3, 21));
+        assert!(!asleep[0].nemu_awake && asleep[0].prompt.contains("ネムはいま寝ている"));
+        // 閉じていたあいだの分
+        assert!(scene_prompts(&visit, true, at(3, 23)).is_empty());
+        // LINE のやりとりと、ネルカがひとりでしたこと
+        let line = h("ネム側", Some("ネムに「洗濯物取り込んどいて」と LINE した。既読だけついた"), "ネルカがネムに LINE した", at(3, 9));
+        let alone = h("ネルカ：宿題をした", Some("宿題をした"), "ネルカ：宿題をした", at(3, 9));
+        assert!(scene_prompts(&[line, alone], true, at(3, 9)).is_empty());
+        // 2 週間過ごして、場面は 1 日に多すぎない（頭脳を呼ぶ回数）
+        for seed in 1..=5 {
+            let mut s = State::new(at(1, 0), seed);
+            let all = s.advance(at(15, 0));
+            let mut days = std::collections::BTreeMap::new();
+            let mut last = None;
+            for x in all.iter().filter(|x| is_scene(x)) {
+                if last != Some(x.at) {
+                    *days.entry(x.at.date()).or_insert(0) += 1;
+                }
+                last = Some(x.at);
+            }
+            let most = days.values().copied().max().unwrap_or(0);
+            assert!(most > 0 && most <= 12, "seed {seed}: 1 日に最大 {most} 回 {days:?}");
+        }
+    }
+
+    #[test]
+    fn scene_lines_are_read() {
+        let (scene, lines) =
+            parse_scene("場面：ネルカが夜食を持ってきた\nネルカ：ほら、おにぎり\n- ネム: 神～～\n説明の行\nネルカ：\n").unwrap();
+        assert_eq!(scene.as_deref(), Some("ネルカが夜食を持ってきた"));
+        assert_eq!(lines, vec![(Owner::Nelka, "ほら、おにぎり".to_string()), (Owner::Nemu, "神～～".to_string())]);
+        // 場面の行がなくても、会話があれば流す。多すぎる行は SCENE_LINES_MAX 行まで
+        let (scene, lines) = parse_scene(&"ネム：あ\nネルカ：い\n".repeat(3)).unwrap();
+        assert!(scene.is_none() && lines.len() == SCENE_LINES_MAX);
+        assert!(parse_scene("場面：なにか\n").is_none());
+        assert!(parse_scene("").is_none());
     }
 
     /// ネルカが絡む出来事は、ネルカの見方の文と共有の事実も持つ。会話に渡すのは、話している相手の見方だけ（#358）

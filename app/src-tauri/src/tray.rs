@@ -234,7 +234,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         None::<&str>,
     )?;
     app.manage(BackgroundItem(background.clone()));
-    // AI に任せる（#14）。使う人が自分のアカウントでログインした Claude Code か Codex を使う
+    // AI に任せる（#14）。使う人が自分のアカウントでログインした Claude Code・Codex・Antigravity を使う
     made.push(("ai", Built::Sub(Submenu::with_id(app, "ai", "AI に任せる", true)?)));
     made.push((
         "ai-claude",
@@ -252,6 +252,16 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             app,
             "ai-codex",
             format!("Codex：{}", crate::ai::TASK),
+            true,
+            None::<&str>,
+        )?),
+    ));
+    made.push((
+        "ai-antigravity",
+        Built::Item(MenuItem::with_id(
+            app,
+            "ai-antigravity",
+            format!("Antigravity：{}", crate::ai::TASK),
             true,
             None::<&str>,
         )?),
@@ -349,6 +359,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             }
             "ai-codex" => {
                 crate::ai::start(app, crate::cli::Brain::Codex, crate::ai::TASK, crate::ai::Report::Bubble);
+            }
+            "ai-antigravity" => {
+                crate::ai::start(app, crate::cli::Brain::Antigravity, crate::ai::TASK, crate::ai::Report::Bubble);
             }
             "ai-stop" => crate::ai::stop(),
             "ai-chrome-extension" => crate::extension::open_install(app),

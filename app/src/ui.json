@@ -35,6 +35,7 @@
     {"id": "ai", "kind": "user", "label": "AI に任せる"},
     {"id": "ai-claude", "kind": "debug", "in": "ai", "label": "Claude Code で決まった頼みごとを任せる"},
     {"id": "ai-codex", "kind": "debug", "in": "ai", "label": "Codex で決まった頼みごとを任せる"},
+    {"id": "ai-antigravity", "kind": "debug", "in": "ai", "label": "Antigravity で決まった頼みごとを任せる"},
     {"id": "ai-stop", "kind": "user", "in": "ai", "label": "AI を止める"},
     {"id": "ai-background", "kind": "user", "in": "ai", "label": "裏操作モード"},
     {"id": "ai-chrome-extension", "kind": "user", "in": "ai", "label": "ふだんの Chrome とつなぐ"},

@@ -548,6 +548,10 @@ function handle(command: BodyCommand) {
     case "pressCancelSample":
       pressCancelSample(command.at);
       break;
+    case "headphones":
+      if (command.action === "full") runHeadphones();
+      else nemu.headphones(command.action);
+      break;
     case "gait":
       nemu.sampleGait(command.kind);
       break;
@@ -1167,6 +1171,31 @@ let sampleSong = 0;
 function runScript(time: number, step: (k: number) => void, end: () => void) {
   stopScript();
   script = { t: 0, time, step, end };
+}
+
+/** ヘッドホンの通し（指示書 G。デバッグ）：一定のテンポ（110 BPM）の曲が流れているふりをして、着ける → 片耳 → 乗って歩く → 止まる → 外す */
+function runHeadphones() {
+  const bpm = 110;
+  const time = 34;
+  const song = --sampleSong;
+  let step = 0;
+  runScript(
+    time,
+    (k) => {
+      const t = k * time;
+      if (t < 27) nemu.setMusic({ playing: true, song, bpm, phase: ((t * bpm) / 60) % 1, confidence: 0.6, energy: 1.2 });
+      else nemu.setMusic({ playing: false, song, bpm: 0, phase: 0, confidence: 0, energy: 0 });
+      const at = [2, 7, 17, 29.5];
+      if (step < at.length && t >= at[step]!) {
+        if (step === 0) nemu.headphones("on");
+        else if (step === 1) nemu.headphones("press");
+        else if (step === 2) nemu.sampleGait("beat");
+        else nemu.headphones("off");
+        step++;
+      }
+    },
+    () => nemu.setMusic({ playing: false, song, bpm: 0, phase: 0, confidence: 0, energy: 0 }),
+  );
 }
 
 function stopScript() {

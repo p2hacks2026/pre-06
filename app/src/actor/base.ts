@@ -217,6 +217,8 @@ export class ActorBase {
   /** 後ろを向いて跳んで押すとき、近づくところから見続ける押す場所（CSS ピクセル） */
   protected gaze: { x: number; y: number } | null = null;
   /** マウスカーソルの位置（ウィンドウの左上からの CSS ピクセル）。ウィンドウの外なら null */
+  /** 音楽に乗って歩くときの、1 拍の長さ（秒） */
+  protected beatSeconds = 60 / 110;
   protected cursor: { x: number; y: number } | null = null;
   /**
    * 追いかける動き。idle は止まっている、approach は大きく近づく、pause は手前で立ち止まる、creep はゆっくり寄る。
@@ -406,7 +408,7 @@ export class ActorBase {
     const going = Math.sign(this.walkV) === Math.sign(to - this.x) ? Math.abs(this.walkV) : 0;
     // ani_ゆっくり歩く で歩けない体は、ani_歩く で歩く
     const gait = slow && this.body.slowWalk ? { ...this.body.slowWalk, ...(slow === true ? {} : slow) } : undefined;
-    const cruise = kind ? GAITS[kind].speed * PX_PER_METER : gait?.speed ?? WALK_SPEED;
+    const cruise = kind === "beat" ? (GAITS.beat.step / this.beatSeconds) * PX_PER_METER : kind ? GAITS[kind].speed * PX_PER_METER : gait?.speed ?? WALK_SPEED;
     const plan = planWalk(Math.abs(to - this.x), cruise, going, WALK_ACCEL, WALK_DECEL);
     // しゃがんだところから歩き出すときは、立ち上がってから歩く（立ちながら足がすべらないように）
     const rise = this.transition ? Math.max(0, this.transition.heightTime - TRANSITION_TIME) : 0;

@@ -72,6 +72,7 @@ import { type Errand, ReadingClock } from "./actor/reading";
 import { cancelPlan, cancelState, NOT_RAISED } from "./actor/press-cancel";
 import { GrooveClock } from "./actor/groove";
 import { HideBehind } from "./actor/hide";
+import { HeadphoneClock } from "./actor/headphones";
 import type { Music } from "./backend";
 import type { PatEvent } from "./actor/pat";
 import { AIR_LEDGE, FLOOR_LEDGE, type Ledge } from "./actor/sit";
@@ -221,6 +222,9 @@ export class Actor extends FollowActor {
   groundReady = false;
   /** 地面認識モードで、いま立っている地面（床・よじ上った枠の上では null） */
   private foot: Ledge | null = null;
+  private readonly headphoneClock = new HeadphoneClock();
+  /** 音楽に乗って歩くまでの残り（秒） */
+  private beatWalkIn = 20;
 
   constructor(...args: ConstructorParameters<typeof FollowActor>) {
     super(...args);
@@ -911,6 +915,29 @@ export class Actor extends FollowActor {
     if (busy || this.idle || this.reading.active || !this.kept.length || this.idleClock.idleFor < REREAD_AFTER) return;
     if (this.random() > dt * REREAD_CHANCE) return;
     this.read(this.kept.pop()!, 14);
+  }
+
+  /** ヘッドホンを着ける・外す・片耳を押さえる（指示書 G） */
+  headphones(action: "on" | "off" | "press") {
+    this.idleClock.wake(true);
+    if (action === "press") this.headphoneClock.press(6);
+    else this.headphoneClock.put(action === "on");
+  }
+  /** もう着けた状態にして、外す（検証画面） */
+  wearHeadphones() {
+    this.headphoneClock.worn = true;
+    this.headphones("off");
+  }
+
+  /** ヘッドホンを着けて乗っているあいだ、ときどき拍に合わせて少し進む（指示書 G③） */
+  private maybeBeatWalk(dt: number, grooving: boolean) {
+    if (!grooving || !this.headphoneClock.worn || this.headphoneClock.active || !this.canStroll) return;
+    this.beatWalkIn -= dt;
+    if (this.beatWalkIn > 0) return;
+    this.beatSeconds = 60 / this.grooveClock.bpm;
+    this.beatWalkIn = 20 + this.random() * 25;
+    const dir = this.x > this.stage.width / 2 ? -1 : 1;
+    this.walkTo(this.x + dir * (0.7 + this.random() * 0.6) * PX_PER_METER, undefined, false, "beat");
   }
 
   /** 歩き方の見本（デバッグ。指示書 H）：広いほうへ、しばらく歩く */
@@ -1741,6 +1768,7 @@ export class Actor extends FollowActor {
     const idleBusy =
       activeCue !== null ||
       this.reading.active ||
+      this.headphoneClock.active ||
       this.busy ||
       this.headBumpTime !== null ||
       pat !== null ||
@@ -1803,7 +1831,10 @@ export class Actor extends FollowActor {
     this.updateReadScene(dt);
     this.maybeReread(dt, idleBusy || quiet || seatedIdle);
     const reading = this.reading.update(dt, this.errand);
+    this.maybeBeatWalk(dt, groove !== null);
+    const headphones = this.headphoneClock.update(dt, (grooveOk || this.walk?.gait === "beat") && !this.reading.active && !this.talking, groove !== null, this.grooveClock.wants);
     const m: Motion = {
+      headphones,
       reading,
       dt,
       time: this.time,
@@ -1867,7 +1898,7 @@ export class Actor extends FollowActor {
       this.floating > 0.01 ||
       this.crouchAmount > 0.01;
     // 呼吸と体重移動くらいしか動いていない（描く回数を減らしてよい。要望35）
-    this.still = !busy && !reading && !this.transition && !this.drag && !this.spinDrag && !this.talking && !groove && !think && !pat &&
+    this.still = !busy && !reading && !this.transition && !this.drag && !this.spinDrag && !this.talking && !groove && !this.headphoneClock.active && !think && !pat &&
       !sitMoving && !poke && this.headBumpTime === null && !this.gaze && (this.state === "idle" || this.state === "done") &&
       (!idle || idle.act === "shift" || idle.act === "doze");
     const stateBob = this.updateState(dt, busy) * (this.sitClock.active ? 0 : 1);

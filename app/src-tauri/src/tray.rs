@@ -574,6 +574,11 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "gait-pebble" => send_to_body(app, BodyCommand::Gait { kind: "pebble".to_string() }),
         "gait-gaze" => send_to_body(app, BodyCommand::Gait { kind: "gaze".to_string() }),
         "gait-cross" => send_to_body(app, BodyCommand::Gait { kind: "cross".to_string() }),
+        "gait-beat" => send_to_body(app, BodyCommand::Gait { kind: "beat".to_string() }),
+        "headphones-on" => send_to_body(app, BodyCommand::Headphones { action: "on".to_string() }),
+        "headphones-off" => send_to_body(app, BodyCommand::Headphones { action: "off".to_string() }),
+        "headphones-press" => send_to_body(app, BodyCommand::Headphones { action: "press".to_string() }),
+        "headphones-full" => send_to_body(app, BodyCommand::Headphones { action: "full".to_string() }),
         "gait-twirl" => send_to_body(app, BodyCommand::Gait { kind: "twirl".to_string() }),
         id if id.starts_with("idle-") => {
             let act = &id["idle-".len()..];

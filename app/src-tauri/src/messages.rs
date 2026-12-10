@@ -191,6 +191,8 @@ pub enum BodyCommand {
     StrollNow,
     /// 見本（デバッグ）：変わった歩き方で歩く（指示書 H）。`kind` は `kickBack`・`pebble`・`gaze`・`cross`・`twirl`
     Gait { kind: String },
+    /// ヘッドホン（指示書 G）：on・off・press・full（着けてから外すまで通し）
+    Headphones { action: String },
     /// 見本（デバッグ）：片手で紙を読む → 押しに行く → 手の出具合が `at` で相手が消える（省くと押し終える）→ 続きを読む。`lose` なら紙もなくなる
     ReadScene {
         #[serde(skip_serializing_if = "Option::is_none")]

@@ -120,6 +120,11 @@ export class GrooveClock {
     return Math.max(this.nod, this.bounce, this.sway, this.drift) > 0.02 || this.noticeT >= 0;
   }
 
+  /** 体を揺らすテンポ（BPM） */
+  get bpm(): number {
+    return this.tempo;
+  }
+
   /** Rust から届いた曲の様子 */
   setMusic(music: Music) {
     if (music.playing && music.song !== this.song) {

@@ -159,6 +159,8 @@ export type BodyCommand =
   | { type: "sit"; on?: boolean }
   /** 終了のセリフを出してから姿を消す */
   | { type: "quit" }
+  /** セリフなしで、体ぜんぶを包むけむりをボフッと出してすぐ姿を消す（家のウィンドウの × で終了するとき） */
+  | { type: "vanish" }
   /** 家から出てくる（place.rs）：(x, y)（ウィンドウの左上からの CSS ピクセル）でつかまれた形で現れ、その下に下りる */
   | { type: "appear"; x: number; y: number }
   /** 頭の上にリアクションのエフェクト（漫符、effects.ts）を出す */

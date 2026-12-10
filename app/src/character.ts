@@ -250,6 +250,7 @@ export type IdleAct =
   | "fingerPlay"
   | "lieDown"
   | "wallLean"
+  | "wallDoze"
   | "chinRest"
   | "handsBack"
   | "deskNap"

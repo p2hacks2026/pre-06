@@ -96,6 +96,7 @@
   {"id": "idle-findLine", "group": "idle", "label": "読んでいた行を探す", "symbol": "≡"},
   {"id": "idle-palmWait", "group": "idle", "label": "ちょっと待って（手のひら）", "symbol": "✋"},
   {"id": "idle-wallLean", "group": "idle", "label": "壁（画面の端）に寄りかかる", "symbol": "◣"},
+  {"id": "idle-wallDoze", "group": "idle", "label": "壁にもたれて居眠りし、ずり落ちかけて起きる", "symbol": "z"},
   {"id": "idle-chinRest", "group": "idle", "label": "両手で顔を支える（座る）", "symbol": "◡"},
   {"id": "idle-handsBack", "group": "idle", "label": "後ろに手をつく（座る）", "symbol": "◿"},
   {"id": "idle-deskNap", "group": "idle", "label": "机にうつぶせになる（座る・机は見本）", "symbol": "▂"},

@@ -109,6 +109,18 @@ const stroll = new StrollDirector(
   () => stage.width,
   () => SIZE,
   () => strollLevel,
+  Math.random,
+  {
+    neighbors: () => backend.neighbors(),
+    async over(dir) {
+      const resized = nextResize();
+      if (!(await backend.walkOver(dir))) return false;
+      await resized;
+      await syncStage();
+      nemu.placeAt(dir > 0 ? 0 : stage.width);
+      return true;
+    },
+  },
 );
 const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLButtonElement>("#cue-card")!);
 if (backend.name === "tauri") await cue.connect().catch(console.error);

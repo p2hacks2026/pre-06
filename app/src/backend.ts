@@ -47,6 +47,10 @@ export interface Backend {
    * 移らなかった（同じモニター・モニターが1枚・ブラウザ）ときは null（#33）
    */
   followCursor(): Promise<{ x: number; y: number } | null>;
+  /** 歩いて行けるとなりのモニターがあるか（[左, 右]。要望33） */
+  neighbors(): Promise<[boolean, boolean]>;
+  /** 画面の端から、となりのモニターへ移る。移したら true */
+  walkOver(dir: 1 | -1): Promise<boolean>;
   /** モニターを外したなどで、ウィンドウが別のモニターへ移されたときに呼ばれる */
   onStageMoved(handler: () => void): Promise<void>;
   /**

@@ -41,14 +41,10 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    // はじめの大きさは 630×960（もとの 420×640 の 1.5 倍）。画面が低いときは、作業領域の高さの 9 割までにする
-    let (width, mut height) = (630.0, 960.0);
-    if let Ok(Some(monitor)) = app.primary_monitor() {
-        let area = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
-        height = f64::min(height, area.height * 0.9);
-    }
+    let (width, height) = window_size(&app);
     let window = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
         .title("NEMU.")
+        // 広いと左にチャット・右に家（箱庭、#383）。せまくすると、チャットだけになる（settings.css の .home）
         .inner_size(width, height)
         .min_inner_size(340.0, 300.0)
         .resizable(true)
@@ -72,12 +68,32 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// 開くときの大きさ（論理 px）。1620x960 にしたいが、画面に入らなければ、作業できる広さの 92% に縦横の比を保って縮める
+fn window_size(app: &AppHandle) -> (f64, f64) {
+    const WANT: (f64, f64) = (1620.0, 960.0);
+    const FIT: f64 = 0.92;
+    let Ok(Some(monitor)) = app.primary_monitor() else {
+        return WANT;
+    };
+    let area = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
+    let k = (area.width * FIT / WANT.0).min(area.height * FIT / WANT.1).min(1.0);
+    (WANT.0 * k, WANT.1 * k)
+}
+
 #[tauri::command]
 pub fn play_motion(app: AppHandle, motion: &str) -> Result<(), String> {
     if crate::tray::play_motion(&app, motion) {
         Ok(())
     } else {
         Err("動きを再生できませんでした".into())
+    }
+}
+
+/// 設定画面のデバッグ用の「リアクションのエフェクト」から、体の頭の上にエフェクトを出す
+#[tauri::command]
+pub fn show_effect(app: AppHandle, kind: String) {
+    if !crate::tray::is_quitting() {
+        crate::messages::send_to_body(&app, crate::messages::BodyCommand::Effect { kind });
     }
 }
 

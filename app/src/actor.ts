@@ -1484,9 +1484,9 @@ export class Actor extends FollowActor {
       this.pokePush = -cock * smooth(u);
       this.pokeAimAt(smooth(u) * 0.8);
     } else if ((t -= T.cock) < T.strike) {
-      // 突く：だんだん速く（届く直前がいちばん速い）
+      // 突く：ゆっくり出て、だんだん速く。届くときも速さを少し残す（u²(2−u)。届くときの速さは u² の半分）
       const u = t / T.strike;
-      this.pokePush = -cock + (1 + cock) * u * u;
+      this.pokePush = -cock + (1 + cock) * u * u * (2 - u);
       this.pokeAimAt(0.8 + 0.2 * u);
     } else if ((t -= T.strike) < T.contact) {
       // 触れて止まる。指先が少したわむ
@@ -1498,10 +1498,10 @@ export class Actor extends FollowActor {
         p.onTouch?.();
       }
     } else if ((t -= T.contact) < T.recoil) {
-      // はね返る：構えより少し手前まで、すっと戻る（だんだん遅く）
+      // 戻る：構えより少し手前まで、なめらかに戻る（ゆっくり離れて、途中が速く、着く前にゆっくり）
       const u = t / T.recoil;
       this.pokeBend = 0;
-      this.pokePush = 1 - (1 + POKE_OVERSHOOT) * (1 - (1 - u) ** 2);
+      this.pokePush = 1 - (1 + POKE_OVERSHOOT) * smooth(u);
     } else if ((t -= T.recoil) < T.settle) {
       this.pokePush = -POKE_OVERSHOOT * (1 - smooth(t / T.settle));
     } else {

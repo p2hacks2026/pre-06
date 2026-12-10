@@ -48,8 +48,8 @@ struct Saved {
 
 struct Runtime {
     saved: Saved,
-    /// この時刻より後の出来事を、まだ頭脳に伝えていない
-    told: NaiveDateTime,
+    /// この時刻より後の出来事を、まだ頭脳に伝えていない（キャラごと。ネムとネルカの会話は別々に続く）
+    told: [NaiveDateTime; 2],
 }
 
 static RUNTIME: Mutex<Option<Runtime>> = Mutex::new(None);
@@ -187,7 +187,7 @@ pub fn start(app: AppHandle) {
         let seed = first.and_utc().timestamp() as u64 ^ std::process::id() as u64;
         Saved { state: State::new(midnight, seed), log: Vec::new() }
     });
-    let mut rt = Runtime { saved, told: first };
+    let mut rt = Runtime { saved, told: [first; 2] };
     step(&mut rt, first);
     save(&rt.saved);
     if let Ok(mut slot) = RUNTIME.lock() {
@@ -235,8 +235,9 @@ fn seen_by(h: &Happening, owner: Owner) -> Option<&str> {
 pub fn news_for_chat(owner: Owner, fresh: bool) -> Option<String> {
     let mut slot = RUNTIME.lock().ok()?;
     let rt = slot.as_mut()?;
-    let since = rt.told;
-    rt.told = rt.saved.state.clock;
+    let told = &mut rt.told[owner as usize];
+    let since = *told;
+    *told = rt.saved.state.clock;
     if fresh {
         return None;
     }

@@ -1,0 +1,239 @@
+//! チャットの部屋（#435）：ネムとの個チャ、ネルカとの個チャ、使う人・ネム・ネルカのグループの 3 つ。
+//!
+//! ネムとネルカは、それぞれ自分の頭脳（CLI）と記憶で話す（`memory::Owner`）。個チャとグループで同じ頭脳を使い続けるので、
+//! ネムは個チャで聞いたことをグループでも覚えている（ただし、グループで言っていいかは本人が決める）。
+//! 部屋が替わるときは、頭脳に「ここから◯◯」と知らせる（`switch_note`）。
+//!
+//! グループで、だれがどう答えるか：
+//! 1. 最初に答えるのは、呼ばれたほう（文の頭の名前 → 1 人だけ名前が出たらその子）。呼ばれていなければ、話の中身で選び
+//!    （学校・家事はネルカ、ゲーム・ネット・プログラムはネム）、それでも決まらなければ、前に最初に答えなかったほう（`first_speaker`）
+//! 2. 最初の子は必ず答える。そのあと、もう 1 人が読んで、言いたいことがあれば言う（なければ `PASS`）。
+//!    言ったら最初の子がもう一度だけ返せる。1 回の話しかけで、多くて `GROUP_LINES` 回まで（掛け合いが止まらなくならないように）
+//! 3. 作業や道具が要る頼みは、最初に答えた子が引き受ける（2 人で同じ作業を始めない）
+
+use serde::{Deserialize, Serialize};
+
+use crate::memory::Owner;
+
+/// 1 回の話しかけで、グループで返事をする回数の上限（最初の子・もう 1 人・最初の子）
+pub const GROUP_LINES: usize = 3;
+/// 頭脳を起動し直したとき（新しい会話のはじめ）に渡す、グループの最近のやりとりの数
+pub const GROUP_CONTEXT: usize = 12;
+/// 「言うことがない」ときの答え
+pub const PASS: &str = "PASS";
+
+/// チャットの部屋。画面（`app/src/chat.ts`）とは "nemu"・"nelka"・"group" でやりとりする
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Room {
+    /// ネムとの個チャ
+    Nemu,
+    /// ネルカとの個チャ
+    Nelka,
+    /// 使う人・ネム・ネルカのグループ
+    Group,
+}
+
+impl Room {
+    /// `owner` との個チャ
+    pub fn with(owner: Owner) -> Room {
+        match owner {
+            Owner::Nemu => Room::Nemu,
+            Owner::Nelka => Room::Nelka,
+        }
+    }
+
+    /// 個チャの相手。グループなら None
+    pub fn partner(self) -> Option<Owner> {
+        match self {
+            Room::Nemu => Some(Owner::Nemu),
+            Room::Nelka => Some(Owner::Nelka),
+            Room::Group => None,
+        }
+    }
+}
+
+/// 任せた作業の結果を返す先：頼んだ会話（頭脳を起動するたびに替わる番号）と部屋
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Origin {
+    pub conversation: u64,
+    pub room: Room,
+}
+
+/// 画面に渡す、話した子の id（`app/src/characters/list.json` の id と同じ）
+pub fn speaker_id(owner: Owner) -> &'static str {
+    match owner {
+        Owner::Nemu => "nemu",
+        Owner::Nelka => "nelka",
+    }
+}
+
+/// グループの 1 行を言った人。None は使う人
+pub type Speaker = Option<Owner>;
+
+fn speaker_name(speaker: Speaker) -> &'static str {
+    speaker.map_or("使う人", Owner::name)
+}
+
+/// 名前の呼び方（ひらがな・ローマ字・あだ名もふくむ）
+fn names(owner: Owner) -> &'static [&'static str] {
+    match owner {
+        Owner::Nemu => &["ネム", "ねむ", "nemu", "NEMU"],
+        Owner::Nelka => &["ネルカ", "ねるか", "nelka", "NELKA", "お兄", "おにい", "兄貴", "にいに"],
+    }
+}
+
+/// 話の中身で、先に答えたがりそうな子を選ぶための言葉
+fn topics(owner: Owner) -> &'static [&'static str] {
+    match owner {
+        Owner::Nemu => &[
+            "ゲーム", "ガチャ", "ソシャゲ", "課金", "ショート", "YouTube", "動画", "アニメ", "配信", "レスバ", "X で", "ツイート",
+            "プログラム", "コード", "バグ", "開発", "アプリ", "PC", "パソコン", "Uber", "ウーバー", "すやすやタイマー",
+        ],
+        Owner::Nelka => &[
+            "学校", "授業", "勉強", "宿題", "テスト", "試験", "部活", "先生", "家事", "料理", "ごはん", "ご飯", "夕飯", "掃除", "洗濯",
+            "買い物", "スーパー", "早起き", "起こして",
+        ],
+    }
+}
+
+/// 文の中で、いちばん前に出てくる名前の位置
+fn first_mention(text: &str, owner: Owner) -> Option<usize> {
+    names(owner).iter().filter_map(|n| text.find(n)).min()
+}
+
+/// グループで最初に答える子。`last` は前に最初に答えた子
+pub fn first_speaker(text: &str, last: Speaker) -> Owner {
+    let text = text.trim();
+    let head = text.trim_start_matches(['@', '＠']);
+    // 文の頭で呼ばれた子（「ネルカ、〜」「@ネム 〜」）
+    for owner in Owner::ALL {
+        if names(owner).iter().any(|n| head.starts_with(n)) {
+            return owner;
+        }
+    }
+    // 1 人だけ名前が出たら、その子
+    match (first_mention(text, Owner::Nemu), first_mention(text, Owner::Nelka)) {
+        (Some(_), None) => return Owner::Nemu,
+        (None, Some(_)) => return Owner::Nelka,
+        _ => {}
+    }
+    // 話の中身
+    let score = |owner: Owner| topics(owner).iter().filter(|w| text.contains(*w)).count();
+    let (nemu, nelka) = (score(Owner::Nemu), score(Owner::Nelka));
+    if nemu != nelka {
+        return if nemu > nelka { Owner::Nemu } else { Owner::Nelka };
+    }
+    // 決まらなければ、前に最初に答えなかったほう（はじめはネム）
+    last.map_or(Owner::Nemu, Owner::other)
+}
+
+/// 「言うことがない」の答えか（途中まで届いた文が PASS の頭だけのときも、まだ画面に出さない）
+pub fn is_pass(text: &str) -> bool {
+    let t = text.trim().trim_end_matches(['。', '.']);
+    t.eq_ignore_ascii_case(PASS) || t.eq_ignore_ascii_case("NO_REPLY")
+}
+
+/// 返事の途中の文字が、まだ PASS になるかもしれない（画面に流すのを待つ）
+pub fn may_become_pass(partial: &str) -> bool {
+    let t = partial.trim();
+    t.is_empty() || PASS.starts_with(&t.to_uppercase()) || "NO_REPLY".starts_with(&t.to_uppercase())
+}
+
+/// 部屋が替わったときに、頭脳に知らせる文（話しかける文の前に付ける）
+pub fn switch_note(owner: Owner, room: Room) -> String {
+    let other = owner.other().name();
+    match room {
+        Room::Group => format!(
+            "（ここからグループチャット：使う人・あなた・{other}の 3 人。ここで言ったことは {other}も読む。個チャで聞いたことをここで言うかは、使う人の気持ちを考えて決める。内緒と言われたことは言わない）\n"
+        ),
+        _ => format!("（ここから使う人との個チャ：使う人とあなたの 2 人だけ。{other}には見えない）\n"),
+    }
+}
+
+/// グループで `owner` に話しかける文。`heard` は、前に話してからグループで言われたこと（自分の行はふくめない）。
+/// `turn` は、この話しかけで何回目の返事か（0 が最初の子）
+pub fn group_prompt(owner: Owner, heard: &[(Speaker, String)], turn: usize) -> String {
+    let me = owner.name();
+    let other = owner.other().name();
+    let lines: Vec<String> = heard.iter().map(|(who, text)| format!("{}: {}", speaker_name(*who), text.trim())).collect();
+    let ask = if turn == 0 {
+        format!("あなた（{me}）が先に答える。使う人に向けて答える。{other}に話をふってもいい。作業や道具が要る頼みは、あなたが引き受ける。")
+    } else {
+        format!(
+            "{other}が答えた。あなた（{me}）も言いたいことがあれば、短く言う（{other}へのツッコミ・使う人への一言など）。\
+             {other}と同じことはくり返さない。作業や道具が要る頼みは{other}が引き受けているので、同じ作業は始めない。\
+             言うことがなければ {PASS} とだけ答える。"
+        )
+    };
+    format!(
+        "（グループチャット。ここから下は、前にあなたが話してからグループで言われたこと）\n{}\n（ここまで）\n{ask}",
+        lines.join("\n")
+    )
+}
+
+/// 会話の記録（日記に残す、聞いたこと）にする文。`memory::GROUP_MARK` を頭に付ける
+pub fn heard_line(heard: &[(Speaker, String)]) -> String {
+    let lines: Vec<String> = heard.iter().map(|(who, text)| format!("{}: {}", speaker_name(*who), text.trim())).collect();
+    format!("{}{}", crate::memory::GROUP_MARK, lines.join(" ／ "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_one_you_call_answers_first() {
+        assert_eq!(first_speaker("ネルカ、今日の夕飯なに？", None), Owner::Nelka);
+        assert_eq!(first_speaker("@ネム ガチャどうだった", Some(Owner::Nemu)), Owner::Nemu);
+        // 文の頭でなくても、1 人だけ名前が出たらその子
+        assert_eq!(first_speaker("ねえ、ネルカってテストいつ？", None), Owner::Nelka);
+        assert_eq!(first_speaker("そういえばネムは起きてる？", Some(Owner::Nemu)), Owner::Nemu);
+        // 頭で呼んだほうが勝つ
+        assert_eq!(first_speaker("ネルカ、ネムがまたガチャ回してる", None), Owner::Nelka);
+    }
+
+    #[test]
+    fn topics_pick_who_cares() {
+        assert_eq!(first_speaker("明日のテストの勉強どうしよう", Some(Owner::Nelka)), Owner::Nelka);
+        assert_eq!(first_speaker("新しいガチャのキャラ引いた？", Some(Owner::Nemu)), Owner::Nemu);
+    }
+
+    #[test]
+    fn otherwise_take_turns() {
+        assert_eq!(first_speaker("おはよう", None), Owner::Nemu);
+        assert_eq!(first_speaker("おはよう", Some(Owner::Nemu)), Owner::Nelka);
+        assert_eq!(first_speaker("おはよう", Some(Owner::Nelka)), Owner::Nemu);
+    }
+
+    #[test]
+    fn pass_is_held_back() {
+        for t in ["PASS", "pass", " PASS。", "NO_REPLY"] {
+            assert!(is_pass(t), "{t}");
+        }
+        assert!(!is_pass("PASSWORD は教えない"));
+        for t in ["", "P", "PA", "pas", "NO_"] {
+            assert!(may_become_pass(t), "{t}");
+        }
+        assert!(!may_become_pass("PASSWORD"));
+        assert!(!may_become_pass("ネムは"));
+    }
+
+    #[test]
+    fn group_prompt_says_who_said_what() {
+        let heard = vec![(None, "今日なにしてた？".to_string()), (Some(Owner::Nemu), "ガチャ ( ;∀;)".to_string())];
+        let p = group_prompt(Owner::Nelka, &heard, 1);
+        assert!(p.contains("使う人: 今日なにしてた？\nネム: ガチャ ( ;∀;)"), "{p}");
+        assert!(p.contains("PASS"));
+        assert!(!group_prompt(Owner::Nemu, &heard[..1], 0).contains("PASS"));
+        assert_eq!(heard_line(&heard), "（グループ）使う人: 今日なにしてた？ ／ ネム: ガチャ ( ;∀;)");
+    }
+
+    #[test]
+    fn rooms_talk_to_the_screen_by_id() {
+        assert_eq!(serde_json::to_string(&Room::Group).unwrap(), "\"group\"");
+        assert_eq!(serde_json::from_str::<Room>("\"nelka\"").unwrap(), Room::Nelka);
+        assert_eq!(Room::with(Owner::Nelka).partner(), Some(Owner::Nelka));
+        assert_eq!(Room::Group.partner(), None);
+    }
+}

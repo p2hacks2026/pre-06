@@ -11,16 +11,18 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use crate::cli::Brain;
+use crate::memory::Owner;
 use super::{instructions, Agent, Reply, Setup, DEFAULT_CONTEXT_WINDOW};
 
 impl Agent {
-    pub(super) fn start(brain: Brain, exe: &Path, mcp_url: &str, setup: &Setup, desktop: bool) -> Result<Self, String> {
+    /// `owner` の頭脳を起動する（性格・記憶はその子のもの。`mcp_url` はその子の記憶の道具のサーバー）
+    pub(super) fn start(brain: Brain, exe: &Path, owner: Owner, mcp_url: &str, setup: &Setup, desktop: bool) -> Result<Self, String> {
         let work = work_dir()?;
         let mut command = crate::cli::command(exe);
         match brain {
             Brain::Claude => {
                 let persona = work.join("persona.md");
-                std::fs::write(&persona, instructions(desktop)).map_err(|e| e.to_string())?;
+                std::fs::write(&persona, instructions(owner, desktop)).map_err(|e| e.to_string())?;
                 let mcp = work.join("mcp.json");
                 let config = json!({ "mcpServers": { "nemu_memory": { "type": "http", "url": mcp_url } } });
                 std::fs::write(&mcp, config.to_string()).map_err(|e| e.to_string())?;
@@ -52,6 +54,7 @@ impl Agent {
         }
         let mut agent = Agent::spawn(brain, command, work)?;
         agent.setup = setup.clone();
+        agent.owner = owner;
         if brain == Brain::Codex {
             agent.codex_start(mcp_url, desktop)?;
         }
@@ -94,6 +97,9 @@ impl Agent {
             setup: Setup::default(),
             fresh: true,
             owner: crate::memory::active(),
+            conversation: 0,
+            room: None,
+            group_seen: 0,
             transcript: Vec::new(),
             context_tokens: 0,
             context_window: DEFAULT_CONTEXT_WINDOW,

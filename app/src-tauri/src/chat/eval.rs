@@ -43,8 +43,9 @@ impl Session {
                 .brain
                 .find()
                 .ok_or(format!("{} が見つからない", self.brain.label()))?;
-            let url = memory::serve()?;
-            let mut agent = Agent::start(self.brain, &exe, &url, &self.setup, false)?;
+            let owner = memory::active();
+            let url = memory::serve(owner)?;
+            let mut agent = Agent::start(self.brain, &exe, owner, &url, &self.setup, false)?;
             agent.trace = Some(
                 std::fs::OpenOptions::new()
                     .create(true)
@@ -55,7 +56,7 @@ impl Session {
             self.agent = Some(agent);
         }
         let agent = self.agent.as_mut().expect("直前に入れた");
-        let sent = match (agent.fresh, memory::startup_context()) {
+        let sent = match (agent.fresh, memory::startup_context(agent.owner)) {
             (true, Some(context)) => format!("{context}{text}"),
             _ => text.to_string(),
         };

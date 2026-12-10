@@ -220,11 +220,11 @@ impl Agent {
                         if !STOP.load(Ordering::SeqCst) {
                             return Err("Codex から返事が来なくなったので、やめたよ".into());
                         }
-                        return Ok(Reply { text: streamed.trim().to_string(), stopped: true });
+                        return Ok(Reply { text: streamed.trim().to_string(), stopped: true, reaction: None });
                     }
                     if status == "completed" {
                         let text = answer.unwrap_or(streamed).trim().to_string();
-                        return Ok(Reply { text, stopped: false });
+                        return Ok(Reply { text, stopped: false, reaction: None });
                     }
                     let message = p["turn"]["error"]["message"].as_str().unwrap_or(status);
                     return Err(explain(Brain::Codex, message));

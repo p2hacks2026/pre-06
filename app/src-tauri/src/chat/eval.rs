@@ -128,12 +128,16 @@ mod group_sample {
                 let note = if agents[i].room.is_none() { room::switch_note(owner, super::super::Room::Group) } else { String::new() };
                 agents[i].room = Some(super::super::Room::Group);
                 let reply = agents[i].turn(None, &format!("{note}{}", room::group_prompt(owner, &heard, turn))).unwrap();
-                if turn > 0 && room::is_pass(&reply.text) {
+                let (reaction, text) = room::split_reaction(&reply.text);
+                if let Some(emoji) = &reaction {
+                    println!("（{} が {emoji} のリアクション）", owner.name());
+                }
+                if turn > 0 && (room::is_pass(text) || text.trim().is_empty()) {
                     println!("（{} は PASS）", owner.name());
                     break;
                 }
-                println!("{}: {}", owner.name(), reply.text.trim());
-                log.push((Some(owner), reply.text));
+                println!("{}: {}", owner.name(), text.trim());
+                log.push((Some(owner), text.to_string()));
                 owner = owner.other();
             }
         }

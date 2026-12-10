@@ -681,13 +681,14 @@ fn download_done(state: &Value) -> Option<Result<String, String>> {
             if path.is_empty() {
                 return Some(Err("ダウンロードは終わったが、保存した場所が分からない".into()));
             }
-            // ログインが切れていると、ファイルの代わりにログインのページ（HTML）が落ちる
-            let note = if mime.contains("html") {
-                "。中身が Web ページ（HTML）なので、ログインが切れているか、ファイルの URL ではないかもしれない。開いて確かめる"
-            } else {
-                ""
-            };
-            Some(Ok(format!("ダウンロードした：{path}（{} KB{}）{note}", bytes.div_ceil(1024), if mime.is_empty() { String::new() } else { format!("、{mime}") })))
+            // ファイルでなくページのリンクだった・ログインが切れていてログインのページが落ちた。使う人のダウンロードのフォルダに残さない
+            if mime.contains("html") {
+                let _ = std::fs::remove_file(path);
+                return Some(Err(
+                    "落ちてきたのはファイルではなく Web ページ（HTML）だったので、消した。ページへのリンクだったか、ログインが切れている。read_screen でファイルのリンク（PDF など）を探して、その URL を download に入れる".into(),
+                ));
+            }
+            Some(Ok(format!("ダウンロードした：{path}（{} KB{}）", bytes.div_ceil(1024), if mime.is_empty() { String::new() } else { format!("、{mime}") })))
         }
         Some("interrupted") => Some(Err(format!("ダウンロードが止まった（{}）", state["error"].as_str().unwrap_or("理由は不明")))),
         _ => None,
@@ -714,8 +715,11 @@ mod download_tests {
             .unwrap();
         assert!(done.contains("AIprog10.pdf") && done.contains("2 KB"), "{done}");
         // ログインのページが落ちたら、そう言う
-        let html = download_done(&json!({ "state": "complete", "filename": "C:\\a\\view.php", "bytes": 10, "mime": "text/html" })).unwrap().unwrap();
-        assert!(html.contains("ログイン"), "{html}");
+        // ページ（HTML）が落ちたら、消してそう言う
+        let page = std::env::temp_dir().join(format!("nemu-download-page-{}.htm", std::process::id()));
+        std::fs::write(&page, "<html></html>").unwrap();
+        let html = download_done(&json!({ "state": "complete", "filename": page.to_string_lossy(), "bytes": 13, "mime": "text/html" })).unwrap().unwrap_err();
+        assert!(html.contains("消した") && !page.exists(), "{html}");
         let stopped = download_done(&json!({ "state": "interrupted", "error": "NETWORK_FAILED" })).unwrap().unwrap_err();
         assert!(stopped.contains("NETWORK_FAILED"));
         assert!(old_extension("知らない頼み「download_start」".into()).contains("↻"));

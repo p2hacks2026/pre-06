@@ -9,6 +9,7 @@ import { ANTIALIAS_KEY, readAntialias } from "./graphics";
 import { setupMemoryView } from "./memory-view";
 import { setupGlass } from "./glass";
 import { setupHouse } from "./house";
+import { EFFECT_KINDS, EFFECT_LABELS } from "./effects";
 import MOTION_LIST from "./motions.json";
 import { setupRoutines } from "./routine";
 import UI_LIST from "./ui.json";
@@ -39,7 +40,21 @@ function showNarrow(which: "house" | "chat") {
 document.querySelector("#show-house")!.addEventListener("click", () => showNarrow("house"));
 document.querySelector("#show-chat")!.addEventListener("click", () => showNarrow("chat"));
 // ネムを押すと、ネムに話しかける（チャットの入力欄へ）
-void setupHouse(document.querySelector<HTMLElement>("#house")!, { onNemuClick: () => showNarrow("chat") }).catch(console.error);
+const house = setupHouse(document.querySelector<HTMLElement>("#house")!, { onNemuClick: () => showNarrow("chat") });
+house.catch(console.error);
+
+// ---- リアクションのエフェクト（デバッグ用）：家のネムとデスクトップの NEMU. の両方に出す ----
+for (const kind of EFFECT_KINDS) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "action";
+  button.textContent = EFFECT_LABELS[kind];
+  button.addEventListener("click", () => {
+    void house.then((h) => h.play("nemu", kind));
+    if (isTauri()) void invoke("show_effect", { kind }).catch(console.error);
+  });
+  document.querySelector("#effects")!.append(button);
+}
 
 // ---- 欄を、UI の一覧（ui.json）の種別で、使う人向けの設定とデバッグ用の画面に分ける ----
 // 使う人向け（user）は設定の画面、デバッグ用（debug）はデバッグ用の画面。一覧にない欄は、使う人に見せないようにデバッグ用に置く。

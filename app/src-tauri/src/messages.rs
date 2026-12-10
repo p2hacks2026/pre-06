@@ -192,6 +192,10 @@ pub enum BodyCommand {
     },
     /// 終了のセリフを出してから姿を消す
     Quit,
+    /// 家から出てくる（`place.rs`）：(x, y)（ウィンドウの左上からの CSS ピクセル）でつかまれた形で現れ、その下に下りる
+    Appear { x: f64, y: f64 },
+    /// 頭の上にリアクションのエフェクト（漫符、`app/src/effects.ts` の `EffectKind`）を出す
+    Effect { kind: String },
 }
 
 /// ani_ポケットにしまう（`Pop`、ぽんっと小さくして飛ばす）と、ani_たたんでしまう（`Fold`、両手でたたんで入れる）
@@ -332,6 +336,8 @@ pub enum BodyEvent {
     Picked { x: f64, y: f64 },
     /// `PickPoint` のあいだに、使う人が右クリックした（やめる）
     PickCancelled,
+    /// 使う人が NEMU. をドラッグして (x, y)（NEMU. のウィンドウの左上からの CSS ピクセル）で離した。家のウィンドウの上なら家に戻る（`place.rs`）
+    Dropped { x: f64, y: f64 },
 }
 
 /// 体に指示を送る

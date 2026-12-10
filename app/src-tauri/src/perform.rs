@@ -49,6 +49,8 @@ impl Performer {
             return None;
         }
         *inbox = Some(tx);
+        // 家にいたら、体が要るので出てくる（終わったら戻る）
+        crate::place::begin_work(app);
         Some(Self {
             app: app.clone(),
             rx,
@@ -262,6 +264,7 @@ impl Drop for Performer {
     fn drop(&mut self) {
         self.panel(false);
         *INBOX.lock().unwrap() = None;
+        crate::place::end_work(&self.app);
     }
 }
 

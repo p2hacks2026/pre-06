@@ -76,6 +76,14 @@ pub fn play_motion(app: AppHandle, motion: &str) -> Result<(), String> {
     }
 }
 
+/// 設定画面のデバッグ用の「リアクションのエフェクト」から、体の頭の上にエフェクトを出す
+#[tauri::command]
+pub fn show_effect(app: AppHandle, kind: String) {
+    if !crate::tray::is_quitting() {
+        crate::messages::send_to_body(&app, crate::messages::BodyCommand::Effect { kind });
+    }
+}
+
 /// 設定画面の「影をつける」から、体の影をつける・消す
 #[tauri::command]
 pub fn set_shadow(app: AppHandle, on: bool) {

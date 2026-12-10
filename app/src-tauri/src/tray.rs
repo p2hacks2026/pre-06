@@ -70,6 +70,8 @@ fn motion_list() -> Vec<MotionEntry> {
 
 /// メニューの「影をつける」。体が影をつけた・消したと知らせてきたら、チェックを合わせる
 struct ShadowItem(CheckMenuItem<Wry>);
+/// メニューの「ネムを部屋に戻す／デスクトップに出す」。ネムのいるところが変わったら、文言を合わせる（`place.rs`）
+struct PlaceItem(MenuItem<Wry>);
 /// メニューの「裏操作モード」。設定画面で変えたら、チェックを合わせる
 struct BackgroundItem(CheckMenuItem<Wry>);
 
@@ -169,6 +171,11 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     // ここではなく UI の一覧（`app/src/ui.json`）の種別で決まる（`place`）。項目を足したら、一覧にも足す（docs/ui.md）
     let mut made: Vec<(&str, Built)> = Vec::new();
     let quit = MenuItem::with_id(app, "quit", "NEMU. を終了", true, None::<&str>)?;
+    // 家（箱庭）を開く・ネムを出す・戻す（#337 の 3、`place.rs`）
+    made.push(("house", Built::Item(MenuItem::with_id(app, "house", "家を開く", true, None::<&str>)?)));
+    let place_item = MenuItem::with_id(app, "place", place_label(crate::place::current()), true, None::<&str>)?;
+    app.manage(PlaceItem(place_item.clone()));
+    made.push(("place", Built::Item(place_item)));
     made.push((
         "demo",
         Built::Item(MenuItem::with_id(
@@ -290,6 +297,15 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             "quit" => request_quit(app),
             _ if is_quitting() => {}
             "demo" => crate::demo::start(app),
+            "house" => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = crate::settings::open_settings(app).await {
+                        eprintln!("家のウィンドウを開けなかった: {e}");
+                    }
+                });
+            }
+            "place" => crate::place::toggle(app),
             "ai-claude" => {
                 crate::ai::start(app, crate::cli::Brain::Claude, crate::ai::TASK, false);
             }
@@ -345,6 +361,22 @@ pub fn show_shadow(app: &AppHandle, on: bool) {
     if let Some(item) = app.try_state::<ShadowItem>() {
         if let Err(e) = item.0.set_checked(on) {
             eprintln!("影のチェックを変えられなかった: {e}");
+        }
+    }
+}
+
+fn place_label(place: crate::place::Place) -> &'static str {
+    match place {
+        crate::place::Place::Room => "ネムをデスクトップに出す",
+        crate::place::Place::Desktop => "ネムを部屋に戻す",
+    }
+}
+
+/// メニューの「ネムを部屋に戻す／デスクトップに出す」の文言を合わせる
+pub fn show_place(app: &AppHandle, place: crate::place::Place) {
+    if let Some(item) = app.try_state::<PlaceItem>() {
+        if let Err(e) = item.0.set_text(place_label(place)) {
+            eprintln!("メニューの文言を変えられなかった: {e}");
         }
     }
 }

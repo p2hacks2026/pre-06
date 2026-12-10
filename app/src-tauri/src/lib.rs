@@ -23,6 +23,7 @@ mod memory;
 mod messages;
 mod music;
 mod perform;
+mod place;
 mod pocket;
 mod policy;
 mod preview;
@@ -68,6 +69,9 @@ pub fn run() {
             chat::memory_forget,
             memory::memory_dreaming,
             life::life_now,
+            place::nemu_place,
+            place::set_nemu_place,
+            settings::show_effect,
             memory::set_memory_dreaming,
             routine::routine_list,
             routine::routine_save,
@@ -96,7 +100,10 @@ pub fn run() {
             // フロントエンドが読み込めなかったときも、下のアプリを操作できるようにするため
             window.set_ignore_cursor_events(true)?;
             stage::place(&window)?;
-            window.show()?;
+            // ネムは家（箱庭のウィンドウ、`place.rs`）にいるところから始まる。体は隠したまま読み込んでおく
+            if place::current() == place::Place::Desktop {
+                window.show()?;
+            }
             // タスクバーが NEMU. の上へ回ってきたら、前に戻す（タスクバーに腰かけた脚が隠れないように）
             topmost::keep(&window);
             // 使う人が曲を聞いていたら、テンポと拍を送る（#204）
@@ -112,6 +119,10 @@ pub fn run() {
             tasks::start(app.handle());
             routine::start(app.handle().clone());
             life::start(app.handle().clone());
+            // アプリの本体：家とチャットのウィンドウを開く
+            if place::current() == place::Place::Room {
+                place::to_room(app.handle());
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -651,7 +651,17 @@ export class Actor extends FollowActor {
     };
     if (y > this.groundY && y < this.stage.floorY && this.stage.floorY - this.groundY >= 4) {
       const landing = Math.min(this.stage.floorY, y + this.body.height * PX_PER_METER * 0.45);
-      this.moveTo(x, landing, (interrupted) => interrupted ? onDone(true) : press());
+      // 下りたところから、もう一度歩き直さないように、押すときに立つ場所の上から跳び下りる
+      const fromLanding = (landing - y) / PX_PER_METER;
+      // press() と同じ選び方を、下りたあとの高さで先に決める
+      const tap = fromLanding < (this.body.low?.hand ?? 0) ? null : this.body.pointTapOffset?.(fromLanding);
+      const rise = this.leapNeed(y) + (landing - this.groundY) / PX_PER_METER;
+      const style = rise <= this.body.height / 2 ? "stretch" : "leap";
+      const jump = tap == null && !!this.body.pointTapOffset && fromLanding > this.body.height / 2;
+      const standX = tap != null
+        ? x - (x < this.x ? -1 : 1) * tap * PX_PER_METER
+        : this.pressStandX(x, jump || rise >= LEAP_MIN ? style : undefined);
+      this.moveTo(standX, landing, (interrupted) => interrupted ? onDone(true) : press());
     } else {
       press();
     }
@@ -1144,9 +1154,14 @@ export class Actor extends FollowActor {
     if (this.walk) {
       const w = this.walk;
       w.t += dt;
-      const k = clamp(w.t / w.time, 0, 1);
-      this.x = w.from + (w.to - w.from) * (k * k * (3 - 2 * k)); // 動き始めと止まる前をゆっくりに
-      if (k >= 1) {
+      // だんだん速くなって歩き、だんだん遅くなって止まる
+      this.x = w.t >= w.time ? w.to : w.from + Math.sign(w.to - w.from) * w.plan.at(w.t);
+      if (w.near && w.time - w.t <= w.near.lead) {
+        const near = w.near;
+        w.near = undefined;
+        near.start();
+      }
+      if (w.t >= w.time) {
         this.walk = null;
         w.onArrive?.(false);
       }
@@ -1159,6 +1174,7 @@ export class Actor extends FollowActor {
 
     // ---- いま何をしているかを決めて、キャラの体に見せ方を任せる ----
     const moved = this.x - before;
+    this.walkV = this.walk && dt > 0 ? moved / dt : 0;
     this.lift = 0;
     // カーソルになって浮く
     this.lift += this.floatLift;
@@ -1265,6 +1281,7 @@ export class Actor extends FollowActor {
       // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
       stride: this.floating > 0.3 || this.dragging || low?.drop || fly ? 0 : moved,
       moved,
+      walk: this.walk ? { left: this.walk.to - this.x, eta: Math.max(0, this.walk.time - this.walk.t) } : null,
       lift: this.lift,
       hop,
       floating: this.floating,
@@ -1303,9 +1320,10 @@ export class Actor extends FollowActor {
       think,
       rest: this.rest,
       spin: this.spin,
+      talking: this.talking,
     };
     const busy =
-      !!(activeCue || this.walk || jump || climb || fly || press || leap || low || tap || typing || pocket || scroll || hop || pat) ||
+      !!(activeCue || this.walk || jump || climb || fly || press || leap || low || tap || typing || pocket || scroll || hop || pat || (this.press?.settle ?? 0) > 0) ||
       this.held > 0.01 ||
       this.floating > 0.01 ||
       this.crouchAmount > 0.01 ||

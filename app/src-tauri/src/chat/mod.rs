@@ -232,6 +232,8 @@ struct Delta {
     all: String,
     room: Room,
     speaker: &'static str,
+    /// 返事の頭のリアクション。決まったらすぐ画面に出せるように、書き終わるのを待たずに渡す
+    reaction: Option<String>,
 }
 
 /// 頭脳の候補と、入っているかどうか
@@ -1024,9 +1026,14 @@ fn emit_delta(app: Option<&AppHandle>, text: &str) {
     inbox.partial.push_str(text);
     let all = inbox.partial.clone();
     drop(inbox);
-    // 頭のリアクションは外す。グループで「言うことがない（PASS）」かもしれないあいだは、画面に出さない
-    let Some(shown) = room::visible_partial(&all, hold) else { return };
-    let _ = app.emit_to("settings", "chat-delta", Delta { all: shown.to_string(), room, speaker: speaker_id(owner) });
+    // 頭のリアクションは外して別に渡す（決まったらすぐ出す）。グループで「言うことがない（PASS）」かもしれないあいだは、本文を出さない
+    let reaction = room::split_reaction(&all).0;
+    let shown = room::visible_partial(&all, hold);
+    if shown.is_none() && reaction.is_none() {
+        return;
+    }
+    let all = shown.unwrap_or_default().to_string();
+    let _ = app.emit_to("settings", "chat-delta", Delta { all, room, speaker: speaker_id(owner), reaction });
 }
 
 /// CLI のエラーを、使う人に分かることばにする

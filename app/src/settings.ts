@@ -93,6 +93,13 @@ document.querySelector("#show-chat")!.addEventListener("click", () => showNarrow
 // ネムを押すと、ネムに話しかける（チャットの入力欄へ）
 const house = setupHouse(document.querySelector<HTMLElement>("#house")!, { onNemuClick: () => showNarrow("chat") });
 house.catch(console.error);
+// ショートカットキー（Ctrl+Alt+N、#430。src-tauri/src/shortcut.rs）で開いたら、設定や家を見ていてもチャットの入力欄へ
+if (isTauri()) {
+  void listen("show-chat", () => {
+    showView("chat");
+    showNarrow("chat");
+  });
+}
 
 // ---- リアクションのエフェクト（デバッグ用）：家のネムとデスクトップの NEMU. の両方に出す ----
 for (const kind of EFFECT_KINDS) {

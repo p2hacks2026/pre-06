@@ -4,6 +4,7 @@
 // 観察中はクリックもフォーカス移動もしない。つかまれた・指示が来たら、すぐやめて古い目的地へは戻らない。
 // どの対象をどこで眺めるかは純粋な関数にして、app/tests/stroll.test.mjs で確かめる。
 
+import type { GaitKind } from "./character";
 import type { FrameRect } from "./backend";
 
 /** 設定（localStorage）。off・low・mid・high */
@@ -100,7 +101,7 @@ export interface StrollBody {
   /** 散歩を始めてよい（何もしていない・座っていない・つかまれていない・作業中でない） */
   readonly canStroll: boolean;
   readonly idleSeconds: number;
-  walkTo(x: number, onArrive?: (interrupted: boolean) => void): void;
+  walkTo(x: number, onArrive?: (interrupted: boolean) => void, pace?: "free", gait?: GaitKind): void;
   lookAt(point: { x: number; y: number } | null): void;
   wake(): void;
   /** 眺めているものへの反応（待機の動き）。笑いをこらえる（要望48）は、何を見た反応か分かるここでだけ出す */
@@ -290,6 +291,9 @@ export class StrollDirector {
     const away = this.body.x < target.x ? -1 : 1;
     const dist = (120 + 160 * this.random()) * this.scale();
     const token = this.token;
+    // 離れるときは、ときどき気分の出る歩き方をする
+    const gaits = ["kickBack", "pebble", "gaze", "cross", "twirl"] as const;
+    const gait = this.random() < 0.4 ? gaits[Math.floor(this.random() * gaits.length)] : undefined;
     this.body.walkTo(this.body.x + away * dist, () => {
       if (token !== this.token) return;
       this.phase = "off";
@@ -297,7 +301,7 @@ export class StrollDirector {
       this.sinceLast = 0;
       this.body.lookAt(null);
       this.note("離れた");
-    });
+    }, "free", gait);
     // 歩き出しで見る先が消えるので、離れはじめは対象を見たまま（目が遅れて離れる）
     this.body.lookAt({ x: target.x, y: target.y });
     this.note("離れる");

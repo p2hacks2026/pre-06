@@ -16,6 +16,7 @@ import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, swingBody } from "./sit-pose";
 import { poseMocapSwing } from "./swing-mocap";
 import { poseThink } from "./think-pose";
 import { Phone } from "./phone";
+import { gaitLook, GaitWalker, type GaitState } from "./gait-kinds";
 import { CARD_H, CARD_W, PocketCardProp } from "./pocket-card";
 import { posePocketFold, type PocketCard } from "./pocket-fold-pose";
 import { poseOpenTab } from "./open-tab-pose";
@@ -417,6 +418,9 @@ export class HumanoidBody implements CharacterBody {
   private cardTitle = "";
   /** 片手に持って読む紙（Motion.reading）と、その場所（足もとの真ん中が原点） */
   private readonly page = new PocketCardProp(true);
+  /** 変わった歩き方（Motion.gait）の足の運び */
+  private walker: GaitWalker | null = null;
+  private kindGait: GaitState | null = null;
   private pageUp = 0;
   private pageSpot: { at: THREE.Vector3; face: THREE.Vector3 } | null = null;
   /** 飛ぶときに背負うジェットパック。胸の骨について動く（placeJetpack） */
@@ -702,6 +706,8 @@ export class HumanoidBody implements CharacterBody {
   }
 
   resetMotion() {
+    this.walker = null;
+    this.kindGait = null;
     this.gait.reset();
     this.walkWeight = this.turnWeight = this.slowK = this.slowWeight = 0;
     this.handsFront = this.facingScreen = 0;
@@ -727,6 +733,7 @@ export class HumanoidBody implements CharacterBody {
     addRotation(pose, "leftShoulder", 0, 0, (breath + 1) * 0.03 * still);
 
     this.updateWalk(dt, m);
+    this.poseGait(m);
     // カーソルになっているとき：浮かび、指さす腕をカーソルへ向け、足を少し曲げてぶらさげる（宙に浮いているので、腰は下げない）
     if (m.floating > 0) {
       this.pointArm(POINT_ANGLE, m.floating, m.floatLift);
@@ -848,9 +855,16 @@ export class HumanoidBody implements CharacterBody {
       ? this.turnFrom + (backYaw - this.turnFrom) * m.climb.turn
       : m.over
       ? this.turnFrom + (closest(m.over.dir * 1.2, this.turnFrom) - this.turnFrom) * overState(m.over).face
+      : this.kindGait && m.gait
+      ? this.yaw + THREE.MathUtils.clamp((closest(this.kindGait.yaw, this.yaw) - this.yaw) * Math.min(1, dt * 10), -5 * dt, 5 * dt)
       : tap
       ? this.turnFrom + (tapYaw - this.turnFrom) * tap.turn
       : m.leap ? this.turnFrom + (backYaw - this.turnFrom) * back : this.yaw + THREE.MathUtils.clamp((turn - this.yaw) * Math.min(1, dt * rate), -YAW_SPEED * dt, YAW_SPEED * dt);
+    // 変わった歩き方で歩いたあとは、歩いてきた向きのまま立つ
+    if (this.kindGait && m.gait) {
+      this.restYaw = this.restTarget = this.yaw;
+      this.restPending = false;
+    }
     if (!tap && !m.leap && !m.climb && !m.over) this.turnFrom = this.yaw;
     // 足踏みは、後ろを向く・向き直るときと、しゃがむ前に向きを変える・立ってから向き直るとき。
     // 手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ。しゃがんでいるあいだは足を上げない
@@ -900,7 +914,7 @@ export class HumanoidBody implements CharacterBody {
             : Math.abs(heading - this.yaw) > 0.05 ? feetYaw + (heading - this.yaw) : null,
         // しゃがむときは、足を置いたまま（向きを変えるなら踏みかえて）ひざを曲げるので、働かせたままにする
         enabled:
-          !m.leap && !tap && (!m.low || m.low.kind === "squat") && !m.jump && !m.climb && !m.fly && !m.over && m.idle?.act !== "lieDown" && !m.sit && !m.pocket &&
+          !m.leap && !tap && (!m.low || m.low.kind === "squat") && !m.jump && !m.climb && !m.fly && !m.over && m.idle?.act !== "lieDown" && !this.kindGait && !m.sit && !m.pocket &&
           m.held < 0.01 && m.floating < 0.01 && !scrollFeet && !m.cue && m.lift === 0 && m.hop === 0 && wander.w === 0,
       });
     }
@@ -963,6 +977,7 @@ export class HumanoidBody implements CharacterBody {
         Math.sin(m.time * 0.7) * this.scrollSway *
         0.15 *
         (1 - this.walkWeight) *
+        (1 - (this.kindGait?.weight ?? 0)) *
         (1 - this.reachK) *
         (1 - this.facingScreen) *
         (1 - idleWeight(m)) *
@@ -984,6 +999,7 @@ export class HumanoidBody implements CharacterBody {
     this.reachDoze(m);
     this.reachLie(m);
     this.reachPalm(m);
+    this.reachBehind(m);
     this.reachPage(m);
     this.reachTap(m);
     this.reachPoke(m);
@@ -1425,6 +1441,101 @@ export class HumanoidBody implements CharacterBody {
     addRotation(pose, "spine", lean, 0, 0);
     addRotation(pose, "head", -lean * 0.6, 0, 0);
   }
+
+  /** 変わった歩き方（指示書 H）。足は床に置いた場所に残し、体のほうを進める */
+  private poseGait(m: Motion) {
+    if (!m.gait && !this.walker) {
+      this.kindGait = null;
+      return;
+    }
+    this.walker ??= new GaitWalker(this.hipHalf);
+    const g = (this.kindGait = this.walker.update(m.dt, m.gait ?? null, this.yaw));
+    if (!g) {
+      this.walker = null;
+      return;
+    }
+    const pose = this.pose_;
+    const w = g.weight;
+    const kind = m.gait?.kind ?? this.gaitKind;
+    this.gaitKind = kind;
+    const leg = this.rig.thigh + this.rig.shin;
+    // 開いた足が床に届くよう、腰を下げる
+    let wide = 0;
+    for (const side of ["left", "right"] as const) wide = Math.max(wide, Math.min(leg * 0.6, Math.hypot(g.feet[side].forward, g.feet[side].left)) * (g.feet[side].up > 0.02 ? 0.5 : 1));
+    const soft = kind === "kickBack" ? 0.02 : 0.008;
+    const sink = leg - Math.sqrt(leg * leg - wide * wide) + soft * w;
+    this.drop += sink;
+    for (const side of ["left", "right"] as const) {
+      const foot = g.feet[side];
+      moveFoot(pose, this.rig, side, foot.forward, foot.up + sink, foot.pitch);
+      const tilt = Math.asin(clamp(foot.left / leg, -0.5, 0.5));
+      addRotation(pose, `${side}UpperLeg`, 0, 0, tilt);
+      addRotation(pose, `${side}Foot`, 0, foot.yaw * 0.6, -tilt);
+    }
+    // 歩に合わせて、腕と腰を動かす
+    const s = Math.sin(Math.PI * g.phase);
+    const c = Math.cos(Math.PI * g.phase);
+    const swing = (g.swing === "left" ? 1 : -1) * Math.sin(Math.PI * g.u);
+    const arms = (k: number, bend: number) => {
+      addRotation(pose, "leftUpperArm", k * c * w, 0, 0);
+      addRotation(pose, "rightUpperArm", -k * c * w, 0, 0);
+      addRotation(pose, "leftLowerArm", 0, -bend * w, 0);
+      addRotation(pose, "rightLowerArm", 0, bend * w, 0);
+    };
+    switch (kind) {
+      case "kickBack":
+        // 上体を少し後ろに残し、蹴り出した足先の形を見せる
+        addRotation(pose, "hips", -0.04 * w, 0, 0);
+        addRotation(pose, "spine", (-0.1 - 0.04 * g.kick) * w, 0, 0);
+        addRotation(pose, "head", (0.06 + 0.1 * g.kick) * w, 0, 0);
+        arms(0.28, 0.25);
+        break;
+      case "pebble":
+        // 腕を背中の後ろで組み、少し先の地面を見る。蹴った後は、目だけが先を追う
+        // 腕は reachBehind が動かす
+        addRotation(pose, "spine", 0.06 * w, 0, 0);
+        addRotation(pose, "head", 0.34 * w, 0, 0);
+        this.eyeY = (-0.85 + 0.6 * g.kick) * w;
+        break;
+      case "gaze": {
+        // 手前（見ている人）の側から眺める
+        const look = gaitLook(g.phase);
+        look.yaw *= m.gait?.dir ?? 1;
+        arms(0.24, 0.3);
+        addRotation(pose, "head", look.pitch * look.head * w, look.yaw * look.head * w, 0);
+        addRotation(pose, "chest", 0, look.yaw * 0.3 * look.head * w, 0);
+        this.eyeX = clamp(look.yaw * 1.4, -1, 1) * look.eyes * w;
+        this.eyeY = clamp(-look.pitch * 2, -1, 1) * look.eyes * w;
+        break;
+      }
+      case "cross": {
+        // 腰を足に乗せ、肩は少し遅れてつり合いを取る
+        const hip = -swing;
+        this.shift += 0.03 * hip * w;
+        addRotation(pose, "hips", 0, 0, 0.1 * hip * w);
+        addRotation(pose, "leftUpperLeg", 0, 0, -0.1 * hip * w);
+        addRotation(pose, "rightUpperLeg", 0, 0, -0.1 * hip * w);
+        const late = Math.sin(Math.PI * g.phase - 0.8) * (g.swing === "left" ? 1 : -1);
+        addRotation(pose, "chest", 0, 0, 0.13 * late * w);
+        addRotation(pose, "head", 0, 0, -0.05 * late * w);
+        addRotation(pose, "leftUpperArm", 0, 0, 0.32 * w);
+        addRotation(pose, "rightUpperArm", 0, 0, -0.32 * w);
+        break;
+      }
+      case "twirl": {
+        // 目と首が先に、次の向きを見つける
+        const ahead = clamp(closest(g.yaw, this.yaw) - this.yaw, -0.6, 0.6);
+        addRotation(pose, "head", 0, ahead * w, 0);
+        this.eyeX = clamp(ahead * 2, -1, 1) * w;
+        addRotation(pose, "leftUpperArm", 0, 0, 0.5 * w);
+        addRotation(pose, "rightUpperArm", 0, 0, -0.5 * w);
+        this.rise += 0.004 * Math.abs(s) * w;
+        break;
+      }
+    }
+  }
+
+  private gaitKind: NonNullable<Motion["gait"]>["kind"] = "gaze";
 
   /**
    * 体全体を、指先（leanPivot）を中心に傾け、腰を体の左へずらす（shift）。
@@ -2027,6 +2138,28 @@ export class HumanoidBody implements CharacterBody {
     addRotation(this.pose_, "head", (0.3 + 0.16 * r.line) * w, (0.1 * side + 0.05 * r.sweep) * w, 0);
     this.eyeX += (0.25 * side + 0.45 * r.sweep - this.eyeX) * w;
     this.eyeY += (-0.35 - 0.5 * r.line - this.eyeY) * w;
+  }
+
+  /** 腕を背中の後ろで組む（足元を見ながらの蹴り歩き） */
+  private reachBehind(m: Motion) {
+    if (!this.kindGait || this.gaitKind !== "pebble") return;
+    const finder = this.boneFinder(m);
+    const ls = finder.at("leftUpperArm");
+    const rs = finder.at("rightUpperArm");
+    if (!ls || !rs) return;
+    const L = this.armLength;
+    const front = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    const left = new THREE.Vector3(front.z, 0, -front.x);
+    const mid = ls.add(rs).multiplyScalar(0.5).addScaledVector(front, -0.4 * L);
+    mid.y -= 0.82 * L;
+    for (const arm of ["left", "right"] as const) {
+      const sign = arm === "left" ? 1 : -1;
+      const out = left.clone().multiplyScalar(sign);
+      const to = mid.clone().addScaledVector(out, 0.07 * L);
+      to.y += sign * 0.03 * L;
+      const pole = out.clone().addScaledVector(front, -0.5).add(new THREE.Vector3(0, -0.3, 0));
+      this.reachArm(arm, to, pole, this.kindGait.weight, finder.up, this.rig.bones[`${arm}Hand`]);
+    }
   }
 
   /**
@@ -2660,7 +2793,7 @@ export class HumanoidBody implements CharacterBody {
     // wander は、そのときの向きのまま全身を撮った動きに置きかえる。向きを変えている途中なら、そこでやめる
     if (m.idle?.act === "wander") this.restTarget = this.restYaw;
     // 立つ向きを変えてよいのは、立ったまま、ほかの向きが決まっている動きをしていないとき。居眠り・wander のあいだも変えない
-    const free = still > 0.9 && !m.sit && !m.pocket && !m.fly && !m.over && !m.climb && !m.cue && m.floating < 0.01 && this.reachK === 0 &&
+    const free = still > 0.9 && !this.kindGait && !m.sit && !m.pocket && !m.fly && !m.over && !m.climb && !m.cue && m.floating < 0.01 && this.reachK === 0 &&
       this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0 && m.idle?.act !== "doze" && m.idle?.act !== "lieDown" && m.idle?.act !== "wander";
     const look = m.look && !m.look.screen ? m.look : null;
     // 見ているものは、NEMU. と同じ画面の上にある：横にあるほど、そちらへ真横に近く向く

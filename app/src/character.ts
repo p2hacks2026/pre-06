@@ -34,7 +34,12 @@ export interface Climb {
   turn: number;
 }
 
+/** 移動する歩き方（指示書 H）：後ろ重心の蹴り歩き、足元を見ながらの蹴り歩き、周囲を眺めながら、足をクロス、回転しながら */
+export type GaitKind = "kickBack" | "pebble" | "gaze" | "cross" | "twirl";
+
 export interface Motion {
+  /** 変わった歩き方で歩いている（characters/gait-kinds.ts）。ふつうに歩くあいだは null か省く */
+  gait?: { kind: GaitKind; dir: 1 | -1; dist: number; total: number } | null;
   /** 前のフレームからの時間と、動き始めてからの時間 */
   dt: number;
   /** 話している（吹き出しを出している）あいだ。体の向きは変えない（そのときの向きのまま話す） */

@@ -568,6 +568,11 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "scene-quarrel" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::Quarrel }),
         "scene-awkward" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::Awkward }),
         "motion-stroll" => send_to_body(app, BodyCommand::StrollNow),
+        "gait-kickBack" => send_to_body(app, BodyCommand::Gait { kind: "kickBack".to_string() }),
+        "gait-pebble" => send_to_body(app, BodyCommand::Gait { kind: "pebble".to_string() }),
+        "gait-gaze" => send_to_body(app, BodyCommand::Gait { kind: "gaze".to_string() }),
+        "gait-cross" => send_to_body(app, BodyCommand::Gait { kind: "cross".to_string() }),
+        "gait-twirl" => send_to_body(app, BodyCommand::Gait { kind: "twirl".to_string() }),
         id if id.starts_with("idle-") => {
             let act = &id["idle-".len()..];
             send_to_body(

@@ -517,6 +517,9 @@ function handle(command: BodyCommand) {
     case "pressCancelSample":
       pressCancelSample(command.at);
       break;
+    case "gait":
+      nemu.sampleGait(command.kind);
+      break;
     case "readScene":
       nemu.playReadScene(command.at ?? null, command.lose);
       break;

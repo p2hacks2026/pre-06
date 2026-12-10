@@ -874,23 +874,15 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   }
 
   // ---- ネムを出す・戻す ----
-  const placeButton = document.createElement("button");
-  placeButton.type = "button";
-  placeButton.className = "button is-primary house-place";
-  container.append(placeButton);
   const { chatPlaceButton } = options;
-  function togglePlace() {
+  chatPlaceButton.addEventListener("click", () => {
     void setPlace(place === "room" ? "desktop" : "room");
-  }
-  placeButton.addEventListener("click", togglePlace);
-  chatPlaceButton.addEventListener("click", togglePlace);
+  });
   function showPlace(next: Place) {
     const prev = place;
     place = next;
-    placeButton.textContent = place === "room" ? "デスクトップに出す" : "部屋に戻す";
-    placeButton.title = place === "room" ? "ネムをデスクトップに出す（ネムをウィンドウの外へドラッグしても出せる）" : "ネムを部屋に戻す（デスクトップのネムをこのウィンドウへドラッグしても戻せる）";
+    chatPlaceButton.title = place === "room" ? "ネムをデスクトップに出す（ネムをウィンドウの外へドラッグしても出せる）" : "ネムを部屋に戻す（デスクトップのネムをこのウィンドウへドラッグしても戻せる）";
     chatPlaceButton.textContent = place === "room" ? "呼び出す" : "部屋に戻す";
-    chatPlaceButton.title = placeButton.title;
     chatPlaceButton.hidden = false;
     if (prev === next) return;
     if (next === "desktop") {

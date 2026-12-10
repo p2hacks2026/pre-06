@@ -14,7 +14,9 @@
 //! - 同じ出来事を、それぞれの日記に自分の見方で書く（`append_life`。文は `life/` が決める）
 //! - 使う人との会話は、話しかけた相手（いまのキャラ）の記憶にだけ残す。もう一方に伝えるかは、話している本人が決めて
 //!   `tell_sibling` で伝える（使う人に内緒と言われたことは伝えない）。伝えたことは、もう一方の日記に「（◯◯から聞いた）」で入る
-//! - 道具・設定画面・会話のはじめは、いまのキャラ（タスクトレイの「キャラを替える」）の記憶を読み書きする
+//! - 設定画面は、いまのキャラ（タスクトレイの「キャラを替える」）の記憶を見る
+//! - チャット（#435）はネムとネルカの頭脳を別々に起動するので、道具のサーバーもキャラごとに立て（URL が別）、
+//!   道具はそのキャラの記憶を読み書きする。会話のはじめに渡す長期記憶・日記も、話す相手のもの
 //!
 //! 道具：`memory_search`・`memory_get`・`memory_write`・`memory_edit`・`forget`・`use_pc`。
 //! 設定画面では、覚えていることを一覧で見て、1 つずつ消せる（#165）。チャットで「忘れて」と言うと、頭脳が `forget` で消す。
@@ -132,14 +134,10 @@ pub fn active() -> Owner {
     })
 }
 
-/// キャラを替えた（タスクトレイ）：記憶の持ち主を替えて、次に起動したときのために残す。
-/// 持ち主が替わったら、チャットの会話は次に話しかけたときに新しくなる（`chat` が `active` を見る）
+/// キャラを替えた（タスクトレイ）：設定画面で見る記憶を替えて、次に起動したときのために残す。
+/// チャットはキャラごとに別の会話なので、替えても会話は切れない（#435）
 pub fn set_character(id: &str) {
     let owner = Owner::of_character(id);
-    if active() != owner {
-        // 前のキャラとの会話で任せた作業の結果は、新しいキャラには返さない（`chat::follow_up`）
-        crate::chat::new_conversation();
-    }
     if let Ok(mut slot) = ACTIVE.lock() {
         *slot = Some(owner);
     }
@@ -148,7 +146,8 @@ pub fn set_character(id: &str) {
         eprintln!("いまのキャラを残せなかった: {e}");
     }
 }
-static URL: OnceLock<String> = OnceLock::new();
+/// 道具のサーバーの URL（キャラごと。`Owner as usize` の順）
+static URLS: [OnceLock<String>; 2] = [OnceLock::new(), OnceLock::new()];
 /// `use_pc` で操作を任せるためのアプリ
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// use_pc は現在のターンと同じ頭脳・設定で作業を始める。
@@ -156,7 +155,8 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 struct ChatContext {
     brain: Brain,
     setup: Setup,
-    conversation: u64,
+    /// 任せた作業の結果を返す先（頼んだ会話と部屋）
+    origin: crate::chat::Origin,
     request: Option<String>,
 }
 
@@ -170,7 +170,7 @@ fn now() -> NaiveDateTime {
     Local::now().naive_local()
 }
 
-/// 鍵をかけて、いまのキャラの記憶で `work` をする
+/// 鍵をかけて、いまのキャラ（設定画面で見ているキャラ）の記憶で `work` をする
 fn locked<T>(work: impl FnOnce(&Store) -> T) -> T {
     locked_as(active(), work)
 }
@@ -197,11 +197,11 @@ pub fn init(app: &AppHandle) {
     start_dreaming();
 }
 
-/// `use_pc` で使うアプリと、いまのチャットの頭脳を知らせる（返事を作る前に呼ぶ）
-pub fn set_chat(app: &AppHandle, brain: Brain, setup: Setup, request: Option<&str>) {
+/// `use_pc` で使うアプリと、いまのチャットの頭脳と、結果を返す先を知らせる（返事を作る前に呼ぶ）
+pub fn set_chat(app: &AppHandle, brain: Brain, setup: Setup, origin: crate::chat::Origin, request: Option<&str>) {
     let _ = APP.set(app.clone());
     *CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()) = Some(ChatContext {
-        brain, setup, conversation: crate::chat::conversation(), request: request.map(str::to_string),
+        brain, setup, origin, request: request.map(str::to_string),
     });
 }
 
@@ -209,18 +209,20 @@ pub fn end_turn() {
     *CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// 記憶の MCP サーバーを立てて（2回目からは立てたもの）、つなぐ URL を返す（立て方は `mcp.rs`）
-pub fn serve() -> Result<String, String> {
-    if let Some(url) = URL.get() {
+/// `owner` の記憶の MCP サーバーを立てて（2回目からは立てたもの）、つなぐ URL を返す（立て方は `mcp.rs`）。
+/// 道具はこのキャラの記憶を読み書きする
+pub fn serve(owner: Owner) -> Result<String, String> {
+    let slot = &URLS[owner as usize];
+    if let Some(url) = slot.get() {
         return Ok(url.clone());
     }
-    let url = crate::mcp::serve("記憶のサーバー", Tools)?;
-    Ok(URL.get_or_init(|| url).clone())
+    let url = crate::mcp::serve("記憶のサーバー", Tools { owner })?;
+    Ok(slot.get_or_init(|| url).clone())
 }
 
-/// NEMU.の頭脳への指示に入れる、記憶の使い方と長期記憶の中身
-pub fn instructions() -> String {
-    let long = locked(|s| s.read_rel(files::LONG)).unwrap_or_default();
+/// NEMU.の頭脳への指示に入れる、記憶の使い方と `owner` の長期記憶の中身
+pub fn instructions(owner: Owner) -> String {
+    let long = locked_as(owner, |s| s.read_rel(files::LONG)).unwrap_or_default();
     let long = long.trim();
     let body = if long.is_empty() {
         "（まだ何も書いていない）".to_string()
@@ -247,11 +249,11 @@ pub fn append_shared(at: NaiveDateTime, text: &str) {
     }
 }
 
-/// 会話の最初のひとことの前に入れる、今日と昨日の日記（OpenClaw の startup context）。なければ None
-pub fn startup_context() -> Option<String> {
+/// 会話の最初のひとことの前に入れる、`owner` の今日と昨日の日記（OpenClaw の startup context）。なければ None
+pub fn startup_context(owner: Owner) -> Option<String> {
     let now = now();
     let since = now.date() - Days::days(1);
-    let parts: Vec<String> = locked(|s| {
+    let parts: Vec<String> = locked_as(owner, |s| {
         s.daily_files()
             .into_iter()
             .filter(|(d, _)| *d >= since)
@@ -303,7 +305,11 @@ fn write_session(store: &Store, owner: Owner, now: NaiveDateTime, turns: &[(Stri
     };
     let mut lines: Vec<String> = Vec::new();
     for (user, reply) in turns {
-        lines.push(format!("- 使う人: {}", clip(user, 500)));
+        // グループチャットのやりとり（#435）は、だれが言ったかを chat/ が書いて渡す
+        match user.strip_prefix(GROUP_MARK) {
+            Some(heard) => lines.push(format!("- （グループ）{}", clip(heard, 500))),
+            None => lines.push(format!("- 使う人: {}", clip(user, 500))),
+        }
         if !reply.trim().is_empty() {
             lines.push(format!("- {me}: {}", clip(reply, 500)));
         }
@@ -322,6 +328,9 @@ fn write_session(store: &Store, owner: Owner, now: NaiveDateTime, turns: &[(Stri
     files::write(&path, &body)
 }
 
+/// 会話の記録（`save_session` の turns）で、グループチャットのやりとりの頭に付ける印
+pub const GROUP_MARK: &str = "（グループ）";
+
 /// もう一方のキャラから「聞いた」行
 fn is_hearsay(line: &str) -> bool {
     line.contains("から聞いた）")
@@ -335,9 +344,11 @@ fn clip(text: &str, max: usize) -> String {
     line.chars().take(max).collect::<String>() + "…"
 }
 
-/// 頭脳の CLI から見た道具
+/// 頭脳の CLI から見た道具。`owner` の記憶を読み書きする
 #[derive(Clone)]
-struct Tools;
+struct Tools {
+    owner: Owner,
+}
 
 #[derive(Deserialize, schemars::JsonSchema)]
 struct StartTaskArgs {
@@ -448,46 +459,51 @@ impl Tools {
         description = "NEMU. の記憶（MEMORY.md と日記 memory/*.md）を言葉で探す。使う人のことや前に話したことを答える前に使う。見つかったファイルと行と中身を返す。"
     )]
     async fn memory_search(&self, Parameters(args): Parameters<SearchArgs>) -> Result<String, ErrorData> {
-        blocking(move || memory_search(args.query.trim(), args.max_results.unwrap_or(search::MAX_RESULTS))).await
+        let owner = self.owner;
+        blocking(move || memory_search(owner, args.query.trim(), args.max_results.unwrap_or(search::MAX_RESULTS))).await
     }
 
     #[tool(description = "NEMU. の記憶のファイル（MEMORY.md・DREAMS.md・memory/YYYY-MM-DD.md）を読む。from と lines で一部だけ読める。")]
     async fn memory_get(&self, Parameters(args): Parameters<GetArgs>) -> Result<String, ErrorData> {
-        blocking(move || memory_get(&args.path, args.from, args.lines)).await
+        let owner = self.owner;
+        blocking(move || memory_get(owner, &args.path, args.from, args.lines)).await
     }
 
     #[tool(
         description = "NEMU. の記憶に 1 つ書く。その日あったことは file=daily（今日の日記）、使う人の好み・名前・決めたことのようにずっと覚えておくことは file=long_term（MEMORY.md）。1 回に 1 つ、短い文で。"
     )]
     async fn memory_write(&self, Parameters(args): Parameters<WriteArgs>) -> Result<String, ErrorData> {
-        blocking(move || memory_write(matches!(args.file, Target::LongTerm), args.text.trim())).await
+        let owner = self.owner;
+        blocking(move || memory_write(owner, matches!(args.file, Target::LongTerm), args.text.trim())).await
     }
 
     #[tool(description = "NEMU. の記憶のファイル（MEMORY.md や日記）の文を直す。old_text をちょうど 1 か所ふくむこと。new_text が空なら消す。古くなった長期記憶を直すのに使う。")]
     async fn memory_edit(&self, Parameters(args): Parameters<EditArgs>) -> Result<String, ErrorData> {
-        blocking(move || memory_edit(&args.path, &args.old_text, &args.new_text)).await
+        let owner = self.owner;
+        blocking(move || memory_edit(owner, &args.path, &args.old_text, &args.new_text)).await
     }
 
     #[tool(
         description = "NEMU. の記憶から消す。使う人に「〜は忘れて」と言われたときに使う。query をふくむ記憶を、長期記憶・日記・夢の記録から全部消して、消したものを返す。"
     )]
     async fn forget(&self, Parameters(args): Parameters<ForgetArgs>) -> Result<String, ErrorData> {
-        blocking(move || forget_matching(args.query.trim())).await
+        let owner = self.owner;
+        blocking(move || forget_matching(owner, args.query.trim())).await
     }
 
     #[tool(
         description = "兄妹（ネムなら兄のネルカ、ネルカなら妹のネム）に、使う人と話したことを伝える。記憶は別なので、伝えない限り向こうは知らない。伝えたいことがあるときだけ、1 回に 1 つ、短い文で。使う人に「内緒」「言わないで」と言われたことは伝えない。"
     )]
     async fn tell_sibling(&self, Parameters(args): Parameters<TellArgs>) -> Result<String, ErrorData> {
-        blocking(move || tell_sibling(args.text.trim())).await
+        let owner = self.owner;
+        blocking(move || tell_sibling(owner, args.text.trim())).await
     }
 }
 
-fn tell_sibling(text: &str) -> String {
+fn tell_sibling(owner: Owner, text: &str) -> String {
     if text.is_empty() {
         return "伝えることが空っぽ".into();
     }
-    let owner = active();
     match locked_as(owner.other(), |s| tell(s, owner, now(), &files::one_line(text))) {
         Ok(_) => format!("{}に伝えた", owner.other().name()),
         Err(e) => format!("伝えられなかった（{e}）"),
@@ -501,12 +517,12 @@ async fn blocking(work: impl FnOnce() -> String + Send + 'static) -> Result<Stri
         .map_err(|e| ErrorData::internal_error(e.to_string(), None))
 }
 
-fn memory_search(query: &str, max: usize) -> String {
+fn memory_search(owner: Owner, query: &str, max: usize) -> String {
     if query.is_empty() {
         return "探す言葉が空っぽ".into();
     }
     let max = max.clamp(1, 20);
-    let result = locked(|s| -> Result<Vec<search::Hit>, String> {
+    let result = locked_as(owner, |s| -> Result<Vec<search::Hit>, String> {
         let mut chunks = Vec::new();
         for rel in s.searchable() {
             chunks.extend(search::chunks(&rel, &s.read_rel(&rel)?));
@@ -537,8 +553,8 @@ fn memory_search(query: &str, max: usize) -> String {
     }
 }
 
-fn memory_get(path: &str, from: Option<usize>, lines: Option<usize>) -> String {
-    let text = match locked(|s| s.read_rel(path)) {
+fn memory_get(owner: Owner, path: &str, from: Option<usize>, lines: Option<usize>) -> String {
+    let text = match locked_as(owner, |s| s.read_rel(path)) {
         Ok(t) => t,
         Err(e) => return e,
     };
@@ -555,33 +571,32 @@ fn memory_get(path: &str, from: Option<usize>, lines: Option<usize>) -> String {
     part
 }
 
-fn memory_write(long_term: bool, text: &str) -> String {
+fn memory_write(owner: Owner, long_term: bool, text: &str) -> String {
     if text.is_empty() {
         return "書くことが空っぽ".into();
     }
-    let result = locked(|s| if long_term { s.append_long(text).map(|_| files::LONG.to_string()) } else { s.append_daily(now(), text) });
+    let result = locked_as(owner, |s| if long_term { s.append_long(text).map(|_| files::LONG.to_string()) } else { s.append_daily(now(), text) });
     match result {
         Ok(rel) => format!("書いた（{rel}）"),
         Err(e) => format!("書けなかった（{e}）"),
     }
 }
 
-fn memory_edit(path: &str, old: &str, new: &str) -> String {
+fn memory_edit(owner: Owner, path: &str, old: &str, new: &str) -> String {
     if path.trim().replace('\\', "/").trim_start_matches("./").starts_with(&format!("{}/", files::SHARED_DIR)) {
         return "箱庭の出来事ログは、アプリが書くので直せない".into();
     }
-    match locked(|s| s.edit(path, old, new)) {
+    match locked_as(owner, |s| s.edit(path, old, new)) {
         Ok(()) if new.is_empty() => format!("{path} から消した"),
         Ok(()) => format!("{path} を直した"),
         Err(e) => format!("直せなかった（{e}）"),
     }
 }
 
-fn forget_matching(query: &str) -> String {
+fn forget_matching(owner: Owner, query: &str) -> String {
     if query.is_empty() {
         return "消すものの言葉が空っぽ（全部は消さない）".into();
     }
-    let owner = active();
     let gone = match locked_as(owner, |s| s.forget(query).and_then(|gone| recall::forget(s, query).map(|_| gone))) {
         Ok(gone) => gone,
         Err(e) => return format!("忘れられなかった（{e}）"),
@@ -613,12 +628,12 @@ fn forget_matching(query: &str) -> String {
 
 fn start_task(brief: &str) -> String {
     let context = CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let Some(ChatContext { brain, setup, conversation, request: Some(ask) }) = context else {
+    let Some(ChatContext { brain, setup, origin, request: Some(ask) }) = context else {
         return "使う人からの依頼を受けているときだけ作業を開始できる".into();
     };
     let Some(app) = APP.get() else { return "アプリを利用できない".into() };
     let session = crate::tasks::Session { brief: brief.trim().into(), updates: Vec::new() };
-    match crate::ai::start_work(app, brain, setup, &ask, &ask, crate::ai::Report::Session(conversation), Some(session)) {
+    match crate::ai::start_work(app, brain, setup, &ask, &ask, crate::ai::Report::Session(origin), Some(session)) {
         Some(id) => format!("作業 #{id} を開始した。番号を伝えて返答する。"),
         None => "別の作業を実行中。新しい作業は開始していない。".into(),
     }
@@ -657,10 +672,10 @@ fn use_pc(task: &str) -> String {
     let Some(app) = APP.get() else {
         return "PC を操作できない".into();
     };
-    let Some(ChatContext { brain, setup, conversation, .. }) = CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+    let Some(ChatContext { brain, setup, origin, .. }) = CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return "チャットの頭脳がまだ決まっていない".into();
     };
-    let report = crate::ai::Report::Chat(conversation);
+    let report = crate::ai::Report::Chat(origin);
     if crate::ai::start_as(app, brain, setup, task, task, report) {
         "任せた。いま NEMU. が操作している。終わったら結果がこの会話に届くので、頼みに続きがあれば（取ってきたファイルで課題を作る など）、そのときに続ける。いまは、やりはじめたことをひとことで答える（使う人にもう一度頼ませない）。".into()
     } else {
@@ -928,7 +943,7 @@ mod tests {
     /// 頭脳の CLI と同じ順で話しかけて、記憶の道具が見えること（外部監査⑰で rmcp に替えたので）
     #[test]
     fn memory_server_lists_tools() {
-        let url = crate::mcp::serve("記憶のサーバー", Tools).unwrap();
+        let url = crate::mcp::serve("記憶のサーバー", Tools { owner: Owner::Nemu }).unwrap();
         let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}"#;
         let mut tries = 0;
         let (head, body) = loop {

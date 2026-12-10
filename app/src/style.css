@@ -1,3 +1,7 @@
+/* デスクトップの上に出るもの（NEMU. の体・吹き出し・頭の上の印など）。決まりは DESIGN.md。
+   うしろは使う人のデスクトップなので、昼と夜で色を変えない（tokens.css の、何も書いていないときの色＝夜の色を使う） */
+@import "./tokens.css";
+
 html,
 body {
   margin: 0;
@@ -36,8 +40,8 @@ body.in-browser {
 
 /* 吹き出し。NEMU. の頭の位置に合わせて bubble.ts が動かす */
 .speech-bubble {
-  --bubble-bg: #fffafc;
-  --bubble-border: #dfcfe9;
+  --bubble-bg: var(--color-bubble);
+  --bubble-border: color-mix(in srgb, var(--color-on-bubble) 16%, var(--color-bubble));
   position: absolute;
   left: 0;
   top: 0;
@@ -46,39 +50,14 @@ body.in-browser {
   max-width: min(308px, calc(100% - 16px));
   padding: 8px 14px;
   border: 1px solid var(--bubble-border);
-  border-radius: 17px;
+  border-radius: var(--radius-lg);
   background: var(--bubble-bg);
-  color: #30273b;
-  font: 600 21px/1.5 var(--font-ui);
+  color: var(--color-on-bubble);
+  font: var(--type-bubble);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  box-shadow: 0 3px 10px rgb(45 25 62 / 24%);
+  box-shadow: var(--shadow-float);
   pointer-events: none;
-}
-
-#bubble[data-style="glass"] {
-  --bubble-bg: rgb(var(--glass-tint) / calc(1 - var(--bubble-transparency)));
-  --bubble-border: #ffffff45;
-  color: var(--glass-text);
-  text-shadow: 0 1px 2px #08090d, 0 0 4px #08090d;
-  box-shadow: var(--glass-depth);
-  backdrop-filter: var(--glass-filter);
-}
-
-#bubble[data-style="glass"]::before {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  padding: 1px;
-  background: var(--glass-rim);
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
-}
-
-#bubble[data-style="glass"]::after {
-  clip-path: polygon(100% 0, 100% 100%, 0 100%);
-  backdrop-filter: var(--glass-filter);
 }
 
 .speech-bubble::after {
@@ -137,34 +116,35 @@ body.in-browser {
   place-items: center;
   width: 38px;
   height: 38px;
-  border: 2px solid #fffafc;
+  border: 2px solid var(--color-bubble);
   border-radius: 50%;
-  background: #6d4fb8;
-  color: #fffafc;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   font: 800 22px/1 "Segoe UI Emoji", var(--font-ui);
-  box-shadow: 0 3px 10px rgb(45 25 62 / 30%);
+  box-shadow: var(--shadow-float);
 }
 
 #agent-state .label {
   display: none;
-  padding: 4px 10px;
-  border-radius: 10px;
-  background: rgb(30 24 44 / 85%);
-  color: #fffafc;
-  font: 600 14px/1.4 var(--font-ui);
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  font: var(--type-label-md);
   white-space: nowrap;
+  box-shadow: var(--shadow-float);
 }
 
 #agent-state.hover .label {
   display: block;
 }
 
-#agent-state[data-state="thinking"] .mark { background: #6d4fb8; animation: state-pulse 1.4s ease-in-out infinite; }
-#agent-state[data-state="working"] .mark { background: #2f8fb0; }
-#agent-state[data-state="working"] .mark { animation: state-spin 2.4s linear infinite; }
-#agent-state[data-state="waiting"] .mark { background: #e0a020; color: #3a2410; animation: state-pulse 0.9s ease-in-out infinite; }
-#agent-state[data-state="done"] .mark { background: #3aa26b; }
-#agent-state[data-state="trouble"] .mark { background: #d4566e; }
+/* 色の意味はチャットと同じ：考え中・作業中はネムの色、返事待ちだけランプの色（attention） */
+#agent-state[data-state="thinking"] .mark { animation: state-pulse 1.4s ease-in-out infinite; }
+#agent-state[data-state="working"] .mark { background: var(--color-nelka); animation: state-spin 2.4s linear infinite; }
+#agent-state[data-state="waiting"] .mark { background: var(--color-attention); color: var(--color-on-attention); animation: state-pulse 0.9s ease-in-out infinite; }
+#agent-state[data-state="done"] .mark { background: var(--color-success); }
+#agent-state[data-state="trouble"] .mark { background: var(--color-danger); }
 
 @keyframes state-pulse {
   0%, 100% { scale: 1; }
@@ -188,13 +168,25 @@ body.in-browser {
   place-items: center;
   width: 46px;
   height: 46px;
-  border: 2px solid #fffafc;
+  border: 2px solid var(--color-bubble);
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #ffd36b, #ff9f2e);
-  color: #3a2410;
+  background: var(--color-attention);
+  color: var(--color-on-attention);
   font: 800 30px/1 var(--font-ui);
-  box-shadow: 0 3px 10px rgb(45 25 62 / 30%);
-  pointer-events: none;
+  box-shadow: var(--shadow-float);
+  padding: 0;
+  /* 押すと知らせを話す（#418） */
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+#notice:hover {
+  filter: brightness(1.08);
+}
+
+#notice:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
 }
 
 #notice:not([hidden]) {
@@ -202,6 +194,28 @@ body.in-browser {
 }
 
 #notice[hidden] {
+  display: none;
+}
+
+/* 「！」の右上の赤丸。たまっている知らせの数（2 件以上のとき、#418）。アプリの通知の数と同じ見た目 */
+#notice .notice-count {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border: 2px solid #fffafc;
+  border-radius: 11px;
+  background: #ff3b30;
+  color: #fff;
+  font: 800 13px/18px var(--font-ui);
+  text-align: center;
+  box-shadow: 0 1px 4px rgb(45 25 62 / 30%);
+}
+
+#notice .notice-count[hidden] {
   display: none;
 }
 
@@ -220,9 +234,9 @@ body.in-browser {
   left: 8px;
   top: 8px;
   padding: 2px 8px;
-  border-radius: 6px;
-  background: rgb(0 0 0 / 55%);
-  color: #fff;
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
   font: 12px/1.6 var(--font-ui);
   white-space: pre;
   pointer-events: none;
@@ -239,17 +253,17 @@ body.in-browser {
   min-width: 120px;
   max-width: 300px;
   padding: 4px 12px 4px 30px;
-  border: 2px solid #8fb8ff;
-  border-radius: 999px;
-  background: #fff
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='6.5' cy='6.5' r='4.5' fill='none' stroke='%23667' stroke-width='2'/%3E%3Cpath d='M10 10l4 4' stroke='%23667' stroke-width='2'/%3E%3C/svg%3E")
+  border: 2px solid var(--color-nelka);
+  border-radius: var(--radius-full);
+  background: var(--color-bubble)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='6.5' cy='6.5' r='4.5' fill='none' stroke='%2330273b' stroke-width='2'/%3E%3Cpath d='M10 10l4 4' stroke='%2330273b' stroke-width='2'/%3E%3C/svg%3E")
     no-repeat 9px center / 14px;
-  color: #222;
+  color: var(--color-on-bubble);
   font: 16px/1.5 var(--font-ui);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+  box-shadow: var(--shadow-float);
   pointer-events: none;
 }
 
@@ -261,7 +275,7 @@ body.in-browser {
   height: 1em;
   margin-left: 1px;
   vertical-align: -2px;
-  background: #222;
+  background: var(--color-on-bubble);
   animation: caret 0.8s steps(1) infinite;
 }
 
@@ -271,7 +285,8 @@ body.in-browser {
   }
 }
 
-/* 裏操作モードで、NEMU. の体の前に浮かぶ透明なパネル（#187）。left・top・opacity・transform は main.ts が動かす */
+/* 裏操作モードで、NEMU. の体の前に浮かぶ透明なパネル（#187）。left・top・opacity・transform は main.ts が動かす。
+   NEMU.（#stage-viewport）より手前に重ねる（後ろに重ねると、体の奥にあるように見える。#368） */
 #panel {
   position: absolute;
   width: 132px;
@@ -343,7 +358,7 @@ body.in-browser {
   width: 44px;
   height: 44px;
   margin: -22px 0 0 -22px;
-  border: 3px solid #8fb8ff;
+  border: 3px solid var(--color-nelka);
   border-radius: 50%;
   pointer-events: none;
   animation: ripple 0.45s ease-out forwards;
@@ -386,14 +401,15 @@ body.in-browser #motion-demo {
 }
 
 #motion-demo button {
-  padding: 4px 10px;
+  padding: 4px 12px;
   border: 0;
-  border-radius: 6px;
-  background: #fff;
-  font: 14px/1.6 var(--font-ui);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  font: var(--type-label-md);
+  line-height: 1.8;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
 }
 /* 居眠りの「Zzz」。z が 1 つずつ、ふわっと上がって消える */
 #zzz {
@@ -402,8 +418,9 @@ body.in-browser #motion-demo {
   top: 0;
   pointer-events: none;
   font: 700 22px/1 var(--font-ui);
-  color: #8a7bd8;
-  text-shadow: 0 0 3px #fff, 0 0 6px #fff;
+  color: var(--color-primary);
+  /* 文字のふち。どんな壁紙の上でも読めるようにするためで、光らせるためではない */
+  text-shadow: 0 0 3px var(--color-bubble), 0 0 6px var(--color-bubble);
   transform: translateY(-100%);
 }
 
@@ -498,7 +515,7 @@ body.in-browser #motion-demo {
 }
 
 #cue-card:focus-visible,
-#cue-mark:focus-visible { outline: 2px solid #815db6; outline-offset: 3px; }
+#cue-mark:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 
 /* いま動いているアニメーションの名前の札（#241）。left・top は NEMU. の足もとに合わせて main.ts が動かす */
 #motion-label {
@@ -506,9 +523,9 @@ body.in-browser #motion-demo {
   left: 0;
   top: 0;
   padding: 1px 8px;
-  border-radius: 999px;
-  background: rgb(20 24 36 / 72%);
-  color: #fff;
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
   font: 12px/1.6 var(--font-ui);
   white-space: nowrap;
   pointer-events: none;
@@ -577,11 +594,11 @@ body.picking, body.picking canvas { cursor: crosshair; }
   left: 50%;
   translate: -50% 0;
   padding: 8px 16px;
-  border-radius: 999px;
-  background: #181923e0;
-  color: #f4f1fb;
-  font: 14px var(--font-ui);
-  box-shadow: 0 4px 16px #0006;
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  font: var(--type-label-md);
+  box-shadow: var(--shadow-float);
   pointer-events: none;
 }
 
@@ -734,7 +751,9 @@ body.picking, body.picking canvas { cursor: crosshair; }
 #notice,
 #zzz,
 #pat-hand,
-.pat-heart {
+.pat-heart,
+#panel,
+.panel-poke {
   z-index: 11;
 }
 
@@ -762,4 +781,44 @@ body.click-through #stage {
   background: transparent;
   font-size: 16px;
   cursor: pointer;
+}
+
+/* 地面認識モードの「認識した地面を見せる」（ground-view.ts）。クリックは下に通す */
+#ground-view {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+.ground-line {
+  position: absolute;
+  height: 0;
+  border-top: 3px solid rgb(64 156 255 / 0.85);
+  transform: translateY(-1.5px);
+}
+.ground-line.ground-part { border-top-color: rgb(255 153 51 / 0.9); }
+/* ウィンドウの中の地面の札は、線の下に出す（ウィンドウのふちの札は線の上。重ならないように） */
+.ground-line.ground-part span { bottom: auto; top: 4px; }
+.ground-line.ground-floor { border-top-color: rgb(80 200 120 / 0.85); }
+.ground-line.ground-here { border-top-width: 5px; box-shadow: 0 0 8px rgb(255 255 255 / 0.9); }
+.ground-line span {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: #fff;
+  background: rgb(20 24 32 / 0.72);
+}
+
+/* リアクションのエフェクト（漫符、effects.ts）を描く 2D のキャンバス。体の上に重ねる */
+canvas.effects {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }

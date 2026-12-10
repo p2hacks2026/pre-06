@@ -42,6 +42,7 @@ const BODIES: Record<string, Body> = {
     // BASE_URL は、NEMU. 図鑑（GitHub Pages の /pre-06/play/）に置くときのため。アプリと npm run dev では "/"
     create: () => loadVrmBody(`${import.meta.env.BASE_URL}models/nemu.vrm`).then((body) => {
       body.mocapJump = MOCAP_JUMP;
+      body.useMocapSwing = true;
       return body;
     }).catch(() => createPlaceholderBody()),
   },

@@ -30,6 +30,7 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "doze",
   "startle",
   "swing",
+  "wander",
 ];
 
 /** 座って船をこぐ：頭がゆっくり落ちて、かくんと起きる 1 回の長さ（秒） */
@@ -715,6 +716,9 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
     }
     case "swing":
       // 足ぶらぶらは、腰かけた脚で見せる（sit-pose.ts）
+      break;
+    case "wander":
+      // 全身を、撮った動きに置きかえる（wander-pose.ts。humanoid.ts で、ここで作った形のあとに重ねる）
       break;
     case "startle": {
       // はっと気づく：前にしていた動き（スマホ・居眠り）からすばやく戻りながら、背すじが伸び、腕が少し開き、ぴょこっと浮く

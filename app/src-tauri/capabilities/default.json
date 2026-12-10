@@ -10,9 +10,11 @@
     "allow-body-event",
     "allow-stage-info",
     "allow-find-frames",
+    "allow-find-grounds",
     "allow-window-ledges",
     "allow-toggle-settings",
     "allow-cue-status",
-    "allow-life-now"
+    "allow-life-now",
+    "allow-nemu-place"
   ]
 }

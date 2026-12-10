@@ -5,6 +5,7 @@
 //! AI が道具を呼ぶたびに、このスレッドでウィンドウを選ぶ・画面を読む・操作する → AI が終わったら、答えを NEMU. が言う。
 //! 押す前に使う人の承認は取らない（フルアクセスモードをオフにすると、取り消せない操作の前だけ聞く。`confirm.rs`）。
 //! AI は nemu の道具のほかに、CLI の組みこみの道具（シェルなど）と使う人のコネクタも使える。画面の操作は nemu の道具でさせ、NEMU. が演じる。
+//! 操作のあとの画面にロボット確認（CAPTCHA）が出ていたら、AI に解かせずに使う人に頼む（`captcha.rs`、#371）。
 //! 止めたいときは NEMU. をクリックするか、タスクトレイの「AI を止める」、作業中の画面の「代わりにやる」。
 //! 裏操作モード（#187、はじめはオン）や NEMU. が見えないときは、本物のマウス・キーボードを使わずに裏で操作し（`screen/`）、
 //! NEMU. はその場で透明なパネルを指で押す。裏操作モードがオフなら、NEMU. が全身で動いて、本物のマウスで押す。
@@ -37,6 +38,7 @@ use crate::screen::Screen;
 use crate::cli::{Brain, Setup};
 
 mod act;
+mod captcha;
 mod launch;
 #[cfg(test)]
 mod model_eval;
@@ -111,9 +113,10 @@ pub enum Report {
     /// 「！」で知らせる（作業の一覧の「AI に戻す」「続ける」）
     Notice,
     /// チャットの頭脳に返して、使う人への報告と頼みの続きを考えてもらう（`use_pc`、#373）。
-    /// 数は頼んだときの会話の番号（`chat::conversation`）。チャットの記録を消して会話が替わっていたら、頭脳には返さない
-    Chat(u64),
-    Session(u64),
+    /// `Origin` は頼んだ会話と部屋（#435）。チャットの記録を消して会話が替わっていたら、頭脳には返さない
+    Chat(crate::chat::Origin),
+    /// 作業の一覧の作業（`start_task`）。結果は頼んだ部屋のチャットに出す
+    Session(crate::chat::Origin),
 }
 
 /// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。結果の届け先は `report`
@@ -205,10 +208,10 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
         // 使う人が止めた・引き取った作業は、その場で言うだけ（使う人がそばにいる）
         let report = if stopped && !matches!(report, Report::Session(_)) { Report::Bubble } else { report };
         match report {
-            Report::Chat(conversation) => {
+            Report::Chat(origin) => {
                 // チャットの頭脳が任せた作業：結果を頭脳に渡し、使う人への報告と頼みの続きを考えてもらう（#373）
                 drop(performer);
-                crate::chat::follow_up(&app, conversation, brain, setup, &task, outcome, &line);
+                crate::chat::follow_up(&app, origin, brain, setup, &task, outcome, &line);
             }
             Report::Session(origin) => {
                 let label = match state {
@@ -318,6 +321,14 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
                 set_phase(performer.app(), true);
                 let started = Instant::now();
                 let (name, result) = act(performer, &mut screen, job);
+                // ロボット確認（CAPTCHA）が出ていたら、AI に解かせずに使う人に頼む（#371）
+                let result = match result {
+                    Ok(text) if captcha::found(&hand::without_image(&text)) => {
+                        log.write("captcha", "使う人に頼む");
+                        captcha::ask_user(performer, &mut screen)
+                    }
+                    other => other,
+                };
                 log.write(
                     name,
                     &format!(

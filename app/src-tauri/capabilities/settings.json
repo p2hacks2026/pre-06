@@ -9,7 +9,6 @@
     "allow-set-shadow",
     "allow-configure-cue",
     "allow-cue-status",
-    "allow-glass-backdrop",
     "allow-app-icon",
     "allow-set-app-icon",
     "allow-chat-brains",
@@ -23,6 +22,9 @@
     "allow-memory-dreaming",
     "allow-set-memory-dreaming",
     "allow-life-now",
+    "allow-nemu-place",
+    "allow-set-nemu-place",
+    "allow-show-effect",
     "allow-routine-list",
     "allow-routine-save",
     "allow-routine-try",
@@ -42,6 +44,6 @@
     "allow-task-stop",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "core:window:allow-set-size"
+    "core:window:allow-set-theme"
   ]
 }

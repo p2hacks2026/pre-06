@@ -167,6 +167,22 @@ pub(super) fn top_windows_with(moved: &[isize]) -> Vec<TopWindow> {
         .collect()
 }
 
+/// 画面の点（物理ピクセル）にある、いちばん外のウィンドウの持ち主のプロセス
+pub(super) fn root_pid_at(x: i32, y: i32) -> Option<u32> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetWindowThreadProcessId, WindowFromPoint, GA_ROOT};
+    unsafe {
+        let child = WindowFromPoint(POINT { x, y });
+        if child.is_invalid() {
+            return None;
+        }
+        let root = GetAncestor(child, GA_ROOT);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(if root.is_invalid() { child } else { root }, Some(&mut pid));
+        (pid != 0).then_some(pid)
+    }
+}
+
 /// 最小化したウィンドウを、前に出さずに（フォーカスを取らずに）元の大きさに戻す。戻したら true
 pub(super) fn restore(hwnd: windows::Win32::Foundation::HWND) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_SHOWNOACTIVATE};

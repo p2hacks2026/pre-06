@@ -2,6 +2,15 @@
 
 新しいものを上に書く。直してもう起きなくなったもの、コードを見れば分かるようになったものは消す。
 
+## `cargo check` が `output path is not a writable directory` で止まる
+
+- 起きたこと：`app/src-tauri/` で `cargo check` すると、`num-traits`・`indexmap` などのビルドスクリプトが `output path is not a writable directory` で落ちた。
+- 原因：`app/src-tauri/target/` の中のフォルダに、Windows の「読み取り専用」の印が付いていた。`autocfg`（いくつものクレートが使う）は、出力先のフォルダにこの印があると書けないとみなして止まる。
+- 解決方法：`app/src-tauri/` の PowerShell で、`target` の中のフォルダから印を外す。
+  `Get-ChildItem target -Recurse -Directory -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReadOnly } | ForEach-Object { $_.Attributes = $_.Attributes -bxor [IO.FileAttributes]::ReadOnly }`
+  （`attrib -r target /s /d` では外れなかった。`target` を消してビルドし直してもよいが、時間がかかる）
+- 関連 Issue / PR：[#430](https://github.com/p2hacks2026/pre-06/issues/430)
+
 ## Rust を入れた直後、`cargo`・`rustc` が見つからない
 
 - 起きたこと：`winget` で Rust を入れた直後、そのとき開いていたターミナルで `cargo` と `rustc` が見つからなかった。

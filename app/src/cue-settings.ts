@@ -1,26 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { readPartners, savePartner } from "./cue-partners";
 import type { CueConfig, CuePartner, CueSnapshot } from "./cue-session";
 import { makeCueTopics } from "./cue-topics";
-
-const STORAGE_KEY = "nemu.cuePartners";
-
-function readPartners(): CuePartner[] {
-  try {
-    const data: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
-    if (!Array.isArray(data)) return [];
-
-    const partners: CuePartner[] = [];
-    for (const row of data) {
-      if (typeof row?.name !== "string") continue;
-      const features = typeof row.features === "string" ? row.features : row.interest;
-      if (typeof features === "string") partners.push({ name: row.name, features });
-    }
-    return partners;
-  } catch {
-    return [];
-  }
-}
 
 export async function setupCueSettings(desktop: boolean) {
   if (!desktop) return;
@@ -101,12 +83,8 @@ export async function setupCueSettings(desktop: boolean) {
     const topics = makeCueTopics(partner.features);
     const previous = saved.value !== "" ? partners[Number(saved.value)] : snapshot?.config;
     if (await configure({ ...partner, topics, save: keep }) && keep) {
-      const matches = (candidate: CuePartner, saved: CuePartner) => saved.name
-        ? candidate.name === saved.name
-        : candidate.name === "" && candidate.features === saved.features;
-      const remaining = partners.filter(p => !(matches(p, partner) || (previous && matches(p, previous))));
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify([...remaining, partner]));
+        savePartner(partners, partner, previous);
         refreshPartners();
       } catch {
         info.textContent = "相手の情報を保存できませんでした。今回のカンペでは使えます。";

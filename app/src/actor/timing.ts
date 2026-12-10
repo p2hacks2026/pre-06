@@ -2,13 +2,20 @@
 // CSS ピクセルで決めている長さ・速さのうち、体の大きさに合わせるもの（export let）は、NEMU. の大きさ 100% のときの値。
 // 大きさを変えると（stage.ts の Stage.setSize）、scalePixels で同じ倍率をかける。足すときは BASE_PIXELS にも足す
 
-/** 移動の速さ（CSS ピクセル/秒） */
-export let WALK_SPEED = 500;
+/** 歩く速さ（CSS ピクセル/秒。速くなりきったときの速さ）。人の少し速めの歩き（約 1.4 メートル/秒）に合わせた */
+export let WALK_SPEED = 300;
+/** 歩き出してから WALK_SPEED になるまでの時間と、WALK_SPEED から止まるまでの時間（秒） */
+export const WALK_ACCEL = 0.6;
+export const WALK_DECEL = 0.6;
+/** 立っているところから歩き出すとき、足もとが動き出す前に、行き先を見て体を向けはじめる時間（秒） */
+export const WALK_LEAD = 0.1;
 /** 画面の左右の端から、これより外には出ない（CSS ピクセル） */
 export let EDGE = 60;
 /** はねる時間（秒）と高さ（メートル） */
 export const HOP_TIME = 0.45;
 export const HOP_HEIGHT = 0.18;
+/** 歩いてきて、後ろを向いて跳んで押すとき、足をそろえて正面を向くまで待つ時間（秒） */
+export const LEAP_SETTLE = 0.35;
 /** 割り込み前の表示から次のポーズへ移る時間（秒） */
 export const TRANSITION_TIME = 0.12;
 /** 動きを途中で切り替えるとき、体の向きが半回転（π）変わるなら、ポーズを切り替える時間をこれだけ足す（秒） */
@@ -19,6 +26,8 @@ export const TRANSITION_RISE = 1.2;
 export const HELD_RELEASE = 0.45;
 /** 押すときの、手を伸ばす（ジャンプする）時間と着地する時間（秒）。#85 のモックと同じ */
 export const PRESS_RISE = 0.58;
+/** 押す場所へ歩いて着く何秒前から、押す動きを重ねて始めるか（PRESS_RISE より短く、手が届くのは着いたあとにする。跳んで押すときは重ねず、LEAP_SETTLE だけ待つ） */
+export const PRESS_LEAD = 0.35;
 export const PRESS_LAND = 0.49;
 /**
  * 後ろを向いてジャンプで押す（pressAt の style）。人の動きに合わせた時間（秒）と高さ（メートル）。
@@ -125,20 +134,19 @@ export const FLY_LAND = 0.7;
 /** しゃがむ：下がる時間と立ち上がる時間（秒）、しゃがんでいる長さを指定しなかったときの長さ（秒） */
 export const CROUCH_DOWN = 1.35;
 export const CROUCH_UP = 1.5;
-/** しゃがむ：しゃがむ前に足踏みして向きを変える時間と、立ってから向き直る時間（秒） */
-export const CROUCH_TURN_TIME = 0.5;
 export const CROUCH_HOLD = 1.5;
 /** ani_クリック：指先を押す場所に止めておく時間（秒） */
 export const TAP_HOLD = 0.08;
 /**
  * 体の横を人差し指でつつく ani_クリック（透明なパネル・物理キー）の時間割（秒）。人が指でつんつんするときの順：
- * 腕を構える（ready）→ 指を少し引いてためる（cock）→ すばやく突く（strike。だんだん速く）→ 触れて止まる（contact）→
- * はね返って、構えより少し手前まで戻る（recoil）→ 構えに落ち着く（settle）。2回続けてつつく2回目は、ためを短くする（quick 倍）
+ * 腕を構える（ready）→ 指を少し引いてためる（cock）→ 突く（strike。ゆっくり出て、触れる前に少し速くなる）→ 触れて止まる（contact）→
+ * なめらかに戻って、構えより少し手前まで行く（recoil）→ 構えに落ち着く（settle）。2回続けてつつく2回目は、ためを短くする（quick 倍）。
+ * 突くのと戻るのが速すぎると、手を急に出して急に引っこめるように見える（きんぐだむさん、#368）
  */
-export const POKE = { ready: 0.22, cock: 0.11, strike: 0.075, contact: 0.06, recoil: 0.13, settle: 0.17, quick: 0.45 };
-/** つつく前に指を引く大きさと、はね返って行きすぎる大きさ（構えから触れるまでの長さに対する割合） */
-export const POKE_COCK = 0.35;
-export const POKE_OVERSHOOT = 0.14;
+export const POKE = { ready: 0.22, cock: 0.14, strike: 0.16, contact: 0.08, recoil: 0.22, settle: 0.2, quick: 0.45 };
+/** つつく前に指を引く大きさと、戻って行きすぎる大きさ（構えから触れるまでの長さに対する割合） */
+export const POKE_COCK = 0.3;
+export const POKE_OVERSHOOT = 0.08;
 /** 続けてつつくとみなす間（秒）。前につついてからこれより早く次をつつくなら、ためを短くして同じあたりをつつく */
 export const POKE_AGAIN = 0.15;
 /**
@@ -214,6 +222,9 @@ export let DODGE_CLEAR = 200;
 export const DODGE_NOTICE = 0.18;
 /** よけて歩く速さ（CSS ピクセル/秒）。ふだん（WALK_SPEED）より少し急ぎ足 */
 export let DODGE_SPEED = 620;
+/** よけて歩き出してから DODGE_SPEED になるまでの時間と、止まるまでの時間（秒） */
+export const DODGE_ACCEL = 0.3;
+export const DODGE_DECEL = 0.35;
 /** よけ終わってから、またよけるまでに最低これだけ待つ（秒）。行ったり来たりしすぎないように */
 export const DODGE_REST = 0.35;
 /**

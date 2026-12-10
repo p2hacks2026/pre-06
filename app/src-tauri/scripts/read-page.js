@@ -176,7 +176,9 @@
       if (!blocks.has(block)) blocks.set(block, { x, y });
     }
   }
-  collectText(document.body || document.documentElement);
+  // ページが移る途中は、body も html もないことがある
+  const start = document.body || document.documentElement;
+  if (start) collectText(start);
   for (const frame of document.querySelectorAll("iframe")) {
     try {
       if (frame.contentDocument && frame.contentDocument.body) collectText(frame.contentDocument.body);

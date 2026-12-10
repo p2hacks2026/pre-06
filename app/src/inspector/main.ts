@@ -1,9 +1,13 @@
 import * as THREE from "three";
+import "../fonts";
+import { setupTheme } from "../theme";
 import { BONES, type BoneName } from "../characters/motion";
 import { loadVrmCharacter } from "../characters/vrm";
 import { clips, previewActor } from "./clips";
 import { FPS, record } from "./timeline";
 import { axes, createView, jointLabel } from "./view";
+
+setupTheme();
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const motion = el<HTMLSelectElement>("motion");

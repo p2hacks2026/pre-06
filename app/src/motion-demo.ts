@@ -74,6 +74,7 @@ export function setupMotionDemo(
     },
     { key: "j", label: "ジャンプ", command: () => ({ type: "jump" }) },
     { key: "b", label: "よじ上る", command: () => ({ type: "climb" }) },
+    { key: "]", label: "ウィンドウの後ろに隠れる", command: () => ({ type: "hideBehind" }) },
     { key: "c", label: "しゃがむ", command: () => ({ type: "crouch" }) },
     { key: "p", label: "クリック", command: () => ({ type: "tap" }) },
     // 裏操作モードのパネル（#187）。もう一度押すとしまう
@@ -238,4 +239,5 @@ const IDLE_LABELS: [IdleAct, string][] = [
   ["doze", "居眠り"],
   ["startle", "はっと気づく"],
   ["swing", "足ぶらぶら（座る）"],
+  ["wander", "ふらふら眺める"],
 ];

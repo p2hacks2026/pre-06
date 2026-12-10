@@ -36,11 +36,19 @@ export interface Climb {
 export interface Motion {
   /** 前のフレームからの時間と、動き始めてからの時間 */
   dt: number;
+  /** 話している（吹き出しを出している）あいだ。体の向きは変えない（そのときの向きのまま話す） */
+  talking?: boolean;
   time: number;
   /** このフレームで横に動いた量（CSS ピクセル。プラスで右）。歩く足の運びに使う。浮いているとき・つかまれているときは 0 */
   stride: number;
   /** このフレームで横に動いた量（CSS ピクセル）。つかまれてゆれる向きに使う */
   moved: number;
+  /**
+   * 歩いて向かっている先（行き先を決めて歩いているあいだだけ。歩き出す前の、行き先を見ているあいだも入る）：
+   * left は残りの距離（CSS ピクセル。プラスで右）、eta は着くまでの時間（秒）。
+   * 体は、動き出す前に行き先を見て向きを変えはじめ、止まる場所に足をそろえて着く
+   */
+  walk?: { left: number; eta: number } | null;
   /** 床から浮いている高さ（カーソルになって浮く分・ジャンプ・押すときに跳ぶ分の合計）と、クリックされてはねている高さ */
   lift: number;
   hop: number;
@@ -51,8 +59,6 @@ export interface Motion {
   held: number;
   /** しゃがんでいる度合い */
   crouch: number;
-  /** しゃがむ前に、ひざが見えるよう体の向きを変える度合い（0〜1）。しゃがむ前に足踏みして向きを変え、立ってから足踏みして向き直る */
-  crouchTurn: number;
   /** ジャンプ：crouch（かがむ）→ air（跳んでいる）→ land（着地してひざで受けとめる）と、その段階の進み */
   jump: { opening?: boolean; mocap?: boolean; phase: "crouch" | "air" | "land"; k: number } | null;
   /** よじ上る（climbTo）。していなければ null */
@@ -158,7 +164,8 @@ export interface Motion {
  * 待機の動きの種類。look（きょろきょろ）、shift（体重を乗せかえる）、yawn（あくび）、stretch（のび）、
  * neck（首を回す）、toeTap（つま先でトントン）、scratch（頭をかく）、phone（スマホをいじる）、
  * doze（こっくりこっくり → しゃがんで寝る。座っているときは、船をこいで → 背中を丸めて寝る。起こされるまで続く）、startle（はっと気づく）、
- * swing（座ったまま、足をぶらぶらさせる。座っているときだけ）
+ * swing（座ったまま、足をぶらぶらさせる。座っているときだけ）、
+ * wander（ふらふら歩いて振り返り、画面の奥を眺めてから、正面へ戻る。人の動きを撮った動画から作った動き。立っていて、横に歩く場所があるときだけ）
  */
 export type IdleAct =
   | "look"
@@ -171,7 +178,8 @@ export type IdleAct =
   | "phone"
   | "doze"
   | "startle"
-  | "swing";
+  | "swing"
+  | "wander";
 
 /** 待機の動きの、いまの様子 */
 export interface IdleMotion {
@@ -353,6 +361,13 @@ export interface LowReach {
 export interface CharacterBody {
   /** その場で跳ぶモーションキャプチャの各段階の長さ（秒） */
   readonly mocapJump?: { crouch: number; air: number; land: number };
+  /**
+   * 待機の動き wander を side の側（1 か -1）でするとき、体が画面の左右へどこまで出るか（メートル。left は 0 以下、right は 0 以上）。
+   * 体がいま向いている向きで変わる。wander をしない体にはない
+   */
+  wanderSpan?(side: 1 | -1): { left: number; right: number };
+  /** 立つ向き（ラジアン。0 が正面、プラスで画面の右、π で真後ろ）を置き直す。向きを持たない体は、なくてよい */
+  setFacing?(yaw: number): void;
   /** 立ったまま手で押すとき、対象からどれだけ横に離れて立てるか（メートル）。 */
   pointTapOffset?(above: number): number | null;
   /** 3D の体。原点が足もとの真ん中、正面が +z。向き（体を回す）と形は、体が自分で決める */

@@ -165,6 +165,16 @@ const EYE_RATE = 30;
 const NECK_SHARE = 0.4;
 /** 人間（モニター側）を見るとき：体がこの角度（ラジアン）より後ろを向いていたら、首と目では見られない */
 const HUMAN_BEHIND = 2.3;
+/** 話しかけるために体を向ける速さ（1 秒あたりの割合。REST_RATE より速い：短いセリフでも、話しているうちに顔が見えるように） */
+const TALK_RATE = 4.5;
+/** 画面の中のものを見るとき、顔と体を奥へ向けてよい限界（モニター側からの角度。ラジアン）。横顔が見えるところまで */
+const SCREEN_FACE = 1.95;
+/** 画面の中の場所（体から横へ dx メートル）の向き。ほぼ真後ろなら、いま向いている yaw に近いほうの側とする */
+function screenYaw(dx: number, yaw: number): number {
+  const at = Math.atan2(dx, -GAZE_DEPTH);
+  const side = Math.abs(at) > 2.6 ? Math.sign(wrap(yaw)) || Math.sign(at) : Math.sign(at);
+  return (side || 1) * Math.abs(at);
+}
 /** 人間の顔は、NEMU. の目より少し上にある：見上げる角度（ラジアン） */
 const HUMAN_UP = 0.1;
 const POINT_DEPTH = 0.03;
@@ -3174,7 +3184,9 @@ export class HumanoidBody implements CharacterBody {
       slack = HEAD_EASY;
     } else if (l?.screen) {
       // 画面の中の場所（GUI の側）：体の後ろにあっても気づく。首で楽に見られるところまで、体を向ける
-      toward = closest(Math.atan2((l.x - l.feetX) / PX_PER_METER, -GAZE_DEPTH), this.restTarget);
+      // 背中ばかり見せないよう、体は SCREEN_FACE より奥へは向けない
+      const at = screenYaw((l.x - l.feetX) / PX_PER_METER, this.restTarget);
+      toward = closest(clamp(at, -SCREEN_FACE, SCREEN_FACE), this.restTarget);
       seen = l.body !== undefined;
       wait = l.body ?? 0;
       slack = HEAD_EASY * 0.5;
@@ -3188,7 +3200,7 @@ export class HumanoidBody implements CharacterBody {
     if (free && seen && this.attendT > wait) {
       // 見つづけているものへ体も向ける。少し動いたくらいでは向き直さない
       const off = toward - this.restTarget;
-      if (Math.abs(off) > slack + 0.3) set(toward - Math.sign(off) * slack);
+      if (Math.abs(off) > slack + 0.3) set(toward - Math.sign(off) * slack, l?.human ? TALK_RATE : undefined);
       this.wanderT = Math.max(this.wanderT, REST_WANDER[0]);
     } else if (free && m.restTurn !== undefined) {
       // 立つ向きをいつ・どれだけ変えるかは、中間アニメーションのルール（actor/links.ts）が決める。ゆっくり足を踏みかえて回る
@@ -3226,8 +3238,11 @@ export class HumanoidBody implements CharacterBody {
       // 人間は正面（モニター側）にいる。体が横や斜め後ろを向いていても、首と目が届くかぎり、そちらを見る。
       // 真後ろを向いているときは見ない（体を向けるのは updateRest）
       const yaw = wrap(-this.yaw - m.spin - turned);
-      const w = (c.weight ?? 1) * clamp((HUMAN_BEHIND - Math.abs(yaw)) / 0.5, 0, 1);
+      // ただし話しかけるとき（体も向ける）は、先に顔から振り向く
+      const speaking = c.body !== undefined;
+      const w = (c.weight ?? 1) * (speaking ? 1 : clamp((HUMAN_BEHIND - Math.abs(yaw)) / 0.5, 0, 1));
       this.aimYaw += yaw * w;
+      if (speaking) this.aimQuick = Math.max(this.aimQuick, 0.6);
       this.aimPitch -= HUMAN_UP * w;
       const eyes = (c.eyes ?? 1) * clamp((HUMAN_BEHIND - Math.abs(yaw)) / 0.5, 0, 1);
       this.eyeX = clamp(yaw / EYE_YAW, -1, 1) * eyes;
@@ -3240,7 +3255,9 @@ export class HumanoidBody implements CharacterBody {
     if (c.screen) {
       // 画面の中の場所は、体の後ろ側（画面の奥）にあるとして、そちらへ顔を向ける。
       // 体が正面を向いていて首だけでは向けないあいだは、見上げるだけにする
-      const want = Math.atan2(dx, -GAZE_DEPTH) - this.yaw - m.spin;
+      // 気づいたもの（turn がある）は、顔がモニター側から見えるところまでで止める
+      const at = c.turn === undefined ? Math.atan2(dx, -GAZE_DEPTH) : clamp(screenYaw(dx, this.yaw + m.spin), -SCREEN_FACE, SCREEN_FACE);
+      const want = at - this.yaw - m.spin;
       const yaw = Math.atan2(Math.sin(want), Math.cos(want)); // -π〜π
       const near = clamp((2.4 - Math.abs(yaw)) / 0.6, 0, 1);
       // 気づいたもの（turn がある）へは、真後ろにあっても、体を回すほうへ肩ごしに顔を向ける。

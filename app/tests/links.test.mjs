@@ -159,3 +159,25 @@ test("a press cancelled on the way turns to the pressing side and stays there", 
   assert.deepEqual(events, []);
   assert.ok(Math.abs(wrap(s.body.facing)) > 0.3, "went back to the front");
 });
+
+test("speaking turns the face to the viewer quickly even from behind, and holds a little after", () => {
+  for (const from of [Math.PI, 2.6, -2.2]) {
+    const s = stand(from);
+    step(s, 1);
+    s.actor.talking = true;
+    let seen = null;
+    let t0 = 0;
+    step(s, 2, () => { t0 += DT; if (seen === null && Math.abs(wrap(s.body.facing)) < 1.2) seen = t0; });
+    assert.ok(seen !== null && seen < 1.3, `from ${from}: ${seen}`);
+  }
+});
+
+test("looking at something on the screen does not turn the back to the viewer", () => {
+  for (const [from, dx] of [[0, 100], [0.8, -250], [-1, 0], [3, 100]]) {
+    const s = stand(from);
+    step(s, 1);
+    s.actor.links.notice({ x: s.actor.x + dx, y: 300 }, { id: "look-turn", weight: 1, head: 0.1, body: 0.4, watch: 4 });
+    step(s, 3);
+    assert.ok(Math.abs(wrap(s.body.facing)) < 2.4, `from ${from}, dx ${dx}: ${wrap(s.body.facing)}`);
+  }
+});

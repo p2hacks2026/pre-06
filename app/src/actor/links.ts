@@ -17,7 +17,9 @@ import { smooth } from "./curves";
 const HUMAN_IN = 6;
 const HUMAN_OUT = 3;
 /** 話しはじめてから、体も人間のほうへ向けるまで（秒）。返事を待っているときは、もう少しあとから */
-const TALK_BODY = 0.3;
+const TALK_BODY = 0.08;
+/** 話し終わってからも、人間を見ている時間（秒） */
+const TALK_AFTER = 1.5;
 const WAIT_BODY = 0.8;
 /** 気づいてから、目が向ききるまで（秒） */
 const EYES_IN = 0.12;
@@ -126,6 +128,8 @@ export class Links {
   private cutIn: number | null = null;
   /** 最後に新しいウィンドウに気づいてからの時間（秒） */
   private sinceNotice = NOTICE_GAP;
+  /** 話し終わってからの時間（秒） */
+  private sinceTalk = Infinity;
   private turnId = 0;
   /** 立つ向きを変える頼み（Motion.restTurn に入れる） */
   turn: { id: number; by: number; rate: number } | null = null;
@@ -176,7 +180,9 @@ export class Links {
   update(dt: number, s: LinkState): LinkLook | null {
     this.sinceNotice += dt;
     this.glance = Math.max(0, this.glance - dt);
-    if (!s.canLook) this.forget();
+    // 話すときは、見ていたものより先に、人間のほうを向く
+    if (!s.canLook || s.talking) this.forget();
+    this.sinceTalk = s.talking ? 0 : this.sinceTalk + dt;
     // wander を途中で止める（その場所・その向きのまま立つ）
     if (!s.wandering) this.cutIn = null;
     else if (this.cutIn !== null && (this.cutIn -= dt) <= 0) {
@@ -191,7 +197,9 @@ export class Links {
   /** 人間（モニター側）を見る：話すとき・返事を待つときは体も向ける。ちらっと見るときは、目と頭だけ */
   private updateHuman(dt: number, s: LinkState): LinkLook | null {
     const facing = this.body.facing;
-    const want = facing !== undefined && s.canLook && (s.talking || s.waiting || this.glance > 0) ? 1 : 0;
+    // 話し終わっても、しばらくは人間を見ている（吹き出しと同時に目をそらさない）
+    const speaking = s.talking || (this.sinceTalk < TALK_AFTER && !this.interest);
+    const want = facing !== undefined && s.canLook && (speaking || s.waiting || this.glance > 0) ? 1 : 0;
     this.human += (want - this.human) * Math.min(1, dt * (want > this.human ? HUMAN_IN : HUMAN_OUT));
     if (this.human < 0.004) {
       this.human = 0;
@@ -203,7 +211,7 @@ export class Links {
       human: true,
       weight: this.human,
       eyes: want,
-      body: s.talking ? TALK_BODY : s.waiting ? WAIT_BODY : undefined,
+      body: speaking ? TALK_BODY : s.waiting ? WAIT_BODY : undefined,
     };
   }
 

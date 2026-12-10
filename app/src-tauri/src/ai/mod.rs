@@ -69,6 +69,9 @@ static ACTING: AtomicBool = AtomicBool::new(false);
 /// 任せている作業（状態のひとことに出す）
 static DOING: Mutex<String> = Mutex::new(String::new());
 
+/// AI が操作に添えた「いまやっていること」（#434）。まだ書いていなければ空
+static NOW: Mutex<String> = Mutex::new(String::new());
+
 pub fn is_running() -> bool {
     RUNNING.load(Ordering::Relaxed)
 }
@@ -88,9 +91,40 @@ fn set_phase(app: &AppHandle, acting: bool) {
     show_state(app, phase(), Some(&doing()));
 }
 
-/// 任せている作業の、状態のひとこと（`messages::show_state` が、ほかのことが終わっても「作業中」に戻すときに使う）
+/// 任せている作業の、状態のひとこと（`messages::show_state` が、ほかのことが終わっても「作業中」に戻すときに使う）。
+/// AI が「いまやっていること」を書いていればそれ、まだなら頼まれた作業
 pub fn doing() -> String {
+    let now = NOW.lock().map(|n| n.clone()).unwrap_or_default();
+    if !now.is_empty() {
+        return now;
+    }
     DOING.lock().map(|d| d.clone()).unwrap_or_default()
+}
+
+/// 任せはじめ：頼まれた作業を状態のひとことにし、「いまやっていること」を忘れる
+fn begin_doing(doing: &str) {
+    if let Ok(mut d) = DOING.lock() {
+        *d = doing.to_string();
+    }
+    if let Ok(mut now) = NOW.lock() {
+        now.clear();
+    }
+}
+
+/// AI が「いまやっていること」を書いたら覚える。前と変わっていれば true
+fn update_now(text: Option<&str>) -> bool {
+    let (Some(text), Ok(mut now)) = (text, NOW.lock()) else { return false };
+    if *now == text {
+        return false;
+    }
+    *now = text.to_string();
+    true
+}
+
+/// NEMU. のそばの「いまやっていること」と「止める」（#434）を、いまの様子に合わせる（任せていなければ消す）
+fn show_task(app: &AppHandle) {
+    let doing = is_running().then(doing).filter(|d| !d.is_empty());
+    crate::messages::send_to_body(app, crate::messages::BodyCommand::Task { doing });
 }
 
 /// 止めてと言われているか（時間のかかる道具が、待つあいだに見る）
@@ -142,10 +176,9 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
     let task = session.as_ref().map_or_else(|| task.to_string(), |s| s.prompt(task, s.updates.len()));
     let app = app.clone();
     let doing = format!("AI に任せた作業：{title}");
-    if let Ok(mut d) = DOING.lock() {
-        *d = doing.clone();
-    }
+    begin_doing(&doing);
     show_state(&app, AgentState::Working, Some(&doing));
+    show_task(&app);
     // 頼みごとを残す（NEMU. が途中で終わっても、次の起動で続けられるように。`tasks.rs`）
     let id = crate::tasks::begin(&app, title, brain, setup.clone(), session);
     std::thread::spawn(move || {
@@ -167,6 +200,7 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
         };
         hand::disconnect();
         RUNNING.store(false, Ordering::Relaxed);
+        show_task(&app);
         let stopped = STOP.load(Ordering::Relaxed);
         let outcome = match &result {
             Ok((outcome, _)) => *outcome,
@@ -300,7 +334,7 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
             return Err("AI がしばらく何もしなくなったので、やめた".into());
         }
         match inbox.recv_timeout(Duration::from_millis(200)) {
-            Ok((job, purpose, reply)) => {
+            Ok((job, intent, reply)) => {
                 // 承認の返事には CLI 専用の形式がある。画面操作は新しい指示を読んでから出し直してもらう。
                 if !matches!(job, hand::Job::Approve { .. }) {
                     let previous = *seen;
@@ -318,6 +352,10 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
                         heard = Instant::now();
                         continue;
                     }
+                }
+                // AI が「いまやっていること」を書きかえたら、NEMU. のそばのひとことも変える（#434）
+                if update_now(intent.doing.as_deref()) {
+                    show_task(performer.app());
                 }
                 set_phase(performer.app(), true);
                 let started = Instant::now();
@@ -346,7 +384,7 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
                     log.detail(&hand::without_image(text));
                 }
                 crate::tasks::step(&format!("{name} {}", result.as_deref().map(|text| first_line(&hand::without_image(text))).unwrap_or_else(|e| format!("error: {e}"))));
-                let reaction = act::reaction(name, purpose, &result);
+                let reaction = act::reaction(name, intent.purpose, &result);
                 let _ = reply.send(result);
                 set_phase(performer.app(), false);
                 // 操作の中身と結果に合わせた動き（#171）。「考え中」に戻したあとに送る（状態の知らせで、体が待機の動きをやめるため）
@@ -378,15 +416,15 @@ pub fn start_manual(app: &AppHandle) -> Result<(), String> {
     STOP.store(false, Ordering::Relaxed);
     // AI は考えないので、終わるまで「作業中」
     ACTING.store(true, Ordering::Relaxed);
-    let doing = "クリックを試す（デバッグ）".to_string();
-    if let Ok(mut d) = DOING.lock() {
-        *d = doing.clone();
-    }
-    show_state(app, AgentState::Working, Some(&doing));
+    let doing = "クリックを試す（デバッグ）";
+    begin_doing(doing);
+    show_state(app, AgentState::Working, Some(doing));
+    show_task(app);
     let app = app.clone();
     std::thread::spawn(move || {
         let result = click_where_picked(&performer);
         RUNNING.store(false, Ordering::Relaxed);
+        show_task(&app);
         show_state(&app, AgentState::Idle, None);
         if let Err(e) = result {
             performer.say(&format!("うまくいかなかった…（{e}）"), Emotion::Sad);

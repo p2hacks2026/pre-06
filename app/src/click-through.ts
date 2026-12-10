@@ -59,7 +59,7 @@ export class ClickThrough {
   }
 
   /** 毎フレーム、描いた直後に呼ぶ（描いた直後でないとピクセルを読めない） */
-  update(active: boolean, ...notices: HTMLButtonElement[]) {
+  update(active: boolean, ...notices: HTMLElement[]) {
     this.lastUpdate = performance.now();
     const c = this.cursor;
     const overButton = c !== null && notices.some((notice) => {

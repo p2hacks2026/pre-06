@@ -44,6 +44,13 @@ export function setupMotionDemo(
   let word = 0;
   const states: AgentState[] = ["thinking", "working", "waiting", "done", "trouble", "idle"];
   let state = 0;
+  const taskSteps = [
+    "AI に任せた作業：明日の天気を調べて、いちばん上に出た天気予報のサイトを開いて",
+    "Chrome で、明日の天気を検索してる",
+    "天気のサイトで、明日の天気を探してる",
+    null,
+  ];
+  let taskStep = 0;
   const motions: { key: string; label: string; command: () => BodyCommand }[] = [
     {
       key: "w",
@@ -131,6 +138,12 @@ export function setupMotionDemo(
       key: "k",
       label: "状態",
       command: () => ({ type: "status", state: states[state++ % states.length] }),
+    },
+    // AI に任せた作業のそばの札（#434）：押すたびに、いまやっていることが進み、最後に消える。「止める」を押しても消える
+    {
+      key: "[",
+      label: "作業の札",
+      command: () => ({ type: "task", doing: taskSteps[taskStep++ % taskSteps.length] }),
     },
     // ふちに腰かける・立つ（sit）。ダミーのウィンドウを出してから、NEMU. をつかんでふちの近くで離しても座る
     { key: ",", label: "座る・立つ", command: () => ({ type: "sit" }) },

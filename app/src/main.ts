@@ -7,6 +7,7 @@ import { JUMP_AIR, JUMP_CROUCH, JUMP_LAND, SPIN_PER_PX } from "./actor/timing";
 import { connectBackend } from "./backend";
 import { readAntialias } from "./graphics";
 import { StateMark } from "./agent-state";
+import { TaskChip } from "./task-chip";
 import { Bubble, Notice, Typed } from "./bubble";
 import type { CharacterBody, CharacterDef, PatLines } from "./character";
 import {
@@ -72,6 +73,10 @@ noticeButton.addEventListener("click", () => {
 const keyboard = new Typed(document.querySelector<HTMLDivElement>("#typed")!);
 const pocketView = new PocketView(document.body);
 const panel = new Panel(document.querySelector<HTMLDivElement>("#panel")!);
+// AI に任せた作業のそばの「いまやっていること」と「止める」（#434）。止めるのはタスクトレイの「AI を止める」と同じ
+const taskChip = new TaskChip(document.querySelector<HTMLDivElement>("#task-chip")!, () => void backend.send({ type: "stopTask" }));
+/** 押しに行っている場所（pressAt）。札をここに重ねない。押し終わったら null */
+let pressTarget: { x: number; y: number } | null = null;
 const clickThrough = new ClickThrough(stage, nemu, backend);
 // 指示がない時間の散歩と観察（指示書 D）。頻度は設定の画面（localStorage の STROLL_KEY）
 let strollLevel = readStrollLevel(localStorage.getItem(STROLL_KEY));
@@ -405,9 +410,9 @@ function handle(command: BodyCommand) {
   if (command.type !== "setShadow" && command.type !== "motionLabel") stopScript();
   // 指示が来たら、待機の動きはすぐやめる（影を変える・待機を見るは、動きの指示ではないので除く）
   // 操作のあとの動き（react、#171）は待機の動きで見せるので、待機の動きを止めない
-  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle" && command.type !== "react") nemu.wake();
+  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle" && command.type !== "react" && command.type !== "task") nemu.wake();
   // ほかの動きの指示が来たら、ウィンドウの後ろから出てくる（後ろで待っているあいだは歩いていないので、ここで止める）
-  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "hideBehind") nemu.hide.stop(true);
+  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "hideBehind" && command.type !== "task") nemu.hide.stop(true);
   // 散歩・観察は、明示の指示が来たらすぐ譲る（指示書 D）
   if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "strollNow") stroll.cancel("指示が来た");
   // 短い場面も、明示の指示が来たらやめる（場面を見せる指示そのものは除く）
@@ -520,8 +525,15 @@ function handle(command: BodyCommand) {
         ripple(command.x, command.y);
         if (command.id != null) void backend.send({ type: "touched", id: command.id });
       };
-      if (command.adaptive) nemu.pressForAction(command.x, command.y, touched, done, command.id);
-      else nemu.pressAt(command.x, command.y, touched, done, command.style, command.id);
+      // 押しに行くあいだ、そばの札（#434）を押す場所に重ねない
+      const target = { x: command.x, y: command.y };
+      pressTarget = target;
+      const pressed = (interrupted: boolean) => {
+        if (pressTarget === target) pressTarget = null;
+        done(interrupted);
+      };
+      if (command.adaptive) nemu.pressForAction(command.x, command.y, touched, pressed, command.id);
+      else nemu.pressAt(command.x, command.y, touched, pressed, command.style, command.id);
       break;
     }
     case "pressSample": {
@@ -598,6 +610,9 @@ function handle(command: BodyCommand) {
         nemu.setEmotion(command.state === "done" ? "happy" : "sad");
       }
       break;
+    case "task":
+      taskChip.set(command.doing);
+      break;
     case "notice":
       // 気づいてほしいので、出すときに小さく跳ねる
       if (command.count > 0 && !notice.shown) {
@@ -657,6 +672,7 @@ function handle(command: BodyCommand) {
       stateMark.set("idle");
       nemu.setState("idle");
       notice.setCount(0);
+      taskChip.set(null);
       const line = chooseLine(activeCharacter?.farewellLines ?? GENERIC_FAREWELL_LINES, localStorage.getItem(FAREWELL_KEY));
       localStorage.setItem(FAREWELL_KEY, line);
       nemu.setEmotion("relaxed");
@@ -674,6 +690,7 @@ function handle(command: BodyCommand) {
       nemu.setFollow(null);
       stateMark.set("idle");
       notice.setCount(0);
+      taskChip.set(null);
       bubble.clear();
       fx.clear();
       void vanish().catch(console.error);
@@ -1116,6 +1133,22 @@ function placeMotionLabel() {
   // 腰かけているときは、ふちの下へ下ろした足の下に出す
   motionLabel.style.top = `${below ? nemu.feetY + 4 : nemu.groundY - 26}px`;
   motionLabel.style.transform = below ? "translateX(-50%)" : "none";
+}
+
+// ---- AI に任せた作業のそばの札（#434）。頭のすぐ上に出し、吹き出し・頭の上の印はその上に積む。押す場所・パネルには重ねない ----
+const panelElement = document.querySelector<HTMLDivElement>("#panel")!;
+/** 札を置き、頭の上に積むもの（吹き出し・印・「！」・カンペ）を上へずらす高さを返す */
+function placeTaskChip(): number {
+  if (!taskChip.shown) return 0;
+  const avoid = panelElement.hidden ? [] : [panelElement.getBoundingClientRect()];
+  return taskChip.place({
+    x: nemu.x,
+    headY: nemu.headY - 4,
+    handY: nemu.handY,
+    groundY: Math.max(nemu.groundY, nemu.feetY),
+    avoid,
+    press: pressTarget,
+  });
 }
 
 // ---- 居眠りの「Zzz」。頭の右上に出す ----
@@ -1584,22 +1617,25 @@ function frame(now: number) {
   stage.cut(nemu.footing);
   stage.occlude(nemu.hide.covers());
   shadow.update(nemu.x, nemu.groundY, nemu.liftHeight, nemu.seatWindow, nemu.seatDepth, dt);
+  // 裏操作モードのパネルを先に置く（作業の札がパネルをよけるため）
+  panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
+  // 作業の札（#434）が頭の上にあれば、吹き出し・印・「！」・カンペはその上に積む
+  const headY = nemu.headY - placeTaskChip();
   if (headBumpBubble) bubble.place(nemu.x, nemu.crownY - 12, nemu.headSpot.r + 26 * SIZE);
-  else bubble.place(nemu.x, nemu.headY - 12);
+  else bubble.place(nemu.x, headY - 12);
   const routineShown = notice.shown && !bubble.shown;
   const cueShown = !cue.mark.hidden;
   const bothShown = routineShown && cueShown;
-  notice.place(nemu.x - (bothShown ? 30 : 0), nemu.headY - 12, bubble.shown);
+  notice.place(nemu.x - (bothShown ? 30 : 0), headY - 12, bubble.shown);
   // 画面端で「考え中…」の印がカンペのボタンと重ならないよう、ボタンを優先する。
-  stateMark.place(nemu.x + (routineShown ? 52 : 0), nemu.headY - 12, bubble.shown || cueShown, clickThrough.hit);
+  stateMark.place(nemu.x + (routineShown ? 52 : 0), headY - 12, bubble.shown || cueShown, clickThrough.hit);
   keyboard.place(nemu.x, nemu.handY);
   pocketView.update(nemu);
   placeZzz();
   drawEffects(dt);
   placeMotionLabel();
   showHandCursor();
-  panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
-  const cueHeadY = bubble.shown ? Math.min(nemu.headY, bubbleElement.getBoundingClientRect().top + 6) : nemu.headY;
+  const cueHeadY = bubble.shown ? Math.min(headY, bubbleElement.getBoundingClientRect().top + 6) : headY;
   cue.place(nemu.x + (bothShown ? 30 : 0), cueHeadY, nemu.cueBounds, cuePose);
   if (inRoom && !quitting) {
     // 家にいるあいだは描かない。前に描いた絵は 1 回だけ消しておく
@@ -1610,7 +1646,7 @@ function frame(now: number) {
   cleared = false;
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
-  clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card, noticeButton);
+  clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card, noticeButton, taskChip.el);
   if (import.meta.env.DEV) renderStatus(now);
 }
 

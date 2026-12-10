@@ -83,6 +83,22 @@ for (const side of [-1, 1]) {
   });
 }
 
+test("後ろを向いて座ると、近い側へ回る", () => {
+  for (const side of [-1, 1]) {
+    const { actor, body, ledge } = setup(side < 0 ? 500 : 1100);
+    actor.letGo();
+    advance(actor, 120);
+    actor.sitClock.stop();
+    body.setFacing(side * 3.05);
+    actor.ground = ledge.y;
+    actor.foot = ledge;
+    advance(actor, 2);
+    actor.sitClock.sit(ledge, false);
+    advance(actor, 150);
+    assert.ok(Math.abs(body.facing - side * 0.42) < 0.05);
+  }
+});
+
 test("画面の端では、画面に収まるところまで跳ぶ", () => {
   const { actor, ledge } = setup(1480);
   actor.letGo();

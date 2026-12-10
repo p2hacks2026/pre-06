@@ -438,3 +438,54 @@ test("a sleepy actor sits down before it dozes (never dozes standing)", () => {
   assert.equal(satFirst, "nodOff");
   assert.equal(actor.idleMotion?.act, "doze");
 });
+
+test("しまいかけたタブが戻ったら、手を止めてから紙を開き直して返す（提案1）", () => {
+  const actor = makeActor(createPlaceholderBody());
+  let back = 0;
+  actor.pocket(null, "x", undefined, "fold");
+  advance(actor, 90); // 1.5 秒：2 回目に折っている
+  const was = actor.pocketing.t;
+  assert.equal(actor.stopPocket(() => back++), true);
+  advance(actor, 12);
+  assert.equal(actor.pocketing.t, was, "まず手が止まる");
+  assert.equal(back, 0);
+  advance(actor, 60);
+  assert.equal(back, 1);
+  assert.equal(actor.pocketing, null);
+});
+
+test("紙を返しかけたところへまた閉じたら、返すのをやめてしまい終える", () => {
+  const actor = makeActor(createPlaceholderBody());
+  let back = 0;
+  let done = 0;
+  actor.pocket(null, "x", () => done++, "fold");
+  advance(actor, 80);
+  actor.stopPocket(() => back++);
+  advance(actor, 10);
+  assert.equal(actor.pocketMore(null, "y"), true);
+  advance(actor, 240);
+  assert.equal(back, 0);
+  assert.equal(done, 1);
+});
+
+test("返しかけでつかまれたら、あとから返さない", () => {
+  const actor = makeActor(createPlaceholderBody());
+  let back = 0;
+  actor.pocket(null, "x", undefined, "fold");
+  advance(actor, 80);
+  actor.stopPocket(() => back++);
+  actor.grab(actor.x, actor.groundY - 50);
+  advance(actor, 120);
+  assert.equal(back, 0);
+});
+
+test("束は端をそろえてからたたむ。1 枚ならそろえない（提案3）", () => {
+  const times = [1, 3].map((count) => {
+    const actor = makeActor(createPlaceholderBody());
+    actor.pocket(null, "x", undefined, "fold", count);
+    let frames = 0;
+    while (actor.pocketing && frames < 600) { actor.update(1 / 60); frames++; }
+    return frames / 60;
+  });
+  assert.ok(Math.abs(times[1] - times[0] - 0.6) < 0.06, String(times));
+});

@@ -120,6 +120,10 @@ export interface Motion {
     // out：openTab（#344。ポーチから光る粒を出して投げ、新しいタブの紙に広げる。時間割は characters/open-tab-pose.ts。from は投げる先）
     style: "pop" | "fold" | "out";
     t: number;
+    /** 束の端をそろえている進み（0〜1。していなければ 0） */
+    align?: number;
+    /** 閉じたタブが戻って、手を止めている・紙を開き直している */
+    back?: boolean;
     title: string;
     from: { dx: number; above: number; width: number; height: number } | null;
   } | null;

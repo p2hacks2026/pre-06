@@ -447,7 +447,7 @@ function handle(command: BodyCommand) {
     case "pocket": {
       // 閉じたタブが戻った：紙がまだ手もとなら、しまうのをやめる。紙はいまの場所から、元のウィンドウのほうへ戻りながら消える
       if (command.restored) {
-        if (nemu.stopPocket()) pocketView.giveBack();
+        nemu.stopPocket(() => pocketView.giveBack());
         done(false);
         break;
       }

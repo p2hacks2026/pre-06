@@ -182,6 +182,10 @@ export class ActorBase {
     title: string;
     /** 手もとの紙の枚数（続けて閉じた分を重ねた束） */
     count: number;
+    /** 束の端をそろえている時間（秒。たたむ版で 2 枚以上のとき） */
+    align?: number;
+    /** 閉じたタブが戻った：手を止めて（wait 秒）から、紙を開き直して返す（提案1） */
+    back?: { wait: number; onBack: () => void } | null;
     /** 紙が縮みはじめてから届いた分。しまい終えたら、まとめてもう 1 回だけしまう。止められたら捨てる（あとから最初から演じない） */
     later: { count: number; from: { x: number; y: number; width: number; height: number } | null; title: string } | null;
     onDone?: (interrupted: boolean) => void;

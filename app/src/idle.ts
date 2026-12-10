@@ -33,6 +33,11 @@ const TIMES: Record<IdleAct, number> = {
   holdLaugh: 5.6,
   fingerPlay: 5.2,
   lieDown: 16,
+  // 体重を預ける姿勢（指示書 J）
+  wallLean: 10,
+  chinRest: 8.5,
+  handsBack: 8.5,
+  deskNap: 12,
   palmWait: 2.6,
   findLine: 6,
   nodOff: 10,
@@ -59,6 +64,8 @@ function choices(stage: number): [IdleAct, number][] {
     ["swing", 3],
   ];
   if (stage >= 1) {
+    // 体重を預ける姿勢（指示書 J）。場所が合うとき（画面の端・座っているとき）だけ、体が見せられる動きに残る
+    list.push(["wallLean", 2.5], ["chinRest", 1.2], ["handsBack", 1.2]);
     list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1], ["wander", 1.2]);
     // 立ったしぐさ（指示書 I）。座っているときは、上半身だけでできるもの（溜息・深呼吸）だけが残る
     list.push(

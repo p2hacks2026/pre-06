@@ -45,6 +45,10 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "holdLaugh",
   "fingerPlay",
   "lieDown",
+  "wallLean",
+  "chinRest",
+  "handsBack",
+  "deskNap",
   "palmWait",
   "findLine",
   "nodOff",
@@ -465,6 +469,25 @@ export function lieState(m: Motion) {
     hand: at([[0.12, 0], [0.2, 1], [0.8, 1], [0.87, 0]]),
     hips: at([[0.2, 0], [0.34, 1], [0.75, 1], [0.85, 0]]),
     body: at([[0.25, 0], [0.4, 1], [0.69, 1], [0.8, 0]]),
+  };
+}
+
+/**
+ * 体重を預ける姿勢（指示書 J）の進み（どれも 0〜1）。手や肩が面に着いてから体を預け、戻るときは体を起こしてから離す。
+ * right・left：片手ずつ面に着く、body：体を預ける、settle：落ち着く（頬・頭を預ける、腕を組む）、late：少し遅れて落ち着く
+ */
+export function restState(m: Motion) {
+  const i = m.idle;
+  const none = { right: 0, left: 0, body: 0, settle: 0, late: 0 };
+  if (!i || !["wallLean", "chinRest", "handsBack", "deskNap"].includes(i.act)) return none;
+  const at = (inFrom: number, inTo: number, outFrom: number, outTo: number) =>
+    keys(i.t, [[inFrom, 0], [inTo, 1]]) * keys(i.time - i.t, [[outTo, 0], [outFrom, 1]]) * i.w;
+  return {
+    right: at(0.1, 0.9, 0.9, 0.2),
+    left: at(0.5, 1.3, 0.7, 0),
+    body: at(1.1, 2.1, 1.7, 0.7),
+    settle: at(1.9, 2.9, 2.4, 1.5),
+    late: at(2.3, 3.2, 2, 1.2),
   };
 }
 
@@ -904,6 +927,49 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       settle(clasp);
       break;
     }
+    case "chinRest": {
+      // 座って両手で顔を支える（J2）：前へ倒れてひじをひざへ → 最後に頬を手のひらへ下ろす（手は humanoid.ts の reachRest）
+      const r = restState(m);
+      addRotation(pose, "spine", 0.7 * r.body, 0, 0);
+      addRotation(pose, "chest", 0.26 * r.body, 0, 0);
+      addRotation(pose, "head", (-0.8 + 0.12 * r.settle) * r.body, 0, 0.1 * s * r.settle);
+      break;
+    }
+    case "handsBack": {
+      // 後ろの手で支える（J3）：片手ずつ後ろへつき、手が着いてから胴を倒し、顔を上げてゆっくり見回す
+      const r = restState(m);
+      addRotation(pose, "hips", 0, 0, 0);
+      addRotation(pose, "spine", -0.24 * r.body, 0, 0);
+      addRotation(pose, "chest", -0.12 * r.body, 0, 0);
+      const look = keys(k, [[0.42, 0], [0.52, 1], [0.6, 1], [0.72, -0.8], [0.78, -0.8], [0.84, 0]]) * a;
+      addRotation(pose, "head", -0.02 * r.body, 0.4 * s * look, 0);
+      break;
+    }
+    case "deskNap": {
+      // 机にうつぶせになる（J4）：前腕を机へ → ひじを曲げながら頭を腕へ預ける。起きるときは頭・上体・腕の順
+      const r = restState(m);
+      const breath = Math.sin(i.t * 1.3) * 0.02 * r.settle;
+      addRotation(pose, "spine", 0.5 * r.body + 0.16 * r.settle + breath, 0, 0);
+      addRotation(pose, "chest", 0.26 * r.body + 0.1 * r.settle, 0, 0);
+      addRotation(pose, "head", 0.06 * r.body + 0.25 * r.settle, 0.3 * s * r.settle, 0.16 * s * r.settle);
+      break;
+    }
+    case "wallLean": {
+      // 壁に寄りかかる（J1）：体を倒すのは humanoid.ts（肩が画面の端に触れる角度）。触れてから腕を軽く組み、部屋のほうを見る
+      const r = restState(m);
+      const arms = r.settle;
+      armTo(R, shapeOf(CROSS.under), arms);
+      around(R, arms);
+      armTo(L, shapeOf(CROSS.over), r.late);
+      around(L, r.late);
+      relaxFingers(R, arms);
+      relaxFingers(L, r.late);
+      const side = m.wall?.side ?? 1;
+      const look = keys(k, [[0.4, 0], [0.48, 1], [0.64, 1], [0.72, 0]]) * a;
+      addRotation(pose, "head", 0.05 * r.body, -side * (0.12 * r.body + 0.28 * look), side * 0.07 * r.body);
+      settle(1);
+      break;
+    }
     case "armsCrossed": {
       // 前で腕を組む（I2）：頭が少しかしげる → 片腕を先に胸の前へ置き、その上へもう片方を重ねる →
       // ひじが落ち着いたところで肩が少し下がって静止 → 解くときは上の腕から離す
@@ -1259,6 +1325,8 @@ export function idleFace(m: Motion): { expression: string | null; closed: number
       // ふだんは目を少し細めてこらえ、漏れたときだけ笑い顔がのぞく
       if (holdLaughLeak(k) > 0.35) return { expression: "laugh", closed: 0 };
       return k > 0.08 && k < 0.88 ? { expression: null, closed: 0.25 } : none;
+    case "deskNap":
+      return restState(m).settle > 0.5 ? { expression: null, closed: 1 } : none;
     case "lieDown":
       // 横になっているあいだは、楽な顔で目を半分伏せる
       return k > 0.4 && k < 0.7 ? { expression: "sleepy", closed: 0.4 } : none;

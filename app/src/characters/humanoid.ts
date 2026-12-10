@@ -9,7 +9,7 @@ import { ClimbPoser } from "./climb-pose";
 import { Gait } from "./gait";
 import { poseSlowWalk, SLOW_WALK, slowWalkSway } from "./slow-walk";
 import { LeapFeet } from "./leap-feet";
-import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, lieState, palmAmount, poseIdle } from "./idle-pose";
+import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, lieState, palmAmount, poseIdle, restState } from "./idle-pose";
 import { posePat } from "./pat-pose";
 import { poseGroove } from "./groove-pose";
 import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, swingBody } from "./sit-pose";
@@ -211,6 +211,8 @@ const POUCH_AT = new THREE.Vector3(-0.07, 0.02, 0.1);
 /** ani_たたんでしまう：紙を持つ場所を、両手首の真ん中から上・前へずらす長さ（メートル） */
 const CARD_UP = 0.03;
 const CARD_FRONT = 0.06;
+/** 机（J4 の見本の小物）の天板の高さ・幅・奥行き（メートル） */
+const DESK = { height: 0.2, width: 0.46, depth: 0.24 };
 /** 片手で読む紙の大きさ（たたむ紙の何倍か） */
 const PAGE_SCALE = 0.8;
 const PHONE_TILT = 0.7;
@@ -965,6 +967,7 @@ export class HumanoidBody implements CharacterBody {
     const e = think.eyes;
     this.eyeX += (e.x - this.eyeX) * e.w;
     this.eyeY += (e.y - this.eyeY) * e.w;
+    this.leanOnWall(m);
     this.applyLean();
     // ゆっくり歩くときの腰の揺れ（足は gait が床に残す）
     const sway = slowWalkSway(this.slowGait, this.gait.cycle, this.slowWeight);
@@ -998,6 +1001,7 @@ export class HumanoidBody implements CharacterBody {
     this.reachCrouch(m);
     this.reachDoze(m);
     this.reachLie(m);
+    this.reachRest(m);
     this.reachPalm(m);
     this.reachBehind(m);
     this.reachPage(m);
@@ -2138,6 +2142,89 @@ export class HumanoidBody implements CharacterBody {
     addRotation(this.pose_, "head", (0.3 + 0.16 * r.line) * w, (0.1 * side + 0.05 * r.sweep) * w, 0);
     this.eyeX += (0.25 * side + 0.45 * r.sweep - this.eyeX) * w;
     this.eyeY += (-0.35 - 0.5 * r.line - this.eyeY) * w;
+  }
+
+  /** 壁（画面の端）に寄りかかる（J1）：肩がちょうど端に触れる角度まで、足もとを中心に体を倒す */
+  private leanOnWall(m: Motion) {
+    const k = restState(m).body;
+    if (!m.wall || k <= 0) return;
+    this.leanPivot.set(0, 0);
+    const shoulder = this.height * 0.66;
+    const half = this.height * 0.08;
+    const angle = Math.asin(clamp((m.wall.dist - half) / shoulder, 0, 0.26));
+    this.lean += m.wall.side * angle * k;
+    // 足の裏は床につけたまま、壁から遠い足へ体重を残す
+    for (const side of ["left", "right"] as const) addRotation(this.pose_, `${side}Foot`, 0, 0, m.wall.side * angle * k * Math.cos(this.yaw));
+    this.drop += this.hipHalf * Math.sin(angle) * k * 0.5;
+  }
+
+  /** 体重を預ける姿勢（J2〜J4）の手：頬・後ろの座面・机の上に置く。骨にポーズを当てたあとに呼ぶ */
+  private reachRest(m: Motion) {
+    const act = m.idle?.act;
+    const desk = act === "deskNap" ? idleWeight(m) : 0;
+    this.placeDesk(m, desk);
+    if (act !== "chinRest" && act !== "handsBack" && act !== "deskNap") return;
+    const r = restState(m);
+    const finder = this.boneFinder(m);
+    const hips = finder.at("hips");
+    const head = finder.at("head");
+    if (!hips || !head) return;
+    const front = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    const left = new THREE.Vector3(front.z, 0, -front.x);
+    const L = this.armLength;
+    for (const arm of ["left", "right"] as const) {
+      const sign = arm === "left" ? 1 : -1;
+      const out = left.clone().multiplyScalar(sign);
+      const wrist = this.rig.bones[`${arm}Hand`];
+      const w = arm === "left" ? r.left : r.right;
+      if (act === "chinRest") {
+        const to = head.clone().addScaledVector(out, 0.1).addScaledVector(front, 0.07);
+        to.y -= 0.075 + 0.03 * (1 - r.settle);
+        this.reachArm(arm, to, new THREE.Vector3(0, -1, 0).addScaledVector(front, 0.35).addScaledVector(out, 0.15), w, finder.up, wrist);
+        if (wrist) this.orientHand(arm, wrist, new THREE.Vector3(sign, 0, 0), new THREE.Vector3(0, 1, 0).addScaledVector(out, 0.25).normalize(), out.clone().addScaledVector(front, 0.5), w);
+      } else if (act === "handsBack") {
+        const to = hips.clone().addScaledVector(out, 0.3 * L).addScaledVector(front, -0.62 * L);
+        to.y = 0.04;
+        this.reachArm(arm, to, front.clone().multiplyScalar(-1).addScaledVector(out, 0.4), w, finder.up, wrist);
+        if (wrist) this.orientHand(arm, wrist, new THREE.Vector3(sign, 0, 0), front.clone().multiplyScalar(-0.8).addScaledVector(out, 0.6).normalize(), new THREE.Vector3(0, 1, 0), w);
+      } else {
+        // 前腕を重ねて机に置く
+        const to = hips.clone().addScaledVector(front, 0.62 * L).addScaledVector(out, -0.12 * L);
+        to.y = DESK.height + 0.035 + (arm === "right" ? 0.03 : 0);
+        this.reachArm(arm, to, out.clone().addScaledVector(front, 0.35), w, finder.up, wrist);
+        if (wrist) this.orientHand(arm, wrist, new THREE.Vector3(sign, 0, 0), out.clone().multiplyScalar(-1), new THREE.Vector3(0, 1, 0), w);
+      }
+    }
+  }
+
+  private desk: THREE.Group | null = null;
+
+  /** 机（J4 の見本の小物）。ひざの上をまたぐ、低い台 */
+  private placeDesk(m: Motion, k: number) {
+    if (k <= 0.01) {
+      if (this.desk) this.desk.visible = false;
+      return;
+    }
+    if (!this.desk) {
+      const wood = new THREE.MeshBasicMaterial({ color: 0x8f7fb8 });
+      const dark = new THREE.MeshBasicMaterial({ color: 0x5d4f86 });
+      this.desk = new THREE.Group();
+      const top = new THREE.Mesh(new THREE.BoxGeometry(DESK.width, 0.025, DESK.depth), wood);
+      top.position.y = DESK.height - 0.0125;
+      this.desk.add(top);
+      for (const x of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.025, DESK.height, DESK.depth * 0.8), dark);
+        leg.position.set(x * (DESK.width / 2 - 0.02), DESK.height / 2, 0);
+        this.desk.add(leg);
+      }
+      (this.object.parent ?? this.object).add(this.desk);
+    }
+    const up = this.boneFinder(m).up;
+    const ahead = 0.62 * this.armLength;
+    this.desk.visible = true;
+    this.desk.position.set(Math.sin(this.yaw) * ahead, -up, Math.cos(this.yaw) * ahead);
+    this.desk.rotation.y = this.yaw;
+    this.desk.scale.setScalar(THREE.MathUtils.smoothstep(k, 0, 1));
   }
 
   /** 腕を背中の後ろで組む（足元を見ながらの蹴り歩き） */

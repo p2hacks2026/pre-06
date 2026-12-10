@@ -120,6 +120,10 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   holdLaugh: "holdLaugh",
   fingerPlay: "fingerPlay",
   lieDown: "lieDown",
+  wallLean: "wallLean",
+  chinRest: "chinRest",
+  handsBack: "handsBack",
+  deskNap: "deskNap",
   palmWait: "palmWait",
   findLine: "findLine",
   nodOff: "nodOff",
@@ -131,6 +135,7 @@ const IDLE_NAMES: Record<IdleAct, string> = {
 const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
   "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing", "sigh", "deepBreath", "nodOff",
   "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "palmWait", "findLine",
+  "chinRest", "handsBack", "deskNap",
 ]);
 /**
  * AI に任せた操作のあとの動き（#171）で見せる待機の動き。専用の動きはまだないので、近い待機の動きで見せる。
@@ -142,7 +147,9 @@ const REACTION_ACTS: Record<Exclude<Reaction, "success">, IdleAct> = {
   search: "look",
 };
 /** 座り専用の待機の動き。立っているときは選ばない */
-const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff"]);
+const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff", "chinRest", "handsBack", "deskNap"]);
+/** 画面の端からこれより近ければ、寄りかかれる（メートル） */
+const WALL_NEAR = 0.36;
 /** 束の端をそろえ始めるとき（たたむ版の時刻）と、その長さ（秒） */
 const ALIGN_AT = 0.8;
 const ALIGN_TIME = 0.6;
@@ -1385,6 +1392,12 @@ export class Actor extends FollowActor {
       this.idleAfterSit = act;
       return;
     }
+    if (act === "wallLean" && !this.wall) {
+      this.walkTo(this.x > this.stage.width / 2 ? this.stage.width : 0, (interrupted) => {
+        if (!interrupted) this.leanSoon = 0.35;
+      });
+      return;
+    }
     this.idleClock.play(act);
   }
 
@@ -1402,6 +1415,15 @@ export class Actor extends FollowActor {
     if (!this.body.idleActs.includes(act) || (this.sitClock.active && !SEATED_IDLE.has(act))) return;
     this.reaction = act;
     this.idleClock.play(act);
+  }
+
+  /** 壁ぎわに着いて、寄りかかるまでの間（秒）。0 なら待っていない */
+  private leanSoon = 0;
+  /** 寄りかかれる壁（画面の左右の端）。遠ければ null */
+  private get wall(): { side: 1 | -1; dist: number } | null {
+    const side = this.x > this.stage.width / 2 ? 1 : -1;
+    const dist = (side > 0 ? this.stage.width - this.x : this.x) / PX_PER_METER;
+    return dist <= WALL_NEAR ? { side, dist } : null;
   }
 
   /** 頭を撫でられているあいだに起きたこと（撫ではじめた・手が往復した・気分が変わった・手が離れた）を受け取る */
@@ -1650,6 +1672,8 @@ export class Actor extends FollowActor {
       // 居眠りは、床かウィンドウのふちに腰かけて、体を支えているときだけ（要望40）
       !((act === "doze" || act === "nodOff") && !this.canSleep) &&
       !(act === "lieDown" && !this.canLie) &&
+      // 机は見本の小物なので、ふだんは選ばない
+      !(act === "wallLean" && !this.wall) && act !== "deskNap" &&
       !(act === "wander" && this.wanderSide(1) === 0));
     // 考え中・作業中は、待機の動き（あくび・スマホなど）をしない。立って待つ体重の乗せかえだけは続ける
     const quiet = !reacting && (this.state === "thinking" || this.state === "working" || think !== null);
@@ -1689,6 +1713,7 @@ export class Actor extends FollowActor {
       dt,
       time: this.time,
       // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
+      wall: this.idle?.act === "wallLean" ? this.wall : null,
       gait: this.walk?.gait && Math.abs(this.walk.to - this.walk.from) > 4
         ? {
             kind: this.walk.gait,
@@ -1819,6 +1844,10 @@ export class Actor extends FollowActor {
     if (pointing?.target && !pointing.touched && !pointing.cancel && pointing.t >= POINT_CONTACT) {
       pointing.touched = true;
       pointing.onTouch?.();
+    }
+    if (this.leanSoon > 0) {
+      this.leanSoon = idleBusy && this.leanSoon < 0.3 ? 0 : Math.max(0, this.leanSoon - dt);
+      if (this.leanSoon === 0 && !idleBusy) this.idleClock.play("wallLean");
     }
     this.updateReturn(dt);
     // 眠くなった：立ったままでは眠らず、まず腰を下ろす（要望40）。宙に置かれているときは支えがないので眠らない

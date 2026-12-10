@@ -115,10 +115,10 @@ export class LeapFeet {
 
   /**
    * クリックの方向転換は、行きも戻りも一度に片足だけを置き直す。pitch はつま先立ちで上げたかかとの角度。
+   * angle は押す側を向いたときの体の向き（真横。from にいちばん近い値）。
    * from は向きを変える前の体の向き（もう押す側を向いていれば、足は置き直さない）。終わると from へ戻る
    */
-  applyClick(root: THREE.Object3D, side: 1 | -1, turn: number, offsetY: number, pitch = 0, from = 0): number {
-    const angle = side * Math.PI / 2;
+  applyClick(root: THREE.Object3D, angle: number, turn: number, offsetY: number, pitch = 0, from = 0): number {
     // 回る側の足から置き直す
     const leading = angle >= from ? 0 : 1;
     const moved = Math.min(1, Math.abs(angle - from) / (Math.PI / 2));

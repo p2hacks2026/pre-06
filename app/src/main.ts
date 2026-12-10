@@ -114,6 +114,8 @@ function applyCharacter(load: number, body: CharacterBody, character?: Character
     body.dispose();
     return false;
   }
+  // 出てきたときの向きは、360° のどの向きにもなる（使う人のほうを向いて出てくるとは決めない）
+  body.setFacing?.((Math.random() * 2 - 1) * Math.PI);
   nemu.setBody(body);
   activeCharacter = character;
   lastSample = undefined;

@@ -674,6 +674,34 @@ pub fn nelka_story(id: &str, step: usize) -> Option<&'static str> {
     steps.get(step).copied()
 }
 
+/// グループチャットで、だれが言ったか（`line_chat`）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Says {
+    Nelka,
+    /// ネムが起きていれば言う（寝ていれば既読もつかない）
+    NemuIfAwake,
+}
+
+/// 兄妹が LINE でやりとりした出来事（ネルカの見方の文）と、そのとき 3 人のグループチャットに流れたことば（#435）。
+/// 箱庭でこの出来事が起きたら、チャットのグループに 2 人の発言として出す
+const LINE_CHATS: &[(&str, &[(Says, &str)])] = &[
+    ("昼休み、ネムが起きたか気になって LINE した。既読がつかない", &[(Says::Nelka, "起きてる？ 昼ごはんちゃんと食べろよ")]),
+    (
+        "雪だるまを見つけたので、写真をネムに送った",
+        &[
+            (Says::Nelka, "（雪だるまの写真）"),
+            (Says::Nelka, "外めっちゃ積もってる。ネムもちょっと出てくれば？"),
+            (Says::NemuIfAwake, "出ない～～ 画面越しで十分"),
+        ],
+    ),
+    ("ネムに「洗濯物取り込んどいて」と LINE した。既読だけついた", &[(Says::Nelka, "洗濯物取り込んどいて")]),
+];
+
+/// ネルカの見方の文 `view` の出来事が LINE のやりとりなら、グループに流すことば
+pub fn line_chat(view: &str) -> &'static [(Says, &'static str)] {
+    LINE_CHATS.iter().find(|(v, _)| *v == view).map_or(&[], |(_, lines)| lines)
+}
+
 #[cfg(test)]
 mod self_view_tests {
     use super::*;
@@ -693,5 +721,16 @@ mod self_view_tests {
         }
         assert_eq!(nelka_self(NELKA_SCHOOL, "ない文"), None);
         assert_eq!(nelka_self(GAMES, GAMES[0]), None);
+    }
+
+    /// グループに流す LINE は、本当に起きるネルカの文につながっている（文を直したら、ここも直す）
+    #[test]
+    fn line_chats_match_real_lines() {
+        for (view, lines) in LINE_CHATS {
+            let known = NELKA_LUNCH.contains(view) || SELF_VIEWS.iter().any(|(_, views)| views.contains(view));
+            assert!(known, "ネルカの文にない: {view}");
+            assert!(!lines.is_empty() && line_chat(view) == *lines);
+        }
+        assert!(line_chat("ない文").is_empty());
     }
 }

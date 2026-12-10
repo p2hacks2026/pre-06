@@ -9,6 +9,8 @@ import {
   CHASE_START,
   CHASE_STOP,
   DODGE_ABOVE,
+  DODGE_ACCEL,
+  DODGE_DECEL,
   DODGE_CLEAR,
   DODGE_NEAR,
   DODGE_NOTICE,
@@ -20,6 +22,7 @@ import {
   SPIN_RETURN,
   WALK_SPEED,
 } from "./timing";
+import { planWalk } from "./curves";
 import { PressActor } from "./press";
 
 // Actor のうち、マウスカーソルとのかかわり（追いかける・カーソルになる・ドラッグをよける）と、回す向き。
@@ -130,12 +133,14 @@ export class FollowActor extends PressActor {
       if (d.phase === "notice" && d.t >= DODGE_NOTICE) {
         d.phase = "walk";
         d.t = 0;
-        const time = Math.max(0.3, Math.abs(d.to - this.x) / DODGE_SPEED);
+        // よけるときは、すぐ動き出して、すぐ止まる
+        const plan = planWalk(Math.abs(d.to - this.x), DODGE_SPEED, 0, DODGE_ACCEL, DODGE_DECEL);
         this.walk = {
           from: this.x,
           to: d.to,
           t: 0,
-          time,
+          time: plan.time,
+          plan,
           dodge: true,
           onArrive: (interrupted) => {
             if (this.dodge !== d) return;

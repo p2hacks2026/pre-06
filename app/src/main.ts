@@ -263,9 +263,20 @@ function handle(command: BodyCommand) {
       nemu.scroll(command.direction !== "up", command.seconds, done);
       break;
     case "pocket": {
+      // 閉じたタブが戻った：紙がまだ手もとなら、しまうのをやめる。紙はいまの場所から、元のウィンドウのほうへ戻りながら消える
+      if (command.restored) {
+        if (nemu.stopPocket()) pocketView.giveBack();
+        done(false);
+        break;
+      }
       const { x, y, width, height } = command;
       const from = x != null && y != null ? { x, y, width: width ?? 0, height: height ?? 0 } : null;
-      nemu.pocket(from, command.title, done, command.style);
+      // しまっている途中なら、最初からやり直さず、束に重ねるか、しまい終えてからまとめてしまう
+      if (nemu.pocketMore(from, command.title, command.count)) {
+        done(false);
+        break;
+      }
+      nemu.pocket(from, command.title, done, command.style, command.count);
       break;
     }
     case "openTab": {

@@ -33,7 +33,7 @@ type Outgoing = (Value, Sender<Result<Value, String>>);
 
 /// いまのつながり（何番目のつながりかと、頼みを渡す口）
 static LINK: Mutex<Option<(u64, Sender<Outgoing>)>> = Mutex::new(None);
-/// 拡張から、頼んでいないのに届く知らせ（タブを閉じたなど）を受け取るもの
+/// 拡張から、頼んでいないのに届く知らせ（タブを閉じた・閉じたタブが戻ったなど）を受け取るもの
 type OnNotice = Box<dyn Fn(&Value) + Send + Sync>;
 static ON_NOTICE: OnceLock<OnNotice> = OnceLock::new();
 static GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -54,10 +54,10 @@ pub fn start(app: tauri::AppHandle) {
         }
     }
     let closed_app = app.clone();
-    let _ = ON_NOTICE.set(Box::new(move |notice| {
-        if notice["type"].as_str() == Some("closed") {
-            crate::pocket::closed(&closed_app, notice);
-        }
+    let _ = ON_NOTICE.set(Box::new(move |notice| match notice["type"].as_str() {
+        Some("closed") => crate::pocket::closed(&closed_app, notice),
+        Some("restored") => crate::pocket::restored(&closed_app, notice),
+        _ => {}
     }));
     listen(move || {
         if GUIDED.swap(false, Ordering::Relaxed) {
@@ -248,6 +248,10 @@ pub fn write_files() -> Result<std::path::PathBuf, String> {
 pub fn open_install(app: &tauri::AppHandle) {
     use crate::messages::Emotion;
     if connected() {
+        // 拡張が新しくなっていたら、フォルダの中身だけ書きかえておく（Chrome の拡張機能の画面で「再読み込み」すると新しくなる）
+        if let Err(e) = write_files() {
+            eprintln!("拡張のファイルを書きかえられなかった: {e}");
+        }
         crate::perform::say(app, "もう、ふだんの Chrome とつながっているよ", Emotion::Happy);
         return;
     }

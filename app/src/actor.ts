@@ -61,9 +61,9 @@ import {
   TYPE_READY,
 } from "./actor/timing";
 import { castShadow, easeClick, smooth } from "./actor/curves";
-import { POCKET_FOLD_TIME, FOLD_FLY } from "./characters/pocket-fold-pose";
+import { POCKET_FOLD_TIME, FOLD_FLY, FOLD_JOIN_UNTIL, FOLD_STORED } from "./characters/pocket-fold-pose";
 import { OPEN_TIME, openTabTimeline, type OpenTabPop } from "./characters/open-tab-pose";
-import { POCKET_TIME, popTimeline, type PocketPop } from "./characters/pocket-pose";
+import { POCKET_TIME, POCKET_JOIN_UNTIL, POCKET_STORED, popTimeline, type PocketPop } from "./characters/pocket-pose";
 import { FollowActor } from "./actor/follow";
 import type { WalkPace } from "./actor/base";
 import { CursorWatch } from "./actor/watch";
@@ -229,6 +229,8 @@ export class Actor extends FollowActor {
     /** openTab（#344）：ポーチから出した粒が、from（投げる先）へ飛んで紙に広がる様子 */
     out: OpenTabPop | null;
     title: string;
+    /** 手もとの紙の枚数（続けて閉じた分を重ねた束） */
+    count: number;
     from: { x: number; y: number; width: number; height: number };
     pouch: { x: number; y: number };
   } | null {
@@ -241,10 +243,10 @@ export class Actor extends FollowActor {
     if (p.style === "fold") {
       const hands = this.body.holdSpot?.();
       const fly = clamp((p.t - FOLD_FLY[0]) / (FOLD_FLY[1] - FOLD_FLY[0]), 0, 1);
-      return { pop: null, fold: { fly, hands: hands ? toScreen(hands) : pouch }, out: null, title: p.title, from, pouch };
+      return { pop: null, fold: { fly, hands: hands ? toScreen(hands) : pouch }, out: null, title: p.title, count: p.count, from, pouch };
     }
-    if (p.style === "out") return { pop: null, fold: null, out: openTabTimeline(p.t), title: p.title, from, pouch };
-    return { pop: popTimeline(p.t), fold: null, out: null, title: p.title, from, pouch };
+    if (p.style === "out") return { pop: null, fold: null, out: openTabTimeline(p.t), title: p.title, count: p.count, from, pouch };
+    return { pop: popTimeline(p.t), fold: null, out: null, title: p.title, count: p.count, from, pouch };
   }
 
   get fingertip(): { x: number; y: number } | null {
@@ -751,17 +753,67 @@ export class Actor extends FollowActor {
   /**
    * ani_ポケットにしまう：閉じたタブ・ウィンドウを、ぽんっと小さくして腰のポーチへ飛ばす。from は閉じたものがあった場所と大きさ
    * （ウィンドウの左上からの CSS ピクセル。x・y は真ん中）。省くと、頭の上の少し横に出る。title は紙のタブに書く名前。
-   * ポーチをぽんとたたいて立ち直ったら onDone(false)
+   * ポーチをぽんとたたいて立ち直ったら onDone(false)。count は紙の枚数（束）
    */
   pocket(
     from: { x: number; y: number; width: number; height: number } | null,
     title = "",
     onDone?: (interrupted: boolean) => void,
     style: "pop" | "fold" | "out" = "pop",
+    count = 1,
   ) {
     this.startMotion(onDone, () => {
-      this.pocketing = { style, t: 0, from, title, onDone };
+      this.pocketing = { style, t: 0, from, title, count: Math.max(1, count), later: null, onDone };
     });
+  }
+
+  /**
+   * しまっている途中に、また閉じた（#51）。最初からやり直さない。紙が縮みはじめる前なら、手もとの紙に重ねて束にする。
+   * それより後なら、しまい終えてから 1 回だけまとめてしまう。しまっていなければ false（呼んだ側が pocket で始める）
+   */
+  pocketMore(from: { x: number; y: number; width: number; height: number } | null, title = "", count = 1): boolean {
+    const p = this.pocketing;
+    // タブを開く動き（out）は別の動きなので、まとめない
+    if (!p || p.style === "out") return false;
+    const n = Math.max(1, count);
+    if (p.t < (p.style === "fold" ? FOLD_JOIN_UNTIL : POCKET_JOIN_UNTIL)) {
+      p.count += n;
+      if (title) p.title = title;
+      console.debug(`[pocket] 「${title}」を手もとの紙に重ねた（${p.count} 枚、${p.t.toFixed(2)} 秒）`);
+      return true;
+    }
+    const later = p.later;
+    p.later = { count: (later?.count ?? 0) + n, from: from ?? later?.from ?? null, title: title || later?.title || "" };
+    console.debug(`[pocket] 「${title}」は、しまい終えてからまとめてしまう（${p.later.count} 枚、${p.t.toFixed(2)} 秒）`);
+    return true;
+  }
+
+  /**
+   * 閉じたタブが戻った（#51）。紙がまだ手もとなら 1 枚減らし（あとでまとめる分から先に）、なくなったら今の姿勢からしまうのをやめる。
+   * やめたら true。しまい終えていた（またはしまっていない）なら何もせず false
+   */
+  stopPocket(): boolean {
+    const p = this.pocketing;
+    if (!p || p.style === "out") return false;
+    if (p.later) {
+      p.later.count -= 1;
+      if (p.later.count <= 0) p.later = null;
+      console.debug("[pocket] 戻ったので、あとでまとめてしまう分を 1 枚減らした");
+      return false;
+    }
+    if (p.t >= (p.style === "fold" ? FOLD_STORED : POCKET_STORED)) {
+      console.debug("[pocket] 戻ったけれど、もうしまい終えている");
+      return false;
+    }
+    if (p.count > 1) {
+      p.count -= 1;
+      console.debug(`[pocket] 戻ったので、手もとの紙を 1 枚減らした（${p.count} 枚）`);
+      return false;
+    }
+    console.debug(`[pocket] 戻ったので、しまうのをやめた（${p.t.toFixed(2)} 秒）`);
+    // 今の姿勢から、次の姿勢（立ち姿）へ移る。紙は pocket-view.ts・pocket-card.ts が、いまの場所から消す
+    this.interruptMotion()();
+    return true;
   }
 
   /**
@@ -1806,6 +1858,13 @@ export class Actor extends FollowActor {
     if (p.t >= (p.style === "fold" ? POCKET_FOLD_TIME : p.style === "out" ? OPEN_TIME : POCKET_TIME)) {
       this.pocketing = null;
       p.onDone?.(false);
+      // しまっているあいだに閉じた分を、まとめてもう 1 回だけしまう（立ち姿に戻ったところから始めるので、姿勢は飛ばない）
+      const later = p.later;
+      if (later && !this.pocketing && !this.drag && !this.commandActive) {
+        console.debug(`[pocket] あとから閉じた ${later.count} 枚を、まとめてしまう`);
+        this.pocketing = { style: p.style, t: 0, from: later.from, title: later.title, count: later.count, later: null };
+        return this.updatePocket(0);
+      }
       return null;
     }
     const f = p.from;

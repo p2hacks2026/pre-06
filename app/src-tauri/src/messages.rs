@@ -24,12 +24,14 @@ pub enum Emotion {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum BodyCommand {
-    /// (x, y) の真下（真上）まで、いま立っている高さのまま歩く（`y` は使わない。高さを変えるのは `MoveTo`）
+    /// (x, y) の真下（真上）まで、いま立っている高さのまま歩く（`y` は使わない。高さを変えるのは `MoveTo`）。`slow` を省くと距離で歩き方を決め、`Some(true)` なら ani_ゆっくり歩く、`Some(false)` なら ani_歩く
     WalkTo {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
         x: f64,
         y: f64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        slow: Option<bool>,
     },
     /// 画面の中の (x, y) へ移動する：いまの高さのまま x まで歩き、y の高さへ跳び移る。
     /// `y` は足もとの高さ。床より下なら床に下りる。着いて立ったら `Done` を返す
@@ -227,6 +229,24 @@ pub enum BodyCommand {
     Appear { x: f64, y: f64 },
     /// 頭の上にリアクションのエフェクト（漫符、`app/src/effects.ts` の `EffectKind`）を出す
     Effect { kind: String },
+    /// ふだんの Chrome でタブ・ウィンドウを閉じた・戻した知らせ（`pocket.rs`）。体は `Pocket` と同じ "pocket" の指示として受け取る。
+    /// `count` 枚（ウィンドウごと閉じたらタブの数）を閉じた。ani_ポケットにしまう をしている途中なら、新しく始めずに、手もとの紙に重ねて束にするか、
+    /// しまい終えてから 1 回だけまとめてしまう。`restored` が true なら、閉じたタブが戻った：紙がまだ手もとなら 1 枚減らし、なくなったらしまうのをやめる
+    #[serde(rename = "pocket")]
+    PocketNotice {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        width: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        height: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        count: u32,
+        restored: bool,
+    },
 }
 
 /// ani_ポケットにしまう（`Pop`、ぽんっと小さくして飛ばす）と、ani_たたんでしまう（`Fold`、両手でたたんで入れる）

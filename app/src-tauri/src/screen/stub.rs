@@ -73,6 +73,9 @@ impl Screen {
     pub fn shot_point(&self, _x: f64, _y: f64) -> Result<Point, String> {
         Err(ONLY_WINDOWS.into())
     }
+    pub fn check_shot(&self, _x: f64, _y: f64) -> Result<(), String> {
+        Err(ONLY_WINDOWS.into())
+    }
     pub fn click_quietly(&mut self, _at: Point, _kind: super::ClickKind) -> Result<Done, String> {
         Err(ONLY_WINDOWS.into())
     }

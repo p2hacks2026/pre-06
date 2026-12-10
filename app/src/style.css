@@ -340,6 +340,41 @@ body.in-browser {
   }
 }
 
+/* 実際の操作の行。いまの行を明るく、終わった行を薄く */
+.panel-line.step {
+  width: auto;
+  height: auto;
+  flex: none;
+  background: none;
+  animation: none;
+  color: rgb(235 250 255);
+  font-size: 9px;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 0 3px rgb(20 60 100 / 90%);
+  opacity: 0.6;
+}
+
+.panel-line.step[data-step="now"] {
+  opacity: 1;
+  background: rgb(190 240 255 / 35%);
+}
+
+.panel-line.step[data-step="done"],
+.panel-line.step[data-step="trouble"] {
+  opacity: 1;
+}
+
+.panel-line.step[data-step="done"]::before {
+  content: "✓ ";
+}
+
+.panel-line.step[data-step="trouble"]::before {
+  content: "× ";
+}
+
 /* 指がパネルに届いたところの光 */
 .panel-poke {
   position: absolute;

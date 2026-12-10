@@ -25,6 +25,8 @@ tokio = { version = "1", features = ["net", "sync", "time"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 # 専用の Chrome を DevTools Protocol で動かす（#187。本物のマウスとキーボードを使わない）
 tungstenite = "0.30"
+# どのアプリを使っている途中でも、ショートカットキーでチャットを開く（#430、shortcut.rs）
+tauri-plugin-global-shortcut = "2"
 
 # 手が画面を読む（UI Automation）・マウスとキーボードを動かす（#36 の試作と同じ）
 [target.'cfg(windows)'.dependencies]

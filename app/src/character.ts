@@ -47,8 +47,9 @@ export interface Motion {
    * 歩いて向かっている先（行き先を決めて歩いているあいだだけ。歩き出す前の、行き先を見ているあいだも入る）：
    * left は残りの距離（CSS ピクセル。プラスで右）、eta は着くまでの時間（秒）。
    * 体は、動き出す前に行き先を見て向きを変えはじめ、止まる場所に足をそろえて着く
+   * slow は ani_ゆっくり歩く で歩くときの、速さと形（ani_歩く なら null）
    */
-  walk?: { left: number; eta: number } | null;
+  walk?: { left: number; eta: number; slow: SlowGait | null } | null;
   /** 床から浮いている高さ（カーソルになって浮く分・ジャンプ・押すときに跳ぶ分の合計）と、クリックされてはねている高さ */
   lift: number;
   hop: number;
@@ -129,9 +130,20 @@ export interface Motion {
    * 見る場所（画面の CSS ピクセル）と、足もとの位置。マウスを追いかけているときはカーソル。
    * 後ろを向いて跳んで押すときは、近づくところから押し終わるまで押す場所（screen：画面の中、体の後ろ側にある）。
    * weight は頭をそちらへ向ける度合い、eyes は目をそちらへ向ける度合い（どちらも 0〜1。省くと 1）。
-   * 近くのカーソルを見るときに、目を先に、頭を少しずつ向けるのに使う
+   * 近くのカーソルを見るときに、目を先に、頭を少しずつ向けるのに使う。
+   * blink・tuck は、カーソルが顔のごく近くに入ったときの一度だけの反応（まぶたを閉じる・顎を引く度合い。0〜1。省くと 0）
    */
-  look: { x: number; y: number; feetX: number; groundY: number; screen?: boolean; weight?: number; eyes?: number } | null;
+  look: {
+    x: number;
+    y: number;
+    feetX: number;
+    groundY: number;
+    screen?: boolean;
+    weight?: number;
+    eyes?: number;
+    blink?: number;
+    tuck?: number;
+  } | null;
   emotion: Emotion;
   /** 待機の動き（何も指示がないあいだ）。ほかの動きをしているあいだは null（重ねない。#146） */
   idle: IdleMotion | null;
@@ -164,7 +176,12 @@ export interface Motion {
  * 待機の動きの種類。look（きょろきょろ）、shift（体重を乗せかえる）、yawn（あくび）、stretch（のび）、
  * neck（首を回す）、toeTap（つま先でトントン）、scratch（頭をかく）、phone（スマホをいじる）、
  * doze（こっくりこっくり → しゃがんで寝る。座っているときは、船をこいで → 背中を丸めて寝る。起こされるまで続く）、startle（はっと気づく）、
- * swing（座ったまま、足をぶらぶらさせる。座っているときだけ）
+ * swing（座ったまま、足をぶらぶらさせる。座っているときだけ）、
+   * wander（ふらふら歩いて振り返り、画面の奥を眺めてから、正面へ戻る。人の動きを撮った動画から作った動き。立っていて、横に歩く場所があるときだけ）。
+ * 立ったしぐさ：reachFront（胸の前で手を組んで、正面へ押し出す）、armsCrossed（前で腕を組む）、
+ * handsLow（腕を下へ伸ばして、骨盤の前で手を合わせる）、handsBelly（おなかの前で手を重ねる）、chestOpen（ひじを後ろへ引いて胸を開く）、
+ * sigh（溜息）、deepBreath（深呼吸）、heelTap（つま先を残して、かかとでトントン）、cough（口を覆って咳）。
+ * nodOff（座って居眠りし、上体が支えから外れかけて、はっと起きる。座っているときだけ）
  */
 export type IdleAct =
   | "look"
@@ -177,7 +194,18 @@ export type IdleAct =
   | "phone"
   | "doze"
   | "startle"
-  | "swing";
+  | "swing"
+  | "wander"
+  | "reachFront"
+  | "armsCrossed"
+  | "handsLow"
+  | "handsBelly"
+  | "chestOpen"
+  | "sigh"
+  | "deepBreath"
+  | "heelTap"
+  | "cough"
+  | "nodOff";
 
 /** 待機の動きの、いまの様子 */
 export interface IdleMotion {
@@ -355,10 +383,46 @@ export interface LowReach {
   dropMin: number;
 }
 
+/**
+ * ani_ゆっくり歩く の速さと形。ほかの歩きは、Actor の startWalk・walkTo に値の一部を渡して上書きする。
+ * 角度はラジアンで、揺れの大きさ（片側）。0 にすると、その動きをしない
+ */
+export interface SlowGait {
+  /** 歩く速さ（CSS ピクセル/秒） */
+  speed: number;
+  /** 同じ速さの ani_歩く に対する歩幅の比 */
+  stride: number;
+  /** 腰の傾きと、逆へ傾けて肩を水平に残す背中の傾き */
+  hipRoll: number;
+  spineRoll: number;
+  /** 骨盤のひねりと、逆へひねる背中・胸 */
+  hipYaw: number;
+  spineYaw: number;
+  chestYaw: number;
+  /** 肩の前後 */
+  shoulder: number;
+  /** 腕の振り、ひじのふつうの曲げ、腕が前へ来たときに足す曲げ */
+  arm: number;
+  elbow: number;
+  elbowSwing: number;
+  /** 1 歩ごとに背中が前後に動く角度 */
+  nod: number;
+  /** 腰の左右・上下の揺れ（メートル） */
+  sway: number;
+  bob: number;
+}
+
 /** キャラの体。アプリは object を足もとの位置に置き、毎フレーム pose → （置く）→ settle の順に呼ぶ */
 export interface CharacterBody {
   /** その場で跳ぶモーションキャプチャの各段階の長さ（秒） */
   readonly mocapJump?: { crouch: number; air: number; land: number };
+  /** ani_ゆっくり歩く の速さと形。その動きがない体は省く（ani_歩く で歩く） */
+  readonly slowWalk?: SlowGait;
+  /**
+   * 待機の動き wander を side の側（1 か -1）でするとき、体が画面の左右へどこまで出るか（メートル。left は 0 以下、right は 0 以上）。
+   * 体がいま向いている向きで変わる。wander をしない体にはない
+   */
+  wanderSpan?(side: 1 | -1): { left: number; right: number };
   /** 立つ向き（ラジアン。0 が正面、プラスで画面の右、π で真後ろ）を置き直す。向きを持たない体は、なくてよい */
   setFacing?(yaw: number): void;
   /** 立ったまま手で押すとき、対象からどれだけ横に離れて立てるか（メートル）。 */

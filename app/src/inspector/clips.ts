@@ -9,7 +9,8 @@ import type { CharacterBody } from "../character";
 type Clip = { seconds: number; start(actor: Actor): void };
 const clip = (seconds: number, start: Clip["start"]): Clip => ({ seconds, start });
 const samples: Record<string, Clip> = {
-  "motion-walk": clip(3, a => a.walkTo(a.x - 320)),
+  "motion-walk": clip(3, a => a.walkTo(a.x - 320, undefined, false)),
+  "motion-slow-walk": clip(5, a => a.walkTo(a.x - 480, undefined, true)),
   "motion-jump": clip(2, a => a.jump()),
   "motion-climb": clip(5, a => a.climbTo(a.x, a.groundY - 240)),
   "motion-fly": clip(5, a => a.flyTo(a.x - 320, a.groundY - 120)),
@@ -47,9 +48,14 @@ for (const how of ["squat", "prone", "drop"] as const) {
 for (const state of ["thinking", "working", "waiting", "done", "trouble"] as const) {
   samples["state-" + state] = clip(5, a => a.setState(state));
 }
-const idleActs: IdleAct[] = ["look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "swing"];
+const idleActs: IdleAct[] = [
+  "look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "swing", "wander",
+  "reachFront", "armsCrossed", "handsLow", "handsBelly", "chestOpen", "sigh", "deepBreath", "heelTap", "cough", "nodOff",
+];
+/** 長い動きは、終わって戻るところまで入るように長めに撮る（nodOff は先に腰かける時間も入れる） */
+const IDLE_SECONDS: Partial<Record<IdleAct, number>> = { phone: 11, nodOff: 16, wander: 16 };
 for (const act of idleActs) {
-  samples["idle-" + act] = clip(act === "phone" ? 11 : 7, a => a.playIdle(act));
+  samples["idle-" + act] = clip(IDLE_SECONDS[act] ?? 7, a => a.playIdle(act));
 }
 
 export const clips = catalog.filter(entry => samples[entry.id]).map(entry => ({ ...entry, ...samples[entry.id] }));

@@ -1,17 +1,11 @@
 //! 地面認識モード（#332）の、ウィンドウの中の地面：タイトルバー・タブの列・ツールバー・メニューバー・ステータスバーの上の端、
 //! 左右に並んだパネルの境目の上の端、ウィンドウの幅いっぱいの名前のない帯、幅の広い入力欄（アドレスバーなど）の上の端。NEMU. が立っても自然に見える、横に長くて動かないものだけを選ぶ。
 //! ページ表示部分の中身（スクロールすると動く）・文字のラベル・小さなボタンは地面にしない（ボタンやアイコンは、よじ上る先としてだけ使う）。
-//! ウィンドウの一覧と重なりの順は画面の地図（`crate::desk`）、木の読み方は `frames.rs` と同じ（キャッシュで 1 回で読む）。
+//! ウィンドウの中の木は `parts.rs` がよじ上る先といっしょに 1 回で読み、パーツごとにここの `check_ground` を呼ぶ。
 
-use uiautomation::core::UICacheRequest;
-use uiautomation::types::{ControlType, UIProperty};
-use uiautomation::variants::Variant;
+use uiautomation::types::ControlType;
 use uiautomation::UIElement;
 
-use super::frames::{cache_request, hwnd, rect_of};
-use super::system::{client, process_name};
-use super::Com;
-use crate::blocked::is_blocked;
 use crate::desk::{self, Rect};
 use crate::screen::Ground;
 
@@ -42,154 +36,68 @@ const MIN_FIELD_WIDTH: f64 = 200.0;
 const NEAR_TOP: f64 = 6.0;
 /// 見えている部分がこれより短いところは捨てる（CSS ピクセル）
 const MIN_OPEN: f64 = 40.0;
-/// 見るウィンドウの数・1 つのウィンドウでたどる要素の数・かける時間の目安（秒）
-const MAX_WINDOWS: usize = 6;
-const MAX_NODES: usize = 4000;
-const BUDGET: f64 = 1.2;
 
-/// 画面に見えているウィンドウの中の地面を、前にあるウィンドウから探す
-pub fn find_grounds(own: u32, blocked: &[String], scale: f64) -> Result<Vec<Ground>, String> {
-    let started = std::time::Instant::now();
-    let _com = Com::new()?;
-    let automation = client()?;
-    let request = cache_request(&automation)?;
-    let own_name = if own == 0 { String::new() } else { process_name(own) };
-    let mut front: Vec<Rect> = Vec::new();
-    let mut found = Vec::new();
-    let mut read = 0;
-    for window in desk::windows().into_iter().filter(|w| !w.minimized) {
-        if started.elapsed().as_secs_f64() > BUDGET {
-            break;
-        }
-        if window.body {
-            continue;
-        }
-        // NEMU. のチャットと設定のウィンドウは読まないが、後ろの地面を隠すものには数える
-        if window.pid == own {
-            front.push(window.rect);
-            continue;
-        }
-        if !own_name.is_empty() && process_name(window.pid).eq_ignore_ascii_case(&own_name) {
-            continue;
-        }
-        if !window.taskbar && read < MAX_WINDOWS {
-            read += 1;
-            if !is_blocked(&process_name(window.pid), blocked) {
-                if let Ok(element) = automation.element_from_handle(hwnd(window.hwnd).into()) {
-                    let mut walk = Walk {
-                        window: window.hwnd,
-                        frame: window.rect,
-                        front: &front,
-                        scale,
-                        found: &mut found,
-                        nodes: 0,
-                    };
-                    walk.start(&element, &request);
-                }
-            }
-        }
-        front.push(window.rect);
-    }
-    Ok(merge(found, scale))
-}
-
-struct Walk<'a> {
+/// ウィンドウの中の地面らしいパーツなら、地面にして返す。`clip` はそこまでの親の枠を重ねた見えうる範囲、
+/// `window`・`frame` は入っているウィンドウとその見えている枠、`front` は前にあるウィンドウの見えている枠
+#[allow(clippy::too_many_arguments)]
+pub(super) fn check_ground(
+    part: &UIElement,
+    kind: ControlType,
+    rect: Rect,
+    clip: Rect,
     window: isize,
     frame: Rect,
-    front: &'a [Rect],
+    front: &[Rect],
     scale: f64,
-    found: &'a mut Vec<Ground>,
-    nodes: usize,
-}
-
-impl Walk<'_> {
-    fn start(&mut self, element: &UIElement, request: &UICacheRequest) {
-        let Ok(root) = element.build_updated_cache(request) else { return };
-        self.children(&root, self.frame);
-    }
-
-    /// `clip` はそこまでの親の枠を重ねた、見えうる範囲。スクロールする場所の中へは入らない（中身はスクロールで動く）
-    fn children(&mut self, parent: &UIElement, clip: Rect) {
-        let Ok(children) = parent.get_cached_children() else { return };
-        for child in children {
-            self.nodes += 1;
-            if self.nodes > MAX_NODES {
-                return;
-            }
-            let Ok(rect) = child.get_cached_bounding_rectangle().map(|r| rect_of(&r)) else { continue };
-            if child.is_cached_offscreen().unwrap_or(false) {
-                continue;
-            }
-            let kind = child.get_cached_control_type().ok();
-            let scrolls = kind == Some(ControlType::Document)
-                || child
-                    .get_cached_property_value(UIProperty::IsScrollPatternAvailable)
-                    .ok()
-                    .and_then(|v: Variant| v.try_into().ok())
-                    .unwrap_or(false);
-            if scrolls {
-                continue;
-            }
-            if let Some(k) = kind {
-                self.check(&child, k, rect, clip);
-            }
-            let inner = clip.intersect(&rect);
-            if !inner.is_empty() {
-                self.children(&child, inner);
-            }
+) -> Option<Ground> {
+    let css = |v: i32| f64::from(v) / scale;
+    let width = css(rect.right - rect.left);
+    let height = css(rect.bottom - rect.top);
+    let name = if let Some((_, n)) = BAND_KINDS.iter().find(|(k, _)| *k == kind) {
+        if width < MIN_BAND_WIDTH || height < MIN_BAND_HEIGHT {
+            return None;
         }
-    }
-
-    fn check(&mut self, part: &UIElement, kind: ControlType, rect: Rect, clip: Rect) {
-        let css = |v: i32| f64::from(v) / self.scale;
-        let width = css(rect.right - rect.left);
-        let height = css(rect.bottom - rect.top);
-        let name = if let Some((_, n)) = BAND_KINDS.iter().find(|(k, _)| *k == kind) {
-            if width < MIN_BAND_WIDTH || height < MIN_BAND_HEIGHT {
-                return;
-            }
-            *n
-        } else if kind == ControlType::Pane {
-            let share = f64::from(rect.right - rect.left) / f64::from((self.frame.right - self.frame.left).max(1));
-            let below_top = css(rect.top - self.frame.top);
-            let above_bottom = css(self.frame.bottom - rect.top);
-            if share >= MIN_BAR_SHARE && BAR_HEIGHT.contains(&height) {
-                "bar"
-            } else if share < MIN_PANE_SHARE || height < MIN_PANE_HEIGHT || below_top < 24.0 || above_bottom < 40.0 {
-                return;
-            } else {
-                "panel"
-            }
-        } else if kind == ControlType::Edit {
-            if width < MIN_FIELD_WIDTH || height < MIN_BAND_HEIGHT {
-                return;
-            }
-            "field"
+        *n
+    } else if kind == ControlType::Pane {
+        let share = f64::from(rect.right - rect.left) / f64::from((frame.right - frame.left).max(1));
+        let below_top = css(rect.top - frame.top);
+        let above_bottom = css(frame.bottom - rect.top);
+        if share >= MIN_BAR_SHARE && BAR_HEIGHT.contains(&height) {
+            "bar"
+        } else if share < MIN_PANE_SHARE || height < MIN_PANE_HEIGHT || below_top < 24.0 || above_bottom < 40.0 {
+            return None;
         } else {
-            return;
-        };
-        if css(rect.top - self.frame.top).abs() < NEAR_TOP || !clip.contains(rect.left.max(clip.left), rect.top) {
-            return;
+            "panel"
         }
-        let left = rect.left.max(clip.left);
-        let right = rect.right.min(clip.right);
-        let min = (MIN_OPEN * self.scale) as i32;
-        let open = desk::open_spans(left, right, rect.top, self.front, min);
-        if open.is_empty() {
-            return;
+    } else if kind == ControlType::Edit {
+        if width < MIN_FIELD_WIDTH || height < MIN_BAND_HEIGHT {
+            return None;
         }
-        self.found.push(Ground {
-            window: self.window,
-            kind: name,
-            name: part.get_cached_name().unwrap_or_default(),
-            left,
-            top: rect.top,
-            right,
-            bottom: rect.bottom,
-            offset: (rect.left - self.frame.left, rect.top - self.frame.top),
-            open,
-        });
+        "field"
+    } else {
+        return None;
+    };
+    if css(rect.top - frame.top).abs() < NEAR_TOP || !clip.contains(rect.left.max(clip.left), rect.top) {
+        return None;
     }
+    let left = rect.left.max(clip.left);
+    let right = rect.right.min(clip.right);
+    let min = (MIN_OPEN * scale) as i32;
+    let open = desk::open_spans(left, right, rect.top, front, min);
+    if open.is_empty() {
+        return None;
+    }
+    Some(Ground {
+        window,
+        kind: name,
+        name: part.get_cached_name().unwrap_or_default(),
+        left,
+        top: rect.top,
+        right,
+        bottom: rect.bottom,
+        offset: (rect.left - frame.left, rect.top - frame.top),
+        open,
+    })
 }
 
 /// 同じウィンドウで、近い高さに横に重なっている地面をまとめる（`scale` は拡大率）。
@@ -199,7 +107,7 @@ impl Walk<'_> {
 ///   （ツールバーの真下のパネルのように、線が何本も並んで、どこが地面か分かりにくくなるため）
 ///
 /// どちらも、相手が自分の幅の半分以上に重なっているときだけ（短いメニューバーのために、広い帯を省かない）
-fn merge(mut all: Vec<Ground>, scale: f64) -> Vec<Ground> {
+pub(super) fn merge(mut all: Vec<Ground>, scale: f64) -> Vec<Ground> {
     const SAME: f64 = 8.0;
     const NEAR: f64 = 48.0;
     let rank = |g: &Ground| match g.kind {
@@ -286,7 +194,7 @@ mod tests {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
         let started = std::time::Instant::now();
-        let found = super::find_grounds(0, &[], 1.0).expect("地面を探せない");
+        let found = super::super::parts::find_grounds(0, &[], 1.0).expect("地面を探せない");
         println!("{} 個（{:.2} 秒）", found.len(), started.elapsed().as_secs_f64());
         for g in &found {
             println!("{:>10} 上 {:>5} 左 {:>5} 幅 {:>5} 見える {:?} {}", g.kind, g.top, g.left, g.right - g.left, g.open, g.name);

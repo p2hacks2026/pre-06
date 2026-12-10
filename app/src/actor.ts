@@ -61,10 +61,11 @@ import {
   TYPE_READY,
 } from "./actor/timing";
 import { castShadow, easeClick, smooth } from "./actor/curves";
-import { POCKET_FOLD_TIME, FOLD_FLY } from "./characters/pocket-fold-pose";
+import { POCKET_FOLD_TIME, FOLD_FLY, FOLD_JOIN_UNTIL, FOLD_STORED } from "./characters/pocket-fold-pose";
 import { OPEN_TIME, openTabTimeline, type OpenTabPop } from "./characters/open-tab-pose";
-import { POCKET_TIME, popTimeline, type PocketPop } from "./characters/pocket-pose";
+import { POCKET_TIME, POCKET_JOIN_UNTIL, POCKET_STORED, popTimeline, type PocketPop } from "./characters/pocket-pose";
 import { FollowActor } from "./actor/follow";
+import type { WalkPace } from "./actor/base";
 import { CursorWatch } from "./actor/watch";
 import { GrooveClock } from "./actor/groove";
 import { HideBehind } from "./actor/hide";
@@ -101,13 +102,27 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   startle: "ani_はっと気づく",
   // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
   swing: "swing",
+  wander: "wander",
+  reachFront: "reachFront",
+  armsCrossed: "armsCrossed",
+  handsLow: "handsLow",
+  handsBelly: "handsBelly",
+  chestOpen: "chestOpen",
+  sigh: "sigh",
+  deepBreath: "deepBreath",
+  heelTap: "heelTap",
+  cough: "cough",
+  nodOff: "nodOff",
 };
-/** 腰かけているあいだに見せる待機の動き（上半身だけの動きと、座り専用の動き）。脚で立つ動き（体重移動・つま先トントン）は外す */
+/**
+ * 腰かけているあいだに見せる待機の動き（上半身だけの動きと、座り専用の動き）。脚で立つ動き（体重移動・つま先トントン・かかとトントン）と、
+ * ふちについた手を離して体の前で組む立ったしぐさは外す
+ */
 const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
-  "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing",
+  "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing", "sigh", "deepBreath", "nodOff",
 ]);
 /** 座り専用の待機の動き。立っているときは選ばない */
-const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing"]);
+const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff"]);
 /** ドラッグで離したとき、腰（お尻）がふちからこれだけの範囲（メートル。上・下）にあれば、そのふちに腰かける */
 const SIT_SNAP_ABOVE = 0.3;
 const SIT_SNAP_BELOW = 0.2;
@@ -171,6 +186,8 @@ export class Actor extends FollowActor {
   private returnQuiet = 0;
   /** 腰かけきったら見せる待機の動き（座り専用の動きを、立っているときに頼まれた） */
   private idleAfterSit: IdleAct | null = null;
+  /** 歩く側を決めた wander（始まったときに 1 回だけ決める） */
+  private wanderStarted: IdleMotion | null = null;
   private headBumpTime: number | null = null;
   private headAtCeiling = false;
   /** 頭頂が新しく画面上端に触れたコマで呼ぶ */
@@ -218,6 +235,8 @@ export class Actor extends FollowActor {
     /** openTab（#344）：ポーチから出した粒が、from（投げる先）へ飛んで紙に広がる様子 */
     out: OpenTabPop | null;
     title: string;
+    /** 手もとの紙の枚数（続けて閉じた分を重ねた束） */
+    count: number;
     from: { x: number; y: number; width: number; height: number };
     pouch: { x: number; y: number };
   } | null {
@@ -230,10 +249,10 @@ export class Actor extends FollowActor {
     if (p.style === "fold") {
       const hands = this.body.holdSpot?.();
       const fly = clamp((p.t - FOLD_FLY[0]) / (FOLD_FLY[1] - FOLD_FLY[0]), 0, 1);
-      return { pop: null, fold: { fly, hands: hands ? toScreen(hands) : pouch }, out: null, title: p.title, from, pouch };
+      return { pop: null, fold: { fly, hands: hands ? toScreen(hands) : pouch }, out: null, title: p.title, count: p.count, from, pouch };
     }
-    if (p.style === "out") return { pop: null, fold: null, out: openTabTimeline(p.t), title: p.title, from, pouch };
-    return { pop: popTimeline(p.t), fold: null, out: null, title: p.title, from, pouch };
+    if (p.style === "out") return { pop: null, fold: null, out: openTabTimeline(p.t), title: p.title, count: p.count, from, pouch };
+    return { pop: popTimeline(p.t), fold: null, out: null, title: p.title, count: p.count, from, pouch };
   }
 
   get fingertip(): { x: number; y: number } | null {
@@ -638,12 +657,12 @@ export class Actor extends FollowActor {
   }
 
   /**
-   * x の真下まで床の上を移動する。着いたら onArrive(false) を呼ぶ。
+   * x の真下まで床の上を移動する。pace の意味は WalkPace（ふつうは指示で歩く "instructed"。指示のない移動は "free"）。着いたら onArrive(false) を呼ぶ。
    * 着く前に次の walkTo が来たら、前の移動は onArrive(true)（途中で止められた）で終わる。
    * 歩くあいだは、進む向きへ体を回し、足を運ぶ。いま立っている高さのまま歩く（高さを変えるのは moveTo）
    */
-  walkTo(x: number, onArrive?: (interrupted: boolean) => void) {
-    this.startMotion(onArrive, () => this.startWalk(x, onArrive));
+  walkTo(x: number, onArrive?: (interrupted: boolean) => void, pace: WalkPace = "instructed") {
+    this.startMotion(onArrive, () => this.startWalk(x, onArrive, pace));
   }
 
   /**
@@ -788,17 +807,67 @@ export class Actor extends FollowActor {
   /**
    * ani_ポケットにしまう：閉じたタブ・ウィンドウを、ぽんっと小さくして腰のポーチへ飛ばす。from は閉じたものがあった場所と大きさ
    * （ウィンドウの左上からの CSS ピクセル。x・y は真ん中）。省くと、頭の上の少し横に出る。title は紙のタブに書く名前。
-   * ポーチをぽんとたたいて立ち直ったら onDone(false)
+   * ポーチをぽんとたたいて立ち直ったら onDone(false)。count は紙の枚数（束）
    */
   pocket(
     from: { x: number; y: number; width: number; height: number } | null,
     title = "",
     onDone?: (interrupted: boolean) => void,
     style: "pop" | "fold" | "out" = "pop",
+    count = 1,
   ) {
     this.startMotion(onDone, () => {
-      this.pocketing = { style, t: 0, from, title, onDone };
+      this.pocketing = { style, t: 0, from, title, count: Math.max(1, count), later: null, onDone };
     });
+  }
+
+  /**
+   * しまっている途中に、また閉じた（#51）。最初からやり直さない。紙が縮みはじめる前なら、手もとの紙に重ねて束にする。
+   * それより後なら、しまい終えてから 1 回だけまとめてしまう。しまっていなければ false（呼んだ側が pocket で始める）
+   */
+  pocketMore(from: { x: number; y: number; width: number; height: number } | null, title = "", count = 1): boolean {
+    const p = this.pocketing;
+    // タブを開く動き（out）は別の動きなので、まとめない
+    if (!p || p.style === "out") return false;
+    const n = Math.max(1, count);
+    if (p.t < (p.style === "fold" ? FOLD_JOIN_UNTIL : POCKET_JOIN_UNTIL)) {
+      p.count += n;
+      if (title) p.title = title;
+      console.debug(`[pocket] 「${title}」を手もとの紙に重ねた（${p.count} 枚、${p.t.toFixed(2)} 秒）`);
+      return true;
+    }
+    const later = p.later;
+    p.later = { count: (later?.count ?? 0) + n, from: from ?? later?.from ?? null, title: title || later?.title || "" };
+    console.debug(`[pocket] 「${title}」は、しまい終えてからまとめてしまう（${p.later.count} 枚、${p.t.toFixed(2)} 秒）`);
+    return true;
+  }
+
+  /**
+   * 閉じたタブが戻った（#51）。紙がまだ手もとなら 1 枚減らし（あとでまとめる分から先に）、なくなったら今の姿勢からしまうのをやめる。
+   * やめたら true。しまい終えていた（またはしまっていない）なら何もせず false
+   */
+  stopPocket(): boolean {
+    const p = this.pocketing;
+    if (!p || p.style === "out") return false;
+    if (p.later) {
+      p.later.count -= 1;
+      if (p.later.count <= 0) p.later = null;
+      console.debug("[pocket] 戻ったので、あとでまとめてしまう分を 1 枚減らした");
+      return false;
+    }
+    if (p.t >= (p.style === "fold" ? FOLD_STORED : POCKET_STORED)) {
+      console.debug("[pocket] 戻ったけれど、もうしまい終えている");
+      return false;
+    }
+    if (p.count > 1) {
+      p.count -= 1;
+      console.debug(`[pocket] 戻ったので、手もとの紙を 1 枚減らした（${p.count} 枚）`);
+      return false;
+    }
+    console.debug(`[pocket] 戻ったので、しまうのをやめた（${p.t.toFixed(2)} 秒）`);
+    // 今の姿勢から、次の姿勢（立ち姿）へ移る。紙は pocket-view.ts・pocket-card.ts が、いまの場所から消す
+    this.interruptMotion()();
+    return true;
   }
 
   /**
@@ -910,6 +979,23 @@ export class Actor extends FollowActor {
     return this.stage.floorY;
   }
 
+  /**
+   * 待機の動き wander で歩く側（1 = 画面の右、-1 = 左）。prefer の側に歩く場所があればそちら、なければ反対側。
+   * どちらの側も、画面の端や乗っている枠の端までに場所がなければ 0
+   */
+  private wanderSide(prefer: 1 | -1): 1 | -1 | 0 {
+    // 体はどの向きを向いていてもよいので、動きのあいだに画面の左右へ出る両方の端を見る
+    const room = (side: 1 | -1) => {
+      const span = this.body.wanderSpan?.(side);
+      return !!span && [span.left, span.right].every((reach) => {
+        const to = this.x + reach * PX_PER_METER;
+        return Math.abs(this.clampX(to) - to) < 1 && this.onSameSurface(to);
+      });
+    };
+    const other = prefer === 1 ? -1 : 1;
+    return room(prefer) ? prefer : room(other) ? other : 0;
+  }
+
   /** x へ、いまの高さのまま歩いて行けるか（床にいる、またはよじ上った枠の上で、x がその枠の中） */
   onSameSurface(x: number): boolean {
     if (this.groundY >= this.stage.floorY - 1) return true;
@@ -954,6 +1040,12 @@ export class Actor extends FollowActor {
   get holding(): boolean {
     return this.drag !== null;
   }
+
+  /** 呼吸くらいしか動いていない。カーソルが近くにあるあいだは false（クリックの受け取りを遅らせない） */
+  get calm(): boolean {
+    return this.still && !(this.cursor && this.isNear(this.cursor.x, this.cursor.y));
+  }
+  private still = false;
 
   /** (x, y)（CSS ピクセル）で NEMU. をつかむ。空中なら、表示されている高さで受け止める */
   grab(x: number, y: number) {
@@ -1063,7 +1155,7 @@ export class Actor extends FollowActor {
 
   /** 確かめるため：待機の動き act を今すぐ見せる。省くと、待ち時間を次の段階まで飛ばす */
   playIdle(act?: IdleAct) {
-    // 座り専用の動き（足ぶらぶら）は、立っていたら先に腰かけてから
+    // 座り専用の動き（足ぶらぶら・座って居眠りして起きる）は、立っていたら先に腰かけてから
     if (act && SIT_ONLY_IDLE.has(act) && !this.sitClock.seated) {
       this.sit(true);
       this.idleAfterSit = act;
@@ -1120,7 +1212,7 @@ export class Actor extends FollowActor {
     if (this.follow === "become") names.add("ani_カーソルになる");
     // マウスを追いかける・よけるは、ani_歩く で書く
     if (this.walk || this.dodge?.phase === "walk" || (this.follow === "chase" && this.chase.phase !== "idle")) {
-      names.add("ani_歩く");
+      names.add(this.walk?.slow ? "ani_ゆっくり歩く" : "ani_歩く");
     }
     if (this.jumping) names.add("ani_ジャンプ");
     if (this.climbing) names.add("ani_よじ上る");
@@ -1147,7 +1239,8 @@ export class Actor extends FollowActor {
     const shown = this.state === "thinking" ? this.thinkClock.amount : this.stateAmount;
     if (state && shown > 0.05) names.add(state);
     // 何もしないで立っているときの小さい体重移動
-    if (this.rest > 0) names.add("ani_体重移動");
+    // ふらふら眺める（wander）は全身を撮った動きに置きかえるので、体重移動は見えない
+    if (this.rest > 0 && this.idle?.act !== "wander") names.add("ani_体重移動");
     return [...names];
   }
 
@@ -1301,11 +1394,16 @@ export class Actor extends FollowActor {
     if (attending) this.idleClock.drop("look");
     // 腰かけているあいだは、座ってできる動きだけ。立っているあいだは、座り専用の動きを選ばない
     const seatedIdle = this.sitClock.active;
+    // ふらふら歩く動き（wander）は、歩く先に場所があるときだけ
     const idleActs = this.body.idleActs.filter((act) =>
-      (seatedIdle ? SEATED_IDLE.has(act) : !SIT_ONLY_IDLE.has(act)) && !(attending && act === "look"));
+      (seatedIdle ? SEATED_IDLE.has(act) : !SIT_ONLY_IDLE.has(act)) && !(attending && act === "look") &&
+      !(act === "wander" && this.wanderSide(1) === 0));
     // 考え中・作業中は、待機の動き（あくび・スマホなど）をしない。立って待つ体重の乗せかえだけは続ける
     const quiet = this.state === "thinking" || this.state === "working" || think !== null;
     const idlePose = this.idleClock.update(dt, idleBusy, idleActs, quiet);
+    // wander を始めるときに、歩く側を、場所があるほうにする（画面の外や、乗っている枠の外へ歩いて出ないように）
+    if (idlePose?.act === "wander" && idlePose !== this.wanderStarted) idlePose.side = this.wanderSide(idlePose.side < 0 ? -1 : 1) || idlePose.side;
+    this.wanderStarted = idlePose?.act === "wander" ? idlePose : null;
     this.idle = this.commandActive || this.dragging || activeCue ? null : idlePose;
     // 立って待っている度合い。止まって少ししてからゆっくり上がり、何か始まったらすぐ下がる
     // 腰かけているあいだは、足に体重を乗せかえない
@@ -1334,7 +1432,7 @@ export class Actor extends FollowActor {
       // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
       stride: this.floating > 0.3 || this.dragging || low?.drop || fly ? 0 : moved,
       moved,
-      walk: this.walk ? { left: this.walk.to - this.x, eta: Math.max(0, this.walk.time - this.walk.t) } : null,
+      walk: this.walk ? { left: this.walk.to - this.x, eta: Math.max(0, this.walk.time - this.walk.t), slow: this.walk.slow ?? null } : null,
       lift: this.lift,
       hop,
       floating: this.floating,
@@ -1379,6 +1477,10 @@ export class Actor extends FollowActor {
       this.held > 0.01 ||
       this.floating > 0.01 ||
       this.crouchAmount > 0.01;
+    // 呼吸と体重移動くらいしか動いていない（描く回数を減らしてよい。要望35）
+    this.still = !busy && !this.transition && !this.drag && !this.spinDrag && !this.talking && !groove && !think && !pat &&
+      !sitMoving && !poke && this.headBumpTime === null && !this.gaze && (this.state === "idle" || this.state === "done") &&
+      (!idle || idle.act === "shift" || idle.act === "doze");
     const stateBob = this.updateState(dt, busy) * (this.sitClock.active ? 0 : 1);
     this.root.rotation.y = this.spin + cueFacing(activeCue);
     const body = this.body;
@@ -1816,6 +1918,13 @@ export class Actor extends FollowActor {
     if (p.t >= (p.style === "fold" ? POCKET_FOLD_TIME : p.style === "out" ? OPEN_TIME : POCKET_TIME)) {
       this.pocketing = null;
       p.onDone?.(false);
+      // しまっているあいだに閉じた分を、まとめてもう 1 回だけしまう（立ち姿に戻ったところから始めるので、姿勢は飛ばない）
+      const later = p.later;
+      if (later && !this.pocketing && !this.drag && !this.commandActive) {
+        console.debug(`[pocket] あとから閉じた ${later.count} 枚を、まとめてしまう`);
+        this.pocketing = { style: p.style, t: 0, from: later.from, title: later.title, count: later.count, later: null };
+        return this.updatePocket(0);
+      }
       return null;
     }
     const f = p.from;

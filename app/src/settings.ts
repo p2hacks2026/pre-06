@@ -91,8 +91,18 @@ matchMedia("(max-width: 600px)").addEventListener("change", ({ matches }) => {
 document.querySelector("#show-house")!.addEventListener("click", () => showNarrow("house"));
 document.querySelector("#show-chat")!.addEventListener("click", () => showNarrow("chat"));
 // ネムを押すと、ネムに話しかける（チャットの入力欄へ）
-const house = setupHouse(document.querySelector<HTMLElement>("#house")!, { onNemuClick: () => showNarrow("chat") });
+const house = setupHouse(document.querySelector<HTMLElement>("#house")!, {
+  onNemuClick: () => showNarrow("chat"),
+  chatPlaceButton: document.querySelector<HTMLButtonElement>("#chat-place")!,
+});
 house.catch(console.error);
+// ショートカットキー（Ctrl+Alt+N、#430。src-tauri/src/shortcut.rs）で開いたら、設定や家を見ていてもチャットの入力欄へ
+if (isTauri()) {
+  void listen("show-chat", () => {
+    showView("chat");
+    showNarrow("chat");
+  });
+}
 
 // ---- リアクションのエフェクト（デバッグ用）：家のネムとデスクトップの NEMU. の両方に出す ----
 for (const kind of EFFECT_KINDS) {

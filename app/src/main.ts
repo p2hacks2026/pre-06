@@ -201,7 +201,7 @@ function handle(command: BodyCommand) {
   };
   switch (command.type) {
     case "walkTo":
-      nemu.walkTo(command.x, done);
+      nemu.walkTo(command.x, done, command.slow ?? "instructed");
       break;
     case "moveTo":
       nemu.moveTo(command.x, command.y, done);
@@ -250,6 +250,7 @@ function handle(command: BodyCommand) {
       setPicking(command.on);
       break;
     case "panel":
+      if (command.on && nemu.panelAmount < 0.02) panel.clear();
       nemu.panel(command.on, () => {
         const tip = nemu.fingertip;
         if (tip) panel.poke(tip.x, tip.y, nemu.x, nemu.handY);
@@ -262,9 +263,20 @@ function handle(command: BodyCommand) {
       nemu.scroll(command.direction !== "up", command.seconds, done);
       break;
     case "pocket": {
+      // 閉じたタブが戻った：紙がまだ手もとなら、しまうのをやめる。紙はいまの場所から、元のウィンドウのほうへ戻りながら消える
+      if (command.restored) {
+        if (nemu.stopPocket()) pocketView.giveBack();
+        done(false);
+        break;
+      }
       const { x, y, width, height } = command;
       const from = x != null && y != null ? { x, y, width: width ?? 0, height: height ?? 0 } : null;
-      nemu.pocket(from, command.title, done, command.style);
+      // しまっている途中なら、最初からやり直さず、束に重ねるか、しまい終えてからまとめてしまう
+      if (nemu.pocketMore(from, command.title, command.count)) {
+        done(false);
+        break;
+      }
+      nemu.pocket(from, command.title, done, command.style, command.count);
       break;
     }
     case "openTab": {
@@ -318,12 +330,17 @@ function handle(command: BodyCommand) {
       nemu.release(command.id);
       break;
     case "say":
+      if (nemu.panelAmount > 0.02) panel.step(command.text);
       speak([command.text], command.emotion, done);
       break;
     case "sayLines":
       speak(command.lines, command.emotion, done);
       break;
     case "status":
+      if (nemu.panelAmount > 0.02) {
+        if (command.state === "done" || command.state === "trouble") panel.finish(command.state);
+        else if (command.text) panel.step(command.text);
+      }
       if (command.state === "done") fx.play("sparkle");
       else if (command.state === "trouble") fx.play("sweat");
       else if (command.state === "waiting") fx.play("question");
@@ -529,34 +546,66 @@ const APPEAR_BELOW_CURSOR = 70;
 // ---- NEMU. をクリック・ドラッグ ----
 // 押して動かさずに離したらクリック、動かしたらドラッグ（離した場所に置く）。
 // Ctrl を押しながらドラッグすると、3D のソフトでモデルを回すように左右に回す（#170）。Ctrl＋クリックで正面に戻す
+/**
+ * マウスでつかんでいる・回しているか。「動きを見る」の見本（grab・spin など）がつかんでいるあいだは false。
+ * 下の後始末（捕捉を失ったら離すなど）は、マウスでつかんだときだけにする（見本を途中で切らないように）
+ */
+let pointerDrag = false;
 canvas.addEventListener("pointerdown", (e) => {
   if (quitting || e.button !== 0 || !clickThrough.hit) return;
+  // 前のドラッグが残っていたら、ここで静かに終える（すぐ再度つかんだときに、古いずれを使わない）
+  dropQuietly();
+  // NEMU. の外で押したまま入ってきた押下（範囲選択など）では、つかまない。
+  // pressFrom は Rust が見た「押し始めた場所」。NEMU. の上で押していれば pressOnNemu が true になっている
+  if (pressFrom && !pressOnNemu && Math.hypot(e.clientX - pressFrom.x, e.clientY - pressFrom.y) >= OUTSIDE_DRAG_START) return;
   stopScript();
   canvas.setPointerCapture(e.pointerId);
   if (e.ctrlKey) nemu.startSpin(e.clientX);
   else nemu.grab(e.clientX, e.clientY);
+  pointerDrag = nemu.spinning || nemu.holding;
 });
 canvas.addEventListener("pointermove", (e) => {
+  if (!pointerDrag) return;
+  // ボタンを離したのに pointerup が届かなかった（ほかのアプリが押下を横取りした）なら、ここで終える
+  if ((e.buttons & 1) === 0) {
+    dropQuietly();
+    return;
+  }
   if (nemu.spinning) nemu.spinTo(e.clientX);
-  else if (nemu.holding) nemu.dragTo(e.clientX, e.clientY);
+  else nemu.dragTo(e.clientX, e.clientY);
 });
 const release = (event: PointerEvent) => {
+  if (!pointerDrag) return;
+  pointerDrag = false;
   if (nemu.spinning) {
     nemu.endSpin();
     return;
   }
   if (!nemu.holding) return;
   if (!nemu.letGo()) {
-    if (event.type === "pointerup" && (!notice.shown || bubble.shown) && cue.request()) return;
+    if ((!notice.shown || bubble.shown) && cue.request()) return;
     nemu.hop();
     void backend.send({ type: "clicked" });
     return;
   }
   // 家のウィンドウの上で離したら、家に戻る（バックエンドが決める）
-  if (event.type === "pointerup") void backend.send({ type: "dropped", x: event.clientX, y: event.clientY });
+  void backend.send({ type: "dropped", x: event.clientX, y: event.clientY });
 };
+/**
+ * 押下が途中で終わった（捕捉を失った・取り消された・ウィンドウが選ばれなくなった）ときの終わり方。
+ * クリック扱い（はねる・clicked を送る）にはしない。動かしていた分だけ、離した場所に置く
+ */
+function dropQuietly() {
+  if (!pointerDrag) return;
+  pointerDrag = false;
+  if (nemu.spinning) nemu.endSpin();
+  if (nemu.holding) nemu.letGo();
+}
 canvas.addEventListener("pointerup", release);
-canvas.addEventListener("pointercancel", release);
+canvas.addEventListener("pointercancel", dropQuietly);
+// pointerup のあとにも来るが、そのときはもう離しているので何もしない
+canvas.addEventListener("lostpointercapture", dropQuietly);
+window.addEventListener("blur", dropQuietly);
 
 // ---- ほかのアプリで何かをドラッグしているか（近づいたら NEMU. がよける） ----
 // NEMU. の外でボタンを押して、押したまま少し動かしたらドラッグ中とみなす。
@@ -564,10 +613,26 @@ canvas.addEventListener("pointercancel", release);
 const OUTSIDE_DRAG_START = 8; // CSS ピクセル
 let pressFrom: { x: number; y: number } | null = null;
 let pressOnNemu = false;
+/** Rust が最後に知らせた、マウスのボタンを押しているか */
+let buttonDown = false;
+/**
+ * ボタンを離したのに、WebView に pointerup も pointermove も届かないことがある（範囲選択の画面が押下を横取りしたときなど）。
+ * そのときは Rust が見たボタンの状態で、少し待ってからつかむのを終える。
+ * すぐ終えないのは、ふつうのクリックで pointerup より先に Rust の知らせが届いても、クリックとして扱うため
+ */
+const STUCK_DRAG_WAIT = 250; // ミリ秒
+let stuckDragTimer: number | undefined;
 function watchOutsideDrag(x: number, y: number, button: boolean) {
+  buttonDown = button;
   if (!button) {
     pressFrom = null;
     nemu.setOutsideDrag(false);
+    if (pointerDrag && stuckDragTimer === undefined) {
+      stuckDragTimer = window.setTimeout(() => {
+        stuckDragTimer = undefined;
+        if (!buttonDown) dropQuietly();
+      }, STUCK_DRAG_WAIT);
+    }
     return;
   }
   if (!pressFrom) {
@@ -1062,6 +1127,13 @@ function pollGrounds(dt: number) {
 // ---- 毎フレーム ----
 let last = performance.now();
 function frame(now: number) {
+  // 早すぎるフレームは飛ばす。飛ばした時間は、次に描くフレームの dt に入る。
+  // ほとんど動いていないあいだは 30 回、動いているあいだは 75 回までしか描かない（要望35。PC を重くしない）
+  const cap = nemu.calm && !bubble.shown && opening?.playState !== "running" ? 30 : 75;
+  if (now - last < 1000 / cap - 1) {
+    requestAnimationFrame(frame);
+    return;
+  }
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   stepScript(dt);

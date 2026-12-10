@@ -193,6 +193,7 @@ export interface Motion {
  * fingerPlay（指遊び。片方の親指で反対の手の指先を小指から順に触り、人差し指で少し止まる）、
  * lieDown（床に腰を下ろし、片手をついて横になり、腕を枕にする。起きるときは手で床を押す。床にいるときだけ）、
  * palmWait（空いた手で、小さく「ちょっと待って」と手のひらを見せる）、
+ * findLine（居眠りから起きたあと、スマホで読んでいた行を探して、続きを読む）、
  * nodOff（座って居眠りし、上体が支えから外れかけて、はっと起きる。座っているときだけ）
  */
 export type IdleAct =
@@ -223,6 +224,7 @@ export type IdleAct =
   | "fingerPlay"
   | "lieDown"
   | "palmWait"
+  | "findLine"
   | "nodOff";
 
 /** 待機の動きの、いまの様子 */

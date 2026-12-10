@@ -857,7 +857,13 @@ const release = (event: PointerEvent) => {
     // 作業中の軽いクリックには、目だけで気づいたと返す（要望43）。続けて呼ばれたら、ちゃんとはねて応じる
     const working = nemu.agentState === "working" || nemu.agentState === "thinking";
     const now = performance.now() / 1000;
-    if (answersNow(working, now - lastGlance)) nemu.hop();
+    recentClicks = [...recentClicks.filter((t) => now - t < 8), now];
+    // 用もなく何度も呼ばれて、言葉に詰まる（要望47）。10 分に 1 回まで
+    if (!working && recentClicks.length >= 4 && now - lastAwkward > 600) {
+      lastAwkward = now;
+      recentClicks = [];
+      scenes.play("awkward");
+    } else if (answersNow(working, now - lastGlance)) nemu.hop();
     else {
       lastGlance = now;
       scenes.play("busyGlance");
@@ -870,6 +876,9 @@ const release = (event: PointerEvent) => {
 };
 /** 作業中のクリックに目だけで返した最後の時刻（秒） */
 let lastGlance = -Infinity;
+/** 続けてクリックされた時刻（秒）と、言葉に詰まった最後の時刻 */
+let recentClicks: number[] = [];
+let lastAwkward = -Infinity;
 /** 居眠りが終わってから、この秒数のうちにクリックされたら「起こされた」とみなす（近づくカーソルで先にはっと気づくため） */
 const WOKEN_WITHIN = 4;
 /**

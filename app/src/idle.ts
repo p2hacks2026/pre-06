@@ -34,6 +34,7 @@ const TIMES: Record<IdleAct, number> = {
   fingerPlay: 5.2,
   lieDown: 16,
   palmWait: 2.6,
+  findLine: 6,
   nodOff: 10,
 };
 /**
@@ -85,6 +86,8 @@ export class IdleClock {
   private fading = false;
   private gap = GAP_MIN;
   private last: IdleAct | null = null;
+  /** 眠る前にスマホを読んでいた */
+  private wasReading = false;
 
 
   /** いまの待機の動き */
@@ -137,6 +140,7 @@ export class IdleClock {
   update(dt: number, busy: boolean, acts: readonly IdleAct[], quiet = false): IdleMotion | null {
     if (busy) {
       this.idleFor = 0;
+      this.wasReading = false;
       if (this.current) this.fading = true;
     } else {
       this.idleFor += dt;
@@ -184,6 +188,7 @@ export class IdleClock {
 
   private end() {
     this.last = this.current?.act ?? this.last;
+    if (this.last === "phone") this.wasReading = true;
     this.current = null;
     this.fading = false;
     this.gap = GAP_MIN + this.random() * (GAP_MAX - GAP_MIN);
@@ -196,7 +201,12 @@ export class IdleClock {
   private pick(acts: readonly IdleAct[]): IdleAct | null {
     const stage = this.stage;
     if (stage >= 3) {
-      if (acts.includes("nodOff") && this.last !== "nodOff") return "nodOff";
+      // 居眠りする前にスマホを読んでいたら、起きたあと、読んでいた行を探して続きを読む（提案2）
+      if (this.last === "nodOff" && this.wasReading && acts.includes("findLine")) {
+        this.wasReading = false;
+        return "findLine";
+      }
+      if (acts.includes("nodOff") && this.last !== "nodOff" && this.last !== "findLine") return "nodOff";
       if (acts.includes("doze")) return "doze";
     }
     const list = choices(stage).filter(([a, w]) => acts.includes(a) && a !== this.last && w > 0);

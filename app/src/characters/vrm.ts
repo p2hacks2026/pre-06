@@ -346,7 +346,8 @@ function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
     if (em.getExpression(BLUSH)) em.setValue(BLUSH, ownBlush ? 0 : pat?.blush ?? 0);
 
     const t = m.time - nextBlink; // まばたきを始めてからの時間
-    const blink = t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0; // 0（開いている）〜1（閉じている）
+    // 0（開いている）〜1（閉じている）。カーソルが顔のごく近くに入ったときの一度だけのまばたき（m.look.blink）も重ねる
+    const blink = Math.max(t > 0 ? Math.max(0, 1 - Math.abs(t / (BLINK_TIME / 2) - 1)) : 0, m.look?.blink ?? 0);
     if (t > BLINK_TIME) nextBlink = m.time + 2 + random() * 3;
     const closed = Math.max(blink, expression && expression !== MOUTH_ONLY ? 0 : pat ? 0 : Math.max(idle.closed, groove?.closed ?? 0));
     if (!flatFace) {

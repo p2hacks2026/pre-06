@@ -147,6 +147,8 @@ const JUMP_PUSH = 0.18;
 const JUMP_CATCH = 0.3;
 /** 後ろを向いて押すとき、画面の中の押す場所を見る：目から画面までの距離（メートル） */
 const GAZE_DEPTH = 0.6;
+/** カーソルが顔のごく近くに入ったとき、顎を引く角度（ラジアン） */
+const CLOSE_TUCK = 0.16;
 /** 目が向ききる角度（ラジアン）。頭はこれより大きく回るので、目のほうが先にカーソルへ向く */
 const EYE_YAW = 0.45;
 const EYE_PITCH = 0.3;
@@ -2509,7 +2511,8 @@ export class HumanoidBody implements CharacterBody {
     // カーソルは画面の手前にある。体が後ろを向いていて首では向けないときは、見ない（振り向いて見ようとはしない）
     const w = (c.weight ?? 1) * clamp((LOOK_BEHIND - Math.abs(yaw)) / 0.5, 0, 1);
     const pitch = clamp(Math.atan2(dy, 1.5), -0.5, 0.6);
-    addRotation(this.pose_, "head", -pitch * w, clamp(yaw, -0.9, 0.9) * w, 0);
+    // 顔のごく近くにカーソルが入ったときは、一度だけ顎を引く（tuck。x がプラスで下を向く）
+    addRotation(this.pose_, "head", -pitch * w + CLOSE_TUCK * (c.tuck ?? 0), clamp(yaw, -0.9, 0.9) * w, 0);
     // 目は頭より小さい角度で向ききるので、先にカーソルへ向く。体が横や後ろを向いているときは、目は向けない
     const facing = clamp((1.3 - Math.abs(yaw)) / 0.4, 0, 1) * (c.eyes ?? 1);
     this.eyeX = clamp(yaw / EYE_YAW, -1, 1) * facing;

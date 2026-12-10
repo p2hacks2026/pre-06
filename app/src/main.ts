@@ -1,3 +1,4 @@
+import { FENCE_HEIGHT, placeFence } from "./fence";
 import "./fonts";
 import { BODY_SMOKE_SECONDS, Effects, drawBodySmoke } from "./effects";
 import { invoke } from "@tauri-apps/api/core";
@@ -32,6 +33,8 @@ import { GroundView } from "./ground-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 import { readStrollLevel, STROLL_KEY, StrollDirector } from "./stroll";
+import { PLAY_KEY, PlayClock, readPlayLevel } from "./play";
+import { answersNow, ScenePlayer } from "./scenes";
 
 declare global {
   interface Window {
@@ -75,12 +78,49 @@ let strollLevel = readStrollLevel(localStorage.getItem(STROLL_KEY));
 window.addEventListener("storage", (event) => {
   if (event.key === STROLL_KEY) strollLevel = readStrollLevel(event.newValue);
 });
+// 気になったアプリを開いて短い操作をする（指示書 E）。設定で選ぶまでは、しない
+let playLevel = readPlayLevel(localStorage.getItem(PLAY_KEY));
+const playClock = new PlayClock();
+window.addEventListener("storage", (event) => {
+  if (event.key === PLAY_KEY) playLevel = readPlayLevel(event.newValue);
+});
+// 性格の出る短い場面（要望45・47。scenes.ts）。セリフ・表情・目線を順に出す
+const scenes = new ScenePlayer({
+  say(text, emotion) {
+    bubble.show(text, (interrupted) => {
+      if (!interrupted) nemu.talking = false;
+    });
+    nemu.setEmotion(emotion);
+    nemu.talking = true;
+  },
+  hush: () => {
+    bubble.hush();
+    nemu.talking = false;
+  },
+  emotion: (emotion) => nemu.setEmotion(emotion),
+  lookAside: (side) =>
+    nemu.lookAt(side === 0 ? null : { x: nemu.x + side * 180 * SIZE, y: nemu.groundY - 20 * SIZE }),
+  act: (name) => nemu.playIdle(name),
+  draft: (text) => (text === null ? keyboard.hide() : keyboard.show(text)),
+});
 const stroll = new StrollDirector(
   nemu,
   () => backend.findFrames(),
   () => stage.width,
   () => SIZE,
   () => strollLevel,
+  Math.random,
+  {
+    neighbors: () => backend.neighbors(),
+    async over(dir) {
+      const resized = nextResize();
+      if (!(await backend.walkOver(dir))) return false;
+      await resized;
+      await syncStage();
+      nemu.placeAt(dir > 0 ? 0 : stage.width);
+      return true;
+    },
+  },
 );
 const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLButtonElement>("#cue-card")!);
 if (backend.name === "tauri") await cue.connect().catch(console.error);
@@ -370,6 +410,16 @@ function handle(command: BodyCommand) {
   if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "hideBehind") nemu.hide.stop(true);
   // 散歩・観察は、明示の指示が来たらすぐ譲る（指示書 D）
   if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "strollNow") stroll.cancel("指示が来た");
+  // 短い場面も、明示の指示が来たらやめる（場面を見せる指示そのものは除く）
+  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "scene") {
+    // 話しかけられた（考え始めた）とき、自分の話の途中なら、そこで相手に譲る（依頼文 B15）
+    if (scenes.current && command.type === "status" && command.state === "thinking") {
+      bubble.hush();
+      nemu.talking = false;
+      nemu.setEmotion("neutral");
+    }
+    scenes.cancel();
+  }
   const id = "id" in command ? command.id : undefined;
   const done = (interrupted: boolean) => {
     if (id != null) void backend.send({ type: "done", id, interrupted });
@@ -440,7 +490,7 @@ function handle(command: BodyCommand) {
     case "pocket": {
       // 閉じたタブが戻った：紙がまだ手もとなら、しまうのをやめる。紙はいまの場所から、元のウィンドウのほうへ戻りながら消える
       if (command.restored) {
-        if (nemu.stopPocket()) pocketView.giveBack();
+        nemu.stopPocket(() => pocketView.giveBack());
         done(false);
         break;
       }
@@ -510,8 +560,21 @@ function handle(command: BodyCommand) {
     case "pressCancelSample":
       pressCancelSample(command.at);
       break;
+    case "headphones":
+      if (command.action === "full") runHeadphones();
+      else nemu.headphones(command.action);
+      break;
+    case "gait":
+      nemu.sampleGait(command.kind);
+      break;
+    case "readScene":
+      nemu.playReadScene(command.at ?? null, command.lose);
+      break;
     case "strollNow":
       stroll.startNow();
+      break;
+    case "scene":
+      scenes.play(command.name);
       break;
     case "say":
       if (nemu.panelAmount > 0.02) panel.step(command.text);
@@ -800,6 +863,8 @@ canvas.addEventListener("pointerdown", (e) => {
   // pressFrom は Rust が見た「押し始めた場所」。NEMU. の上で押していれば pressOnNemu が true になっている
   if (pressFrom && !pressOnNemu && Math.hypot(e.clientX - pressFrom.x, e.clientY - pressFrom.y) >= OUTSIDE_DRAG_START) return;
   stopScript();
+  // つかまれたら、場面の途中でもやめる（使う人の操作を先にする）
+  scenes.cancel();
   canvas.setPointerCapture(e.pointerId);
   lastDragPoint = { x: e.clientX, y: e.clientY };
   if (e.ctrlKey) nemu.startSpin(e.clientX);
@@ -854,13 +919,38 @@ const release = (event: PointerEvent) => {
   if (dropOnOtherMonitor()) return;
   if (!nemu.letGo()) {
     if ((!notice.shown || bubble.shown) && cue.request()) return;
-    nemu.hop();
+    // 居眠りしていたところを起こされた（要望45）。知らせ（！）があるときは、そちらを先にする
+    if (!notice.shown && nemu.secondsSinceAsleep < WOKEN_WITHIN) {
+      scenes.wake();
+      return;
+    }
+    // 作業中の軽いクリックには、目だけで気づいたと返す（要望43）。続けて呼ばれたら、ちゃんとはねて応じる
+    const working = nemu.agentState === "working" || nemu.agentState === "thinking";
+    const now = performance.now() / 1000;
+    recentClicks = [...recentClicks.filter((t) => now - t < 8), now];
+    // 用もなく何度も呼ばれて、言葉に詰まる（要望47）。10 分に 1 回まで
+    if (!working && recentClicks.length >= 4 && now - lastAwkward > 600) {
+      lastAwkward = now;
+      recentClicks = [];
+      scenes.play("awkward");
+    } else if (answersNow(working, now - lastGlance)) nemu.hop();
+    else {
+      lastGlance = now;
+      scenes.play("busyGlance");
+    }
     void backend.send({ type: "clicked" });
     return;
   }
   // 家のウィンドウの上で離したら、家に戻る（バックエンドが決める）
   void backend.send({ type: "dropped", x: event.clientX, y: event.clientY });
 };
+/** 作業中のクリックに目だけで返した最後の時刻（秒） */
+let lastGlance = -Infinity;
+/** 続けてクリックされた時刻（秒）と、言葉に詰まった最後の時刻 */
+let recentClicks: number[] = [];
+let lastAwkward = -Infinity;
+/** 居眠りが終わってから、この秒数のうちにクリックされたら「起こされた」とみなす（近づくカーソルで先にはっと気づくため） */
+const WOKEN_WITHIN = 4;
 /**
  * 押下が途中で終わった（捕捉を失った・取り消された・ウィンドウが選ばれなくなった）ときの終わり方。
  * クリック扱い（はねる・clicked を送る）にはしない。動かしていた分だけ、離した場所に置く
@@ -1095,6 +1185,31 @@ function runScript(time: number, step: (k: number) => void, end: () => void) {
   script = { t: 0, time, step, end };
 }
 
+/** ヘッドホンの通し（指示書 G。デバッグ）：一定のテンポ（110 BPM）の曲が流れているふりをして、着ける → 片耳 → 乗って歩く → 止まる → 外す */
+function runHeadphones() {
+  const bpm = 110;
+  const time = 34;
+  const song = --sampleSong;
+  let step = 0;
+  runScript(
+    time,
+    (k) => {
+      const t = k * time;
+      if (t < 27) nemu.setMusic({ playing: true, song, bpm, phase: ((t * bpm) / 60) % 1, confidence: 0.6, energy: 1.2 });
+      else nemu.setMusic({ playing: false, song, bpm: 0, phase: 0, confidence: 0, energy: 0 });
+      const at = [2, 7, 17, 29.5];
+      if (step < at.length && t >= at[step]!) {
+        if (step === 0) nemu.headphones("on");
+        else if (step === 1) nemu.headphones("press");
+        else if (step === 2) nemu.sampleGait("beat");
+        else nemu.headphones("off");
+        step++;
+      }
+    },
+    () => nemu.setMusic({ playing: false, song, bpm: 0, phase: 0, confidence: 0, energy: 0 }),
+  );
+}
+
 function stopScript() {
   const s = script;
   script = null;
@@ -1120,6 +1235,15 @@ function playSample(motion: SampleMotion) {
     case "hop":
       nemu.hop();
       break;
+    case "stepOver": {
+      // 試験用の柵を足もとの先に出して、またぐ。途中でつかまれたら、柵も消す
+      const dir = nemu.x > stage.width / 2 ? -1 : 1;
+      let clear = () => {};
+      const x = nemu.stepOver(dir, FENCE_HEIGHT, 0.4, () => window.setTimeout(() => clear(), 900));
+      const at = stage.toWorld(x, nemu.groundY);
+      clear = placeFence(stage.scene, at.x, at.y);
+      break;
+    }
     case "press": {
       // 押すふりだけなので、手が届いたら、すぐ戻す
       const at = nemu.sampleStand();
@@ -1448,6 +1572,7 @@ function frame(now: number) {
   }
   const cuePose = cue.pose(now);
   if (!quitting) stroll.tick(dt);
+  if (!quitting && playClock.tick(dt, playLevel, nemu.canStroll && stroll.phase === "off", nemu.idleSeconds)) backend.playApp().catch(console.error);
   nemu.update(dt, cuePose);
   if (nemu.typedThisFrame) {
     for (const side of ["left", "right"] as const) {

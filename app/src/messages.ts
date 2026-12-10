@@ -129,8 +129,15 @@ export type BodyCommand =
   | { type: "cancelPress"; id: number }
   /** 見本（デバッグ）：体の横を押しに行き、手の出具合が at（0〜1）になったところで相手が消えたことにする。at がなければ最後まで押す。本当にはクリックしない */
   | { type: "pressCancelSample"; at?: number }
+  /** 見本（デバッグ）：変わった歩き方で歩く（指示書 H） */
+  | { type: "gait"; kind: "kickBack" | "pebble" | "gaze" | "cross" | "twirl" | "beat" }
+  | { type: "headphones"; action: "on" | "off" | "press" | "full" }
+  /** 見本（デバッグ）：片手で紙を読む → 押しに行く → 手の出具合が at で相手が消える（なければ押し終える）→ 続きを読む。lose なら紙もなくなる */
+  | { type: "readScene"; at?: number; lose?: boolean }
   /** デバッグ：待たずに今すぐ散歩して、気になるものを眺める（指示書 D） */
   | { type: "strollNow" }
+  /** 性格の出る短い場面を見せる（デバッグ。scenes.ts）。grumpyWake：起こされて、とげのある返事から謝る。softWake：やわらかく起きる。awkward：気まずく「あー、うん」 */
+  | { type: "scene"; name: "grumpyWake" | "softWake" | "awkward" | "busyGlance" | "talkWait" | "quarrel" | "yieldTalk" }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
   | { type: "say"; id?: number; text: string; emotion?: Emotion }
   /** 吹き出しにセリフを 1 つずつ続けて出す（「！」にたまった知らせを全部話す、#418）。途中でほかのセリフが来たら、残りは出さない */
@@ -188,7 +195,7 @@ export type Reaction = "success" | "failure" | "waiting" | "search";
 export type PressStyle = "stretch" | "leap";
 
 /** 見本（sample）で見せる動き */
-export type SampleMotion = "hop" | "press" | "grab" | "headBump" | "spin" | "enter" | "exit" | "pat" | "groove" | "grooveSlow";
+export type SampleMotion = "hop" | "stepOver" | "press" | "grab" | "headBump" | "spin" | "enter" | "exit" | "pat" | "groove" | "grooveSlow";
 
 /** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
 export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";

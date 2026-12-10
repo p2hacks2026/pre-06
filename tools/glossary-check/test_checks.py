@@ -365,15 +365,17 @@ class RealFilesTest(unittest.TestCase):
 class RegistryTest(unittest.TestCase):
     """動きの一覧（app/src/motions.json）と、UI から動かせるか・足もとの札に名前が出るかのチェック。本物のファイルの写しを変えて確かめる。"""
 
-    FILES = ("src/motions.json", "src/messages.ts", "src/character.ts", "src/actor.ts", "src/actor/base.ts", "src/actor/press.ts",
-             "src/actor/follow.ts", "src/actor/sit.ts", "src/actor/think.ts", "src/characters/think-pose.ts", "src/idle.ts", "src/characters/humanoid.ts", "src/characters/slow-walk.ts",
-             "src/main.ts", "src-tauri/src/tray.rs")
+    # 動きの一覧・コード（app/src の .ts を全部）・タスクトレイのメニューを写す。docs/motions.md の「場所」に新しいファイルを書いても、
+    # ここを直さなくてよい（ファイルを 1 つずつ並べていたときは、動きを足すたびに、このテストが落ちた）
+    COPY = ("src/motions.json", "src-tauri/src/tray.rs")
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.app = Path(self.tmp.name)
-        for f in self.FILES:
+        src = Path(ROOT, "app", "src")
+        files = list(self.COPY) + [str(Path("src", f.relative_to(src)).as_posix()) for f in src.rglob("*.ts")]
+        for f in files:
             (self.app / f).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(Path(ROOT, "app", f), self.app / f)
         self.glossary = Path(ROOT, "docs", "glossary.md").read_text(encoding="utf-8")

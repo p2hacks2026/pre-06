@@ -161,7 +161,10 @@ NEMU. の Chrome 拡張（`app/chrome-extension/`）を、いつも使ってい�
 - 拡張の `chrome.debugger`（DevTools Protocol）で操作するので、タブが後ろにあっても、ほかのウィンドウに隠れていても、読んで押せる。操作しているあいだ、Chrome の上に「NEMU. がこのブラウザのデバッグを開始しました」の帯が出る（AI の作業が終わると消える）。
 - 画面はページのスクリプト（`src-tauri/scripts/read-page.js`）で読む。1 番はいつも「アドレスバー」で、`type_text` で URL か言葉を入れて `submit` にすると開く・検索する。
 - 拡張は `127.0.0.1:47615` に WebSocket でつなぐ。NEMU. は Origin が NEMU. の拡張のものだけ受け付ける（拡張の ID は `manifest.json` の `key` で決まる。変えたら `extension.rs` の `EXTENSION_ID` も変える。`cargo test extension` で合っているか確かめられる）。
-- Linux で `cargo test tab::tests -- --ignored` を動かすと、入っている Chromium に拡張を入れて、読む・押す・打つ・送る・撮るを確かめる。
+- ファイル（講義資料の PDF など）は、AI が `download` の道具で落とす（拡張の `chrome.downloads`。#391）。ログインしたまま、保存の画面を出さずに Chrome のダウンロードのフォルダに入り、AI には保存した場所が返る。後ろのタブでは Ctrl+S の保存の画面が出ず、PDF のリンクを押しても Chrome の中で開くだけなので、この道具を使う。
+- 後ろのタブは Chrome が描いていないので、`see` で画像を撮れない（待たずにそう返す）。読む・押す・打つはできる。
+- 拡張を新しくしたときは（`manifest.json` の `version` が上がる）、新しい NEMU. を起動したあと、`chrome://extensions` の NEMU. のカードの ↻ を押す（右上の「更新」では読み直さないことがある）。古いままだと、AI に「拡張が古い」と出る。
+- Linux で `cargo test tab::tests -- --ignored` を動かすと、入っている Chromium に拡張を入れて、読む・押す・打つ・送る・撮る・ダウンロードを確かめる。
 
 ## 動きを1つずつ見る（#26）
 

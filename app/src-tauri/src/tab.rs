@@ -326,6 +326,11 @@ impl Tab {
         Ok((jpeg, width, height))
     }
 
+    /// このタブで開いているページ（Chrome で表示している PDF など）か `url` を、ログインしたままダウンロードする（#391）
+    pub fn download(&self, url: Option<&str>) -> Result<String, String> {
+        download(url, Some(self.id))
+    }
+
     /// 最後に `see` で撮った画像の座標（x, y）が、画面のどこか
     pub fn shot_point(&self, x: f64, y: f64) -> Result<Point, String> {
         let scale = self.shot_scale.ok_or("先に see でタブの画像を見て、その画像の座標を入れる")?;
@@ -551,11 +556,17 @@ mod tests {
                 use std::io::{Read, Write};
                 for mut stream in server.incoming().flatten() {
                     let mut buf = [0u8; 2048];
-                    let _ = stream.read(&mut buf);
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    // /AIprog10.pdf は PDF として返す（ダウンロードを試す）
+                    let (kind, body) = if String::from_utf8_lossy(&buf[..n]).starts_with("GET /AIprog10.pdf") {
+                        ("application/pdf", "%PDF-1.4 test")
+                    } else {
+                        ("text/html; charset=utf-8", html)
+                    };
                     let _ = write!(
                         stream,
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
-                        html.len()
+                        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
                     );
                 }
             });
@@ -598,6 +609,13 @@ mod tests {
             tab.click_at(at, ClickKind::Left)?;
 
             tab.press_key(&crate::screen::parse_key("end")?)?;
+
+            // ふだんの Chrome のダウンロードで、保存の画面を出さずにファイルを落とす（#391）
+            let done = tab.download(Some(&format!("{url}AIprog10.pdf")))?;
+            println!("{done}");
+            let path = done.trim_start_matches("ダウンロードした：").split('（').next().unwrap_or("").to_string();
+            assert_eq!(std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?, "%PDF-1.4 test");
+            let _ = std::fs::remove_file(&path);
             // アドレスバーで開く
             tab.read()?;
             tab.submit(1, "about:blank")?;
@@ -609,5 +627,97 @@ mod tests {
         let _ = child.wait();
         let _ = std::fs::remove_dir_all(&profile);
         result.unwrap();
+    }
+}
+
+/// ダウンロードが終わるのを待つ長さ
+const DOWNLOAD_LIMIT: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// ふだんの Chrome（ログインしたまま）で `url` をダウンロードし、終わったら保存した場所を返す（#391）。
+/// `url` がなければ、タブ `tab` で開いているページを落とす。保存の画面は出さない
+pub fn download(url: Option<&str>, tab: Option<i64>) -> Result<String, String> {
+    let mut args = json!({});
+    if let Some(url) = url.map(str::trim).filter(|u| !u.is_empty()) {
+        args["url"] = json!(url);
+    } else if let Some(tab) = tab {
+        args["tabId"] = json!(tab);
+    } else {
+        return Err("落とす URL がない。url を入れるか、ふだんの Chrome のタブを read_screen で選んでから使う".into());
+    }
+    let started = crate::extension::call("download_start", args).map_err(old_extension)?;
+    let id = started["downloadId"].as_i64().ok_or("ダウンロードを始められなかった")?;
+    let since = std::time::Instant::now();
+    loop {
+        let state = crate::extension::call("download_state", json!({ "downloadId": id })).map_err(old_extension)?;
+        if let Some(done) = download_done(&state) {
+            return done;
+        }
+        if since.elapsed() > DOWNLOAD_LIMIT {
+            return Err(format!("{} 秒たってもダウンロードが終わらない（{}）", DOWNLOAD_LIMIT.as_secs(), progress(&state)));
+        }
+        if crate::ai::stopping() {
+            return Err("止められた".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+/// 拡張が古くてダウンロードを知らないときは、更新のしかたを言う
+fn old_extension(error: String) -> String {
+    if error.contains("知らない頼み") {
+        "NEMU. の拡張が古くて、ダウンロードできない。使う人に、chrome://extensions の NEMU. のカードの ↻ を押してもらう".into()
+    } else {
+        error
+    }
+}
+
+/// ダウンロードの様子（拡張の download_state）から、終わっていれば保存した場所かエラーを返す。まだなら None
+fn download_done(state: &Value) -> Option<Result<String, String>> {
+    match state["state"].as_str() {
+        Some("complete") => {
+            let path = state["filename"].as_str().unwrap_or("");
+            let bytes = state["bytes"].as_u64().unwrap_or(0);
+            let mime = state["mime"].as_str().unwrap_or("");
+            if path.is_empty() {
+                return Some(Err("ダウンロードは終わったが、保存した場所が分からない".into()));
+            }
+            // ログインが切れていると、ファイルの代わりにログインのページ（HTML）が落ちる
+            let note = if mime.contains("html") {
+                "。中身が Web ページ（HTML）なので、ログインが切れているか、ファイルの URL ではないかもしれない。開いて確かめる"
+            } else {
+                ""
+            };
+            Some(Ok(format!("ダウンロードした：{path}（{} KB{}）{note}", bytes.div_ceil(1024), if mime.is_empty() { String::new() } else { format!("、{mime}") })))
+        }
+        Some("interrupted") => Some(Err(format!("ダウンロードが止まった（{}）", state["error"].as_str().unwrap_or("理由は不明")))),
+        _ => None,
+    }
+}
+
+fn progress(state: &Value) -> String {
+    let bytes = state["bytes"].as_u64().unwrap_or(0);
+    match state["total"].as_u64().filter(|t| *t > 0) {
+        Some(total) => format!("{} / {} KB", bytes / 1024, total / 1024),
+        None => format!("{} KB", bytes / 1024),
+    }
+}
+
+#[cfg(test)]
+mod download_tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_download_state() {
+        assert!(download_done(&json!({ "state": "in_progress", "bytes": 10 })).is_none());
+        let done = download_done(&json!({ "state": "complete", "filename": "C:\\Users\\a\\Downloads\\AIprog10.pdf", "bytes": 2048, "mime": "application/pdf" }))
+            .unwrap()
+            .unwrap();
+        assert!(done.contains("AIprog10.pdf") && done.contains("2 KB"), "{done}");
+        // ログインのページが落ちたら、そう言う
+        let html = download_done(&json!({ "state": "complete", "filename": "C:\\a\\view.php", "bytes": 10, "mime": "text/html" })).unwrap().unwrap();
+        assert!(html.contains("ログイン"), "{html}");
+        let stopped = download_done(&json!({ "state": "interrupted", "error": "NETWORK_FAILED" })).unwrap().unwrap_err();
+        assert!(stopped.contains("NETWORK_FAILED"));
+        assert!(old_extension("知らない頼み「download_start」".into()).contains("↻"));
     }
 }

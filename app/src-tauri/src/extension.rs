@@ -44,6 +44,12 @@ static GUIDED: AtomicBool = AtomicBool::new(false);
 
 /// 拡張を待ちはじめる（起動のときに1回）
 pub fn start(app: tauri::AppHandle) {
+    // 前に拡張を書き出していれば、このアプリの拡張に書き換えておく（新しくした拡張は、Chrome でカードの ↻ を押すと読み直す）
+    if crate::folder::root().join("chrome-extension").is_dir() {
+        if let Err(e) = write_files() {
+            eprintln!("{e}");
+        }
+    }
     let closed_app = app.clone();
     let _ = ON_NOTICE.set(Box::new(move |notice| {
         if notice["type"].as_str() == Some("closed") {

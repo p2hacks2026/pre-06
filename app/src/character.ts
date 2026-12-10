@@ -220,7 +220,8 @@ export interface Motion {
  * lieDown（床に腰を下ろし、片手をついて横になり、腕を枕にする。起きるときは手で床を押す。床にいるときだけ）、
  * palmWait（空いた手で、小さく「ちょっと待って」と手のひらを見せる）、
  * findLine（居眠りから起きたあと、スマホで読んでいた行を探して、続きを読む）、
- * nodOff（座って居眠りし、上体が支えから外れかけて、はっと起きる。座っているときだけ）
+ * nodOff（座って居眠りし、上体が支えから外れかけて、はっと起きる。座っているときだけ）、
+ * sitSwingBack（足をぶらぶらさせたまま、後ろに手をついて体を倒し、また戻る。人の動きを撮って測った振り。swing とは別の動き。座っているときだけ）
  */
 export type IdleAct =
   | "look"
@@ -265,7 +266,8 @@ export type IdleAct =
   | "scoot"
   | "palmWait"
   | "findLine"
-  | "nodOff";
+  | "nodOff"
+  | "sitSwingBack";
 
 /** 待機の動きの、いまの様子 */
 export interface IdleMotion {

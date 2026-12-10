@@ -149,31 +149,43 @@ async function fadeOut() {
   await backend.send({ type: "quitFinished" });
 }
 
-/** × で消えるとき、体が縮んで消えるまで（ミリ秒）。はじめの半分はけむりがふくらんで体を隠すのを待つ */
+/** ボフッと消えるとき、体が縮んで消えるまで（ミリ秒）。はじめの半分はけむりがふくらんで体を隠すのを待つ */
 const VANISH_BODY_MS = 220;
+/** ボフッと消えたあとの体（縮んで透明のまま残す）。また出てくるとき（appear・登場）に取り消す */
+let gone: Animation | undefined;
 
-/** ボフッ：体ぜんぶを包むけむりを出し、けむりに隠れたところで体を縮めて消す（家のウィンドウの × で終了するとき） */
-async function vanish() {
-  cue.stop();
+/**
+ * ボフッ：体ぜんぶを包むけむりを出し、けむりに隠れたところで体を縮めて消す。けむりが晴れたら終わる
+ * （家のウィンドウの × で終えるとき、部屋に戻るとき）
+ */
+async function puffAway() {
   const quick = reducedMotion.matches;
   // 消えはじめたときの体の場所にけむりを置く（体が縮んでも、けむりは動かさない）
   const x = nemu.x;
   const top = nemu.crownY;
   const bottom = nemu.feetY;
   const smoke = quick ? undefined : playBodySmoke(x, top, bottom);
-  // キャンバスは体についていく大きさ・位置なので、縮める中心はキャンバスの左上から測る
-  const box = canvas.getBoundingClientRect();
-  canvas.style.transformOrigin = `${x - box.left}px ${(top + bottom) / 2 - box.top}px`;
-  await canvas.animate(
+  // 縮めるのは scale（個別のプロパティ）で。transform を動かすと、stage.ts が transform で付けている
+  // 位置（体についていく translate）が消えて、キャンバスがウィンドウの左上へ飛び、別の場所に一瞬ネムが見えていた。
+  // scale は transform のあとにかかるので、中心はウィンドウの座標（キャンバスの元の位置はウィンドウの左上）で書く
+  canvas.style.transformOrigin = `${x}px ${(top + bottom) / 2}px`;
+  gone?.cancel();
+  gone = canvas.animate(
     [
-      { opacity: 1, transform: "scale(1)" },
-      { opacity: 1, transform: "scale(1)", offset: 0.45 },
-      { opacity: 0, transform: "scale(0.3)" },
+      { opacity: 1, scale: "1" },
+      { opacity: 1, scale: "1", offset: 0.45 },
+      { opacity: 0, scale: "0.3" },
     ],
     { duration: quick ? 0 : VANISH_BODY_MS, easing: "ease-in", fill: "forwards" },
-  ).finished;
-  // けむりが晴れるのを待ってから終える
+  );
+  await gone.finished;
   await smoke;
+}
+
+/** 家のウィンドウの × で終えるとき：ボフッと消えてから終える */
+async function vanish() {
+  cue.stop();
+  await puffAway();
   await backend.send({ type: "quitFinished" });
 }
 
@@ -655,6 +667,23 @@ function handle(command: BodyCommand) {
       void vanish().catch(console.error);
       break;
     }
+    case "leave": {
+      // 部屋に戻る：ボフッと消えて、けむりが晴れたら知らせる（バックエンドが体のウィンドウを隠す）
+      if (quitting) break;
+      if (opening && opening.playState !== "finished") opening.finish();
+      if (nemu.holding) nemu.letGo();
+      if (nemu.spinning) nemu.endSpin();
+      nemu.setFollow(null);
+      bubble.clear();
+      fx.clear();
+      void puffAway()
+        .then(() => backend.send({ type: "left" }))
+        .catch((error: unknown) => {
+          // 消えている途中でまた出された（appear・登場が縮みを取り消した）ときは、知らせない
+          if (!(error instanceof DOMException && error.name === "AbortError")) console.error(error);
+        });
+      break;
+    }
     default:
       command satisfies never;
   }
@@ -1093,6 +1122,9 @@ function placeZzz() {
 const SEATED_FADE_IN = 300;
 function playOpening() {
   opening?.cancel();
+  // 部屋に戻ってボフッと消えていたら、見えるように戻す
+  gone?.cancel();
+  gone = undefined;
   if (nemu.seated) {
     // 腰かけたまま隠れていた（部屋に戻した・いったん消えた）：立って下から跳び出さず、腰かけたままその場に出てくる
     viewport.classList.remove("opening");

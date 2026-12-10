@@ -43,6 +43,7 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "earScratch",
   "eyeRub",
   "nodOff",
+  "sitSwingBack",
 ];
 
 /** 居眠り：こっくりこっくりする時間、しゃがみこむ時間（秒）。そのあとは、しゃがんだまま寝る */
@@ -824,7 +825,8 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       break;
     }
     case "swing":
-      // 足ぶらぶらは、腰かけた脚で見せる（sit-pose.ts）
+    case "sitSwingBack":
+      // 足ぶらぶら・後ろに手をついてぶらぶらは、腰かけた脚と上半身で見せる（sit-pose.ts）
       break;
     case "wander":
       // 全身を、撮った動きに置きかえる（wander-pose.ts。humanoid.ts で、ここで作った形のあとに重ねる）

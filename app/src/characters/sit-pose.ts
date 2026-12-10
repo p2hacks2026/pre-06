@@ -37,6 +37,41 @@ const SLOUCH = { spine: 0.07, chest: 0.04, head: -0.08 };
  */
 const SWING = { time: 1.25, shin: 0.5, thigh: 0.07, foot: 0.32, lag: 1.1 };
 const DANGLE = { time: 3.4, shin: 0.07, foot: 0.05 };
+/**
+ * 後ろに手をついてぶらぶら（sitSwingBack）の脚と体のゆれ。足ぶらぶら（swing）とは別の動きで、人が座って足をぶらぶらさせるところを撮った動き
+ * （2026年12月10日の「座ってぶらぶら_真ん中_後ろ_真ん中_後ろ」。QuickMagic）から測った値で、骨を回す。
+ * - time：1 往復の長さ（秒。撮った動きは 1.13〜1.20 秒）
+ * - shin：すねを振る角度（±0.55〜0.60）。thigh：もも（ほとんど動かない）
+ * - foot・lag：足首の角度と遅れ。すねとほぼ逆向きで、すねが前へ上がると、つま先は少し下へ垂れる（±0.07〜0.13）
+ * - offset：左右は逆向きに振るが、ぴったり半周ずれず、右が 16° ほど遅れる
+ * - vary：振れ幅は、1 往復ごとに少しずつ変わる
+ * - sway・head：脚の振りに合わせて、体が左右にかたむく角度（±0.04）と、頭が逆へかたむく角度（±0.02）
+ * - look：首がゆっくり左右を向く角度
+ */
+const SIT_SWING = { time: 1.17, shin: 0.57, thigh: 0.02, foot: 0.1, lag: 0.15, offset: 0.28, vary: 0.15, sway: 0.035, head: 0.022, look: 0.1 };
+/**
+ * 後ろに手をついてぶらぶら（sitSwingBack。長さは idle.ts の TIMES）：足をぶらぶらさせたまま、4.3〜5.0 秒で後ろへ手をついて体を倒し、10.3〜11.1 秒で戻る
+ * （撮った動きは、体を後ろへ 18° ほど倒し、手を腰の 20 cm ほど後ろについて、ひじを伸ばしていた。顔は前を向いたまま）。
+ * NEMU. は腕が短い（肩から手首まで 31 cm、肩はふちから 40 cm ほど上）ので、腕をほぼまっすぐ下へ伸ばし、指先をふちにつける。
+ * 手は腰の 15〜18 cm 後ろ（モーション検証で測った値）。
+ * - spine・chest：背中を後ろへ倒す角度（合わせて、体が 17° ほど後ろへ倒れる）。head：顔を前へ戻す角度
+ * - arm：腕を後ろへ振る角度。open：腕を体へ寄せる角度（ふだんは手を体から離してついているので、寄せて手を下げる）
+ * - elbow：ひじを伸ばす角度（ふだんの曲げを消して、少しだけ残す）。wrist：手首の反らしを戻す角度（指先をふちへ下ろす）
+ */
+const LEAN_BACK = { start: 4.3, lean: 0.7, back: 10.3, rise: 0.8, spine: -0.26, chest: -0.14, head: 0.32, arm: 0.18, open: 0.08, elbow: -0.2, wrist: -0.3 };
+
+/** 後ろに手をついてぶらぶら（sitSwingBack）の重み（0〜1）と、後ろへ手をついて体を倒している度合い（0〜1） */
+function sitSwing(m: Motion): { a: number; back: number; t: number } {
+  const i = m.idle;
+  if (!m.sit || i?.act !== "sitSwingBack") return { a: 0, back: 0, t: 0 };
+  const a = idleWeight(m);
+  const ease = (u: number) => {
+    const c = Math.min(1, Math.max(0, u));
+    return c * c * (3 - 2 * c);
+  };
+  const back = ease((i.t - LEAN_BACK.start) / LEAN_BACK.lean) * (1 - ease((i.t - LEAN_BACK.back) / LEAN_BACK.rise)) * a;
+  return { a, back, t: i.t };
+}
 
 const LEGS: BoneName[] = ["leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg", "rightFoot"];
 
@@ -106,6 +141,19 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
     addRotation(pose, `${side}LowerArm`, 0, sign * HANDS.elbow * h * (1 - push), 0);
     addRotation(pose, `${side}Hand`, 0, 0, sign * HANDS.wrist * h);
   }
+  // 後ろに手をついてぶらぶら：背中を後ろへ倒し、腕を後ろへ伸ばして、指先をふちにつく。顔は前を向いたまま
+  const back = sitSwing(m).back * seated;
+  if (back > 0) {
+    addRotation(pose, "spine", LEAN_BACK.spine * back, 0, 0);
+    addRotation(pose, "chest", LEAN_BACK.chest * back, 0, 0);
+    addRotation(pose, "head", LEAN_BACK.head * back, 0, 0);
+    for (const side of ["right", "left"] as const) {
+      const sign = side === "right" ? 1 : -1;
+      addRotation(pose, `${side}UpperArm`, LEAN_BACK.arm * back * h, 0, sign * LEAN_BACK.open * back * h);
+      addRotation(pose, `${side}LowerArm`, 0, sign * LEAN_BACK.elbow * back * h, 0);
+      addRotation(pose, `${side}Hand`, 0, 0, sign * LEAN_BACK.wrist * back * h);
+    }
+  }
   return { drop: before + (drop - before) * k, k, turn: -facing * 0.75 };
 }
 
@@ -115,16 +163,30 @@ function swingLegs(seat: Pose, m: Motion, mocap: boolean) {
   const a = i?.act === "swing" ? idleWeight(m) : 0;
   if (mocap && i?.act === "swing") poseMocapSwing(seat, m, "legs");
   const proceduralSwing = mocap ? 0 : a;
+  // 後ろに手をついてぶらぶら（sitSwingBack）は、足ぶらぶら（swing）とは別の振り
+  const sw = sitSwing(m);
   const t = m.time;
   const fast = (2 * Math.PI * t) / SWING.time;
   const slow = (2 * Math.PI * t) / DANGLE.time;
+  const still = 1 - a - sw.a;
   for (const [side, phase] of [["left", 0], ["right", Math.PI]] as const) {
     // すねを前後に振る（前へ上がるのはマイナス）。足首は少し遅れてついてくる（フォロースルー）
-    const shin = -Math.sin(fast + phase) * SWING.shin * proceduralSwing - Math.sin(slow + phase) * DANGLE.shin * (1 - a);
+    const shin = -Math.sin(fast + phase) * SWING.shin * proceduralSwing - Math.sin(slow + phase) * DANGLE.shin * still;
     addRotation(seat, `${side}LowerLeg`, shin, 0, 0);
     addRotation(seat, `${side}UpperLeg`, Math.sin(fast + phase - 0.4) * SWING.thigh * proceduralSwing, 0, 0);
     addRotation(seat, `${side}Foot`,
-      Math.sin(fast + phase - SWING.lag) * SWING.foot * proceduralSwing + Math.sin(slow + phase - 0.8) * DANGLE.foot * (1 - a), 0, 0);
+      Math.sin(fast + phase - SWING.lag) * SWING.foot * proceduralSwing + Math.sin(slow + phase - 0.8) * DANGLE.foot * still, 0, 0);
+  }
+  if (sw.a > 0) {
+    const w = (2 * Math.PI * sw.t) / SIT_SWING.time;
+    // 振れ幅は、1 往復ごとに少しずつ変える（毎回同じ大きさだと、機械のように見える）
+    const big = (1 + SIT_SWING.vary * Math.sin(w * 0.29 + 1.3) * Math.sin(w * 0.13)) * sw.a;
+    for (const [side, phase] of [["left", 0], ["right", Math.PI - SIT_SWING.offset]] as const) {
+      addRotation(seat, `${side}LowerLeg`, -Math.sin(w + phase) * SIT_SWING.shin * big, 0, 0);
+      addRotation(seat, `${side}UpperLeg`, Math.sin(w + phase - 0.4) * SIT_SWING.thigh * big, 0, 0);
+      // 足首は、すねとほぼ逆向きに少し遅れて動く（すねが前へ上がると、つま先が垂れる）
+      addRotation(seat, `${side}Foot`, Math.sin(w + phase - SIT_SWING.lag) * SIT_SWING.foot * big, 0, 0);
+    }
   }
 }
 
@@ -138,4 +200,14 @@ export function swingBody(pose: Pose, m: Motion) {
   const fast = (2 * Math.PI * m.time) / SWING.time;
   addRotation(pose, "spine", 0, 0, Math.sin(fast) * 0.025 * a);
   addRotation(pose, "head", -0.04 * a, Math.sin(m.time * 0.9) * 0.12 * a, -Math.sin(fast) * 0.05 * a);
+}
+
+/** 後ろに手をついてぶらぶら（sitSwingBack）のあいだの上半身：脚の振りに合わせて体が小さく左右にかたむき、首がゆっくり左右を向く */
+export function sitSwingBody(pose: Pose, m: Motion) {
+  const sw = sitSwing(m);
+  if (sw.a <= 0) return;
+  const w = (2 * Math.PI * sw.t) / SIT_SWING.time;
+  // 後ろに手をついているあいだは、手で体を支えているので、体はほとんどかたむかない
+  addRotation(pose, "spine", 0, 0, Math.sin(w) * SIT_SWING.sway * (sw.a - 0.8 * sw.back));
+  addRotation(pose, "head", -0.03 * sw.a, Math.sin(sw.t * 0.7) * SIT_SWING.look * sw.a, -Math.sin(w - 0.3) * SIT_SWING.head * sw.a);
 }

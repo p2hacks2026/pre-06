@@ -19,8 +19,8 @@ use tauri::AppHandle;
 use crate::memory::Owner;
 
 /// 1 日に描く写真の数の上限（使う人のプランを使いすぎないように）
-pub const PER_DAY: usize = 3;
-/// 1 枚にかける時間の上限（ふだんは 4〜5 分）
+pub const PER_DAY: usize = 1;
+/// 1 枚にかける時間の上限（PC で試すと 1〜3 分）
 const TIMEOUT: Duration = Duration::from_secs(12 * 60);
 /// 写真に添えるひとことの長さの上限
 const CAPTION_CHARS: usize = 40;
@@ -137,6 +137,7 @@ pub fn prompt(shot: &Shot) -> String {
         ),
         Kind::Thing => format!(
             "{who}がスマホで撮った写真。{who}自身は写らない（写っても手だけ）。\
+             ほかの人も、出来事の文にその人がその場にいると書いてあるときだけ写す（いなければ、物や景色だけ）。\
              そのときの出来事：{}（時刻 {time}）。出来事の中で{who}が見たものを撮る",
             shot.what
         ),

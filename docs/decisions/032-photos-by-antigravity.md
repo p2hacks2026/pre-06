@@ -14,7 +14,7 @@
 ## 理由
 
 - Codex の写真は PC で何枚もできている。agy は描けるか分からないので後ろにし、Codex がない人・Codex で描けなかったときに agy で描く
-- 12/10 に PC（agy 1.5.28、個人の Google アカウント）で試すと、`generate_image` は headless からも呼ばれ、参考画も渡せた。ただし Google 側が毎回 HTTP 500 を返し、1 枚もできなかった。描けないときに Codex にまわせば、写真は止まらない
+- 12/10 に PC（agy 1.5.28、個人の Google アカウント）で試すと、`generate_image` は headless からも呼ばれ、参考画も渡せた。ただし Google 側が毎回 HTTP 500 を返し、1 枚もできなかった。Codex が先なら、agy が描けなくても写真は止まらない
 
 ## まだ確かめていないこと
 

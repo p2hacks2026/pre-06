@@ -10,6 +10,7 @@ mod confirm;
 mod cue;
 mod cursor;
 mod demo;
+mod desk;
 #[cfg(test)]
 mod eval;
 mod extension;
@@ -51,6 +52,7 @@ pub fn run() {
             brain::body_event,
             stage::stage_info,
             frames::find_frames,
+            frames::find_grounds,
             ledges::window_ledges,
             settings::toggle_settings,
             settings::play_motion,
@@ -108,6 +110,8 @@ pub fn run() {
             topmost::keep(&window);
             // 使う人が曲を聞いていたら、テンポと拍を送る（#204）
             music::watch(window.clone());
+            // ウィンドウが動いた・前に出たなどを、画面の地図にしてすぐ送る（腰かけるふち・後ろに隠れる）
+            desk::watch(window.clone());
             cursor::watch(window);
             folder::init(app.handle());
             // 前の形の記憶を引っ越して、Dreaming（毎日 3 時に日記から長期記憶へ）の時計を立てる

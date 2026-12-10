@@ -110,7 +110,9 @@ test("walk: keeps the walking direction after stopping, whatever the distance", 
       assert.equal(done, false);
       const end = yaws[yaws.length - 1];
       // 待機の動きで体を少しひねる分は見ない
-      assert.ok(Math.abs(end - Math.sign(move) * Math.PI / 2) < 0.5, `after walking ${move} px, turned to ${end.toFixed(2)} rad`);
+      // 体の向きは -π〜π に丸めずに持っている（後ろ回りで向くこともある）ので、向きの差で比べる
+      const off = Math.atan2(Math.sin(end - Math.sign(move) * Math.PI / 2), Math.cos(end - Math.sign(move) * Math.PI / 2));
+      assert.ok(Math.abs(off) < 0.5, `after walking ${move} px, turned to ${end.toFixed(2)} rad`);
     }
   } finally {
     s.body.dispose();

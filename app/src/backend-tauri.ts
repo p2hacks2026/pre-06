@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Ledge } from "./actor/sit";
 import type { Backend, FrameRect, Music, StageInfo } from "./backend";
+import type { DeskMap } from "./desk";
 import type { BodyCommand } from "./messages";
 
 /** Rust のバックエンド（src-tauri/）につなぐ */
@@ -13,6 +14,9 @@ export function connect(): Backend {
     stageInfo: () => invoke<StageInfo>("stage_info"),
     // バックエンドがまだ知らない（古い版）・調べられないときは、ふちなし（タスクバーにだけ腰かける）
     ledges: () => invoke<Ledge[]>("window_ledges").catch(() => []),
+    async onDesk(handler) {
+      await listen<DeskMap>("desk", ({ payload }) => handler(payload));
+    },
     async onCommand(handler) {
       await listen<BodyCommand>("body-command", ({ payload }) => handler(payload));
     },
@@ -27,5 +31,7 @@ export function connect(): Backend {
     },
     setClickThrough: (through) => win.setIgnoreCursorEvents(through),
     findFrames: () => invoke<FrameRect[]>("find_frames"),
+    // バックエンドがまだ知らない（古い版）ときは、ウィンドウの中の地面なし
+    findGrounds: () => invoke<Ledge[]>("find_grounds").catch(() => []),
   };
 }

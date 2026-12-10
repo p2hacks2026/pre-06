@@ -23,6 +23,8 @@
           <button id="show-house" class="button is-tonal is-small home-switch" type="button"><span data-icon="home"></span>家</button>
           <button id="open-settings" class="icon-button" type="button" title="設定" aria-label="設定を開く"><span data-icon="settings"></span></button>
         </header>
+        <!-- 話す相手：ネムとの個チャ・ネルカとの個チャ・3 人のグループ（#435。中身は chat.ts が入れる） -->
+        <nav id="rooms" class="tabs room-tabs" role="tablist" aria-label="話す相手"></nav>
         <ul id="tasks" class="tasks" aria-label="AI に任せた作業" hidden></ul>
         <ol id="messages" class="messages" aria-live="polite"></ol>
         <div id="confirm" class="confirm card is-attention" role="alertdialog" aria-labelledby="confirm-text" hidden>
@@ -106,6 +108,24 @@
                   <span class="row-note">NEMU. のふちのギザギザをなめらかにします。パソコンが重いときはオフにすると軽くなります（ふちが少しギザギザになります）。次に NEMU. を起動したときから変わります。</span>
                 </span>
                 <input id="antialias" class="switch" type="checkbox" role="switch" />
+              </label>
+            </section>
+
+            <section class="card" data-ui="ground" aria-labelledby="ground-title">
+              <h3 id="ground-title" class="card-title">地面認識モード</h3>
+              <label class="row">
+                <span class="row-text">
+                  <span class="row-title">地面認識モード</span>
+                  <span class="row-note">NEMU. が宙に立たず、床・ウィンドウの上のふち・ウィンドウの中のツールバーなどの上にいるようにします。宙で離すと、真下の地面へ落ちます。</span>
+                </span>
+                <input id="ground-mode" class="switch" type="checkbox" role="switch" />
+              </label>
+              <label class="row">
+                <span class="row-text">
+                  <span class="row-title">認識した地面を見せる</span>
+                  <span class="row-note">NEMU. が地面としている線と、その種類・名前を画面に重ねます。地面認識モードがオンのときだけ使えます。</span>
+                </span>
+                <input id="ground-view" class="switch" type="checkbox" role="switch" />
               </label>
             </section>
           </div>

@@ -1,4 +1,5 @@
 import type { Ledge } from "./actor/sit";
+import type { DeskMap } from "./desk";
 import type { BodyCommand, BodyEvent } from "./messages";
 
 /** 舞台の情報 */
@@ -14,6 +15,8 @@ export interface FrameRect {
   right: number;
   bottom: number;
   kind: string;
+  /** 名前（ボタンの文字・アイコンの名前など）。ないときは空か、なし */
+  name?: string;
 }
 
 /** 使う人が聞いている曲の様子（src-tauri/src/music/ の MusicPayload と同じ形） */
@@ -44,6 +47,11 @@ export interface Backend {
    * 調べられないとき（Windows でない・バックエンドがまだ知らない）は空
    */
   ledges(): Promise<Ledge[]>;
+  /**
+   * 画面の地図（ウィンドウの見えている枠と重なりの順、腰かけられるふち）を受け取る。ウィンドウが動いた・前に出た・閉じたなどのたびに届く。
+   * 届かないあいだ（古い版のバックエンド）は ledges() で聞き直す
+   */
+  onDesk(handler: (map: DeskMap) => void): Promise<void>;
   /** バックエンドからの指示を受け取る */
   onCommand(handler: (command: BodyCommand) => void): Promise<void>;
   /** 体で起きたことをバックエンドに知らせる */
@@ -58,6 +66,11 @@ export interface Backend {
    * ウィンドウの左上からの CSS ピクセル。よじ上る先を選ぶのに使う
    */
   findFrames(): Promise<FrameRect[]>;
+  /**
+   * 地面認識モード（#332）の、ウィンドウの中の地面（タイトルバー・タブの列・ツールバーなどの上の端）。腰かけるふちと同じ形で、kind と name がある。
+   * 調べられないときは空
+   */
+  findGrounds(): Promise<Ledge[]>;
   /** 使う人が聞いている曲の様子を受け取る（#204）。曲を聞いているあいだは 0.1 秒ごと、止まったときに 1 回届く */
   onMusic(handler: (music: Music) => void): Promise<void>;
   /** true でクリックを下のアプリに通し、false で NEMU. が受け取る */

@@ -6,7 +6,6 @@ import { clamp, PX_PER_METER, SIZE } from "./stage";
 import {
   CROUCH_DOWN,
   CROUCH_HOLD,
-  CROUCH_TURN_TIME,
   CROUCH_UP,
   DRAG_START,
   EDGE_LIP,
@@ -68,6 +67,7 @@ import { POCKET_TIME, popTimeline, type PocketPop } from "./characters/pocket-po
 import { FollowActor } from "./actor/follow";
 import { CursorWatch } from "./actor/watch";
 import { GrooveClock } from "./actor/groove";
+import { HideBehind } from "./actor/hide";
 import type { Music } from "./backend";
 import type { PatEvent } from "./actor/pat";
 import { AIR_LEDGE, FLOOR_LEDGE, type Ledge } from "./actor/sit";
@@ -131,6 +131,20 @@ export class Actor extends FollowActor {
   private readonly watch = new CursorWatch();
   /** 曲に合わせて揺れる（groove）の時間割 */
   private readonly grooveClock = new GrooveClock();
+  /** ウィンドウの後ろに隠れる（hideBehind）の段取り。後ろにいるあいだは main.ts が絵を切り抜く */
+  readonly hide = new HideBehind(this);
+  /**
+   * 地面認識モード（#332）。オンのあいだは宙に立たない：宙で離された・宙へ移動した・乗っている地面がなくなった・地面の端から外へ出たら、
+   * 真下のいちばん近い地面（ウィンドウのふち・ウィンドウの中の地面・床）へ落ちる。乗っている地面が動いたら、いっしょに動く
+   */
+  groundMode = false;
+  /**
+   * 地面認識モードで、ウィンドウの中の地面を 1 回は読み終えたか（main.ts が入れる）。
+   * 読み終える前に落とすと、途中のツールバーなどを素通りして床まで落ちるので、それまでは落とさない
+   */
+  groundReady = false;
+  /** 地面認識モードで、いま立っている地面（床・よじ上った枠の上では null） */
+  private foot: Ledge | null = null;
 
   constructor(...args: ConstructorParameters<typeof FollowActor>) {
     super(...args);
@@ -298,6 +312,7 @@ export class Actor extends FollowActor {
    */
   setLedges(ledges: readonly Ledge[]) {
     this.ledges = ledges;
+    this.followFoot(ledges);
     const r = this.returnSeat;
     if (r && r.ledge.id > 0) {
       const now = ledges.find((l) => l.id === r.ledge.id);
@@ -318,11 +333,98 @@ export class Actor extends FollowActor {
     if (this.x < now.left - 4 || this.x > now.right + 4) this.fallOff();
   }
 
+  /** 地面認識モードで、立っている地面が動いたら、いっしょに動く（なくなったら、次のフレームの keepGrounded が落とす） */
+  private followFoot(ledges: readonly Ledge[]) {
+    const foot = this.foot;
+    if (!foot) return;
+    const now = ledges.find((l) => l.id === foot.id);
+    this.foot = now ?? null;
+    if (!now || this.drag || this.sitClock.active || this.jumping || this.climbing || this.flying) return;
+    if (this.ground === null || Math.abs(this.ground - foot.y) > 6) return;
+    const dx = now.left - foot.left;
+    if (dx === 0 && now.y === foot.y) return;
+    this.x += dx;
+    this.ground = now.y;
+    if (this.walk) {
+      this.walk.from += dx;
+      this.walk.to += dx;
+    }
+  }
+
+  /** 地面認識モードで、いま立っている地面の id。床なら 0（FLOOR_LEDGE）、よじ上った枠の上など分からないときは null */
+  get footId(): number | null {
+    if (this.groundY >= this.stage.floorY - 1) return FLOOR_LEDGE;
+    return this.foot?.id ?? null;
+  }
+
+  /** 足もと（x, y）を支えている地面（ウィンドウのふち・ウィンドウの中の地面）。なければ null */
+  private supportAt(x: number, y: number): Ledge | null {
+    return (
+      this.ledges.find(
+        (l) => Math.abs(l.y - y) <= 6 && (l.open ?? [[l.left, l.right]]).some(([a, b]) => x >= a - 2 && x <= b + 2),
+      ) ?? null
+    );
+  }
+
+  /**
+   * 地面認識モード：宙に立っていたら、真下のいちばん近い地面へ落ちる。毎フレーム呼ぶ。
+   * つかまれている・跳んでいる・よじ上っている・飛んでいる・押している・腰かけているあいだは見ない（その動きが終わってから見る）
+   */
+  private keepGrounded() {
+    if (!this.groundMode) {
+      this.foot = null;
+      return;
+    }
+    if (!this.groundReady) return;
+    if (this.drag || this.spinDrag || this.jumping || this.climbing || this.flying || this.press || this.sitClock.active) return;
+    const y = this.groundY;
+    if (y >= this.stage.floorY - 1) {
+      this.foot = null;
+      return;
+    }
+    const on = this.supportAt(this.x, y);
+    if (on) {
+      this.foot = on;
+      return;
+    }
+    // よじ上った枠（アイコン・ボタンなど）の上は、その枠の中なら立っていてよい
+    const s = this.standOn;
+    if (s && this.x >= s.left - 2 && this.x <= s.right + 2) return;
+    this.dropToGround();
+  }
+
+  /** 真下のいちばん近い地面へ落ちる（着地して、ひざで受けとめる）。なければ床へ */
+  private dropToGround() {
+    const from = this.groundY;
+    const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
+    let below: Ledge | null = null;
+    for (const l of this.ledges) {
+      if (l.y <= from + 2 || l.y >= this.stage.floorY - 4 || l.y - headroom < 0) continue;
+      if (!(l.open ?? [[l.left, l.right]]).some(([a, b]) => this.x >= a && this.x <= b)) continue;
+      if (!below || l.y < below.y) below = l;
+    }
+    const to = below ? below.y : this.stage.floorY;
+    const notify = this.interruptMotion(true);
+    this.standOn = null;
+    this.foot = below;
+    const air = JUMP_AIR + 0.2 * Math.sqrt(Math.max(0, to - from) / PX_PER_METER);
+    this.jumping = { t: JUMP_CROUCH, fromY: from, toY: to, air };
+    notify();
+  }
+
   /** 腰かけているふちがなくなった：床へ落ちる（着地して、ひざで受けとめる） */
   private fallOff() {
     this.sitClock.stop();
     this.returnSeat = null;
     const notify = this.interruptMotion(true);
+    if (this.groundMode) {
+      // 地面認識モードでは、真下のいちばん近い地面へ落とす（keepGrounded が、地面を読み直してから落とす）。
+      // ここで床へ落とすと、途中にあるステータスバーなどを素通りする
+      this.standOn = null;
+      this.foot = null;
+      notify();
+      return;
+    }
     const from = this.groundY;
     const to = this.stage.floorY;
     if (to - from > 4) {
@@ -744,6 +846,11 @@ export class Actor extends FollowActor {
     });
   }
 
+  /** 体の背の高さ（メートル） */
+  get height(): number {
+    return this.body.height;
+  }
+
   /** 床（タスクバーの上の端）の高さ（ウィンドウの上からの CSS ピクセル） */
   get floorY(): number {
     return this.stage.floorY;
@@ -798,6 +905,8 @@ export class Actor extends FollowActor {
   grab(x: number, y: number) {
     if (this.drag) return;
     this.idleClock.wake(true);
+    // 後ろに隠れていたら、そこでやめる（つかんだら前に出てくる）
+    this.hide.stop(true);
     // 腰かけているときは、押しただけでは立たない（タップしても腰かけたまま）。動かしはじめたら、立ってつかまれる
     if (this.sitClock.active && !this.sitClock.rising) {
       this.drag = { offX: x - this.x, offY: y - this.groundY, moved: 0, originalGround: this.ground, wantY: this.groundY,
@@ -883,7 +992,7 @@ export class Actor extends FollowActor {
   crouch(seconds = CROUCH_HOLD, onDone?: (interrupted: boolean) => void) {
     const c = this.crouching;
     // しゃがんでいる途中なら、下がる動きをやり直さない
-    const t = c ? Math.min(c.t, CROUCH_TURN_TIME + CROUCH_DOWN) : 0;
+    const t = c ? Math.min(c.t, CROUCH_DOWN) : 0;
     this.startMotion(onDone, () => {
       this.crouching = { t, hold: Math.max(0, seconds), onDone };
     });
@@ -978,6 +1087,7 @@ export class Actor extends FollowActor {
     // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
     if (this.patClock.motion) names.add("pat");
     if (this.grooveClock.moving) names.add("groove");
+    if (this.hide.active) names.add("hideBehind");
     // 考え中は、体のゆれではなく考えるポーズ（thinkClock）で見せる
     const state = STATE_NAMES[this.state];
     const shown = this.state === "thinking" ? this.thinkClock.amount : this.stateAmount;
@@ -1033,6 +1143,8 @@ export class Actor extends FollowActor {
 
   update(dt: number, cue: CuePose | null = null) {
     this.time += dt;
+    this.hide.update(dt);
+    this.keepGrounded();
     const before = this.x;
     // 頭の場所は、前のコマで描いた高さで測る
     const headSpot = this.headSpot;
@@ -1175,7 +1287,6 @@ export class Actor extends FollowActor {
       floatLift: this.floatLift,
       held: this.held,
       crouch: this.crouchAmount,
-      crouchTurn: this.crouchTurn,
       jump,
       climb,
       fly,
@@ -1213,8 +1324,7 @@ export class Actor extends FollowActor {
       !!(activeCue || this.walk || jump || climb || fly || press || leap || low || tap || typing || pocket || scroll || hop || pat || (this.press?.settle ?? 0) > 0) ||
       this.held > 0.01 ||
       this.floating > 0.01 ||
-      this.crouchAmount > 0.01 ||
-      this.crouchTurn > 0.01;
+      this.crouchAmount > 0.01;
     const stateBob = this.updateState(dt, busy) * (this.sitClock.active ? 0 : 1);
     this.root.rotation.y = this.spin + cueFacing(activeCue);
     const body = this.body;
@@ -1293,37 +1403,27 @@ export class Actor extends FollowActor {
   }
 
   /**
-   * しゃがむ動き：足踏みして向きを変える → しゃがむ → しゃがんだまま待つ → 立ち上がる → 足踏みして向き直る。
-   * しゃがんでいる度合い（crouchAmount）と、向きを変える度合い（crouchTurn）を進める
+   * しゃがむ動き：しゃがむ → しゃがんだまま待つ → 立ち上がる。そのときの向きのまましゃがむ（向きは変えない）。
+   * しゃがんでいる度合い（crouchAmount）を進める
    */
   private updateCrouch(dt: number) {
     const c = this.crouching;
     if (!c) return;
     c.t += dt;
-    const smooth = (x: number) => x * x * (3 - 2 * x);
-    const down = c.t - CROUCH_TURN_TIME; // しゃがみ始めてからの時間
-    const up = down - CROUCH_DOWN - c.hold; // 立ち上がり始めてからの時間
-    const back = up - CROUCH_UP; // 向き直り始めてからの時間
+    const up = c.t - CROUCH_DOWN - c.hold; // 立ち上がり始めてからの時間
     let amount: number;
-    let turn: number;
     if (up < 0) {
-      amount = clamp(down / CROUCH_DOWN, 0, 1);
-      turn = Math.min(1, c.t / CROUCH_TURN_TIME);
-    } else if (back < 0) {
+      amount = clamp(c.t / CROUCH_DOWN, 0, 1);
+    } else if (up < CROUCH_UP) {
       amount = 1 - up / CROUCH_UP;
-      turn = 1;
     } else {
       amount = 0;
-      turn = Math.max(0, 1 - back / CROUCH_TURN_TIME);
-      if (back >= CROUCH_TURN_TIME) {
-        this.crouching = null;
-        c.onDone?.(false);
-      }
+      this.crouching = null;
+      c.onDone?.(false);
     }
     // 下がる・立ち上がるときの速さは、0 からだんだん速くなり、途中でいちばん速く、また 0 へ落ちる（なめらかに止まる）
     const inOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - 4 * (1 - x) ** 3);
     this.crouchAmount = inOut(amount);
-    this.crouchTurn = smooth(turn);
   }
 
   /** ジャンプ：かがむ → 跳ぶ → 着地してひざで受けとめる → 立つ。跳んでいる高さと、別の高さへ跳び移るときの足もとを進める */

@@ -47,6 +47,12 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
     },
+    /// 近くのウィンドウの横まで歩き、その後ろへ入って隠れ、端から顔を出してから出てくる（`hideBehind`）。
+    /// 隠れているあいだ、前にあるウィンドウの形で NEMU. の絵を切り抜く。出てきたら `Done` を返す（隠れられるウィンドウがなければ、途中で止めたときと同じ）
+    HideBehind {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+    },
     /// ジェットパックで画面の中の (x, y) へ飛んでいく（歩かずに、遠いところ・高いところへそのまま行く）。
     /// `y` は足もとの高さ。床より下なら床に下りる。着いて立ったら `Done` を返す
     FlyTo {

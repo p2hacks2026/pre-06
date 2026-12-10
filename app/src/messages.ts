@@ -27,6 +27,11 @@ export type BodyCommand =
    */
   | { type: "climb"; id?: number }
   /**
+   * 近くのウィンドウの横まで歩き、その後ろへ入って隠れ、端から顔を出してから出てくる（hideBehind）。
+   * 出てきたら done を返す。隠れられるウィンドウがなければ、すぐ done（interrupted）を返す
+   */
+  | { type: "hideBehind"; id?: number }
+  /**
    * ジェットパックで画面の中の (x, y) へ飛んでいく（歩かずに、遠いところ・高いところへそのまま行く）。
    * y は足もとの高さ。床（タスクバーの上）より下なら床に下りる。着いて立ったら done を返す
    */

@@ -250,6 +250,30 @@ motionLabelSwitch.addEventListener("change", () => {
   debugStatus.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
 });
 
+// ---- 地面認識モード（#332）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる（main.ts の GROUND_MODE_KEY） ----
+const GROUND_MODE_KEY = "nemu.groundMode";
+const GROUND_VIEW_KEY = "nemu.groundView";
+const groundModeSwitch = document.querySelector<HTMLInputElement>("#ground-mode")!;
+const groundViewSwitch = document.querySelector<HTMLInputElement>("#ground-view")!;
+const showGround = () => {
+  groundModeSwitch.checked = localStorage.getItem(GROUND_MODE_KEY) === "on";
+  groundViewSwitch.checked = localStorage.getItem(GROUND_VIEW_KEY) === "on";
+  // 地面の表示は、地面認識モードの中の設定
+  groundViewSwitch.disabled = !groundModeSwitch.checked;
+};
+showGround();
+window.addEventListener("storage", (event) => {
+  if (event.key === GROUND_MODE_KEY || event.key === GROUND_VIEW_KEY) showGround();
+});
+window.addEventListener("focus", showGround);
+groundModeSwitch.addEventListener("change", () => {
+  localStorage.setItem(GROUND_MODE_KEY, groundModeSwitch.checked ? "on" : "off");
+  showGround();
+});
+groundViewSwitch.addEventListener("change", () => {
+  localStorage.setItem(GROUND_VIEW_KEY, groundViewSwitch.checked ? "on" : "off");
+});
+
 // ---- AI に任せる（#164）：フルアクセスモード。オンなら、取り消せない操作の前にも聞かない ----
 const fullAccess = document.querySelector<HTMLInputElement>("#full-access")!;
 fullAccess.disabled = !desktop;

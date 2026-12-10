@@ -11,6 +11,10 @@ pub fn find_frames(_own: u32, _blocked: &[String], _scale: f64) -> Result<Vec<Fr
     Ok(Vec::new())
 }
 
+pub fn find_grounds(_own: u32, _blocked: &[String], _scale: f64) -> Result<Vec<super::Ground>, String> {
+    Ok(Vec::new())
+}
+
 pub fn click_anywhere(_at: Point) -> Result<(), String> {
     Err(ONLY_WINDOWS.into())
 }

@@ -1,5 +1,5 @@
 import "./fonts";
-import { Effects } from "./effects";
+import { BODY_SMOKE_SECONDS, Effects, drawBodySmoke } from "./effects";
 import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
 import { JUMP_AIR, JUMP_CROUCH, JUMP_LAND, SPIN_PER_PX } from "./actor/timing";
@@ -75,6 +75,29 @@ const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let opening: Animation | undefined;
 let quitting = false;
 
+// ---- 描く回数 ----
+// モニターのリフレッシュレートのままにしない（決めた理由と実測は docs/decisions/029-draw-only-when-needed.md）：
+// 動いているあいだは 1 秒に 75 回まで、ほとんど動いていないあいだ（Actor.calm）は 30 回まで（#461）。
+// 家にいるあいだ（体のウィンドウは隠れている）は描かず、動かすものがなければ体も進めない
+/** 1 秒に描く回数の上限。動いているとき・ほとんど動いていないとき */
+const BUSY_FPS = 75;
+const CALM_FPS = 30;
+/** フレームの間隔のゆらぎをこれだけ見こんで、早めに来たフレームも描く（ミリ秒） */
+const FRAME_SLACK = 4;
+/** 動きが止まってから、ほとんど動いていないときの回数に落とすまで（ミリ秒）。髪や服のゆれが収まるのを待つ */
+const BUSY_HOLD = 800;
+/** 指示が来てから、動きはじめるのを待つあいだ（ミリ秒） */
+const COMMAND_BUSY = 1500;
+let busyUntil = 0;
+/** しばらく（ms ミリ秒）は、動いているときの回数で描く。指示が来たなど、これから動きそうなときに呼ぶ */
+function keepBusy(ms = BUSY_HOLD) {
+  busyUntil = Math.max(busyUntil, performance.now() + ms);
+}
+/** ネムが家の中にいるか（src-tauri/src/place.rs。体のウィンドウは隠れている） */
+let inRoom = false;
+/** 家に入ってから、前に描いた絵を消したか（消しておかないと、次に出てきたとき、前にいた場所の絵が一瞬見える） */
+let cleared = false;
+
 async function fadeOut() {
   cue.stop();
   await canvas.animate([{ opacity: 1 }, { opacity: 0 }], {
@@ -83,6 +106,75 @@ async function fadeOut() {
     fill: "forwards",
   }).finished;
   await backend.send({ type: "quitFinished" });
+}
+
+/** × で消えるとき、体が縮んで消えるまで（ミリ秒）。はじめの半分はけむりがふくらんで体を隠すのを待つ */
+const VANISH_BODY_MS = 220;
+
+/** ボフッ：体ぜんぶを包むけむりを出し、けむりに隠れたところで体を縮めて消す（家のウィンドウの × で終了するとき） */
+async function vanish() {
+  cue.stop();
+  const quick = reducedMotion.matches;
+  // 消えはじめたときの体の場所にけむりを置く（体が縮んでも、けむりは動かさない）
+  const x = nemu.x;
+  const top = nemu.crownY;
+  const bottom = nemu.feetY;
+  const smoke = quick ? undefined : playBodySmoke(x, top, bottom);
+  // キャンバスは体についていく大きさ・位置なので、縮める中心はキャンバスの左上から測る
+  const box = canvas.getBoundingClientRect();
+  canvas.style.transformOrigin = `${x - box.left}px ${(top + bottom) / 2 - box.top}px`;
+  await canvas.animate(
+    [
+      { opacity: 1, transform: "scale(1)" },
+      { opacity: 1, transform: "scale(1)", offset: 0.45 },
+      { opacity: 0, transform: "scale(0.3)" },
+    ],
+    { duration: quick ? 0 : VANISH_BODY_MS, easing: "ease-in", fill: "forwards" },
+  ).finished;
+  // けむりが晴れるのを待ってから終える
+  await smoke;
+  await backend.send({ type: "quitFinished" });
+}
+
+/**
+ * 体を包むけむり（effects.ts の drawBodySmoke）を、体のまわりだけの canvas に描いて流す。晴れたら canvas を消す。
+ * 頭の漫符の canvas（fxCanvas）は頭のまわりだけの大きさなので、別に持つ
+ */
+function playBodySmoke(x: number, top: number, bottom: number): Promise<void> {
+  const h = bottom - top;
+  const cy = (top + bottom) / 2;
+  // けむりが広がりきったときに入る広さ（体の高さの何倍か）
+  const left = Math.round(x - h * 0.9);
+  const boxTop = Math.round(cy - h * 1.1);
+  const width = Math.round(h * 1.8);
+  const height = Math.round(h * 2.1);
+  const layer = document.createElement("canvas");
+  layer.className = "effects";
+  layer.setAttribute("aria-hidden", "true");
+  layer.width = Math.round(width * devicePixelRatio);
+  layer.height = Math.round(height * devicePixelRatio);
+  layer.style.width = `${width}px`;
+  layer.style.height = `${height}px`;
+  layer.style.transform = `translate(${left}px, ${boxTop}px)`;
+  document.body.append(layer);
+  const g = layer.getContext("2d")!;
+  const start = performance.now();
+  return new Promise((done) => {
+    const frame = (now: number) => {
+      const t = (now - start) / 1000;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, layer.width, layer.height);
+      if (t >= BODY_SMOKE_SECONDS) {
+        layer.remove();
+        done();
+        return;
+      }
+      g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, -left * devicePixelRatio, -boxTop * devicePixelRatio);
+      drawBodySmoke(g, x, top, bottom, t);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
 }
 
 // ---- 舞台：床の高さをバックエンドに聞く ----
@@ -226,10 +318,13 @@ function speak(lines: string[], emotion: Emotion | undefined, onEnd: (interrupte
 
 function handle(command: BodyCommand) {
   if (quitting) return;
+  // 指示が来たら、すぐ動けるように描く回数を上げる（家にいて休んでいるあいだも、ここで起きる）
+  keepBusy(COMMAND_BUSY);
   // 見本で人の手の代わりに動かしていたら、そこで終える（影を変えるのは動きの指示ではないので除く）
   if (command.type !== "setShadow" && command.type !== "motionLabel") stopScript();
   // 指示が来たら、待機の動きはすぐやめる（影を変える・待機を見るは、動きの指示ではないので除く）
-  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle") nemu.wake();
+  // 操作のあとの動き（react、#171）は待機の動きで見せるので、待機の動きを止めない
+  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle" && command.type !== "react") nemu.wake();
   // ほかの動きの指示が来たら、ウィンドウの後ろから出てくる（後ろで待っているあいだは歩いていないので、ここで止める）
   if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "hideBehind") nemu.hide.stop(true);
   const id = "id" in command ? command.id : undefined;
@@ -436,6 +531,12 @@ function handle(command: BodyCommand) {
     case "effect":
       fx.play(command.kind);
       break;
+    case "react":
+      // うまくいった・うまくいかなかったは、頭の上にも漫符を出す（作業の「できた」「困った」と同じ）
+      if (command.kind === "success") fx.play("sparkle");
+      else if (command.kind === "failure") fx.play("sweat");
+      nemu.react(command.kind);
+      break;
     case "quit": {
       // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
       if (!opening) break;
@@ -453,11 +554,31 @@ function handle(command: BodyCommand) {
       bubble.show(line, () => void fadeOut().catch(console.error));
       break;
     }
+    case "vanish": {
+      // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
+      if (!opening || quitting) break;
+      quitting = true;
+      opening.finish();
+      canvas.getAnimations().forEach((a) => a.cancel());
+      if (nemu.holding) nemu.letGo();
+      if (nemu.spinning) nemu.endSpin();
+      nemu.setFollow(null);
+      stateMark.set("idle");
+      notice.setCount(0);
+      bubble.clear();
+      fx.clear();
+      void vanish().catch(console.error);
+      break;
+    }
     default:
       command satisfies never;
   }
 }
 await backend.onCommand(handle);
+await backend.onPlace((place) => {
+  inRoom = place === "room";
+  keepBusy(COMMAND_BUSY);
+});
 window.nemu = { send: handle };
 if (import.meta.env.DEV) window.nemu.previewCue = (raised = false) => cue.preview(shuffleTopics(), raised);
 setupMotionDemo(
@@ -558,6 +679,8 @@ function showHandCursor() {
 }
 
 // ---- リアクションのエフェクト（漫符、effects.ts）。体の canvas の上に重ねた 2D の canvas に、頭のてっぺんを基準に描く ----
+// canvas は頭のまわりだけの大きさにして、頭についていかせる。ウィンドウ（＝画面）全体の大きさにすると、
+// エフェクトが出ているあいだ、画面全体を毎フレーム合成し直すことになる
 const fxCanvas = document.createElement("canvas");
 fxCanvas.className = "effects";
 fxCanvas.setAttribute("aria-hidden", "true");
@@ -565,22 +688,34 @@ document.body.append(fxCanvas);
 const fxCtx = fxCanvas.getContext("2d")!;
 const fx = new Effects();
 let fxDrawn = false;
+/** canvas の広さ（エフェクトの大きさ s の何倍か。頭のてっぺんから左右・上・下）。いちばん広がるエフェクト（ぽんっ・ガーン）が入る広さ */
+const FX_BOX = { side: 3, up: 3, down: 4.5 };
 function drawEffects(dt: number) {
   fx.update(dt);
   if (!fx.active && !fxDrawn) return;
-  const w = Math.round(innerWidth * devicePixelRatio);
-  const h = Math.round(innerHeight * devicePixelRatio);
+  const head = nemu.headSpot;
+  const s = head.r * 0.85;
+  const y = nemu.crownY + head.r * 0.35;
+  // 大きさは 16 px 刻みで決める（頭の半径が少し変わるたびに canvas を作り直さないように）
+  const width = Math.ceil((s * FX_BOX.side * 2) / 16) * 16;
+  const height = Math.ceil((s * (FX_BOX.up + FX_BOX.down)) / 16) * 16;
+  const w = Math.round(width * devicePixelRatio);
+  const h = Math.round(height * devicePixelRatio);
   if (fxCanvas.width !== w || fxCanvas.height !== h) {
     fxCanvas.width = w;
     fxCanvas.height = h;
+    fxCanvas.style.width = `${width}px`;
+    fxCanvas.style.height = `${height}px`;
   }
+  const left = Math.round(head.x - width / 2);
+  const top = Math.round(y - s * FX_BOX.up);
+  fxCanvas.style.transform = `translate(${left}px, ${top}px)`;
   fxCtx.setTransform(1, 0, 0, 1, 0, 0);
   fxCtx.clearRect(0, 0, w, h);
   fxDrawn = fx.active;
   if (!fx.active) return;
-  fxCtx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-  const head = nemu.headSpot;
-  fx.draw(fxCtx, head.x, nemu.crownY + head.r * 0.35, head.r * 0.85);
+  fxCtx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, -left * devicePixelRatio, -top * devicePixelRatio);
+  fx.draw(fxCtx, head.x, y, s);
 }
 
 /** 家から出てくるとき、離したカーソルから足もとまで（CSS ピクセル）。つまんだのは胸のあたり */
@@ -812,8 +947,19 @@ function placeZzz() {
 }
 
 // ---- 登場：起動したとき、床の下から出てくる。見本（sample の enter・exit）でもう一度出すときも ----
+/** 腰かけたまま出てくるときに、ふわっと見えてくるまで（ミリ秒） */
+const SEATED_FADE_IN = 300;
 function playOpening() {
   opening?.cancel();
+  if (nemu.seated) {
+    // 腰かけたまま隠れていた（部屋に戻した・いったん消えた）：立って下から跳び出さず、腰かけたままその場に出てくる
+    viewport.classList.remove("opening");
+    opening = canvas.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: reducedMotion.matches ? 0 : SEATED_FADE_IN,
+      easing: "ease-out",
+    });
+    return;
+  }
   const rise = Math.max(0, stage.floorY - nemu.topY) + 8;
   viewport.classList.add("opening");
   const duration = JUMP_CROUCH + JUMP_AIR + JUMP_LAND;
@@ -1168,15 +1314,33 @@ function pollGrounds(dt: number) {
 }
 
 // ---- 毎フレーム ----
+/** 登場の途中か（まだ始まっていないときも） */
+function entering(): boolean {
+  return opening === undefined || opening.playState === "running" || opening.playState === "paused";
+}
+/** 家にいて、体を動かすものが何もないか。このあいだは体を進めない */
+function resting(now: number): boolean {
+  return inRoom && !quitting && !script && !bubble.shown && !entering() && now >= busyUntil && nemu.calm;
+}
+/**
+ * いまは 1 秒に何回まで体を進めるか。早すぎるフレームは飛ばし、飛ばした時間は、次に描くフレームの dt に入る。
+ * カーソルが近くにあるあいだは、Actor.calm が false になるので減らさない（クリックの受け取りを遅らせない）
+ */
+function frameRate(): number {
+  if (inRoom && !quitting) return CALM_FPS; // 見えていないので、少なくてよい
+  const moving = !nemu.calm || bubble.shown || quitting || script !== null || fx.active || entering();
+  if (moving) keepBusy();
+  return performance.now() < busyUntil ? BUSY_FPS : CALM_FPS;
+}
+
 let last = performance.now();
 function frame(now: number) {
-  // 早すぎるフレームは飛ばす。飛ばした時間は、次に描くフレームの dt に入る。
-  // ほとんど動いていないあいだは 30 回、動いているあいだは 75 回までしか描かない（要望35。PC を重くしない）
-  const cap = nemu.calm && !bubble.shown && opening?.playState !== "running" ? 30 : 75;
-  if (now - last < 1000 / cap - 1) {
-    requestAnimationFrame(frame);
+  requestAnimationFrame(frame);
+  if (resting(now)) {
+    last = now;
     return;
   }
+  if (now - last < 1000 / frameRate() - FRAME_SLACK) return;
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   stepScript(dt);
@@ -1215,18 +1379,25 @@ function frame(now: number) {
   panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);
   const cueHeadY = bubble.shown ? Math.min(nemu.headY, bubbleElement.getBoundingClientRect().top + 6) : nemu.headY;
   cue.place(nemu.x + (bothShown ? 30 : 0), cueHeadY, nemu.cueBounds, cuePose);
+  if (inRoom && !quitting) {
+    // 家にいるあいだは描かない。前に描いた絵は 1 回だけ消しておく
+    if (!cleared) stage.clear();
+    cleared = true;
+    return;
+  }
+  cleared = false;
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
   clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card, noticeButton);
   if (import.meta.env.DEV) renderStatus(now);
-  requestAnimationFrame(frame);
 }
 
 await useCharacter(localStorage.getItem(CHARACTER_KEY) ?? DEFAULT_CHARACTER);
 useShadow(localStorage.getItem(SHADOW_KEY) !== "off");
 await clickThrough.start();
 await backend.onCursor((x, y, inside, button) => {
-  if (!fakeCursor) nemu.setCursor(inside ? { x, y } : null);
+  // 家にいるあいだは、カーソルを体に渡さない（隠れた体が、カーソルを見たりよけたりしないように）
+  if (!fakeCursor) nemu.setCursor(inside && !inRoom ? { x, y } : null);
   if (!quitting && backend.name === "tauri") cue.desktopPointer(x, y, inside, button);
   watchOutsideDrag(x, y, button);
 });
@@ -1235,5 +1406,5 @@ await backend.onMusic((music) => nemu.setMusic(music));
 playOpening();
 requestAnimationFrame(frame);
 await backend.send({ type: "ready" });
-// npm run dev のときだけ、コマ撮りの道具（ブラウザで動きを撮って比べる）から NEMU. を動かせるようにする
-if (import.meta.env.DEV) (window as unknown as { __actor: typeof nemu }).__actor = nemu;
+// npm run dev のときだけ、コマ撮りの道具（ブラウザで動きを撮って比べる）から NEMU. を動かせるように、描いた回数・三角形の数（stage.renderer.info）を読めるようにする
+if (import.meta.env.DEV) Object.assign(window, { __actor: nemu, __stage: stage });

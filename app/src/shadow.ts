@@ -26,6 +26,11 @@ const SHADOW_BLUR = 2;
 const RANGE_SIDE = 1.2;
 const RANGE_UP = 2.6;
 const RANGE_DOWN = 0.6;
+/**
+ * 影を作る絵を描き直す間隔（ミリ秒）。1 秒に 30 回まで。体を 1 秒に 60 回描いているあいだは、影の形だけ 1 つおきに描き直す
+ * （落ちる場所は毎回体に合わせるので、歩いても影は遅れない）。影はぼかしてあって薄いので、形が 1 コマ遅れても見分けがつかない
+ */
+const SHADOW_FRAME = 1000 / 30 - 4;
 
 /**
  * 体の影。enabled でつける・消す。消しているあいだは影を作らないので、描く負荷は影をつける前と同じ。
@@ -52,6 +57,8 @@ export class Shadow {
   private seat: Ledge | null = null;
   /** 腰かけたウィンドウの前の面が、体の真ん中からどれだけ手前にあるか（メートル） */
   private seatFront = 0;
+  /** 影を作る絵を前に描き直した時刻（performance.now()） */
+  private drawnAt = -Infinity;
 
   constructor(private readonly stage: Stage) {
     const map = stage.renderer.shadowMap;
@@ -62,6 +69,8 @@ export class Shadow {
     const shadow = this.light.shadow;
     shadow.mapSize.set(1024, 1024);
     shadow.radius = SHADOW_BLUR;
+    // 影を作る絵は、update() が決めた回だけ描き直す
+    shadow.autoUpdate = false;
     shadow.bias = -0.002;
     const cam = shadow.camera;
     cam.left = -RANGE_SIDE;
@@ -90,6 +99,7 @@ export class Shadow {
 
   set enabled(on: boolean) {
     this.light.castShadow = on;
+    this.drawnAt = -Infinity;
     this.wall.visible = on;
     if (!on) this.seatWall.visible = false;
   }
@@ -111,12 +121,22 @@ export class Shadow {
       shadow.mapSize.set(mapSize, mapSize);
       shadow.map?.dispose();
       shadow.map = null;
+      this.drawnAt = -Infinity;
     }
     const feet = stage.toWorld(x, groundY);
     feet.y += lift;
     this.light.target.position.copy(feet);
     this.light.position.copy(feet).addScaledVector(LIGHT_DIR, -5);
     this.light.target.updateMatrixWorld();
+    const now = performance.now();
+    if (now - this.drawnAt >= SHADOW_FRAME) {
+      this.drawnAt = now;
+      shadow.needsUpdate = true;
+    } else {
+      // 絵は前のまま使い、落ちる場所だけ、いまの体に合わせる（three.js は描き直さない回、ここを合わせない）
+      this.light.updateMatrixWorld();
+      shadow.updateMatrices(this.light);
+    }
 
     // 壁はウィンドウの横いっぱい、床（タスクバーの上の端）から上。タスクバーには影を落とさない
     const width = stage.width / PX_PER_METER;

@@ -116,7 +116,7 @@ impl Agent {
                             crate::ai::kill_tree(&mut self.child);
                             let _ = self.child.wait();
                         }
-                        return Ok(Reply { text: streamed.trim().to_string(), stopped: true });
+                        return Ok(Reply { text: streamed.trim().to_string(), stopped: true, reaction: None });
                     }
                     if sent_interrupt {
                         return Err(format!("{} から返事が来なくなったので、やめたよ", self.brain.label()));
@@ -128,7 +128,7 @@ impl Agent {
                         if background > 0 {
                             continue;
                         }
-                        return Ok(Reply { text: parts.join("\n\n"), stopped: false });
+                        return Ok(Reply { text: parts.join("\n\n"), stopped: false, reaction: None });
                     }
                     return Err(explain(self.brain, &format!("{} {result}", j["subtype"])));
                 }

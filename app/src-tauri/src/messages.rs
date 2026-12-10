@@ -234,10 +234,14 @@ pub enum BodyCommand {
     },
     /// 終了のセリフを出してから姿を消す
     Quit,
+    /// ボフッとけむりを出して、すぐ姿を消す（家のウィンドウの × で終了するとき、`tray::quit_from_window`）
+    Vanish,
     /// 家から出てくる（`place.rs`）：(x, y)（ウィンドウの左上からの CSS ピクセル）でつかまれた形で現れ、その下に下りる
     Appear { x: f64, y: f64 },
     /// 頭の上にリアクションのエフェクト（漫符、`app/src/effects.ts` の `EffectKind`）を出す
     Effect { kind: String },
+    /// AI に任せた操作のあとに、操作の中身と結果に合わせた動きをする（#171）。ほかの動きをしているあいだは、しない
+    React { kind: Reaction },
     /// ふだんの Chrome でタブ・ウィンドウを閉じた・戻した知らせ（`pocket.rs`）。体は `Pocket` と同じ "pocket" の指示として受け取る。
     /// `count` 枚（ウィンドウごと閉じたらタブの数）を閉じた。ani_ポケットにしまう をしている途中なら、新しく始めずに、手もとの紙に重ねて束にするか、
     /// しまい終えてから 1 回だけまとめてしまう。`restored` が true なら、閉じたタブが戻った：紙がまだ手もとなら 1 枚減らし、なくなったらしまうのをやめる
@@ -264,6 +268,20 @@ pub enum BodyCommand {
 pub enum PocketStyle {
     Pop,
     Fold,
+}
+
+/// AI に任せた操作のあとの動き（#171）。どの動きで見せるかは `app/src/actor.ts` の `react`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Reaction {
+    /// うまくいった（作業の仕上げができた）
+    Success,
+    /// うまくいかなかった（エラー・見つからない・できなかった）
+    Failure,
+    /// 待っている（読み込み・再生・処理）
+    Waiting,
+    /// 調べている
+    Search,
 }
 
 /// NEMU. の状態（#163）

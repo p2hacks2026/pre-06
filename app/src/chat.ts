@@ -30,9 +30,11 @@ export type ModelInfo = {
 export type Room = "nemu" | "nelka" | "group";
 /** 話す子（characters/list.json の id と同じ） */
 type Speaker = "nemu" | "nelka";
-type Turn = { from: "user" | Speaker; text: string; failed?: boolean; stopped?: boolean };
-/** chat/ の Answer と同じ */
-type Answer = { text: string; stopped: boolean; failed: boolean; room: Room; speaker: Speaker };
+/** LINE のように、発言に付いた絵文字のリアクション（だれが, 絵文字） */
+type Reaction = { from: Speaker; emoji: string };
+type Turn = { from: "user" | Speaker; text: string; failed?: boolean; stopped?: boolean; reactions?: Reaction[] };
+/** chat/ の Answer と同じ。reaction は、その部屋でこの子でない人の最後の発言に付ける（本文が空ならリアクションだけ） */
+type Answer = { text: string; stopped: boolean; failed: boolean; room: Room; speaker: Speaker; reaction?: string | null };
 /** chat/ の ChatStatus と同じ */
 type ChatStatus = { busy: boolean; room: Room | null; speaker: Speaker | null; partial: string; done: Answer[]; forgot: string[] };
 
@@ -124,6 +126,14 @@ function turns(r: Room = room): Turn[] {
   return histories.get(r)!;
 }
 
+/** 部屋 r で、from でない人の最後の発言にリアクションを付ける（同じ子のリアクションは付け替える） */
+function react(r: Room, from: Speaker, emoji: string) {
+  const target = [...turns(r)].reverse().find((turn) => turn.from !== from && !turn.failed);
+  if (!target) return;
+  target.reactions = [...(target.reactions ?? []).filter((x) => x.from !== from), { from, emoji }];
+  if (r !== room) unread.add(r);
+}
+
 function push(r: Room, turn: Turn) {
   turns(r).push(turn);
   if (r !== room && turn.from !== "user") unread.add(r);
@@ -140,6 +150,7 @@ function save() {
 
 /** 部屋を切り替える（上のタブ） */
 function openRoom(next: Room) {
+  closeReactionCard();
   room = next;
   unread.delete(next);
   localStorage.setItem(ROOM_KEY, next);
@@ -216,8 +227,77 @@ function bubble(turn: Turn, prev?: Turn): HTMLLIElement {
     note.textContent = "（ここで止めたよ）";
     text.append(note);
   }
+  // リアクションは、LINE のように発言の下のすみに絵文字だけ重ねて出す（同じ絵文字は 1 つにまとめて数を付ける）
+  if (turn.reactions?.length) {
+    const reactions = document.createElement("span");
+    reactions.className = "reactions";
+    const groups = new Map<string, Speaker[]>();
+    for (const reaction of turn.reactions) groups.set(reaction.emoji, [...(groups.get(reaction.emoji) ?? []), reaction.from]);
+    for (const [emoji, from] of groups) {
+      // 押すと、だれが付けたかの一覧を出す（LINE のように）
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.className = "reaction";
+      pill.setAttribute("aria-label", `${from.map((who) => NAMES[who]).join("と")}のリアクション ${emoji}`);
+      pill.setAttribute("aria-haspopup", "dialog");
+      pill.textContent = from.length > 1 ? `${emoji} ${from.length}` : emoji;
+      const all = turn.reactions;
+      pill.addEventListener("click", (event) => {
+        event.stopPropagation();
+        toggleReactionCard(pill, all);
+      });
+      reactions.append(pill);
+    }
+    text.append(reactions);
+  }
   item.append(text);
   return item;
+}
+
+/** リアクションを押したときに出す、だれが付けたかの一覧（いつも 1 つだけ） */
+let reactionCard: HTMLElement | null = null;
+let reactionAnchor: HTMLElement | null = null;
+
+function closeReactionCard() {
+  reactionCard?.remove();
+  reactionCard = null;
+  reactionAnchor = null;
+}
+
+function toggleReactionCard(pill: HTMLElement, reactions: Reaction[]) {
+  if (reactionAnchor === pill) {
+    closeReactionCard();
+    return;
+  }
+  closeReactionCard();
+  const card = document.createElement("div");
+  card.className = "menu reaction-card";
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-label", "リアクションした人");
+  for (const reaction of reactions) {
+    const row = document.createElement("div");
+    row.className = "reaction-row";
+    const face = document.createElement("span");
+    face.className = `avatar is-${reaction.from}`;
+    face.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "reaction-name";
+    name.textContent = NAMES[reaction.from];
+    const emoji = document.createElement("span");
+    emoji.textContent = reaction.emoji;
+    row.append(face, name, emoji);
+    card.append(row);
+  }
+  document.body.append(card);
+  // ピルのすぐ下に出す（下に入らなければ上）。画面からはみ出さないように寄せる
+  const at = pill.getBoundingClientRect();
+  const size = card.getBoundingClientRect();
+  const gap = 6;
+  const below = at.bottom + gap + size.height <= window.innerHeight;
+  card.style.top = `${below ? at.bottom + gap : Math.max(gap, at.top - gap - size.height)}px`;
+  card.style.left = `${Math.min(Math.max(gap, at.left), window.innerWidth - size.width - gap)}px`;
+  reactionCard = card;
+  reactionAnchor = pill;
 }
 
 function render() {
@@ -488,6 +568,8 @@ async function send(text: string) {
         partial = "";
         render();
         let sent = "";
+        // ダミーでも、ときどきリアクションを付ける（！や？の入った文に）。本物と同じく、返事を書く前に出す
+        if (/[！!？?]/.test(text) && Math.random() < 0.5) react(to, who, who === "nemu" ? "👀" : "👍");
         const reply = await mockReply(text, (delta) => onDelta((sent += delta)), who);
         if (reply.text || !reply.stopped) {
           push(to, { from: who, text: reply.text, stopped: reply.stopped });
@@ -530,7 +612,12 @@ async function collect() {
   if (status.forgot.length > 0) forgetTurns(status.forgot);
   for (const answer of status.done) {
     const to = ROOMS.includes(answer.room) ? answer.room : "nemu";
-    push(to, { from: answer.speaker ?? "nemu", text: answer.text, stopped: answer.stopped, failed: answer.failed });
+    const from = answer.speaker ?? "nemu";
+    if (answer.reaction) react(to, from, answer.reaction);
+    // リアクションだけの返事は、発言を足さない
+    if (answer.text || answer.failed || answer.stopped || !answer.reaction) {
+      push(to, { from, text: answer.text, stopped: answer.stopped, failed: answer.failed });
+    }
   }
   partial = status.busy ? status.partial : "";
   // ルーティンのひとことを考えているあいだ（部屋の知らせがない）は、どの部屋にも「考え中」を出さない
@@ -542,11 +629,17 @@ async function collect() {
 }
 
 /** 返事の途中。all はそこまでに届いた全部。本物では、どの部屋のだれの返事かも届く */
-function onDelta(all: string, from?: { room: Room; speaker: Speaker }) {
+function onDelta(all: string, from?: { room: Room; speaker: Speaker; reaction?: string | null }) {
   if (!waiting) return;
   if (from) {
     busyRoom = from.room;
     busySpeaker = from.speaker;
+    // リアクションは、返事を書き終わるのを待たずに、決まったらすぐ出す
+    const target = [...turns(from.room)].reverse().find((turn) => turn.from !== from.speaker && !turn.failed);
+    if (from.reaction && !target?.reactions?.some((x) => x.from === from.speaker && x.emoji === from.reaction)) {
+      react(from.room, from.speaker, from.reaction);
+      save();
+    }
   }
   partial = all;
   render();
@@ -618,13 +711,25 @@ input.addEventListener("input", fitInput);
 document.querySelector("#confirm-ok")!.addEventListener("click", () => void answerConfirm(true));
 document.querySelector("#confirm-cancel")!.addEventListener("click", () => void answerConfirm(false));
 modelButton.addEventListener("click", () => openMenu(modelMenu.hidden));
+// リアクションの一覧は、ピルの位置に置いているので、発言が動いたら閉じる
+list.addEventListener("scroll", closeReactionCard);
+window.addEventListener("resize", closeReactionCard);
 // メニューの外を押すか Esc で閉じる
 document.addEventListener("pointerdown", (event) => {
+  if (reactionCard && !(event.target instanceof Node && (reactionCard.contains(event.target) || reactionAnchor?.contains(event.target)))) {
+    closeReactionCard();
+  }
   if (!modelMenu.hidden && !(event.target instanceof Node && modelButton.parentElement!.contains(event.target))) {
     openMenu(false);
   }
 });
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && reactionCard) {
+    const pill = reactionAnchor;
+    closeReactionCard();
+    pill?.focus();
+    return;
+  }
   if (event.key === "Escape" && !modelMenu.hidden) {
     openMenu(false);
     modelButton.focus();
@@ -669,8 +774,8 @@ export async function clearChat() {
 export async function setupChat() {
   openRoom(room);
   if (desktop) {
-    await listen<{ all: string; room: Room; speaker: Speaker }>("chat-delta", (event) =>
-      onDelta(event.payload.all, { room: event.payload.room, speaker: event.payload.speaker }),
+    await listen<{ all: string; room: Room; speaker: Speaker; reaction: string | null }>("chat-delta", (event) =>
+      onDelta(event.payload.all, { room: event.payload.room, speaker: event.payload.speaker, reaction: event.payload.reaction }),
     );
     await listen("chat-done", () => void collect());
     await listen("ai-confirm", () => void showConfirm());

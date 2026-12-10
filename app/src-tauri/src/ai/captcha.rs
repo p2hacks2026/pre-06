@@ -73,6 +73,15 @@ mod tests {
         assert!(found(text));
     }
 
+    /// 実機で本物の CAPTCHA が出たときに AI に返した画面の一覧（2026年12月9日の `logs\nemu-ai-*.log` から、検索のことばを短くした）
+    #[test]
+    fn finds_the_page_seen_on_a_real_machine() {
+        let text = "いまの画面: スピッツ ロビンソンgoogle.com/sorry/index?continue=https://www.google.com/search?q=... - Google Chrome\n\
+                    8 textbox \"アドレス検索バー\" 入っている文字=\"google.com/sorry/index?continue=https://www.google.com/search…\"\n\
+                    12 checkbox \"私はロボットではありません\"\n";
+        assert!(found(text));
+    }
+
     #[test]
     fn finds_recaptcha_checkbox() {
         let text = "いまの画面: ログイン - Google Chrome\n3 checkbox \"私はロボットではありません\"\n";

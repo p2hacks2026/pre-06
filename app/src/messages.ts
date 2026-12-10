@@ -169,6 +169,8 @@ export type BodyCommand =
   | { type: "quit" }
   /** セリフなしで、体ぜんぶを包むけむりをボフッと出してすぐ姿を消す（家のウィンドウの × で終了するとき） */
   | { type: "vanish" }
+  /** ボフッとけむりの中に消える（部屋に戻るとき）。けむりが晴れたら left を返す。次の appear か登場でまた見える */
+  | { type: "leave" }
   /** 家から出てくる（place.rs）：(x, y)（ウィンドウの左上からの CSS ピクセル）でつかまれた形で現れ、その下に下りる */
   | { type: "appear"; x: number; y: number }
   /** 頭の上にリアクションのエフェクト（漫符、effects.ts）を出す */
@@ -218,4 +220,6 @@ export type BodyEvent =
   /** pickPoint のあいだに、使う人が右クリックした（やめる） */
   | { type: "pickCancelled" }
   /** 使う人が NEMU. をドラッグして (x, y) で離した。家のウィンドウの上なら家に戻る（place.rs） */
-  | { type: "dropped"; x: number; y: number };
+  | { type: "dropped"; x: number; y: number }
+  /** leave のけむりが晴れた */
+  | { type: "left" };

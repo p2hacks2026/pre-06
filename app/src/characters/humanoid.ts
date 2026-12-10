@@ -11,7 +11,7 @@ import { LeapFeet } from "./leap-feet";
 import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
 import { poseGroove } from "./groove-pose";
-import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, swingBody } from "./sit-pose";
+import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, sitSwingBody, swingBody } from "./sit-pose";
 import { poseMocapSwing } from "./swing-mocap";
 import { poseThink } from "./think-pose";
 import { Phone } from "./phone";
@@ -900,6 +900,7 @@ export class HumanoidBody implements CharacterBody {
     // ふちに腰かける：脚は腰かけた形に置きかえ、脚で決まる体の上下・横のずれを消す（上半身の動きは残す）
     if (this.useMocapSwing && m.sit) poseMocapSwing(pose, m, "upperBody");
     else swingBody(pose, m);
+    sitSwingBody(pose, m);
     const sit = poseSit(pose, this.rig, m, this.seatHeight, this.drop, this.useMocapSwing);
     if (sit) {
       this.drop = sit.drop;

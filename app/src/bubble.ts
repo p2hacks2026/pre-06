@@ -60,17 +60,25 @@ export class Bubble {
 
 /**
  * 頭の上の「！」（ルーティン #162）。NEMU. が話したいことがあるとき、クリックされるまで出しておく。
+ * 2 件以上たまっていたら、アプリの通知のように右上に赤丸で件数を出す（#418）。
  * 吹き出しが出ているあいだは、重ならないように隠しておく（吹き出しが消えたら、また出る）
  */
 export class Notice {
-  constructor(private readonly el: HTMLElement) {}
+  private readonly badge: HTMLElement;
+
+  constructor(private readonly el: HTMLElement) {
+    this.badge = el.querySelector<HTMLElement>(".notice-count")!;
+  }
 
   get shown() {
     return !this.el.hidden;
   }
 
-  toggle(on: boolean) {
-    this.el.hidden = !on;
+  /** 読んでいない知らせの数。0 で消える */
+  setCount(count: number) {
+    this.el.hidden = count <= 0;
+    this.badge.hidden = count < 2;
+    this.badge.textContent = count > 99 ? "99+" : String(count);
   }
 
   /** (x, y) は頭の上 */

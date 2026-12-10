@@ -135,7 +135,7 @@ pub fn start(app: &AppHandle) {
         if words.is_empty() { left } else { forget_in(book, &words).1 }
     });
     if notices > 0 {
-        send_to_body(app, BodyCommand::Notice { on: true });
+        show_count(app);
     }
 }
 
@@ -260,12 +260,12 @@ pub fn finish(app: &AppHandle, id: u64, state: TaskState, result: &str) -> bool 
         }
         let words = std::mem::take(&mut book.forget_later);
         let had = book.tasks.iter().any(|t| t.id == id);
-        let (removed, left) = if words.is_empty() { (false, book.notices.len()) } else { forget_in(book, &words) };
-        (had && !book.tasks.iter().any(|t| t.id == id), removed && left == 0)
+        let removed = !words.is_empty() && forget_in(book, &words).0;
+        (had && !book.tasks.iter().any(|t| t.id == id), removed)
     });
-    let (forgotten, no_notice) = forgotten;
-    if no_notice {
-        send_to_body(app, BodyCommand::Notice { on: false });
+    let (forgotten, removed) = forgotten;
+    if removed {
+        show_count(app);
     }
     changed(app);
     forgotten
@@ -276,7 +276,7 @@ pub fn notify(app: &AppHandle, text: &str) {
     edit_book(|book| {
         book.notices.push(Notice { text: text.to_string(), resume: None, in_chat: false });
     });
-    send_to_body(app, BodyCommand::Notice { on: true });
+    show_count(app);
 }
 
 /// 「！」の知らせを足す。ことばはもうチャットの記録にあるので、クリックされたら話すだけにする（#373）
@@ -284,7 +284,7 @@ pub fn notify_in_chat(app: &AppHandle, text: &str) {
     edit_book(|book| {
         book.notices.push(Notice { text: text.to_string(), resume: None, in_chat: true });
     });
-    send_to_body(app, BodyCommand::Notice { on: true });
+    show_count(app);
 }
 
 /// 読んでいない「！」の数
@@ -292,28 +292,39 @@ pub fn unread() -> usize {
     read_book(|book| book.notices.len())
 }
 
-/// いちばん古い「！」を取り出す。残りがなければ「！」を消す
-pub fn take_notice(app: &AppHandle) -> Option<Notice> {
-    let (notice, left) = edit_book(|book| {
-        let notice = (!book.notices.is_empty()).then(|| book.notices.remove(0));
-        (notice, book.notices.len())
+/// 体に、読んでいない「！」の数を伝える（0 なら「！」を消す。2 以上なら右上に赤丸の件数を出す。#418）
+fn show_count(app: &AppHandle) {
+    send_to_body(app, BodyCommand::Notice { count: unread() });
+}
+
+/// クリックで話す「！」を取り出す（#418）。ふつうの知らせ（作業が終わった・ルーティン）は 1 回で全部。
+/// ふつうの知らせがなければ、途中で終わった作業の知らせを 1 件だけ（続けるかを確認カードで 1 件ずつ聞くため）
+pub fn take_notices(app: &AppHandle) -> Vec<Notice> {
+    let taken = edit_book(|book| {
+        if book.notices.iter().any(|n| n.resume.is_none()) {
+            let (plain, resume): (Vec<_>, Vec<_>) = book.notices.drain(..).partition(|n| n.resume.is_none());
+            book.notices = resume;
+            plain
+        } else if book.notices.is_empty() {
+            Vec::new()
+        } else {
+            vec![book.notices.remove(0)]
+        }
     });
-    if notice.is_some() && left == 0 {
-        send_to_body(app, BodyCommand::Notice { on: false });
+    if !taken.is_empty() {
+        show_count(app);
     }
-    notice
+    taken
 }
 
 /// 忘れたことばが入っている作業の記録と「！」の知らせを消す（外部監査⑬。`memory/` の `forget_matching` と
 /// `chat/` の `forgot` から呼ぶ）。いま AI が操作している作業は、続きの記録に使うので、終わってから消す（`finish`）
 pub fn forget(app: &AppHandle, words: &[String]) {
-    let (removed, left) = edit_book(|book| forget_in(book, words));
+    let (removed, _) = edit_book(|book| forget_in(book, words));
     if !removed {
         return;
     }
-    if left == 0 {
-        send_to_body(app, BodyCommand::Notice { on: false });
-    }
+    show_count(app);
     changed(app);
 }
 
@@ -353,9 +364,7 @@ fn update(app: &AppHandle, id: u64, f: impl FnOnce(&mut Task)) -> Result<(), Str
         book.notices.retain(|n| n.resume != Some(id));
         Ok::<(), String>(())
     })?;
-    if unread() == 0 {
-        send_to_body(app, BodyCommand::Notice { on: false });
-    }
+    show_count(app);
     changed(app);
     Ok(())
 }

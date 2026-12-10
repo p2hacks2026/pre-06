@@ -205,6 +205,28 @@ body.in-browser {
   display: none;
 }
 
+/* 「！」の右上の赤丸。たまっている知らせの数（2 件以上のとき、#418）。アプリの通知の数と同じ見た目 */
+#notice .notice-count {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border: 2px solid #fffafc;
+  border-radius: 11px;
+  background: #ff3b30;
+  color: #fff;
+  font: 800 13px/18px var(--font-ui);
+  text-align: center;
+  box-shadow: 0 1px 4px rgb(45 25 62 / 30%);
+}
+
+#notice .notice-count[hidden] {
+  display: none;
+}
+
 @keyframes notice-bob {
   0%, 100% { translate: 0 0; scale: 1; }
   40% { translate: 0 -7px; scale: 1.06; }

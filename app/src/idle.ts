@@ -28,7 +28,11 @@ const TIMES: Record<IdleAct, number> = {
   deepBreath: 5.4,
   heelTap: 3.4,
   cough: 3.4,
+  earScratch: 3.2,
+  eyeRub: 2.8,
   nodOff: 10,
+  // 撮った動きの長さ。後ろへ手をつく・戻る時刻は characters/sit-pose.ts の LEAN_BACK
+  sitSwingBack: 12.3,
 };
 /**
  * 段階が上がる待ち時間（秒）。1：あくび・のびなど、2：スマホ、3：居眠り
@@ -49,6 +53,8 @@ function choices(stage: number): [IdleAct, number][] {
     ["look", 3],
     ["shift", 2],
     ["swing", 3],
+    // 後ろに手をついてぶらぶらも、腰かけているときだけ
+    ["sitSwingBack", 1.5],
   ];
   if (stage >= 1) {
     list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1], ["wander", 1.2]);
@@ -56,6 +62,7 @@ function choices(stage: number): [IdleAct, number][] {
     list.push(
       ["reachFront", 0.6], ["armsCrossed", 0.8], ["handsLow", 0.5], ["handsBelly", 0.5], ["chestOpen", 0.6],
       ["sigh", 0.7], ["deepBreath", 0.6], ["heelTap", 0.6], ["cough", 0.3],
+      ["earScratch", 0.4], ["eyeRub", 0.4],
     );
   }
   if (stage >= 2) list.push(["phone", 4]);
@@ -112,7 +119,7 @@ export class IdleClock {
       this.current = this.start(act);
       this.fading = false;
       // あとで選ぶ動きが、見せた動きと同じ段階になるように
-      const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" ? 2 : ["look", "shift", "swing"].includes(act) ? 0 : 1;
+      const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" ? 2 : ["look", "shift", "swing", "sitSwingBack"].includes(act) ? 0 : 1;
       this.idleFor = Math.max(this.idleFor, stage > 0 ? STAGES[stage - 1] : 0);
       return;
     }

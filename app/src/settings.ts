@@ -13,6 +13,7 @@ import { hydrateIcons, icon, type IconName } from "./icons";
 import { readTheme, setTheme, setupTheme, type ThemeChoice } from "./theme";
 import { setupSliders, setupToast, syncSlider } from "./ui";
 import UI_LIST from "./ui.json";
+import { readStrollLevel, STROLL_KEY } from "./stroll";
 
 setupTheme();
 hydrateIcons();
@@ -267,6 +268,15 @@ motionLabelSwitch.addEventListener("change", () => {
   localStorage.setItem(MOTION_LABEL_KEY, on ? "on" : "off");
   debugStatus.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
 });
+
+// ---- 散歩。NEMU. のウィンドウ（main.ts の StrollDirector）が storage のイベントで合わせる ----
+const strollSelect = document.querySelector<HTMLSelectElement>("#stroll-level")!;
+const showStroll = () => (strollSelect.value = readStrollLevel(localStorage.getItem(STROLL_KEY)));
+showStroll();
+window.addEventListener("storage", (event) => {
+  if (event.key === STROLL_KEY || event.key === null) showStroll();
+});
+strollSelect.addEventListener("change", () => localStorage.setItem(STROLL_KEY, strollSelect.value));
 
 // ---- 地面認識モード（#332）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる（main.ts の GROUND_MODE_KEY） ----
 const GROUND_MODE_KEY = "nemu.groundMode";

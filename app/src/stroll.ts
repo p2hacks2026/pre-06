@@ -1,0 +1,294 @@
+// 指示がない時間の散歩と観察（指示書 D）。見本は「展示物の前を通りかかり、気になって足を止める人」。
+// 気づく（目が先）→ 近づく（対象の少し手前で止まる）→ 眺める（興味が続いた回だけ、横へずれてもう一度見る）→ 離れる（体が先、目は遅れて離れる）。
+// 対象は、いま画面に見えている枠のあるもの（デスクトップのアイコン・ボタン・ウィンドウ。backend.findFrames）。
+// 観察中はクリックもフォーカス移動もしない。つかまれた・指示が来たら、すぐやめて古い目的地へは戻らない。
+// どの対象をどこで眺めるかは純粋な関数にして、app/tests/stroll.test.mjs で確かめる。
+
+import type { FrameRect } from "./backend";
+
+/** 設定（localStorage）。off・low・mid・high */
+export const STROLL_KEY = "nemu.stroll";
+export type StrollLevel = "off" | "low" | "mid" | "high";
+/** 設定がないとき（初めて使う人）。ときどき散歩する */
+export const STROLL_DEFAULT: StrollLevel = "low";
+
+export function readStrollLevel(value: string | null): StrollLevel {
+  return value === "off" || value === "low" || value === "mid" || value === "high" ? value : STROLL_DEFAULT;
+}
+
+/** 散歩を始めるまでに、何もしないで立っている時間（秒）と、前の散歩から次までの最短の間（秒） */
+const LEVELS: Record<Exclude<StrollLevel, "off">, { idle: number; cooldown: number; chance: number }> = {
+  low: { idle: 40, cooldown: 150, chance: 0.04 },
+  mid: { idle: 25, cooldown: 80, chance: 0.08 },
+  high: { idle: 15, cooldown: 40, chance: 0.15 },
+};
+
+export type StrollTarget = {
+  /** 見る点（対象の真ん中。CSS ピクセル） */
+  x: number;
+  y: number;
+  width: number;
+  kind: string;
+};
+
+/** 近すぎる（行ったり来たりに見える）・遠すぎる対象は選ばない（CSS ピクセル。大きさの倍率をかける前） */
+export const NEAR = 120;
+export const FAR = 900;
+
+/** 枠のあるものから、眺める対象の候補を作る。画面の外・小さすぎるもの・前に見たものの近くは外す */
+export function strollTargets(
+  frames: FrameRect[],
+  here: number,
+  stageWidth: number,
+  last: StrollTarget | null,
+  scale = 1,
+): StrollTarget[] {
+  const out: StrollTarget[] = [];
+  for (const f of frames) {
+    const width = f.right - f.left;
+    const height = f.bottom - f.top;
+    if (width < 12 || height < 12) continue;
+    const x = (f.left + f.right) / 2;
+    const y = (f.top + f.bottom) / 2;
+    if (x < 40 || x > stageWidth - 40) continue;
+    const d = Math.abs(x - here);
+    if (d < NEAR * scale || d > FAR * scale) continue;
+    // 同じ対象への往復を連発しない
+    if (last && Math.hypot(last.x - x, last.y - y) < 60 * scale) continue;
+    out.push({ x, y, width, kind: f.kind });
+  }
+  return out;
+}
+
+/** 候補から 1 つ選ぶ。アイコン・ボタンを少し選びやすくする（小さいもののほうが「気になる」に見える） */
+export function pickTarget(targets: StrollTarget[], random: () => number): StrollTarget | null {
+  if (targets.length === 0) return null;
+  const weight = (t: StrollTarget) => (t.kind === "icon" || t.kind === "button" ? 2 : 1);
+  const total = targets.reduce((sum, t) => sum + weight(t), 0);
+  let r = random() * total;
+  for (const t of targets) {
+    r -= weight(t);
+    if (r < 0) return t;
+  }
+  return targets[targets.length - 1];
+}
+
+/**
+ * 眺めるために立つ場所（x）。対象へ来た側の、少し手前で止まる（顔と対象のあいだに眺める距離を残す）。
+ * 画面の端でその側に立てなければ、反対側に回る
+ */
+export function standPoint(target: StrollTarget, here: number, stageWidth: number, room: number): number {
+  const from = here < target.x ? -1 : 1;
+  const away = target.width / 2 + room;
+  const want = target.x + from * away;
+  const edge = room;
+  if (want >= edge && want <= stageWidth - edge) return want;
+  return target.x - from * away;
+}
+
+/** 散歩を始めるか（毎秒 1 回呼ぶ） */
+export function shouldStart(level: StrollLevel, idleSeconds: number, sinceLast: number, random: () => number): boolean {
+  if (level === "off") return false;
+  const l = LEVELS[level];
+  return idleSeconds >= l.idle && sinceLast >= l.cooldown && random() < l.chance;
+}
+
+/** 散歩で体に頼むこと（Actor のうち使うところ） */
+export interface StrollBody {
+  readonly x: number;
+  readonly holding: boolean;
+  /** 散歩を始めてよい（何もしていない・座っていない・つかまれていない・作業中でない） */
+  readonly canStroll: boolean;
+  readonly idleSeconds: number;
+  walkTo(x: number, onArrive?: (interrupted: boolean) => void): void;
+  lookAt(point: { x: number; y: number } | null): void;
+  wake(): void;
+}
+
+type Phase = "off" | "notice" | "approach" | "watch" | "shift" | "leave";
+
+/** 散歩の進み具合。main.ts が毎フレーム tick を呼ぶ */
+export class StrollDirector {
+  phase: Phase = "off";
+  target: StrollTarget | null = null;
+  /** デバッグの表示用：最後に何をしたか */
+  log: string[] = [];
+  private last: StrollTarget | null = null;
+  private t = 0;
+  private wait = 0;
+  private sinceLast = Infinity;
+  private secondTimer = 0;
+  private refreshTimer = 0;
+  private token = 0;
+
+  constructor(
+    private readonly body: StrollBody,
+    private readonly findFrames: () => Promise<FrameRect[]>,
+    private readonly stageWidth: () => number,
+    private readonly scale: () => number,
+    private readonly level: () => StrollLevel,
+    private readonly random: () => number = Math.random,
+  ) {}
+
+  private note(text: string) {
+    this.log.push(text);
+    if (this.log.length > 20) this.log.shift();
+  }
+
+  /** 指示が来た・つかまれた：すぐやめる。古い目的地へは戻らない */
+  cancel(reason = "やめた") {
+    if (this.phase === "off") return;
+    this.token++;
+    this.phase = "off";
+    this.target = null;
+    this.sinceLast = 0;
+    this.body.lookAt(null);
+    this.note(reason);
+  }
+
+  /** デバッグ：待たずに今すぐ散歩する */
+  startNow() {
+    this.cancel("やり直す");
+    void this.begin(true);
+  }
+
+  private async begin(force: boolean) {
+    const token = ++this.token;
+    const frames = await this.findFrames().catch(() => [] as FrameRect[]);
+    if (token !== this.token || (!force && !this.body.canStroll)) return;
+    const target = pickTarget(strollTargets(frames, this.body.x, this.stageWidth(), this.last, this.scale()), this.random);
+    if (!target) {
+      this.note("眺めるものが見つからなかった");
+      this.sinceLast = 0;
+      return;
+    }
+    this.target = target;
+    this.last = target;
+    // 気づく：まだ動かず、目だけ先に向ける
+    this.phase = "notice";
+    this.t = 0;
+    this.wait = 0.45 + 0.25 * this.random();
+    this.body.wake();
+    this.body.lookAt({ x: target.x, y: target.y });
+    this.note(`気づいた（${target.kind}、x ${Math.round(target.x)}）`);
+  }
+
+  private walk(x: number, then: () => void) {
+    const token = this.token;
+    const target = this.target;
+    this.body.walkTo(x, (interrupted) => {
+      if (token !== this.token) return;
+      if (interrupted) {
+        this.cancel("歩く途中で止められた");
+        return;
+      }
+      then();
+    });
+    // 歩き出すと見る先が消える（startMotion）ので、歩きながらも対象を見る
+    if (target) this.body.lookAt({ x: target.x, y: target.y });
+  }
+
+  tick(dt: number) {
+    this.sinceLast += dt;
+    if (this.phase !== "off" && this.body.holding) {
+      this.cancel("つかまれた");
+      return;
+    }
+    if (this.phase === "off") {
+      this.secondTimer += dt;
+      if (this.secondTimer < 1) return;
+      this.secondTimer = 0;
+      if (this.body.canStroll && shouldStart(this.level(), this.body.idleSeconds, this.sinceLast, this.random)) {
+        void this.begin(false);
+      }
+      return;
+    }
+    const target = this.target;
+    if (!target) return;
+    this.t += dt;
+    switch (this.phase) {
+      case "notice":
+        if (this.t >= this.wait) {
+          this.phase = "approach";
+          const room = 70 * this.scale();
+          this.walk(standPoint(target, this.body.x, this.stageWidth(), room), () => this.startWatch(2.2 + 1.6 * this.random()));
+        }
+        break;
+      case "watch":
+        this.refreshTimer += dt;
+        if (this.refreshTimer >= 1.5) {
+          this.refreshTimer = 0;
+          void this.recheck(target);
+        }
+        if (this.t >= this.wait) {
+          // 興味が続いた回だけ、横へ一歩ずれてもう一度見る
+          if (this.random() < 0.35) {
+            this.phase = "shift";
+            const step = (this.body.x < target.x ? -1 : 1) * 40 * this.scale();
+            this.walk(this.body.x + step, () => this.startWatch(1.2 + this.random()));
+            this.note("横へずれてもう一度見る");
+          } else {
+            this.leave();
+          }
+        }
+        break;
+      case "shift":
+      case "approach":
+        break;
+      case "leave":
+        // 体が先に帰る方向へ向かい、目は少し遅れて離す
+        if (this.t >= this.wait) this.body.lookAt(null);
+        break;
+    }
+  }
+
+  private startWatch(seconds: number) {
+    if (!this.target) return;
+    this.phase = "watch";
+    this.t = 0;
+    this.wait = seconds;
+    this.refreshTimer = 0;
+    this.body.lookAt({ x: this.target.x, y: this.target.y });
+    this.note(`眺める（${seconds.toFixed(1)} 秒）`);
+  }
+
+  /** 眺めているあいだに対象が動いた・消えたら、見直すか、眺めるのをやめる */
+  private async recheck(target: StrollTarget) {
+    const token = this.token;
+    const frames = await this.findFrames().catch(() => null);
+    if (token !== this.token || this.phase !== "watch" || !frames) return;
+    const found = frames
+      .filter((f) => f.kind === target.kind)
+      .map((f) => ({ x: (f.left + f.right) / 2, y: (f.top + f.bottom) / 2, width: f.right - f.left, kind: f.kind }))
+      .find((f) => Math.hypot(f.x - target.x, f.y - target.y) < 48 * this.scale());
+    if (!found) {
+      this.note("対象が見えなくなった");
+      this.leave();
+      return;
+    }
+    this.target = found;
+    this.body.lookAt({ x: found.x, y: found.y });
+  }
+
+  private leave() {
+    const target = this.target;
+    if (!target) return;
+    this.phase = "leave";
+    this.t = 0;
+    this.wait = 0.5 + 0.3 * this.random();
+    const away = this.body.x < target.x ? -1 : 1;
+    const dist = (120 + 160 * this.random()) * this.scale();
+    const token = this.token;
+    this.body.walkTo(this.body.x + away * dist, () => {
+      if (token !== this.token) return;
+      this.phase = "off";
+      this.target = null;
+      this.sinceLast = 0;
+      this.body.lookAt(null);
+      this.note("離れた");
+    });
+    // 歩き出しで見る先が消えるので、離れはじめは対象を見たまま（目が遅れて離れる）
+    this.body.lookAt({ x: target.x, y: target.y });
+    this.note("離れる");
+  }
+}

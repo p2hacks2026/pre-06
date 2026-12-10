@@ -553,6 +553,9 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "motion-enter" => sample(app, SampleMotion::Enter),
         "motion-exit" => sample(app, SampleMotion::Exit),
         "motion-say" => send_to_body(app, BodyCommand::SaySample),
+        // デバッグの「押しに行く途中で、押す相手が消える」（依頼文 A1）：手が半分出たところで消える
+        "press-cancel-half" => send_to_body(app, BodyCommand::PressCancelSample { at: Some(0.5) }),
+        "motion-stroll" => send_to_body(app, BodyCommand::StrollNow),
         id if id.starts_with("idle-") => {
             let act = &id["idle-".len()..];
             send_to_body(

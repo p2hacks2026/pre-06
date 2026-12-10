@@ -23,6 +23,9 @@ export function connect(): Backend {
   return {
     name: "browser",
     stageInfo: async () => ({ floorY: null }),
+    // ブラウザではモニターをまたげない
+    followCursor: async () => null,
+    async onStageMoved() {},
     // ブラウザでは、ページの中の data-nemu-frame を付けたものを枠とみなす（よじ上る動きを試すため）
     findFrames: async () =>
       [...document.querySelectorAll<HTMLElement>("[data-nemu-frame]")].map((e) => {

@@ -106,6 +106,9 @@
 | ani_立ち上がる | 名前の案（AI が出した案で、人はまだ決めていない）。腰かけた NEMU. が、ふちに手をついて立ち上がる動き。コードでの名前は `standUp`。決まるまでは、コードでの名前で書く。 | [Issue #304](https://github.com/p2hacks2026/pre-06/issues/304)（ふちに腰かける動きを足したときに、AI が案を足した） |
 | ani_足ぶらぶら | 名前の案（AI が出した案で、人はまだ決めていない）。腰かけているときだけの待機の動きで、下ろした脚を揺らす。コードでの名前は `swing`。決まるまでは、コードでの名前で書く。 | [Issue #304](https://github.com/p2hacks2026/pre-06/issues/304)（ふちに腰かける動きを足したときに、AI が案を足した） |
 | ani_タブを開く | 名前の案（AI が出した案で、人はまだ決めていない）。AI が新しいタブを開くとき、NEMU. が腰のポーチから光る粒を出して投げ、紙のタブに広げる動き（ani_ポケットにしまう の逆）。コードでの名前は `openTab`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く。 | [Issue #344](https://github.com/p2hacks2026/pre-06/issues/344)（タブを開く動きを足したときに、AI が案を足した） |
+| ふだんの Chrome | タスクトレイの「ふだんの Chrome とつなぐ」に出る。拡張で普段使っているタブを読み、ログイン済みのページを扱う説明に使われる。 | 12/10 JST [設定項目](https://github.com/p2hacks2026/pre-06/blob/85e762202a982519abf62fe86c6d9c066fda40c5/app/src/ui.json#L34)「ふだんの Chrome とつなぐ」、12/10 JST [Issue #391](https://github.com/p2hacks2026/pre-06/issues/391)「ふだんの Chrome の後ろのタブ」 |
+| 専用の Chrome | 操作先の一覧で「0 番の NEMU. 専用の Chrome」として出る。検証では「ふだんの Chrome」と別に扱われる。 | 12/10 JST [アプリの README](https://github.com/p2hacks2026/pre-06/blob/85e762202a982519abf62fe86c6d9c066fda40c5/app/README.md#L219-L226)「別のプロフィールで開く」、12/10 JST [Issue #371](https://github.com/p2hacks2026/pre-06/issues/371)「専用の Chrome と、ふだんの Chrome の両方」 |
+| 共有の出来事ログ | 箱庭で起きたことを記憶に残す説明で、それぞれの見方を残す2人の日記とは別に出てくる。 | 12/9 JST [Issue #358](https://github.com/p2hacks2026/pre-06/issues/358)「2 人が読める共有の出来事ログ」、12/9 JST [Issue #363](https://github.com/p2hacks2026/pre-06/issues/363)「2 人の日記と共有のログに出る」 |
 
 ## 使わない
 

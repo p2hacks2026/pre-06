@@ -31,7 +31,8 @@ type Scene = Rect & { ax: number; ay: number; baseY: number; frames: (Rect & { a
 type HouseData = {
   size: [number, number];
   front: FrontPart[];
-  sprites: Record<Who, Record<string, Rect>>;
+  /** 歩きのコマと、つままれた絵（pinch-0・pinch-1）。つままれた絵は、つまむ点（コマの中の px・py）を持つ */
+  sprites: Record<Who, Record<string, Rect & { px?: number; py?: number }>>;
   scenes: Record<string, Scene>;
 };
 type Who = "nemu" | "nelka";
@@ -614,7 +615,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     g.save();
     g.translate(h.px, h.py);
     g.rotate(-h.angle);
-    g.drawImage(src, sx, sy, f.w, f.h, -f.w / 2, -f.h * 0.04, f.w, f.h);
+    g.drawImage(src, sx, sy, f.w, f.h, -(f.px ?? f.w / 2), -(f.py ?? f.h * 0.04), f.w, f.h);
     g.restore();
   }
 
@@ -877,7 +878,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   }
 
   /** つままれた絵（なければ歩きの正面のコマ）。じたばた中は 2 枚目 */
-  function pinchFrame(w: Walker, h: { flail: number }): Rect {
+  function pinchFrame(w: Walker, h: { flail: number }): Rect & { px?: number; py?: number } {
     const sprites = data.sprites[w.who];
     return (h.flail > 0 ? sprites["pinch-1"] : undefined) ?? sprites["pinch-0"] ?? sprites["walk-fr-0"];
   }

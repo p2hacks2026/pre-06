@@ -2,11 +2,11 @@
 
 入力（ART）：house-day-01.png・house-night-01.png（GPT Image、1536x1024）、
 nb3/ の Nano Banana 3 の 2720x1530（歩きのシート、手前の壁・家具のマスク）、
-scene/ の NB3 で家の絵にキャラを描き込んだもの（crops.json と out/）と、その動きのコマ（anim/）。
+scene/ の NB3 で家の絵にキャラを描き込んだもの（crops.json と out/）と、その動きのコマ（anim/）、\npinch/out/ のつままれた絵（1024 四方、背景は透明）。
 出力（OUT = app/public/house/）：
 - house-day.webp・house-night.webp：家の絵
 - front-day.webp・front-night.webp：手前の家具のかたまりを 1 枚に詰めたもの（夜は昼のかたちで夜の絵を切り抜く）
-- nemu.webp・nelka.webp：歩きのコマを 1 枚に詰めたもの
+- nemu.webp・nelka.webp：歩きのコマと、つままれた絵（pinch-0・pinch-1、つまむ点が px・py）を 1 枚に詰めたもの
 - scene-day.webp・scene-night.webp：座る・寝るところ（家の絵にキャラを椅子ごと描き込んだ部分）を詰めたもの
 - lightmap.webp：夜と昼の明るさの比（1/8）。歩いているキャラを夜の明るさに合わせるのに使う
 - house.json：手前の家具のかたまり（詰めた場所・家の絵の中の場所・奥行きの y）、歩きのコマ、座る・寝るところ
@@ -134,6 +134,10 @@ def scaled(im, s):
 
 STAND = 150  # 家の絵の中で、立っているときの高さ（px）
 NB = ART / "nb3"
+# つままれた絵（pinch/out/、1024 四方）のつまむ点：ネムはフードの先、ネルカはアホ毛の付け根
+PINCH = {"nemu": (512, 40), "nelka": (507, 115)}
+PINCH_H = 1.05  # 1 枚目の高さ（立っているときの何倍か）
+pivots = {}
 sprite_meta = {}
 for who, walk_files in (
     ("nemu", [("walk-fr", "nemu-walk-fr-02.png", 1), ("walk-bl", "nemu-walk-bl-01.png", 1)]),
@@ -146,12 +150,25 @@ for who, walk_files in (
             named[f"{'walk-fr' if k < 4 else 'walk-bl'}-{k % 4}" if rows == 2 else f"{name}-{k}"] = f
     s_walk = STAND / np.median([f.size[1] for f in named.values()])
     items_c = [(name, scaled(f, s_walk)) for name, f in named.items()]
+    # つままれた絵：つまむ点（pivot）を中心に左右そろえて切り抜き、1 枚目の高さを立っているときの高さに合わせる
+    pin = PINCH[who]
+    s_pin = None
+    for k in (0, 1):
+        im = Image.open(ART / "pinch" / "out" / f"{who}-pinch-0{k + 1}.png").convert("RGBA")
+        x0, y0, x1, y1 = im.getbbox()
+        half = max(pin[0] - x0, x1 - pin[0])
+        crop = im.crop((pin[0] - half, min(y0, pin[1]), pin[0] + half, y1))
+        s_pin = s_pin or STAND * PINCH_H / crop.size[1]
+        items_c.append((f"pinch-{k}", scaled(crop, s_pin)))
+        pivots[(who, f"pinch-{k}")] = (round(half * s_pin), round((pin[1] - min(y0, pin[1])) * s_pin))
     pos, size = pack(items_c, width=1024)
     atlas = Image.new("RGBA", size)
     for k, im in items_c:
         atlas.paste(im, pos[k])
     atlas.save(OUT / f"{who}.webp", quality=90, method=6)
     sprite_meta[who] = {k: {"x": pos[k][0], "y": pos[k][1], "w": im.size[0], "h": im.size[1]} for k, im in items_c}
+    for k in ("pinch-0", "pinch-1"):
+        sprite_meta[who][k]["px"], sprite_meta[who][k]["py"] = pivots[(who, k)]
     print(who, {k: (v["w"], v["h"]) for k, v in sprite_meta[who].items()})
 
 

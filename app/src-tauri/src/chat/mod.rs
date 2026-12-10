@@ -104,7 +104,9 @@ const ROOMS: &str = "
 - 部屋が替わると「（ここからグループチャット…）」「（ここから使う人との個チャ…）」と知らせが来る。
 - グループでは、だれが何を言ったかが「名前: 文」で届く。あなたの返事は、あなたの名前を付けずに本文だけ出す。兄妹のことばに乗ったりツッコんだりしていいが、長い掛け合いにしない。
 - 個チャで聞いたことを、グループで言うかは使う人の気持ちを考えて決める。内緒と言われたことは言わない。
-- 使う人のことを「使う人」と呼ばない。名前を知っていれば名前で呼び、知らなければ呼びかけずに話す。";
+- 使う人のことを「使う人」と呼ばない。名前を知っていれば名前で呼び、知らなければ呼びかけずに話す。
+- LINE のリアクションのように、相手の発言（個チャでは使う人、グループでは直前に話した人）に絵文字を 1 つ付けられる。付けるときは、返事の頭に［👍］のように角かっこで書く（画面では、相手の発言の下に出る）。付けるのはときどき（5 回に 1 回くらい）、気持ちが動いたときだけ。例：👀 👍 😇 💞 😂 🙏 😭 🔥
+- 返事の本文には、絵文字をあまり混ぜない（気持ちはリアクションで出す）。";
 
 /// 返事を作っているあいだ true（同時に2つ頼まない。部屋がちがっても、返事は 1 つずつ）
 static BUSY: AtomicBool = AtomicBool::new(false);
@@ -184,6 +186,8 @@ pub struct Reply {
     text: String,
     /// 使う人が途中で止めた
     stopped: bool,
+    /// 相手の発言に付けたリアクションの絵文字（返事の頭の［👍］。`speak` が本文から取り出す）
+    reaction: Option<String>,
 }
 
 /// チャットの記録に足す、1回の返事（失敗したときは、その理由）
@@ -196,11 +200,13 @@ pub struct Answer {
     room: Room,
     /// だれの返事か（"nemu"・"nelka"）
     speaker: &'static str,
+    /// 相手の発言（その部屋で、この子でない人の最後の発言）に付けるリアクション。本文が空ならリアクションだけ
+    reaction: Option<String>,
 }
 
 impl Answer {
     fn new(room: Room, owner: Owner, text: String, stopped: bool, failed: bool) -> Answer {
-        Answer { text, stopped, failed, room, speaker: speaker_id(owner) }
+        Answer { text, stopped, failed, room, speaker: speaker_id(owner), reaction: None }
     }
 }
 
@@ -349,7 +355,7 @@ pub async fn chat_send(
             Ok(lines) => lines
                 .iter()
                 .rev()
-                .find(|(o, r)| *o == here && !r.stopped)
+                .find(|(o, r)| *o == here && !r.stopped && !r.text.trim().is_empty())
                 .map(|(_, r)| (clip(&r.text, BUBBLE_CHARS), Emotion::Happy)),
             Err((o, _)) if *o == here => Some(("うーん、うまく考えられなかった…".to_string(), Emotion::Sad)),
             Err(_) => None,
@@ -452,7 +458,16 @@ fn answer(
     *SPEAKING.lock().unwrap_or_else(|e| e.into_inner()) = None;
     drop(agents);
     let reply = result?;
-    if may_pass && room::is_pass(&reply.text) {
+    // 言うことがない（PASS か、リアクションだけ）。リアクションがあれば、それだけ画面に出す
+    let silent = reply.text.trim().is_empty() || room::is_pass(&reply.text);
+    if may_pass && silent {
+        if let (Some(emoji), false) = (&reply.reaction, QUIET.load(Ordering::SeqCst)) {
+            if let Ok(mut inbox) = INBOX.lock() {
+                inbox.partial.clear();
+                inbox.done.push(Answer { reaction: Some(emoji.clone()), ..Answer::new(room, owner, String::new(), false, false) });
+            }
+            let _ = app.emit_to("settings", "chat-done", ());
+        }
         return Ok(None);
     }
     if !QUIET.load(Ordering::SeqCst) {
@@ -463,7 +478,8 @@ fn answer(
             inbox.partial.clear();
             // 何も言わないうちに止めたときは、記録に残さない
             if !(reply.stopped && reply.text.is_empty()) {
-                inbox.done.push(Answer::new(room, owner, reply.text.clone(), reply.stopped, false));
+                let answer = Answer::new(room, owner, reply.text.clone(), reply.stopped, false);
+                inbox.done.push(Answer { reaction: reply.reaction.clone(), ..answer });
             }
         }
         // グループは、1 人ずつ画面に出す（次の子が考えているあいだも、前の子の返事が読める）
@@ -725,13 +741,14 @@ pub fn chat_status() -> ChatStatus {
             forgot: Vec::new(),
         };
     };
-    // PASS になるかもしれないあいだは、途中の文字を見せない
-    let held = speaking.is_some_and(|(_, _, hold)| hold && room::may_become_pass(&inbox.partial));
+    // 頭のリアクションは外し、PASS になるかもしれないあいだは、途中の文字を見せない
+    let hold = speaking.is_some_and(|(_, _, hold)| hold);
+    let shown = room::visible_partial(&inbox.partial, hold).filter(|_| busy && !QUIET.load(Ordering::SeqCst));
     ChatStatus {
         busy,
         room: speaking.map(|(room, _, _)| room),
         speaker: speaking.map(|(_, owner, _)| speaker_id(owner)),
-        partial: if busy && !held && !QUIET.load(Ordering::SeqCst) { inbox.partial.clone() } else { String::new() },
+        partial: shown.unwrap_or_default().to_string(),
         done: std::mem::take(&mut inbox.done),
         forgot: std::mem::take(&mut inbox.forgot),
     }
@@ -884,11 +901,15 @@ fn speak(app: &AppHandle, slot: &mut Option<Agent>, room: Room, prompt: &str, sa
     };
     agent.fresh = false;
     agent.room = Some(room);
-    let result = agent.turn(Some(app), &sent);
+    // 返事の頭のリアクション（［👍］）は、本文から外して別に持つ
+    let result = agent.turn(Some(app), &sent).map(|r| match room::split_reaction(&r.text) {
+        (Some(emoji), rest) => Reply { text: rest.to_string(), reaction: Some(emoji), ..r },
+        (None, _) => r,
+    });
     memory::end_turn();
     match &result {
-        // 使う人とのやりとりは、会話が終わったときに日記に残す（ルーティンや日記の頼み・PASS は残さない）
-        Ok(r) if !QUIET.load(Ordering::SeqCst) && !room::is_pass(&r.text) => agent.transcript.push((said.to_string(), r.text.clone())),
+        // 使う人とのやりとりは、会話が終わったときに日記に残す（ルーティンや日記の頼み・PASS・リアクションだけの返事は残さない）
+        Ok(r) if !QUIET.load(Ordering::SeqCst) && !room::is_pass(&r.text) && !r.text.trim().is_empty() => agent.transcript.push((said.to_string(), r.text.clone())),
         Ok(_) => {}
         // 失敗したら、次は起動し直す（止まったまま固まっているかもしれないので）
         Err(_) => *slot = None,
@@ -1003,11 +1024,9 @@ fn emit_delta(app: Option<&AppHandle>, text: &str) {
     inbox.partial.push_str(text);
     let all = inbox.partial.clone();
     drop(inbox);
-    // グループで「言うことがない（PASS）」かもしれないあいだは、画面に出さない
-    if hold && room::may_become_pass(&all) {
-        return;
-    }
-    let _ = app.emit_to("settings", "chat-delta", Delta { all, room, speaker: speaker_id(owner) });
+    // 頭のリアクションは外す。グループで「言うことがない（PASS）」かもしれないあいだは、画面に出さない
+    let Some(shown) = room::visible_partial(&all, hold) else { return };
+    let _ = app.emit_to("settings", "chat-delta", Delta { all: shown.to_string(), room, speaker: speaker_id(owner) });
 }
 
 /// CLI のエラーを、使う人に分かることばにする

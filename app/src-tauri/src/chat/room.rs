@@ -140,6 +140,53 @@ pub fn may_become_pass(partial: &str) -> bool {
     t.is_empty() || PASS.starts_with(&t.to_uppercase()) || "NO_REPLY".starts_with(&t.to_uppercase())
 }
 
+/// 返事の頭に付けるリアクション（`［👍］本文`）のかっこ。全角でも半角でもよい
+const OPEN: [char; 2] = ['［', '['];
+const CLOSE: [char; 2] = ['］', ']'];
+/// リアクションの絵文字の長さの上限（文字。肌の色や ZWJ でつないだ絵文字も入るように）
+const REACTION_CHARS: usize = 8;
+
+/// 返事の頭のリアクション（LINE のように、相手の発言に付ける絵文字）を取り出す。（絵文字, 残りの本文）。なければ (None, 全部)
+pub fn split_reaction(text: &str) -> (Option<String>, &str) {
+    let t = text.trim_start();
+    let Some(open) = t.chars().next().filter(|c| OPEN.contains(c)) else {
+        return (None, text);
+    };
+    let body = &t[open.len_utf8()..];
+    let Some(end) = body.find(CLOSE) else {
+        return (None, text);
+    };
+    let emoji = body[..end].trim();
+    if !is_emoji(emoji) {
+        return (None, text);
+    }
+    let close = body[end..].chars().next().map_or(0, char::len_utf8);
+    (Some(emoji.to_string()), body[end + close..].trim_start())
+}
+
+/// 絵文字だけか（文字・数字・記号の入った「［注］」などは、リアクションにしない）
+fn is_emoji(s: &str) -> bool {
+    let n = s.chars().count();
+    (1..=REACTION_CHARS).contains(&n)
+        && !s.chars().any(|c| c.is_alphanumeric() || c.is_whitespace() || c.is_ascii_punctuation() || "、。・ー～".contains(c))
+}
+
+/// 返事の途中の文字のうち、画面に出してよいところ（頭のリアクションは除く）。
+/// リアクションになるかもしれない頭や、PASS になるかもしれないあいだ（`hold`）は None
+pub fn visible_partial(partial: &str, hold: bool) -> Option<&str> {
+    let t = partial.trim_start();
+    let rest = match split_reaction(t) {
+        (Some(_), rest) => rest,
+        // かっこが開いたまま短いうちは、まだリアクションになるかもしれない
+        (None, _) if t.starts_with(OPEN) && !t.contains(CLOSE) && t.chars().count() <= REACTION_CHARS + 1 => return None,
+        (None, _) => t,
+    };
+    if hold && may_become_pass(rest) {
+        return None;
+    }
+    Some(rest)
+}
+
 /// 部屋が替わったときに、頭脳に知らせる文（話しかける文の前に付ける）
 pub fn switch_note(owner: Owner, room: Room) -> String {
     let other = owner.other().name();
@@ -166,7 +213,7 @@ pub fn group_prompt(owner: Owner, heard: &[(Speaker, String)], turn: usize) -> S
         format!(
             "{other}が答えた。あなた（{me}）も言いたいことがあれば、短く言う（{other}へのツッコミ・使う人への一言など）。\
              {other}と同じことはくり返さない。作業や道具が要る頼みは{other}が引き受けているので、同じ作業は始めない。\
-             言うことがなければ {PASS} とだけ答える。"
+             言うことがなければ {PASS} とだけ答える（リアクションだけしたいときは、［👍］のように絵文字だけ答える）。"
         )
     };
     format!(
@@ -238,5 +285,28 @@ mod tests {
         assert_eq!(serde_json::from_str::<Room>("\"nelka\"").unwrap(), Room::Nelka);
         assert_eq!(Room::with(Owner::Nelka).partner(), Some(Owner::Nelka));
         assert_eq!(Room::Group.partner(), None);
+    }
+
+    #[test]
+    fn reaction_at_the_head() {
+        assert_eq!(split_reaction("［👍］いいね"), (Some("👍".to_string()), "いいね"));
+        assert_eq!(split_reaction(" [😇] "), (Some("😇".to_string()), ""));
+        assert_eq!(split_reaction("［👩‍💻］作るか"), (Some("👩‍💻".to_string()), "作るか"));
+        // 絵文字でないかっこは、そのまま本文
+        for t in ["［注］ここ大事", "[1] 一つめ", "［笑］", "いいね［👍］", "［👍 だよ"] {
+            assert_eq!(split_reaction(t), (None, t), "{t}");
+        }
+    }
+
+    #[test]
+    fn partial_hides_the_reaction() {
+        assert_eq!(visible_partial("［", false), None);
+        assert_eq!(visible_partial("［👀", false), None);
+        assert_eq!(visible_partial("［👀］ほん", false), Some("ほん"));
+        assert_eq!(visible_partial("ほん", false), Some("ほん"));
+        assert_eq!(visible_partial("［注］ここ", false), Some("［注］ここ"));
+        // グループの 2 人目は、リアクションのあとも PASS かもしれないあいだは出さない
+        assert_eq!(visible_partial("［👍］PA", true), None);
+        assert_eq!(visible_partial("［👍］そ", true), Some("そ"));
     }
 }

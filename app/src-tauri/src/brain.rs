@@ -2,6 +2,7 @@
 //! いまは、クリックされたら「！」と言うだけ。ルーティン（`routine.rs`）が「！」を出していたら、話したかったことを話す。操作を演じているあいだ（`perform.rs`）は、体で起きたことをそちらに渡す。
 //! AI に操作を任せているあいだ（`ai/`）にクリックされたら：「！」が出ていれば、その話をするだけ（止めない）。
 //! 出ていなければ「止める？」と聞き、少しのあいだにもう一回クリックされたら、任せるのをやめる。
+//! NEMU. のそばの「止める」（#434）が押されたら、聞かずにすぐやめる。
 //! チャットのウィンドウが開いていたら、クリックで最小化する（「！」は言わない。閉じるとアプリが終わるので閉じない）。
 //! 返事のしかたを変えるときは、ブラウザ用のダミー `app/src/backend-mock.ts` も合わせる。
 
@@ -41,6 +42,11 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
     // 影のつけ外しは、デモが動いていてもメニューのチェックに映す
     if let BodyEvent::Shadow { on } = event {
         tray::show_shadow(&app, on);
+        return;
+    }
+    // NEMU. のそばの「止める」（#434）：1 回で止める。タスクトレイの「AI を止める」と同じ
+    if matches!(event, BodyEvent::StopTask) {
+        ai::stop();
         return;
     }
     // AI に任せているときのクリック：「！」の話が先。止めるのは、聞いてからもう一回押されたときだけ
@@ -99,6 +105,7 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         | BodyEvent::Picked { .. }
         | BodyEvent::PickCancelled
         | BodyEvent::Dropped { .. }
+        | BodyEvent::StopTask
         | BodyEvent::Left => {}
     }
 }

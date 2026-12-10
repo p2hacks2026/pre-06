@@ -170,7 +170,7 @@ pub struct State {
 }
 
 /// フロントエンドに渡す「いま何してる」
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct View {
     pub act: Act,
     pub label: &'static str,

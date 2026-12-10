@@ -99,6 +99,8 @@ const TAP_FEET_TURN = 0.1;
 const PRESS_TURN = 0.35;
 // 体の向きを変える速さの上限（ラジアン/秒）。後ろ向きから正面へのような大きい向き替えは、半回転で約 0.6 秒かける
 const YAW_SPEED = 5.5;
+/** 横へ跳ぶときに、跳ぶ側へ向く角度（ラジアン）。顔も見えるよう、真横までは向かない */
+const JUMP_SIDE_TURN = 1.0;
 /** 脚の骨がそろっていない体が、立つ向きを変えるときに 1 歩で回る角度（ラジアン） */
 const REST_STEP = 0.3;
 /** ほぼ真後ろへ向き直るとき（歩き出し）、この角度（ラジアン）より真後ろに近ければ、右回りと左回りを半々に選ぶ */
@@ -315,6 +317,8 @@ export interface HumanoidModel {
   eyes?(x: number, y: number): void;
   /** 骨にポーズを当て、足もとの位置に置いたあとに呼ぶ（表情、服、ゆれもの） */
   settle?(m: Motion, dx: number, dy: number, floor: number): void;
+  /** 骨に当てたポーズを、すぐメッシュに反映する（横幅を測るとき） */
+  syncPose?(): void;
   /** 置いた直後に1回呼ぶ（ゆれものを、いまの位置で止めておく） */
   reset?(): void;
   /**
@@ -329,6 +333,7 @@ export class HumanoidBody implements CharacterBody {
   useMocapSwing = false;
   mocapJump?: CharacterBody["mocapJump"];
   readonly object = new THREE.Group();
+  readonly width: number;
   readonly height: number;
   readonly reach: number;
   readonly pressOffset: number;
@@ -501,6 +506,7 @@ export class HumanoidBody implements CharacterBody {
     this.shoulder = model.shoulder;
     this.armLength = model.armLength;
     this.shoulderX = model.shoulderX;
+    this.width = this.measureWidth();
     this.top = model.height;
     // 押すのは左腕（画面の右の肩）
     this.reach = model.shoulder + model.armLength;
@@ -665,6 +671,37 @@ export class HumanoidBody implements CharacterBody {
     if (!leg) return 0;
     this.object.updateWorldMatrix(true, true);
     return leg.getWorldPosition(new THREE.Vector3()).z - this.object.getWorldPosition(new THREE.Vector3()).z;
+  }
+
+  /** 腕を下ろして立ったときの横幅を、見えているメッシュから一度だけ測る */
+  private measureWidth(): number {
+    const pose: Pose = {};
+    addRotation(pose, "rightUpperArm", 0, 0, ARM_DOWN);
+    addRotation(pose, "leftUpperArm", 0, 0, -ARM_DOWN);
+    applyPose(this.rig, pose);
+    this.model.syncPose?.();
+    this.model.object.updateMatrixWorld(true);
+    const at = new THREE.Vector3();
+    const xs: number[] = [];
+    this.model.object.traverseVisible((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const count = mesh.geometry.getAttribute("position").count;
+      // 目安でよいので、8 個に 1 個だけ見る（起動を遅くしない）
+      const step = count > 800 ? 8 : 1;
+      for (let i = 0; i < count; i += step) {
+        const x = mesh.getVertexPosition(i, at).applyMatrix4(mesh.matrixWorld).x;
+        if (Number.isFinite(x)) xs.push(x);
+      }
+    });
+    applyPose(this.rig, {});
+    this.model.syncPose?.();
+    this.model.object.updateMatrixWorld(true);
+    if (xs.length === 0) return 2 * this.shoulderX;
+    xs.sort((a, b) => a - b);
+    // 髪や服の端の少しの頂点は、横幅に入れない
+    const trim = Math.floor(xs.length * 0.01);
+    return xs[xs.length - 1 - trim] - xs[trim];
   }
 
   /** 右腕を斜め上へ伸ばしきった形にして、指先の場所を骨から測る（モデルごとに体の比率が違うので、計算ではなく測る） */
@@ -901,7 +938,7 @@ export class HumanoidBody implements CharacterBody {
     // 向きが決まっている動き（スクロール・立って押す・腰かける・飛ぶ・カーソルになる・カンペを出す）へは、立つ向きを変えた直後でも、ふつうの速さで向く
     const strolling = this.restSince < 3 && this.reachK === 0 && this.facingScreen < 0.001 && !m.scroll && !m.sit && !m.fly &&
       m.floating < 0.01 && !m.cue;
-    const rate = this.walkWeight > 0.05 ? 10 : strolling ? this.restRate : 5;
+    const rate = this.walkWeight > 0.05 || m.jump?.side ? 10 : strolling ? this.restRate : 5;
     // 待機の動きで体をひねっている分（足を床に残す分）。体の向き（yaw）と同じ速さで追わせて、立つ向き（rest）の分と分けておく
     const idleTurn = low !== null || this.reachK > 0 || tap || m.leap || m.climb ? 0 : idle.yaw * (1 - (m.sit?.k ?? 0)) * still;
     this.idleYaw += (idleTurn - this.idleYaw) * Math.min(1, dt * rate);
@@ -1740,15 +1777,28 @@ export class HumanoidBody implements CharacterBody {
     let grounded = true; // 足が床についているか（ついていれば、ひざを曲げた分だけ腰を下げる）
     let ground = 0; // 跳びはじめに、まだ床をけっている度合い（腰を下げる分のうち、残す割合）
     if (j.phase === "crouch") {
+      // 腰かけたところから跳ぶときは、腕はふちを押している（poseSit）
       bend = 0.55 * j.k;
-      addRotation(this.pose_, "rightUpperArm", 0.6 * j.k, 0, 0);
-      addRotation(this.pose_, "leftUpperArm", 0.6 * j.k, 0, 0);
+      if (!j.seated) {
+        addRotation(this.pose_, "rightUpperArm", 0.6 * j.k, 0, 0);
+        addRotation(this.pose_, "leftUpperArm", 0.6 * j.k, 0, 0);
+      }
     } else if (j.phase === "air") {
       // 跳びはじめは、かがんだ形からひざと腕を伸ばしながら床をける（1 フレームで形が変わらないように）
-      const push = 1 - THREE.MathUtils.smoothstep(j.k, 0, JUMP_PUSH);
-      const peakBend = j.opening ? 0.85 : 0.35;
+      const push = j.seated ? 0 : 1 - THREE.MathUtils.smoothstep(j.k, 0, JUMP_PUSH);
+      // 腰かけたところからは、脚を伸ばしながら降りる
+      const peakBend = j.seated ? 0.12 : j.opening ? 0.85 : 0.35;
       bend = Math.max(0.55 * push, peakBend * Math.sin(j.k * Math.PI));
-      arms = Math.sin(j.k * Math.PI);
+      const wave = Math.sin(j.k * Math.PI);
+      arms = (j.seated ? 0.35 : 1) * wave;
+      if (j.seated) {
+        // 落ちるあいだ、力を抜いて片ひざを多めに曲げ、つま先を下げる（両脚がそろってまっすぐだと、硬く見える）
+        for (const [leg, thigh, shin] of [["left", 0.38, 0.7], ["right", 0.08, 0.32]] as const) {
+          addRotation(this.pose_, `${leg}UpperLeg`, -thigh * wave, 0, 0);
+          addRotation(this.pose_, `${leg}LowerLeg`, shin * wave, 0, 0);
+          addRotation(this.pose_, `${leg}Foot`, 0.3 * wave, 0, 0);
+        }
+      }
       addRotation(this.pose_, "rightUpperArm", 0.6 * push, 0, 0);
       addRotation(this.pose_, "leftUpperArm", 0.6 * push, 0, 0);
       grounded = false;
@@ -3148,6 +3198,11 @@ export class HumanoidBody implements CharacterBody {
       this.restRate = rate;
     };
     this.restSince += dt;
+    if (m.jump?.side) {
+      // 横へ跳ぶ：跳ぶ側へ向いて、着地したあともその向きのまま立つ（#532）
+      this.restYaw = this.restTarget = closest(m.jump.side * JUMP_SIDE_TURN, this.yaw);
+      return this.restYaw;
+    }
     if (this.walkWeight > 0) {
       // 歩いているあいだ：止まったら、歩いてきた向きのまま立つ（進む向きへ向ききってから、立つ向きを入れ替える）
       if (this.restPending && (this.walkWeight >= 0.98 || !this.walkOn)) {

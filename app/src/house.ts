@@ -179,6 +179,37 @@ const SWING_MAX = 1.1;
 const FLAIL_SPIN = 5;
 /** 宙につまみ上げたときは、まわりが暗くてもこれより暗くしない（夜でも見えるように） */
 const HELD_LIGHT = 0.6;
+/**
+ * ネルカが机で勉強しているあいだ、暗い時間は机の電気をつける（家の絵の px）。
+ * 描いた絵（夜の家とネルカ）の色に電球の色を掛けて、明るさの分だけ足す。明るさは電気からはなれるほど弱く、
+ * 部屋のかたち（room、ふちはぼかす）の外には足さない。peak + base が 2 まで（2 回分を 1 回で足すため）
+ */
+const DESK_LAMP = {
+  x: 905,
+  y: 250,
+  /** 光が届くはんい。縦は stretch 倍に縮める（見下ろしの床に合わせて楕円にする） */
+  r: 380,
+  stretch: 1.25,
+  peak: 1.5,
+  base: 0.22,
+  /** 電球の位置と、まわりのにじみの大きさ */
+  bulb: [888, 226, 26] as const,
+  color: [255, 199, 133] as const,
+  room: [
+    [815, 40],
+    [1256, 40],
+    [1380, 245],
+    [1380, 405],
+    [1110, 440],
+    [965, 450],
+    [905, 405],
+    [860, 360],
+    [835, 230],
+  ] as const,
+  feather: 8,
+  /** 座っているネルカの顔のまわりは、もう少し明るく（顔の位置と、明るくする広さ・強さ） */
+  face: { x: 950, y: 236, r: 46, gain: 0.85 },
+};
 
 function placeAt(w: Walker, spot: Spot) {
   w.visible = true;
@@ -722,6 +753,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       g.fillRect(0, 0, W, H);
       g.globalCompositeOperation = "source-over";
     }
+    drawDeskLamp(day);
     // エフェクト（漫符）は、明るさを掛けずにいちばん上に
     for (const w of [nemu, nelka]) {
       if (!w.visible || !w.fx.active) continue;
@@ -729,6 +761,99 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       w.fx.draw(g, x, y, HEAD_R * FX_SCALE);
     }
     for (const p of puffs) p.fx.draw(g, p.x, p.y, HEAD_R * FX_SCALE);
+  }
+
+  /** ネルカが机に座っているか（暗い時間は机の電気をつける） */
+  const deskLampOn = () => held?.w !== nelka && sceneName(nelka) === "nelka-desk";
+  const lampc = document.createElement("canvas");
+  const lc = lampc.getContext("2d")!;
+  function drawDeskLamp(day: number) {
+    const k = 1 - day;
+    if (k <= 0.01 || !deskLampOn()) return;
+    const L = DESK_LAMP;
+    const toX = (x: number) => x * scale + offX;
+    const toY = (y: number) => y * scale + offY;
+    const xs = L.room.map((p) => p[0]);
+    const ys = L.room.map((p) => p[1]);
+    const x0 = Math.max(0, Math.floor(toX(Math.min(...xs))));
+    const y0 = Math.max(0, Math.floor(toY(Math.min(...ys))));
+    const x1 = Math.min(canvas.width, Math.ceil(toX(Math.max(...xs))));
+    const y1 = Math.min(canvas.height, Math.ceil(toY(Math.max(...ys))));
+    if (x1 <= x0 || y1 <= y0) return;
+    const [sw, sh] = [x1 - x0, y1 - y0];
+    if (lampc.width !== sw || lampc.height !== sh) {
+      lampc.width = sw;
+      lampc.height = sh;
+    }
+    // 描いた絵を 2 倍の明るさで写し、電球の色を掛ける。掛けると透明なところも塗られるので、元の透明さに戻す
+    lc.setTransform(1, 0, 0, 1, 0, 0);
+    lc.filter = "none";
+    lc.globalAlpha = 1;
+    lc.globalCompositeOperation = "copy";
+    lc.drawImage(canvas, x0, y0, sw, sh, 0, 0, sw, sh);
+    lc.globalCompositeOperation = "lighter";
+    lc.drawImage(canvas, x0, y0, sw, sh, 0, 0, sw, sh);
+    lc.globalCompositeOperation = "multiply";
+    lc.fillStyle = `rgb(${L.color.join(",")})`;
+    lc.fillRect(0, 0, sw, sh);
+    lc.globalCompositeOperation = "destination-in";
+    lc.drawImage(canvas, x0, y0, sw, sh, 0, 0, sw, sh);
+    // 電気からはなれるほど弱く（2 倍で写したので、半分の濃さ）
+    lc.setTransform(1, 0, 0, 1 / L.stretch, toX(L.x) - x0, toY(L.y) - y0);
+    const fall = lc.createRadialGradient(0, 0, 0, 0, 0, L.r * scale);
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      fall.addColorStop(t, `rgba(0,0,0,${((1 - t) ** 1.6 * L.peak + L.base) / 2})`);
+    }
+    fall.addColorStop(1, `rgba(0,0,0,${L.base / 2})`);
+    lc.fillStyle = fall;
+    lc.fillRect(-sw * 4, -sh * 4, sw * 8, sh * 8);
+    // 部屋の外には足さない（ふちはぼかす）
+    lc.setTransform(scale, 0, 0, scale, offX - x0, offY - y0);
+    lc.filter = `blur(${L.feather * scale}px)`;
+    lc.beginPath();
+    for (const [x, y] of L.room) lc.lineTo(x, y);
+    lc.closePath();
+    lc.fillStyle = "#000";
+    lc.fill();
+    lc.filter = "none";
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = "lighter";
+    g.globalAlpha = k;
+    g.drawImage(lampc, x0, y0);
+    // 顔のまわり：明かりを足した絵をもう一度写して、顔からはなれるほど弱く足す
+    const f = L.face;
+    const fx0 = Math.max(0, Math.floor(toX(f.x - f.r)));
+    const fy0 = Math.max(0, Math.floor(toY(f.y - f.r)));
+    const fw = Math.min(canvas.width, Math.ceil(toX(f.x + f.r))) - fx0;
+    const fh = Math.min(canvas.height, Math.ceil(toY(f.y + f.r))) - fy0;
+    if (fw > 0 && fh > 0) {
+      lc.setTransform(1, 0, 0, 1, 0, 0);
+      lc.globalCompositeOperation = "copy";
+      lc.drawImage(canvas, fx0, fy0, fw, fh, 0, 0, fw, fh);
+      lc.globalCompositeOperation = "multiply";
+      lc.fillStyle = `rgb(${L.color.join(",")})`;
+      lc.fillRect(0, 0, fw, fh);
+      lc.globalCompositeOperation = "destination-in";
+      lc.drawImage(canvas, fx0, fy0, fw, fh, 0, 0, fw, fh);
+      const spot = lc.createRadialGradient(toX(f.x) - fx0, toY(f.y) - fy0, 0, toX(f.x) - fx0, toY(f.y) - fy0, f.r * scale);
+      spot.addColorStop(0, `rgba(0,0,0,${f.gain})`);
+      spot.addColorStop(0.5, `rgba(0,0,0,${f.gain * 0.6})`);
+      spot.addColorStop(1, "rgba(0,0,0,0)");
+      lc.fillStyle = spot;
+      lc.fillRect(0, 0, fw, fh);
+      g.drawImage(lampc, 0, 0, fw, fh, fx0, fy0, fw, fh);
+    }
+    // 電球のまわりのにじみ
+    g.setTransform(scale, 0, 0, scale, offX, offY);
+    const [bx, by, br] = L.bulb;
+    const bulb = g.createRadialGradient(bx, by, 0, bx, by, br);
+    bulb.addColorStop(0, `rgba(${L.color.join(",")},0.8)`);
+    bulb.addColorStop(1, `rgba(${L.color.join(",")},0)`);
+    g.fillStyle = bulb;
+    g.fillRect(bx - br, by - br, br * 2, br * 2);
+    g.restore();
   }
 
   // ---- 名前と、していることの札 ----

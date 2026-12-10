@@ -94,7 +94,7 @@ export interface Motion {
   /** しゃがんでいる度合い */
   crouch: number;
   /** ジャンプ：crouch（かがむ）→ air（跳んでいる）→ land（着地してひざで受けとめる）と、その段階の進み */
-  jump: { opening?: boolean; mocap?: boolean; phase: "crouch" | "air" | "land"; k: number } | null;
+  jump: { opening?: boolean; mocap?: boolean; /** 横へ跳ぶ側（1 = 画面の右、-1 = 左） */ side?: 1 | -1; /** 腰かけたところから、ふちを押して跳ぶ */ seated?: boolean; phase: "crouch" | "air" | "land"; k: number } | null;
   /** よじ上る（climbTo）。していなければ null */
   climb: Climb | null;
   /**
@@ -537,6 +537,8 @@ export interface CharacterBody {
   pointTapOffset?(above: number): number | null;
   /** 3D の体。原点が足もとの真ん中、正面が +z。向き（体を回す）と形は、体が自分で決める */
   readonly object: THREE.Object3D;
+  /** 腕を下ろして立ったときの横幅の目安（メートル） */
+  readonly width: number;
   /** 背の高さ。吹き出しを頭の上に出す・画面の上に出ないようにするのに使う */
   readonly height: number;
   /** 跳ばずに押せる高さ（足もとから）。これより高い場所を押すときは、アプリが足りない分だけ跳ばせる */

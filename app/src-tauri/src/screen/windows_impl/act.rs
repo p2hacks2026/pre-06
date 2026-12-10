@@ -366,8 +366,31 @@ pub fn click_anywhere(at: Point) -> Result<(), String> {
     in_pixels(|| mouse_click(at, crate::screen::ClickKind::Left))
 }
 
+/// NEMU. のウィンドウがクリックを受け取る状態なら、下のアプリに通す状態になるまで待つ。
+/// 待っても変わらなければ、押さずに Err（NEMU. が自分で受け取ると、押した相手には届かないため）
+fn wait_for_body(at: Point) -> Result<(), String> {
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(400);
+    while body_takes(at) {
+        if std::time::Instant::now() >= until {
+            eprintln!("押す：NEMU. のウィンドウがクリックを受け取る状態のままなので、押さなかった");
+            return Err("NEMU. の体に重なっていて、押せなかった".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    Ok(())
+}
+
+/// 画面の `at` のクリックを、NEMU. の体のウィンドウが受け取るか（下に通す状態なら、その下のウィンドウが返る）
+fn body_takes(at: Point) -> bool {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+    let root = unsafe { GetAncestor(WindowFromPoint(POINT { x: at.x, y: at.y }), GA_ROOT) };
+    crate::desk::is_body(root.0 as isize)
+}
+
 /// `at` へマウスを動かして押し、元の場所に戻す。物理ピクセルで呼ぶ（`in_pixels` の中）
 fn mouse_click(at: Point, kind: crate::screen::ClickKind) -> Result<(), String> {
+    wait_for_body(at)?;
     let mut input = Enigo::new(&Settings::default()).map_err(err)?;
     let previous = input.location().map_err(err)?;
     let _cursor = HiddenClickCursor::at(at);

@@ -181,3 +181,22 @@ test("looking at something on the screen does not turn the back to the viewer", 
     assert.ok(Math.abs(wrap(s.body.facing)) < 2.4, `from ${from}, dx ${dx}: ${wrap(s.body.facing)}`);
   }
 });
+
+test("while the real click is sent, the window lets clicks through", () => {
+  const s = stand(0);
+  const at = { x: s.actor.x + 500, y: s.actor.groundY - PX_PER_METER };
+  let touched = false;
+  let done = false;
+  s.actor.atHome = false;
+  s.actor.pressForAction(at.x, at.y, () => { touched = true; }, () => { done = true; }, 7);
+  assert.equal(s.actor.clicking, false);
+  for (let i = 0; i < 1200 && !touched; i++) s.actor.update(DT);
+  assert.ok(touched && s.actor.clicking);
+  step(s, 1);
+  assert.ok(s.actor.clicking && s.actor.passesClicksAt(at.x, at.y));
+  s.actor.release(7);
+  step(s, 0.1);
+  assert.ok(s.actor.clicking);
+  for (let i = 0; i < 600 && !done; i++) s.actor.update(DT);
+  assert.ok(done && !s.actor.clicking);
+});

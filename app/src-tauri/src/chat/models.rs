@@ -204,6 +204,8 @@ fn agy_models(text: &str) -> Vec<ModelInfo> {
         if let Some(effort) = effort {
             if !model.efforts.iter().any(|e| e == effort) {
                 model.efforts.push(effort.to_string());
+                // agy は high, xhigh, medium, low の順に出すので、軽い順に並べ直す
+                model.efforts.sort_by_key(|e| crate::cli::AGY_EFFORTS.iter().position(|a| a == e));
             }
             if effort == "high" || line.to_lowercase().contains("default") {
                 model.default_effort = Some(effort.to_string());
@@ -357,7 +359,10 @@ mod tests {
     /// `agy models`（12/10 の PC は Gemini 4 Hydrogen の 4 つ）を、モデル 1 つとエフォート 4 つにまとめる
     #[test]
     fn reads_agy_models() {
-        let text = "Available models:\n  gemini-4-hydrogen-low\n  gemini-4-hydrogen-medium\n  gemini-4-hydrogen-high (default)\n  gemini-4-hydrogen-xhigh\n  gemini-3.1-pro  Gemini 3.1 Pro\n";
+        // 12/10 の PC（agy 1.5.28）の出力そのまま（名前とタブと見せる名前）。ほかのモデルが出たときの形も足す
+        let text = "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\ngemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n\
+                    gemini-4-hydrogen-medium\tGemini 4 Hydrogen (Medium)\ngemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n\
+                    gemini-3.1-pro\tGemini 3.1 Pro\n";
         let models = agy_models(text);
         assert_eq!(models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["gemini-4-hydrogen", "gemini-3.1-pro"]);
         assert_eq!(models[0].label, "Gemini 4 Hydrogen");
@@ -365,7 +370,7 @@ mod tests {
         assert_eq!(models[0].default_effort.as_deref(), Some("high"));
         assert!(models[0].is_default && !models[1].is_default && models[1].efforts.is_empty());
         // JSON で出ても拾う
-        let json = r#"[{"id":"gemini-4-hydrogen-low","name":"Gemini 4 Hydrogen (Low)"},{"id":"gemini-4-hydrogen-high"}]"#;
+        let json = r#"[{"id":"gemini-4-hydrogen-high"},{"id":"gemini-4-hydrogen-low","name":"Gemini 4 Hydrogen (Low)"}]"#;
         assert_eq!(agy_models(&json.replace("},{", "},\n{"))[0].efforts, ["low", "high"]);
     }
 

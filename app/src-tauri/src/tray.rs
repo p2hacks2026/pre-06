@@ -234,7 +234,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         None::<&str>,
     )?;
     app.manage(BackgroundItem(background.clone()));
-    // AI に任せる（#14）。使う人が自分のアカウントでログインした Claude Code か Codex を使う
+    // AI に任せる（#14）。使う人が自分のアカウントでログインした Claude Code・Codex・Antigravity を使う
     made.push(("ai", Built::Sub(Submenu::with_id(app, "ai", "AI に任せる", true)?)));
     made.push((
         "ai-claude",
@@ -252,6 +252,16 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             app,
             "ai-codex",
             format!("Codex：{}", crate::ai::TASK),
+            true,
+            None::<&str>,
+        )?),
+    ));
+    made.push((
+        "ai-antigravity",
+        Built::Item(MenuItem::with_id(
+            app,
+            "ai-antigravity",
+            format!("Antigravity：{}", crate::ai::TASK),
             true,
             None::<&str>,
         )?),
@@ -349,6 +359,9 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             }
             "ai-codex" => {
                 crate::ai::start(app, crate::cli::Brain::Codex, crate::ai::TASK, crate::ai::Report::Bubble);
+            }
+            "ai-antigravity" => {
+                crate::ai::start(app, crate::cli::Brain::Antigravity, crate::ai::TASK, crate::ai::Report::Bubble);
             }
             "ai-stop" => crate::ai::stop(),
             "ai-chrome-extension" => crate::extension::open_install(app),
@@ -537,10 +550,12 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 style: Some(PocketStyle::Fold),
             },
         ),
+        "motion-calculator" => crate::play::start(app),
         "motion-panel" => {
             let on = !PANEL.fetch_xor(true, Ordering::Relaxed);
             send_to_body(app, BodyCommand::Panel { on });
         }
+        "motion-over" => sample(app, SampleMotion::StepOver),
         "motion-hop" => sample(app, SampleMotion::Hop),
         "motion-press" => sample(app, SampleMotion::Press),
         "motion-grab" => sample(app, SampleMotion::Grab),
@@ -555,7 +570,29 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "motion-say" => send_to_body(app, BodyCommand::SaySample),
         // デバッグの「押しに行く途中で、押す相手が消える」（依頼文 A1）：手が半分出たところで消える
         "press-cancel-half" => send_to_body(app, BodyCommand::PressCancelSample { at: Some(0.5) }),
+        "motion-read" => send_to_body(app, BodyCommand::ReadScene { at: Some(0.5), lose: false }),
+        "read-scene-full" => send_to_body(app, BodyCommand::ReadScene { at: None, lose: false }),
+        "read-scene-early" => send_to_body(app, BodyCommand::ReadScene { at: Some(0.0), lose: false }),
+        "read-scene-near" => send_to_body(app, BodyCommand::ReadScene { at: Some(0.9), lose: false }),
+        "read-scene-lost" => send_to_body(app, BodyCommand::ReadScene { at: Some(0.5), lose: true }),
+        "scene-grumpy-wake" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::GrumpyWake }),
+        "scene-soft-wake" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::SoftWake }),
+        "scene-busy-glance" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::BusyGlance }),
+        "scene-talk-wait" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::TalkWait }),
+        "scene-quarrel" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::Quarrel }),
+        "scene-yield-talk" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::YieldTalk }),
+        "scene-awkward" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::Awkward }),
         "motion-stroll" => send_to_body(app, BodyCommand::StrollNow),
+        "gait-kickBack" => send_to_body(app, BodyCommand::Gait { kind: "kickBack".to_string() }),
+        "gait-pebble" => send_to_body(app, BodyCommand::Gait { kind: "pebble".to_string() }),
+        "gait-gaze" => send_to_body(app, BodyCommand::Gait { kind: "gaze".to_string() }),
+        "gait-cross" => send_to_body(app, BodyCommand::Gait { kind: "cross".to_string() }),
+        "gait-beat" => send_to_body(app, BodyCommand::Gait { kind: "beat".to_string() }),
+        "headphones-on" => send_to_body(app, BodyCommand::Headphones { action: "on".to_string() }),
+        "headphones-off" => send_to_body(app, BodyCommand::Headphones { action: "off".to_string() }),
+        "headphones-press" => send_to_body(app, BodyCommand::Headphones { action: "press".to_string() }),
+        "headphones-full" => send_to_body(app, BodyCommand::Headphones { action: "full".to_string() }),
+        "gait-twirl" => send_to_body(app, BodyCommand::Gait { kind: "twirl".to_string() }),
         id if id.starts_with("idle-") => {
             let act = &id["idle-".len()..];
             send_to_body(

@@ -26,6 +26,8 @@
         <select id="speed" aria-label="再生速度"><option value="1">通常 1×</option><option value=".25">スロー 0.25×</option></select>
       </div>
       <label class="field"><span>時刻 <output id="clock"></output></span><input id="time" type="range" min="0" step="1" value="0" /></label>
+      <div class="row"><button type="button" id="blind">名前を伏せて見る</button><button type="button" id="reveal" hidden>答えを見る</button><button type="button" id="blind-next" hidden>次の動き</button></div>
+      <p class="help" id="blind-help" hidden>何が起きたと思いますか。考えてから「答えを見る」を押してください。</p>
       <div class="joint-row"><label class="field">関節<select id="joint"></select></label><button type="button" id="focus">関節を拡大</button><button type="button" id="fit">全身</button></div>
       <p class="help">関節のローカル回転（度）</p>
       <div id="angles"></div>

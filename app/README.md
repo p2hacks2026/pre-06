@@ -39,8 +39,8 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 ## NEMU. とチャットする（#138・#139）
 
 デスクトップ上の NEMU. を右クリックすると、家とチャットのウィンドウが最小化と表示で切り替わる（クリックでも、見えていれば最小化する）。家のウィンドウはアプリの本体なので、右上の × で閉じるとアプリも終わる（デスクトップに出ている NEMU. は、けむりでボフッと消える。`tray::quit_from_window` と体の `vanish`）。話しかけると、NEMU. の返事がチャットの画面と NEMU. の吹き出しに出る。Enter で送り、Shift＋Enter で改行。
-返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが四角の印のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory/`。下の「NEMU. の記憶」）。どれを使うかは、チャットの右上の設定のボタン →「頭脳」のタブで選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
-チャットと PC 操作の既定は、Codex が GPT-6.2 Sol、Claude Code が Opus で、エフォートは high。チャット右下でモデルやエフォートを選ぶと、その会話から任せた PC 操作にも引き継ぐ。「自動」を選ぶとエフォートは CLI に任せる。
+返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex・Antigravity）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが四角の印のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory/`。下の「NEMU. の記憶」）。どれを使うかは、チャットの右上の設定のボタン →「頭脳」のタブで選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
+チャットと PC 操作の既定は、Codex が GPT-6.2 Sol、Claude Code が Opus、Antigravity が Gemini 4 Hydrogen で、エフォートは high。チャット右下でモデルやエフォートを選ぶと、その会話から任せた PC 操作にも引き継ぐ。「自動」を選ぶとエフォートは CLI に任せる。
 `npm run dev`（ブラウザ）で http://localhost:1420/settings.html を開くと、ダミーの返事（`src/chat-mock.ts`）で画面を試せる。「エラー」を含めて送ると、失敗したときの見え方になる。
 
 ## NEMU. 専用フォルダ（ドキュメント\NEMU）
@@ -128,6 +128,8 @@ AI に任せた作業は `tasks.json` に残る（`src-tauri/src/tasks.rs`）。
 組みこみの道具（シェル・ファイル・Web 検索など）も使える。道具を使う前に Claude Code が NEMU. に許可を聞いてくる（`--permission-prompt-tool stdio` の `can_use_tool`）。フルアクセスモードなら全部許す。オフなら、読むだけの道具（名前が get・list・search などで始まるもの、Read・WebSearch など）は許し、それ以外は #164 の確認カードで聞く。ルーティンの中も、AI に任せる作業（Claude Code は `--permission-prompt-tool` で NEMU. の `approve` に聞く）も同じ判定（`policy.rs`、[決定 016](../docs/decisions/016-common-permission.md)）。Codex は、フルアクセスなら sandbox なし・承認なし、オフならコマンド・ファイルの書きかえ・広い権限・コネクタからの問い合わせ（elicitation）・道具の前の質問を、同じ判定で確認カードで聞く（`codex_turn`・`codex_answer_server`）。
 ルーティンの「ときどき見回る」は、決めた分ごとにコネクタで調べ、知らせることがあるときだけ「！」を出す（頭脳が `NONE` と答えたら出さない。前に知らせたことは頭脳に渡して繰り返させない）。はじめは「予定の前」（10 分ごと）と「新着メール」（15 分ごと）があり、どちらもオフ。
 Codex（app-server）がコネクタを使えるかは、まだ確かめていない。
+
+Antigravity（agy）は道具の許可を聞いてこない。フルアクセスモードなら `--dangerously-skip-permissions` で全部許し、オフなら agy の既定のまま（許可の要る道具は断られる）。止めるときは CLI ごと終わらせる（[決定 031](../docs/decisions/031-antigravity-brain.md)）。
 
 ## 任せているあいだも PC を使う・全部のアプリを触る（#187）
 
@@ -220,7 +222,7 @@ $env:NEMU_WINDOW = "small"; npm run app
 
 ## AI に任せる（#14・#164・#187）
 
-PC の操作がいる頼みごとは、チャットで頼めばよい（チャットの頭脳が `use_pc` で任せる。`memory/`）。決まった頼みごとを試すだけなら、タスクトレイの NEMU. のアイコン →「AI に任せる」→「Claude Code：…」か「Codex：…」。どちらも、選んだ AI の CLI（`claude` か `codex`）を自分のアカウントでログインしておく（`claude` を一度起動してログイン、`codex login`）。Web を見るときは Chrome も要る。
+PC の操作がいる頼みごとは、チャットで頼めばよい（チャットの頭脳が `use_pc` で任せる。`memory/`）。決まった頼みごとを試すだけなら、タスクトレイの NEMU. のアイコン →「AI に任せる」→「Claude Code：…」「Codex：…」「Antigravity：…」。どれも、選んだ AI の CLI（`claude`・`codex`・`agy`）を自分のアカウントでログインしておく（`claude` を一度起動してログイン、`codex login`、`agy` を一度起動して Google でログイン）。Web を見るときは Chrome も要る。
 
 1. NEMU. が AI（`claude -p` か `codex exec`）を起動し、NEMU.の手のパーツ（MCP サーバー、`hand.rs`）につなぐ
 2. AI はウィンドウの一覧（`list_windows`）から操作するアプリを選び、画面を読む（`read_screen` は UI Automation の一覧、`see` はそのウィンドウだけの画像）。Web なら 0 番の NEMU. 専用の Chrome を選ぶ（選んだときに別のプロフィールで開く）。一覧にないアプリは `open_app` で開く
@@ -332,7 +334,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |
 | `src-tauri/src/chat/` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる。`mod.rs` に画面から呼ぶコマンドと記録、`agent.rs` に CLI の起動とやりとり、`claude.rs`・`codex.rs` にそれぞれとの 1 回の返事、`models.rs` にモデルの候補（偽の CLI のテストもここ） |
-| `src-tauri/src/cli.rs` | AI の CLI（Claude Code・Codex）の名前と探し方。チャットと「AI に任せる」で同じものを使う |
+| `src-tauri/src/cli.rs` | AI の CLI（Claude Code・Codex・Antigravity）の名前と探し方。チャットと「AI に任せる」で同じものを使う |
 | `src-tauri/src/mcp.rs` | `hand.rs` と `memory/` の MCP サーバーを立てる共通の部分（rmcp＋axum、`127.0.0.1` と毎回ちがう URL） |
 | `src-tauri/src/memory/` | NEMU. の記憶（OpenClaw と同じ形）。MCP サーバー（`memory_search`・`memory_get`・`memory_write`・`memory_edit`・`forget`・`use_pc`）、ファイル（`files.rs`）、検索（`search.rs`）、思い出した記録（`recall.rs`）、Dreaming（`dreaming.rs`） |
 | `src-tauri/src/routine.rs` | ルーティン。時刻やきっかけで頭脳に話題を考えさせ、「！」を出す。クリックされたら話す |

@@ -1,4 +1,4 @@
-//! 起動しっぱなしの CLI（Claude Code・Codex）を起こす・止める・1行ずつやりとりする。返事の流れは `claude.rs`・`codex.rs`
+//! 起動しっぱなしの CLI（Claude Code・Codex・Antigravity）を起こす・止める・1行ずつやりとりする。返事の流れは `claude.rs`・`codex.rs`・`antigravity.rs`
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -18,7 +18,9 @@ impl Agent {
     /// `owner` の頭脳を起動する（性格・記憶はその子のもの。`mcp_url` はその子の記憶の道具のサーバー）。
     /// `light` ならルーティン用の軽い頭脳：Claude Code の組みこみの道具は Web 検索・Web を読むだけにする（`ROUTINE_TOOLS`）。
     /// 記憶の道具とコネクタ（MCP）はそのまま使え、重い作業は `start_task`・`use_pc` で任せる
-    pub(super) fn start(brain: Brain, exe: &Path, owner: Owner, mcp_url: &str, setup: &Setup, desktop: bool, light: bool) -> Result<Self, String> {
+    /// `full` はフルアクセスモード：Antigravity だけは途中で道具の許可を聞けないので、起動のときに決める
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn start(brain: Brain, exe: &Path, owner: Owner, mcp_url: &str, setup: &Setup, desktop: bool, light: bool, full: bool) -> Result<Self, String> {
         let work = work_dir()?;
         let mut command = crate::cli::command(exe);
         match brain {
@@ -58,8 +60,22 @@ impl Agent {
             Brain::Codex => {
                 command.arg("app-server");
             }
+            Brain::Antigravity => {
+                // 性格の文と記憶の道具は、起動する場所（`work`）のファイルで渡す。作業フォルダは読み書きできるように足す
+                super::antigravity::setup_files(&work, &instructions(owner, desktop), mcp_url)?;
+                command.args(["--input-format", "stream-json", "--output-format", "stream-json"]);
+                command.arg("--add-dir").arg(crate::folder::work()?);
+                // 添付の写真は、写真のフォルダのファイルを開いて見てもらう（#505）
+                command.arg("--add-dir").arg(crate::photo::folder()?);
+                // agy は道具を使う前に聞いてこない（聞くはずの道具は断られる）。フルアクセスモードなら全部許す
+                if full {
+                    command.arg("--dangerously-skip-permissions");
+                }
+                setup.apply_cli_args(&mut command, brain);
+            }
         }
         let mut agent = Agent::spawn(brain, command, work)?;
+        agent.full = full;
         agent.setup = setup.clone();
         agent.owner = owner;
         agent.light = light;
@@ -71,9 +87,11 @@ impl Agent {
 
     /// CLI を起動して、出力を1行ずつ読み始める
     pub(super) fn spawn(brain: Brain, mut command: Command, work: PathBuf) -> Result<Self, String> {
+        // 作業するのは NEMU. 専用フォルダ（`folder.rs`）。AI が作ったファイルはそこに残る。
+        // Antigravity は性格の文（AGENTS.md）を起動した場所から読むので、設定フォルダで起動する（作業フォルダは --add-dir で足す）
+        let cwd = if brain == Brain::Antigravity { work.clone() } else { crate::folder::work()? };
         let mut child = command
-            // 作業するのは NEMU. 専用フォルダ（`folder.rs`）。AI が作ったファイルはそこに残る
-            .current_dir(crate::folder::work()?)
+            .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -114,6 +132,8 @@ impl Agent {
             context_window: DEFAULT_CONTEXT_WINDOW,
             flushed: false,
             trace: None,
+            full: false,
+            agy_step: None,
         })
     }
 
@@ -123,6 +143,10 @@ impl Agent {
         let back_to_default = |now: &Option<String>, next: &Option<String>| now.is_some() && next.is_none();
         if back_to_default(&self.setup.model, &setup.model) || back_to_default(&self.setup.effort, &setup.effort) {
             return Err("既定に戻すので起動し直す".into());
+        }
+        // Antigravity は会話の途中でモデルを替える行がない（起動の引数だけ）
+        if self.brain == Brain::Antigravity && self.setup != *setup {
+            return Err("Antigravity はモデルを替えるときに起動し直す".into());
         }
         if self.brain == Brain::Claude {
             if self.setup.model != setup.model {
@@ -183,6 +207,7 @@ impl Agent {
         match self.brain {
             Brain::Claude => self.claude_turn(app, text),
             Brain::Codex => self.codex_turn(app, text),
+            Brain::Antigravity => self.agy_turn(app, text),
         }
     }
 }

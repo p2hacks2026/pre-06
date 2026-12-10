@@ -13,6 +13,8 @@ export function connect(): Backend {
     name: "tauri",
     stageInfo: () => invoke<StageInfo>("stage_info"),
     followCursor: () => invoke<{ x: number; y: number } | null>("stage_follow_cursor").catch(() => null),
+    neighbors: () => invoke<[boolean, boolean]>("stage_neighbors").catch(() => [false, false] as [boolean, boolean]),
+    walkOver: (dir) => invoke<boolean>("stage_walk_over", { dir }).catch(() => false),
     async onStageMoved(handler) {
       await listen("stage-moved", () => handler());
     },
@@ -34,6 +36,7 @@ export function connect(): Backend {
       await listen<Music>("music", ({ payload }) => handler(payload));
     },
     setClickThrough: (through) => win.setIgnoreCursorEvents(through),
+    playApp: () => invoke("play_app"),
     findFrames: () => invoke<FrameRect[]>("find_frames"),
     // バックエンドがまだ知らない（古い版）ときは、ウィンドウの中の地面なし
     findGrounds: () => invoke<Ledge[]>("find_grounds").catch(() => []),

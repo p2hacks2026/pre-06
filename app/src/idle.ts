@@ -30,6 +30,29 @@ const TIMES: Record<IdleAct, number> = {
   cough: 3.4,
   earScratch: 3.2,
   eyeRub: 2.8,
+  holdLaugh: 5.6,
+  fingerPlay: 5.2,
+  lieDown: 16,
+  // 体重を預ける姿勢（指示書 J）
+  wallLean: 10,
+  /** 壁にもたれて居眠りし、ずり落ちかけて起きる */
+  wallDoze: 14,
+  chinRest: 8.5,
+  handsBack: 8.5,
+  deskNap: 12,
+  // 用事の前後に出るしぐさ（依頼文 A6・A7、B1・B6〜B10・B12）
+  tidy: 3.8,
+  sleeves: 4.8,
+  hairSweep: 3.0,
+  wristLoosen: 4.2,
+  kneeHug: 9,
+  heelFix: 5.5,
+  compare: 5.5,
+  pointOut: 4.6,
+  footTest: 4.2,
+  scoot: 3,
+  palmWait: 2.6,
+  findLine: 6,
   nodOff: 10,
   // 撮った動きの長さ。後ろへ手をつく・戻る時刻は characters/sit-pose.ts の LEAN_BACK
   sitSwingBack: 12.3,
@@ -40,6 +63,7 @@ const TIMES: Record<IdleAct, number> = {
 const STAGES = [20, 90, 180];
 /** ほかの動きが来たとき、待機の動きを消すまでの時間（秒） */
 const FADE_OUT = 0.25;
+const LIE_FADE_OUT = 0.7;
 /** 考え中・作業中のあいだ、待ち時間をこれより進めない（秒）。終わってから、あくびなどが出るまで 10 秒ほどあく */
 const QUIET_MAX = 10;
 /** 動きと動きのあいだに、ただ立っている時間（秒。この範囲でばらつかせる） */
@@ -57,15 +81,18 @@ function choices(stage: number): [IdleAct, number][] {
     ["sitSwingBack", 1.5],
   ];
   if (stage >= 1) {
+    // 体重を預ける姿勢（指示書 J）。場所が合うとき（画面の端・座っているとき）だけ、体が見せられる動きに残る
+    list.push(["wallLean", 2.5], ["chinRest", 1.2], ["handsBack", 1.2]);
+    list.push(["kneeHug", 1], ["heelFix", 0.5], ["compare", 0.6], ["pointOut", 0.5], ["footTest", 0.6]);
     list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1], ["wander", 1.2]);
     // 立ったしぐさ（指示書 I）。座っているときは、上半身だけでできるもの（溜息・深呼吸）だけが残る
     list.push(
       ["reachFront", 0.6], ["armsCrossed", 0.8], ["handsLow", 0.5], ["handsBelly", 0.5], ["chestOpen", 0.6],
       ["sigh", 0.7], ["deepBreath", 0.6], ["heelTap", 0.6], ["cough", 0.3],
-      ["earScratch", 0.4], ["eyeRub", 0.4],
+      ["earScratch", 0.4], ["eyeRub", 0.4], ["fingerPlay", 0.5],
     );
   }
-  if (stage >= 2) list.push(["phone", 4]);
+  if (stage >= 2) list.push(["phone", 4], ["lieDown", 1.5]);
   return list;
 }
 
@@ -84,6 +111,8 @@ export class IdleClock {
   private fading = false;
   private gap = GAP_MIN;
   private last: IdleAct | null = null;
+  /** 眠る前にスマホを読んでいた */
+  private wasReading = false;
 
 
   /** いまの待機の動き */
@@ -114,12 +143,13 @@ export class IdleClock {
   /**
    * 確かめるため（タスクトレイの「待機を見る」）：act を今すぐ始める。act を省くと、待ち時間を次の段階まで飛ばす
    */
-  play(act?: IdleAct) {
+  play(act?: IdleAct, side?: 1 | -1) {
     if (act) {
       this.current = this.start(act);
+      if (side) this.current.side = side;
       this.fading = false;
       // あとで選ぶ動きが、見せた動きと同じ段階になるように
-      const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" ? 2 : ["look", "shift", "swing", "sitSwingBack"].includes(act) ? 0 : 1;
+      const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" || act === "lieDown" ? 2 : ["look", "shift", "swing", "sitSwingBack"].includes(act) ? 0 : 1;
       this.idleFor = Math.max(this.idleFor, stage > 0 ? STAGES[stage - 1] : 0);
       return;
     }
@@ -136,12 +166,13 @@ export class IdleClock {
   update(dt: number, busy: boolean, acts: readonly IdleAct[], quiet = false): IdleMotion | null {
     if (busy) {
       this.idleFor = 0;
+      this.wasReading = false;
       if (this.current) this.fading = true;
     } else {
       this.idleFor += dt;
     }
     if (quiet) {
-      if (this.current && this.current.act !== "startle") this.fading = true;
+      if (this.current && this.current.act !== "startle" && this.current.act !== "sleeves") this.fading = true;
       // 考え中・作業中が長く続いても、終わってすぐ居眠りしないよう、待ち時間はここで止める（立って待つ体重の乗せかえは続く）。
       // 終わってすぐ次の動きを始めないよう、あいだもあける
       this.idleFor = Math.min(this.idleFor, QUIET_MAX);
@@ -149,7 +180,8 @@ export class IdleClock {
     }
     const c = this.current;
     if (c && this.fading) {
-      c.w -= dt / FADE_OUT;
+      // 寝っ転がった体を一瞬で立たせない
+      c.w -= dt / (c.act === "lieDown" ? LIE_FADE_OUT : FADE_OUT);
       if (c.w <= 0) this.end();
       return this.current;
     }
@@ -167,6 +199,11 @@ export class IdleClock {
     return this.current;
   }
 
+  /** 居眠りする段階まで待っている */
+  get sleepy(): boolean {
+    return this.stage >= 3 && !this.fading;
+  }
+
   private get stage(): number {
     return STAGES.filter((s) => this.idleFor >= s).length;
   }
@@ -177,6 +214,7 @@ export class IdleClock {
 
   private end() {
     this.last = this.current?.act ?? this.last;
+    if (this.last === "phone") this.wasReading = true;
     this.current = null;
     this.fading = false;
     this.gap = GAP_MIN + this.random() * (GAP_MAX - GAP_MIN);
@@ -189,7 +227,14 @@ export class IdleClock {
   private pick(acts: readonly IdleAct[]): IdleAct | null {
     const stage = this.stage;
     if (stage >= 3) {
-      if (acts.includes("nodOff") && this.last !== "nodOff") return "nodOff";
+      // 居眠りする前にスマホを読んでいたら、起きたあと、読んでいた行を探して続きを読む（提案2）
+      if (this.last === "nodOff" && this.wasReading && acts.includes("findLine")) {
+        this.wasReading = false;
+        return "findLine";
+      }
+      // 壁ぎわに立っていれば、もたれたままうとうとして、ずり落ちかけて起きる（要望40）
+      if (acts.includes("wallDoze") && this.last !== "wallDoze") return "wallDoze";
+      if (acts.includes("nodOff") && this.last !== "nodOff" && this.last !== "findLine") return "nodOff";
       if (acts.includes("doze")) return "doze";
     }
     const list = choices(stage).filter(([a, w]) => acts.includes(a) && a !== this.last && w > 0);

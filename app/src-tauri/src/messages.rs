@@ -179,6 +179,8 @@ pub enum BodyCommand {
     /// 押す相手が消えた・止められたので、`PressAt` の id をやめる（依頼文 A1）。体は伸ばしかけた手を、いまの出具合のまま引いて `Done` を返す。
     /// 指がもう届いていたら `Release` と同じ。違う id なら何もしない
     CancelPress { id: u32 },
+    /// デバッグ：性格の出る短い場面を見せる（`app/src/scenes.ts`）
+    Scene { name: SceneName },
     /// 見本（デバッグ）：体の横を押しに行き、手の出具合が `at`（0〜1）になったところで押す相手が消えたことにする（依頼文 A1）。
     /// `at` を省くと最後まで押す。本当にはクリックしない
     PressCancelSample {
@@ -187,6 +189,16 @@ pub enum BodyCommand {
     },
     /// デバッグ：待たずに今すぐ散歩して、気になるもの（画面に見えている枠のあるもの）を眺める（指示書 D）
     StrollNow,
+    /// 見本（デバッグ）：変わった歩き方で歩く（指示書 H）。`kind` は `kickBack`・`pebble`・`gaze`・`cross`・`twirl`
+    Gait { kind: String },
+    /// ヘッドホン（指示書 G）：on・off・press・full（着けてから外すまで通し）
+    Headphones { action: String },
+    /// 見本（デバッグ）：片手で紙を読む → 押しに行く → 手の出具合が `at` で相手が消える（省くと押し終える）→ 続きを読む。`lose` なら紙もなくなる
+    ReadScene {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        at: Option<f64>,
+        lose: bool,
+    },
     /// 吹き出しにセリフを出し、そのあいだ表情を変える
     Say {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -340,6 +352,8 @@ fn settle(state: AgentState, text: Option<String>, ai: Option<AgentState>, think
 pub enum SampleMotion {
     /// その場で小さくはねる（NEMU. をクリックしたとき）
     Hop,
+    /// 柵（試験用に出す）をまたぐ
+    StepOver,
     /// 立ったまま、横の跳ばずに届く高さを押す（押すふりだけ）
     Press,
     /// マウスでつかまれて持ち上げられ、ゆらされて、はなされる
@@ -367,6 +381,26 @@ pub enum SampleMotion {
 pub enum ScrollDirection {
     Up,
     Down,
+}
+
+/// 性格の出る短い場面（`Scene`。`app/src/scenes.ts` の SceneName と同じ）
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SceneName {
+    /// 居眠りを起こされて、少しとげのある返事 → 言い過ぎたと気づいて短く謝る（要望45）
+    GrumpyWake,
+    /// やわらかく起きる（続けて起こされたとき）
+    SoftWake,
+    /// 気まずく「あー、うん」（要望47）
+    Awkward,
+    /// 作業中に、目だけで気づいて仕事へ戻る（要望43）
+    BusyGlance,
+    /// 話し出しかけて、相手に譲る（依頼文 B15）
+    YieldTalk,
+    /// ほかの相手との会話中に、手で待ってもらい、一区切りしてから返事をする（要望44・提案4）
+    TalkWait,
+    /// 気になる投稿に返しかけて、読み返して言い直す（要望42。架空のやり取り）
+    Quarrel,
 }
 
 /// 跳んで押すときの動き方（`PressAt` の `style`、`PressSample`）

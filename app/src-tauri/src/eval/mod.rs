@@ -150,6 +150,7 @@ fn cases_are_valid() {
 fn brain() -> Brain {
     match env("NEMU_EVAL_BRAIN").as_deref() {
         Some("codex") => Brain::Codex,
+        Some("antigravity") => Brain::Antigravity,
         _ => Brain::Claude,
     }
 }
@@ -158,6 +159,7 @@ fn brain_name(b: Brain) -> &'static str {
     match b {
         Brain::Claude => "claude",
         Brain::Codex => "codex",
+        Brain::Antigravity => "antigravity",
     }
 }
 

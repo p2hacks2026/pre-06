@@ -129,6 +129,19 @@
               <p class="row-note">しばらく何も頼まないでいると、NEMU. が画面に見えているアイコンやボタンのほうへ歩いて、少し手前で眺めます。眺めるだけで、押したり開いたりはしません。</p>
             </section>
 
+            <section class="card" data-ui="play" aria-labelledby="play-title">
+              <h3 id="play-title" class="card-title">気になったアプリ</h3>
+              <label class="field">
+                <span class="field-label">気になったアプリを触ってみる</span>
+                <select id="play-level" class="select">
+                  <option value="off">しない</option>
+                  <option value="low">まれに</option>
+                  <option value="mid">ときどき</option>
+                </select>
+              </label>
+              <p class="row-note">しばらく何も頼まないでいると、NEMU. が電卓を開いて、2＋3 を計算してみます。電卓がもう開いているときは触りません。途中で電卓を触ったり、ほかのウィンドウに移ったりすると、すぐやめます。</p>
+            </section>
+
             <section class="card" data-ui="ground" aria-labelledby="ground-title">
               <h3 id="ground-title" class="card-title">地面認識モード</h3>
               <label class="row">
@@ -273,6 +286,7 @@
               </form>
               <p id="cue-status" class="card-note" role="status"></p>
             </section>
+
           </div>
 
           <!-- デバッグ用の欄。作る人が動きなどを確かめるためのもの -->

@@ -27,6 +27,7 @@ mod music;
 mod perform;
 mod photo;
 mod place;
+mod play;
 mod pocket;
 mod policy;
 mod preview;
@@ -57,6 +58,9 @@ pub fn run() {
             brain::body_event,
             stage::stage_info,
             stage::stage_follow_cursor,
+            stage::stage_neighbors,
+            stage::stage_walk_over,
+            play::play_app,
             frames::find_frames,
             frames::find_grounds,
             ledges::window_ledges,

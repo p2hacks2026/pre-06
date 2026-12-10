@@ -2,12 +2,20 @@
 // 画面の見た目と流れを、AI の CLI なしで確かめるためのもの。本物は src-tauri/src/chat/。
 import type { BrainInfo, ModelInfo } from "./chat";
 
-const replies = [
-  "そうなんだ！もっと聞かせて〜",
-  "なるほどね。NEMU. もそう思うよ",
-  "えへへ、話しかけてくれてうれしいな",
-  "ふむふむ…それって、けっこう大事なことかも！",
-];
+const replies = {
+  nemu: [
+    "そうなんだ！もっと聞かせて〜",
+    "なるほどね〜。ネムもそう思うよ",
+    "えへへ、話しかけてくれてうれしいな〜",
+    "ふむふむ…それって、けっこう大事なことかも！",
+  ],
+  nelka: [
+    "そっか。教えてくれてありがとう",
+    "ネムがまた夜ふかししてたら、こっそり教えてね",
+    "うん、いいと思うよ。無理はしないでね",
+    "ごはんはちゃんと食べた？",
+  ],
+};
 
 export function mockBrains(): BrainInfo[] {
   return [
@@ -48,12 +56,13 @@ export function mockStop() {
 }
 
 /** 本物と同じく、返事を少しずつ onDelta に流す。「エラー」をふくめると失敗する */
-export async function mockReply(text: string, onDelta: (delta: string) => void) {
+export async function mockReply(text: string, onDelta: (delta: string) => void, speaker: "nemu" | "nelka" = "nemu") {
   stopped = false;
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   await wait(800);
   if (text.includes("エラー")) throw new Error("（ブラウザのダミー）うまく答えられなかった");
-  const answer = replies[Math.floor(Math.random() * replies.length)];
+  const lines = replies[speaker];
+  const answer = lines[Math.floor(Math.random() * lines.length)];
   let sent = "";
   for (const char of answer) {
     if (stopped) return { text: sent, stopped: true };

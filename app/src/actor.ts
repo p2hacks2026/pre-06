@@ -67,6 +67,7 @@ import { POCKET_TIME, POCKET_JOIN_UNTIL, POCKET_STORED, popTimeline, type Pocket
 import { FollowActor } from "./actor/follow";
 import type { WalkPace } from "./actor/base";
 import { CursorWatch } from "./actor/watch";
+import { cancelPlan, cancelState } from "./actor/press-cancel";
 import { GrooveClock } from "./actor/groove";
 import { HideBehind } from "./actor/hide";
 import type { Music } from "./backend";
@@ -683,6 +684,51 @@ export class Actor extends FollowActor {
     } else {
       press();
     }
+  }
+
+  /**
+   * 押す相手が消えた・止められたので、押す指示 id をやめる（依頼文 A1）。伸ばしかけた手を、いまの出具合のまま引く。
+   * もう指が届いた（touched）あとなら、ふつうの release と同じ（押したかどうかはバックエンドが決めている）。
+   * 違う id・押していないときは何もしない（遅れて届いた古い取り消しで、新しい腕を下ろさない）
+   */
+  cancelPress(id: number) {
+    const p = this.tapping;
+    if (p?.target && p.action?.id === id && !p.cancel) {
+      if (p.touched) {
+        p.action.released = true;
+        return;
+      }
+      const progress = (p.t - POINT_REACH) / (POINT_CONTACT - POINT_REACH);
+      p.cancel = { at: p.t, plan: cancelPlan(progress), turn: easeClick(p.t / POINT_TURN) };
+      return;
+    }
+    // 跳んで押す・しゃがんで押すは、まだ途中で引く形がないので、手が届いたらすぐ戻す
+    this.release(id);
+  }
+
+  /**
+   * 指示 id で横を向いて指で押しているとき、手の出具合（0：上げ始め 〜 1：指が届く）。押していなければ null。
+   * デバッグの「押す途中で相手が消える」見本が、取り消す時点を決めるのに使う
+   */
+  pressProgress(id: number): number | null {
+    const p = this.tapping;
+    if (!p?.target || p.action?.id !== id) return null;
+    return clamp((p.t - POINT_REACH) / (POINT_CONTACT - POINT_REACH), 0, 1);
+  }
+
+  /** 散歩（stroll.ts）を始めてよいか：何もしていない・座っていない・つかまれていない・作業中でない・マウスとあそんでいない */
+  get canStroll(): boolean {
+    return !this.busy && !this.sitClock.active && this.held <= 0.01 && this.state === "idle" && !this.follow && !this.patted;
+  }
+
+  /** 何も指示がないまま待っている時間（秒） */
+  get idleSeconds(): number {
+    return this.idleClock.idleFor;
+  }
+
+  /** 画面の (x, y) を見る（散歩で眺める）。null で見るのをやめる。ほかの動きが始まると消える */
+  lookAt(point: { x: number; y: number } | null) {
+    this.gaze = point;
   }
 
   /** 実際のクリックが終わったら、押した手を戻す（pressAt なら着地する） */
@@ -1493,7 +1539,8 @@ export class Actor extends FollowActor {
     this.cueBoard.update(m.cue, body.height, m.cue ? body.cueWrist?.() : undefined);
     // 指さしが完成したフレームを描いてから、指先が届いたと知らせる
     const pointing = this.tapping;
-    if (pointing?.target && !pointing.touched && pointing.t >= POINT_CONTACT) {
+    // 途中でやめた（cancelPress）ときは、時計が進んでも届いたことにしない
+    if (pointing?.target && !pointing.touched && !pointing.cancel && pointing.t >= POINT_CONTACT) {
       pointing.touched = true;
       pointing.onTouch?.();
     }
@@ -1667,6 +1714,34 @@ export class Actor extends FollowActor {
     const p = this.tapping;
     if (!p) return null;
     p.t += dt;
+    if (p.target && p.cancel) {
+      // 押す途中でやめた：止めた瞬間の腕の形のまま、勢いを落として下ろし、正面へ向き直る（完成した形を逆に再生しない）
+      const c = p.cancel;
+      const s = cancelState(c.plan, p.t - c.at);
+      if (s.done) {
+        this.tapping = null;
+        p.onDone?.(true);
+        return null;
+      }
+      const S = POINT_STAGES;
+      const stage = ([from, to]: readonly [number, number]) => easeClick((c.plan.progress - from) / (to - from));
+      return {
+        k: stage(S.raise) * s.arm,
+        point: {
+          dx: (p.target.x - this.x) / PX_PER_METER,
+          above: (this.groundY - p.target.y) / PX_PER_METER,
+          side: p.target.side,
+          turn: c.turn * s.turn,
+          weight: stage([0.2, 1]) * s.arm,
+          // 指の力が先に抜け、肘が体の近くへ戻る
+          finger: stage(S.shape) * s.arm * s.arm,
+          elbow: stage(S.raise) * s.arm,
+          indexBend: 0,
+          roll: stage(S.roll) * s.arm,
+          extend: Math.max(0, easeClick(clamp((c.plan.progress - S.extend[0]) / (S.extend[1] - S.extend[0]), 0, 1))) * s.arm * s.arm,
+        },
+      };
+    }
     if (p.target) {
       // 必ず指さしが完成したフレームを描いてから通知し、実クリックは release まで待つ。
       if (!p.touched || (p.action && !p.action.released)) p.t = Math.min(p.t, POINT_CONTACT);

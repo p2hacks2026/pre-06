@@ -43,6 +43,13 @@ export interface Backend {
   readonly name: "tauri" | "browser";
   stageInfo(): Promise<StageInfo>;
   /**
+   * マウスが別のモニターにあれば、NEMU. のウィンドウをそのモニターへ移し、移った先でのマウスの位置（CSS ピクセル）を返す。
+   * 移らなかった（同じモニター・モニターが1枚・ブラウザ）ときは null（#33）
+   */
+  followCursor(): Promise<{ x: number; y: number } | null>;
+  /** モニターを外したなどで、ウィンドウが別のモニターへ移されたときに呼ばれる */
+  onStageMoved(handler: () => void): Promise<void>;
+  /**
    * NEMU. が腰かけられるウィンドウの上のふち（ウィンドウの左上からの CSS ピクセル）。前にあるウィンドウから順に。
    * 調べられないとき（Windows でない・バックエンドがまだ知らない）は空
    */

@@ -1,5 +1,7 @@
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+use crate::stage::Rect;
 
 static OPENING: Mutex<()> = Mutex::new(());
 
@@ -37,6 +39,11 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
     let _opening = OPENING.lock().map_err(|error| error.to_string())?;
     if let Some(window) = app.get_webview_window("settings") {
         window.unminimize().map_err(|error| error.to_string())?;
+        // 隠れたまま（show していない）だと、前に出しても見えない（#36）
+        window.show().map_err(|error| error.to_string())?;
+        if !visible_on_screen(&window) {
+            center_near_nemu(&app, &window);
+        }
         crate::front::bring_to_front(&app, &window);
         return Ok(());
     }
@@ -57,6 +64,8 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
 
     // ふつうの（透明でない）ウィンドウ。タイトルバーの明るさは、フロントエンドの theme.ts が昼と夜に合わせる
     let window = window.build().map_err(|error| error.to_string())?;
+    // NEMU. を別のモニターへ運んでいたら、そのモニターのまん中に開く（.center() はメインのモニター）
+    center_near_nemu(&app, &window);
     crate::app_icon::apply_to_window(&window);
     // NEMU. の体はフォーカスを取らないので、そのままだとほかのアプリのうしろに開く
     crate::front::bring_to_front(&app, &window);
@@ -73,6 +82,29 @@ fn window_size(app: &AppHandle) -> (f64, f64) {
     let area = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
     let k = (area.width * FIT / WANT.0).min(area.height * FIT / WANT.1).min(1.0);
     (WANT.0 * k, WANT.1 * k)
+}
+
+/// チャットのウィンドウのタイトルバーが、どれかのモニターに見えているか（モニターを外すと、外したモニターに残る）
+fn visible_on_screen(window: &WebviewWindow) -> bool {
+    let (Ok(pos), Ok(size), Ok(monitors)) = (window.outer_position(), window.outer_size(), window.available_monitors()) else {
+        return true; // 分からないときは動かさない
+    };
+    let rects: Vec<Rect> = monitors.iter().map(crate::stage::rect_of).collect();
+    let me = Rect { x: pos.x, y: pos.y, width: size.width as i32, height: size.height as i32 };
+    crate::stage::title_visible(me, &rects)
+}
+
+/// NEMU. のいるモニターのまん中へ置く。NEMU. のウィンドウがなければ、メインのモニター
+fn center_near_nemu(app: &AppHandle, window: &WebviewWindow) {
+    let monitor = app
+        .get_webview_window("main")
+        .and_then(|main| main.current_monitor().ok().flatten())
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let (Some(monitor), Ok(size)) = (monitor, window.outer_size()) else {
+        return;
+    };
+    let (x, y) = crate::stage::centered_in(crate::stage::rect_of(&monitor), size.width as i32, size.height as i32);
+    let _ = window.set_position(PhysicalPosition::new(x, y));
 }
 
 #[tauri::command]

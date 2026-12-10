@@ -5,6 +5,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "body_event",
             "stage_info",
+            "stage_follow_cursor",
             "find_frames",
             "find_grounds",
             "window_ledges",

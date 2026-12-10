@@ -602,7 +602,7 @@ fn walk(app: &AppHandle, slow: bool) {
             id: None,
             x,
             y: 0.0,
-            slow,
+            slow: Some(slow),
         },
     );
 }

@@ -231,7 +231,7 @@ impl Performer {
 
     fn walk_to(&self, x: f64, y: f64) -> Result<(), String> {
         let walk = next_id();
-        send_to_body(&self.app, BodyCommand::WalkTo { id: Some(walk), x, y, slow: false });
+        send_to_body(&self.app, BodyCommand::WalkTo { id: Some(walk), x, y, slow: None });
         let arrived = self.wait(Duration::from_secs(30), |e| match e {
             BodyEvent::Done { id, interrupted } if *id == walk => Some(!interrupted),
             _ => None,

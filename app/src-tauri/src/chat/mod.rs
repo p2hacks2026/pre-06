@@ -682,6 +682,19 @@ pub fn report_session(app: &AppHandle, origin: Origin, line: &str) {
     crate::tasks::notify_in_chat(app, line);
 }
 
+/// 箱庭で兄妹が LINE でやりとりしたことを、グループチャットに 2 人の発言として出す（#435）。
+/// 頭脳には、次にグループで話しかけられたときに、ほかの発言と一緒に渡る
+pub fn post_to_group(app: &AppHandle, lines: Vec<(Owner, String)>) {
+    if lines.is_empty() {
+        return;
+    }
+    GROUP.lock().unwrap_or_else(|e| e.into_inner()).extend(lines.iter().map(|(owner, text)| (Some(*owner), text.clone())));
+    if let Ok(mut inbox) = INBOX.lock() {
+        inbox.done.extend(lines.into_iter().map(|(owner, text)| Answer::new(Room::Group, owner, text, false, false)));
+    }
+    let _ = app.emit_to("settings", "chat-done", ());
+}
+
 /// いまのキャラ（デスクトップにいる子）のひとことを、その子との個チャの記録に足す（ルーティンの「！」を読んだとき）
 pub fn add_to_history(app: &AppHandle, text: &str) {
     let owner = memory::active();

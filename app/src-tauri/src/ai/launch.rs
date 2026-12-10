@@ -3,10 +3,9 @@
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::Duration;
 
-use crate::chrome::hidden;
 use crate::cli::{Brain, Setup};
 
 /// AI に渡す頼み方
@@ -89,7 +88,7 @@ pub(super) fn launch(brain: Brain, setup: &Setup, url: &str, input: &str, work: 
             let config = work.join("mcp.json");
             let json = serde_json::json!({ "mcpServers": { "nemu": { "type": "http", "url": url } } });
             std::fs::write(&config, json.to_string()).map_err(|e| e.to_string())?;
-            let mut command = hidden(Command::new(exe));
+            let mut command = crate::cli::command(exe);
             // nemu の道具を足す。使う人の MCP 設定と claude.ai のコネクタもそのまま読む（--strict-mcp-config を付けない）
             // 出力は1行ずつの JSON にする。作業が進むたびに out.txt が増えるので、シェルだけで作業していても止まっていないと分かる
             command.args(["-p", "--output-format", "stream-json", "--verbose", "--mcp-config"]);
@@ -112,7 +111,7 @@ pub(super) fn launch(brain: Brain, setup: &Setup, url: &str, input: &str, work: 
             let exe = brain
                 .find()
                 .ok_or("Codex（codex）が見つからない。入れてログインしておいてね")?;
-            let mut command = hidden(Command::new(exe));
+            let mut command = crate::cli::command(exe);
             // オフでも、作業フォルダの中の書きこみはチャットの Codex と同じく許す（`codex exec` は途中で使う人に聞けない）
             let sandbox = if full { "danger-full-access" } else { "workspace-write" };
             command.args(["exec", "--skip-git-repo-check", "--sandbox", sandbox, "--color", "never", "--ephemeral"]);
@@ -236,7 +235,7 @@ mod tests {
     #[test]
     fn delegated_model_and_effort_match_the_chat_selection() {
         let args = |brain, setup: Setup| {
-            let mut cmd = Command::new("test");
+            let mut cmd = std::process::Command::new("test");
             setup.apply_cli_args(&mut cmd, brain);
             cmd.get_args().map(|s| s.to_str().unwrap().to_owned()).collect::<Vec<_>>()
         };

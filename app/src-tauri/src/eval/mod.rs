@@ -167,7 +167,7 @@ fn brain_name(b: Brain) -> &'static str {
 fn clean_env() {
     let host: Vec<String> = std::env::vars()
         .map(|(k, _)| k)
-        .filter(|k| k.starts_with("CLAUDE") || k.starts_with("CCR_") || k == "AI_AGENT" || k == "SESSION_INGRESS_URL" || k == "DOCUMENTS_MCP_SCRATCH_ROOT")
+        .filter(|k| crate::cli::host_var(k))
         .collect();
     for k in host {
         std::env::remove_var(k);

@@ -5,7 +5,6 @@ use std::process::Command;
 
 use serde_json::{json, Value};
 
-use crate::chrome::hidden;
 use crate::cli::Brain;
 use super::agent::work_dir;
 use super::{Agent, ModelInfo};
@@ -18,7 +17,7 @@ impl Agent {
 
     /// モデルの候補を聞くための CLI の起動のしかた
     fn models_command(brain: Brain, exe: &Path) -> Command {
-        let mut command = hidden(Command::new(exe));
+        let mut command = crate::cli::command(exe);
         match brain {
             Brain::Claude => {
                 command.args([

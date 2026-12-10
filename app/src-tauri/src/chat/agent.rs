@@ -10,14 +10,13 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
-use crate::chrome::hidden;
 use crate::cli::Brain;
 use super::{instructions, Agent, Reply, Setup, DEFAULT_CONTEXT_WINDOW};
 
 impl Agent {
     pub(super) fn start(brain: Brain, exe: &Path, mcp_url: &str, setup: &Setup, desktop: bool) -> Result<Self, String> {
         let work = work_dir()?;
-        let mut command = hidden(Command::new(exe));
+        let mut command = crate::cli::command(exe);
         match brain {
             Brain::Claude => {
                 let persona = work.join("persona.md");

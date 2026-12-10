@@ -135,6 +135,11 @@ export type BodyCommand =
    */
   | { type: "status"; state: AgentState; text?: string }
   /**
+   * AI に任せた作業のあいだ（#434）、NEMU. のそばに「いまやっていること」のひとことと「止める」を出す。doing が null なら消す。
+   * 「止める」が押されたら stopTask を返す
+   */
+  | { type: "task"; doing: string | null }
+  /**
    * 頭の上の「！」に、読んでいない知らせの数を伝える（ルーティン #162 で、NEMU. が話したいことがあるとき）。
    * 0 なら消す。2 以上なら、右上に赤丸で件数を出す（#418）。出しているあいだは、クリックされるまで消えない
    */
@@ -210,4 +215,6 @@ export type BodyEvent =
   /** pickPoint のあいだに、使う人が右クリックした（やめる） */
   | { type: "pickCancelled" }
   /** 使う人が NEMU. をドラッグして (x, y) で離した。家のウィンドウの上なら家に戻る（place.rs） */
-  | { type: "dropped"; x: number; y: number };
+  | { type: "dropped"; x: number; y: number }
+  /** AI に任せた作業のそばの「止める」が押された（#434）。タスクトレイの「AI を止める」と同じに止める */
+  | { type: "stopTask" };

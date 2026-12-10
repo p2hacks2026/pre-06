@@ -198,6 +198,11 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },
+    /// AI に任せた作業のあいだ（#434）、NEMU. のそばに「いまやっていること」のひとことと「止める」を出す。
+    /// `doing` が None なら消す（作業が終わった・止めた）。「止める」が押されたら、体が `BodyEvent::StopTask` を返す
+    Task {
+        doing: Option<String>,
+    },
     /// 頭の上の「！」に、読んでいない知らせの数を伝える（ルーティン #162 で、NEMU. が話したいことがあるとき）。
     /// 0 なら消す。2 以上なら、右上に赤丸で件数を出す（#418）。出しているあいだは、クリックされるまで消えない
     Notice { count: usize },
@@ -407,6 +412,8 @@ pub enum BodyEvent {
     PickCancelled,
     /// 使う人が NEMU. をドラッグして (x, y)（NEMU. のウィンドウの左上からの CSS ピクセル）で離した。家のウィンドウの上なら家に戻る（`place.rs`）
     Dropped { x: f64, y: f64 },
+    /// AI に任せた作業のそばの「止める」が押された（#434）。タスクトレイの「AI を止める」と同じに止める
+    StopTask,
 }
 
 /// 体に指示を送る

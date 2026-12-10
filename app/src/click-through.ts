@@ -36,7 +36,7 @@ export class ClickThrough {
   }
 
   /** 毎フレーム、描いた直後に呼ぶ（描いた直後でないとピクセルを読めない） */
-  update(active: boolean, ...notices: HTMLButtonElement[]) {
+  update(active: boolean, ...notices: HTMLElement[]) {
     const c = this.cursor;
     const overNotice = c !== null && notices.some((notice) => {
       // 「！」は吹き出しが出ているあいだ visibility で隠す。隠れているところは、下のアプリに通す

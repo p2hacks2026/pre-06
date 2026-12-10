@@ -8,6 +8,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { mockBrains, mockModels, mockReply, mockStop } from "./chat-mock";
+import { icon } from "./icons";
 import { renderMarkdown } from "./markdown";
 import { setupTasks } from "./tasks";
 
@@ -142,7 +143,7 @@ function showBrains() {
   brainList.replaceChildren();
   for (const brain of brains) {
     const label = document.createElement("label");
-    label.className = "brain";
+    label.className = "choice";
     const radio = document.createElement("input");
     radio.type = "radio";
     radio.name = "brain";
@@ -151,8 +152,10 @@ function showBrains() {
     radio.disabled = !brain.installed;
     radio.addEventListener("change", () => chooseBrain(brain.id));
     const name = document.createElement("span");
+    name.className = "choice-name";
     name.textContent = brain.label;
-    const note = document.createElement("small");
+    const note = document.createElement("span");
+    note.className = "choice-note";
     note.textContent = brain.installed ? "この PC に入っています" : "見つかりません";
     label.append(radio, name, note);
     brainList.append(label);
@@ -324,7 +327,7 @@ function chosenSetup(brain: BrainInfo | undefined): Setup {
 /** 送るボタンと止めるボタンを切り替える */
 function showWaiting(on: boolean) {
   waiting = on;
-  sendButton.textContent = on ? "■" : "➤";
+  sendButton.replaceChildren(icon(on ? "stop" : "send"));
   sendButton.setAttribute("aria-label", on ? "返事を止める" : "送る");
   sendButton.classList.toggle("stop", on);
 }

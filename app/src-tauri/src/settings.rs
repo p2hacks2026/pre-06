@@ -55,12 +55,7 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
         )
         .map_err(|error| error.to_string())?;
 
-    #[cfg(target_os = "windows")]
-    let window = window
-        .theme(Some(tauri::Theme::Dark))
-        .transparent(true)
-        .shadow(false);
-
+    // ふつうの（透明でない）ウィンドウ。タイトルバーの明るさは、フロントエンドの theme.ts が昼と夜に合わせる
     let window = window.build().map_err(|error| error.to_string())?;
     crate::app_icon::apply_to_window(&window);
     // NEMU. の体はフォーカスを取らないので、そのままだとほかのアプリのうしろに開く

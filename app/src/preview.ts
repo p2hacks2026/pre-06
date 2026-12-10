@@ -4,8 +4,11 @@
 // ブラウザで開いたとき（npm run dev の /preview.html）は、ダミーの画面を出す。
 
 import "./fonts";
+import { setupTheme } from "./theme";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+
+setupTheme();
 
 type Frame = { image: string | null; title: string; app: string; press: [number, number] | null };
 

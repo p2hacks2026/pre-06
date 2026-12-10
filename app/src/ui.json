@@ -6,10 +6,10 @@
     {"id": "preview.html", "kind": "user", "label": "作業中の画面"}
   ],
   "settings": [
-    {"id": "transparency", "kind": "user", "label": "この画面の透明度"},
     {"id": "size", "kind": "user", "label": "NEMU. の大きさ"},
-    {"id": "bubble", "kind": "user", "label": "吹き出し"},
+    {"id": "theme", "kind": "user", "label": "色のテーマ"},
     {"id": "brain", "kind": "user", "label": "NEMU. の頭脳（AI の CLI）"},
+    {"id": "reset", "kind": "user", "label": "記録を消す"},
     {"id": "memory", "kind": "user", "label": "NEMU. の記憶"},
     {"id": "ai", "kind": "user", "label": "AI に任せる"},
     {"id": "routine", "kind": "user", "label": "ルーティン（NEMU. から話しかける）"},

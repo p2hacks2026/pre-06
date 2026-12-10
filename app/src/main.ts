@@ -7,7 +7,6 @@ import { connectBackend } from "./backend";
 import { readAntialias } from "./graphics";
 import { StateMark } from "./agent-state";
 import { Bubble, Notice, Typed } from "./bubble";
-import { BUBBLE_STYLE_KEY, BUBBLE_TRANSPARENCY_KEY, readBubbleAppearance } from "./bubble-appearance";
 import type { CharacterBody, CharacterDef, PatLines } from "./character";
 import {
   CHARACTERS,
@@ -50,17 +49,6 @@ const nemu = new Actor(stage, createPlaceholderBody());
 const shadow = new Shadow(stage);
 const bubbleElement = document.querySelector<HTMLDivElement>("#bubble")!;
 const bubble = new Bubble(bubbleElement);
-function applyBubbleAppearance() {
-  const { style, transparency } = readBubbleAppearance();
-  bubbleElement.dataset.style = style;
-  bubbleElement.style.setProperty("--bubble-transparency", String(transparency / 100));
-}
-applyBubbleAppearance();
-window.addEventListener("storage", (event) => {
-  if (event.key === BUBBLE_STYLE_KEY || event.key === BUBBLE_TRANSPARENCY_KEY || event.key === null) {
-    applyBubbleAppearance();
-  }
-});
 const stateMark = new StateMark(document.querySelector<HTMLDivElement>("#agent-state")!, () => {
   nemu.setState("idle");
   if (!bubble.shown) nemu.setEmotion("neutral");

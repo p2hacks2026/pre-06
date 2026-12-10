@@ -201,7 +201,7 @@ function handle(command: BodyCommand) {
   };
   switch (command.type) {
     case "walkTo":
-      nemu.walkTo(command.x, done);
+      nemu.walkTo(command.x, done, command.slow);
       break;
     case "moveTo":
       nemu.moveTo(command.x, command.y, done);

@@ -2,10 +2,11 @@ import { poseMocapJump } from "./mocap-jump";
 import { poseWander, wanderSpan } from "./wander-pose";
 import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
-import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion } from "../character";
+import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion, SlowGait } from "../character";
 import { CUE_PICKUP, CUE_REACH_START, cueBoardLayout, cueEase, cueFacing, cueGrip, type CuePose } from "../cue-board";
 import { ClimbPoser } from "./climb-pose";
 import { Gait } from "./gait";
+import { poseSlowWalk, SLOW_WALK, slowWalkSway } from "./slow-walk";
 import { LeapFeet } from "./leap-feet";
 import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
@@ -59,6 +60,8 @@ const SIDESTEP_ALONG = 0.6;
 /** 歩き出すとき進む向きへ向ききるまでの時間と、止まるとき歩く形から立つ形へ戻る時間、着く何秒前から戻りはじめるか（秒） */
 const WALK_IN = 0.4;
 const WALK_OUT = 0.3;
+/** ani_歩く と ani_ゆっくり歩く の形が入れ替わる時間（秒） */
+const SLOW_BLEND = 0.5;
 const WALK_ARRIVE = 0.15;
 /**
  * 立っているときの体の向き。360° のどの向きにもなる（使う人に見せるためには決めない。後ろ向きにもなる）：
@@ -311,6 +314,12 @@ export class HumanoidBody implements CharacterBody {
   private readonly leapFeet: LeapFeet;
   /** 歩く・立って向きを変えるときの足の運び */
   private readonly gait: Gait;
+  readonly slowWalk?: SlowGait;
+  /** いま（最後に）ゆっくり歩いている形 */
+  private slowGait: SlowGait = SLOW_WALK;
+  /** ani_ゆっくり歩く の形になっている度合い（0〜1） */
+  private slowK = 0;
+  private slowWeight = 0;
   private leapFootPitch = 0;
   /** クリックでつま先立ちになっている、かかとの角度（ラジアン） */
   private tapPitch = 0;
@@ -458,6 +467,7 @@ export class HumanoidBody implements CharacterBody {
     this.jetpack = this.makeJetpack();
     this.hipsY = this.rig.bones.hips?.getWorldPosition(new THREE.Vector3()).y ?? model.height * 0.5;
     this.climbs = new ClimbPoser(this.hipsY);
+    if (this.gait.available) this.slowWalk = SLOW_WALK;
     this.low = this.measureLow();
     // 腰かける高さ：脚のつけ根の骨から、お尻の厚みの分だけ下。脚はふちから、すねの長さと少しだけ下がる
     const legRoot = this.rig.bones.leftUpperLeg?.getWorldPosition(new THREE.Vector3()).y ?? this.hipsY;
@@ -683,7 +693,7 @@ export class HumanoidBody implements CharacterBody {
 
   resetMotion() {
     this.gait.reset();
-    this.walkWeight = this.turnWeight = 0;
+    this.walkWeight = this.turnWeight = this.slowK = this.slowWeight = 0;
     this.handsFront = this.facingScreen = 0;
   }
 
@@ -865,6 +875,7 @@ export class HumanoidBody implements CharacterBody {
       const stopYaw = this.reachK > 0 ? this.stopYaw - stopFront + clamp(stopFront, -PRESS_TURN, PRESS_TURN) : this.stopYaw;
       this.gait.advance({
         dt,
+        strideScale: 1 + (this.slowGait.stride - 1) * THREE.MathUtils.smoothstep(this.slowK, 0, 1),
         moveX: moved * c,
         moveZ: moved * sn,
         yaw: feetYaw,
@@ -927,6 +938,10 @@ export class HumanoidBody implements CharacterBody {
     this.eyeX += (e.x - this.eyeX) * e.w;
     this.eyeY += (e.y - this.eyeY) * e.w;
     this.applyLean();
+    // ゆっくり歩くときの腰の揺れ（足は gait が床に残す）
+    const sway = slowWalkSway(this.slowGait, this.gait.cycle, this.slowWeight);
+    this.object.position.x += sway.x * Math.cos(this.yaw);
+    this.object.position.z -= sway.x * Math.sin(this.yaw);
     // 支持足を固定した向き直りから、待機中の体の揺れにゆっくり戻す。
     this.scrollSway = scrollFeet ? 0 : Math.min(1, this.scrollSway + dt * 3);
     if (this.model.idleSway && !m.leap && !tap && !m.climb) {
@@ -941,7 +956,7 @@ export class HumanoidBody implements CharacterBody {
     }
     applyPose(this.rig, pose);
     if (this.object.parent) {
-      if (this.gait.active) this.drop += this.gait.solve(this.object.parent, feetYaw, dt);
+      if (this.gait.active) this.drop += this.gait.solve(this.object.parent, feetYaw, dt, Math.min(1, this.slowWeight * 2), sway.drop);
       const up = m.lift + this.rise - this.drop;
       if (m.leap) this.drop += this.leapFeet.apply(this.object.parent, m.leap, up, this.leapFootPitch, this.turnFrom, backYaw);
       if (scrollFeet) {
@@ -1360,23 +1375,34 @@ export class HumanoidBody implements CharacterBody {
     }
     const g = this.gait;
     const w = g.stepping * this.walkFace;
+    // ゆっくり歩く形へ：行き先がなくなっても、足がそろうまではそのまま止まる
+    if (hint?.slow) this.slowGait = hint.slow;
+    const slow = hint ? hint.slow !== null : w > 0.001 && Math.abs(moved) <= 0.01 && this.slowK > 0;
+    this.slowK = w <= 0.001 && !hint ? 0 : clamp(this.slowK + (slow ? dt : -dt) / SLOW_BLEND, 0, 1);
+    const slowK = THREE.MathUtils.smoothstep(this.slowK, 0, 1);
+    // 跳びはじめるなどで足の運びが急に終わっても、形はなめらかに戻す
+    this.slowWeight += (slowK * w - this.slowWeight) * Math.min(1, dt * 12);
+    if (this.slowWeight < 0.001) this.slowWeight = 0;
+    poseSlowWalk(pose, this.slowGait, g.stride, g.cycle, this.slowWeight);
     if (w <= 0.001) return;
     const pace = Math.min(1, g.speed / 1.4);
     // 左足が前にあるとき s はプラス。腕は脚と逆に振る
     const s = g.stride;
-    const swing = (0.2 + 0.32 * pace) * s * w;
+    // ani_歩く の形の度合い
+    const n = w * (1 - slowK);
+    const swing = (0.2 + 0.32 * pace) * s * n;
     addRotation(pose, "leftUpperArm", swing, 0, 0);
     addRotation(pose, "rightUpperArm", -swing, 0, 0);
     // ひじは、腕が前へ振れるときに曲がり、後ろへ振れるときに伸びる（右腕は y をプラス、左腕はマイナスに回すと前に曲がる）
     const bend = 0.16 + 0.2 * pace;
-    addRotation(pose, "leftLowerArm", 0, -(bend + 0.3 * Math.max(0, -s) * pace) * w, 0);
-    addRotation(pose, "rightLowerArm", 0, (bend + 0.3 * Math.max(0, s) * pace) * w, 0);
+    addRotation(pose, "leftLowerArm", 0, -(bend + 0.3 * Math.max(0, -s) * pace) * n, 0);
+    addRotation(pose, "rightLowerArm", 0, (bend + 0.3 * Math.max(0, s) * pace) * n, 0);
     // 骨盤は前に出した脚の側が前へ出て、胸は逆へひねる（y をプラスに回すと体の左へ向く）
-    addRotation(pose, "hips", 0, -0.09 * s * w, 0);
-    addRotation(pose, "spine", 0, 0.09 * s * w, 0);
-    addRotation(pose, "chest", 0, 0.05 * s * w, 0);
+    addRotation(pose, "hips", 0, -0.09 * s * n, 0);
+    addRotation(pose, "spine", 0, 0.09 * s * n, 0);
+    addRotation(pose, "chest", 0, 0.05 * s * n, 0);
     // 速いほど前へ傾く。速くなるときはさらに前へ、止まるときは体を起こす
-    const lean = (0.04 * pace + 0.03 * clamp(g.accel / 2, -1, 1)) * w;
+    const lean = (0.04 * pace + 0.03 * clamp(g.accel / 2, -1, 1)) * n;
     addRotation(pose, "spine", lean, 0, 0);
     addRotation(pose, "head", -lean * 0.6, 0, 0);
   }

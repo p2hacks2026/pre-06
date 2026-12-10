@@ -47,8 +47,9 @@ export interface Motion {
    * 歩いて向かっている先（行き先を決めて歩いているあいだだけ。歩き出す前の、行き先を見ているあいだも入る）：
    * left は残りの距離（CSS ピクセル。プラスで右）、eta は着くまでの時間（秒）。
    * 体は、動き出す前に行き先を見て向きを変えはじめ、止まる場所に足をそろえて着く
+   * slow は ani_ゆっくり歩く で歩くときの、速さと形（ani_歩く なら null）
    */
-  walk?: { left: number; eta: number } | null;
+  walk?: { left: number; eta: number; slow: SlowGait | null } | null;
   /** 床から浮いている高さ（カーソルになって浮く分・ジャンプ・押すときに跳ぶ分の合計）と、クリックされてはねている高さ */
   lift: number;
   hop: number;
@@ -357,10 +358,41 @@ export interface LowReach {
   dropMin: number;
 }
 
+/**
+ * ani_ゆっくり歩く の速さと形。ほかの歩きは、Actor の startWalk・walkTo に値の一部を渡して上書きする。
+ * 角度はラジアンで、揺れの大きさ（片側）。0 にすると、その動きをしない
+ */
+export interface SlowGait {
+  /** 歩く速さ（CSS ピクセル/秒） */
+  speed: number;
+  /** 同じ速さの ani_歩く に対する歩幅の比 */
+  stride: number;
+  /** 腰の傾きと、逆へ傾けて肩を水平に残す背中の傾き */
+  hipRoll: number;
+  spineRoll: number;
+  /** 骨盤のひねりと、逆へひねる背中・胸 */
+  hipYaw: number;
+  spineYaw: number;
+  chestYaw: number;
+  /** 肩の前後 */
+  shoulder: number;
+  /** 腕の振り、ひじのふつうの曲げ、腕が前へ来たときに足す曲げ */
+  arm: number;
+  elbow: number;
+  elbowSwing: number;
+  /** 1 歩ごとに背中が前後に動く角度 */
+  nod: number;
+  /** 腰の左右・上下の揺れ（メートル） */
+  sway: number;
+  bob: number;
+}
+
 /** キャラの体。アプリは object を足もとの位置に置き、毎フレーム pose → （置く）→ settle の順に呼ぶ */
 export interface CharacterBody {
   /** その場で跳ぶモーションキャプチャの各段階の長さ（秒） */
   readonly mocapJump?: { crouch: number; air: number; land: number };
+  /** ani_ゆっくり歩く の速さと形。その動きがない体は省く（ani_歩く で歩く） */
+  readonly slowWalk?: SlowGait;
   /**
    * 待機の動き wander を side の側（1 か -1）でするとき、体が画面の左右へどこまで出るか（メートル。left は 0 以下、right は 0 以上）。
    * 体がいま向いている向きで変わる。wander をしない体にはない

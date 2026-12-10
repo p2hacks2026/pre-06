@@ -14,8 +14,8 @@ export type Emotion = "neutral" | "happy" | "angry" | "sad" | "relaxed" | "surpr
  * id を付けると、終わったときに体が { type: "done", id, interrupted } を返す。
  */
 export type BodyCommand =
-  /** (x, y) の真下（真上）まで、いま立っている高さのまま歩く。y は使わない（高さを変えるのは moveTo） */
-  | { type: "walkTo"; id?: number; x: number; y: number }
+  /** (x, y) の真下（真上）まで、いま立っている高さのまま歩く。y は使わない（高さを変えるのは moveTo）。slow なら ani_ゆっくり歩く */
+  | { type: "walkTo"; id?: number; x: number; y: number; slow?: boolean }
   /**
    * 画面の中の (x, y) へ移動する：いまの高さのまま x の真下（真上）まで歩き、y の高さへ跳び移る。
    * y は足もとの高さ。床（タスクバーの上）より下なら床に下りる。着いて立ったら done を返す

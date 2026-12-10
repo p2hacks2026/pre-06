@@ -1,0 +1,460 @@
+"""Offline Irodori engine. The app sends one JSON message per line on stdin."""
+
+from collections import OrderedDict, deque
+from array import array
+import base64
+from contextlib import redirect_stdout
+import ctypes
+from dataclasses import dataclass
+import gc
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from threading import Condition, Thread
+import time
+import wave as wav
+
+MODEL = "Aratako/Irodori-TTS-v5-Small"
+STEPS = 4
+THREADS = 6
+IDLE_SECONDS = 180
+CACHE_BYTES = 8 * 1024 * 1024
+STYLES = {
+    "neutral": ("gentle", "友だちに話しかける。自然でやわらかく、少しだけ気だるそう。"),
+    "sleepy": ("sleepy", "眠そうにゆっくり。声を張らず、語尾はやわらかく。"),
+    "happy": ("cheerful", "うれしさがこぼれる。少し弾むが、声の大きさは自然に。"),
+    "awkward": ("embarrassed", "少し間をおいて、照れを隠すように小さく。"),
+}
+TIMING = os.environ.get("NEMU_VOICE_TIMING") == "1"
+TIMING_OUTPUT = sys.stdout
+
+
+def timing(event, **fields):
+    if TIMING:
+        print(json.dumps(dict(event=event, at=time.time(), **fields)), file=TIMING_OUTPUT, flush=True)
+
+
+def speech_parts(text, finished):
+    """Keep the words and remove Markdown decorations. Leave unfinished sentences buffered."""
+    text = re.sub(r"^\s*\x60{3,}[^\n]*|^\s*~{3,}[^\n]*", "", text, flags=re.M)
+    text = re.sub(r"!?\[([^\[\]\n]+)\]\([^\n)]*\)", r"\1", text)
+    text = re.sub(r"^\s{0,3}(?:#{1,6}|[-*+]|>)\s+", "", text, flags=re.M)
+    text = re.sub(r"(\*{1,3}|_{1,3})(?=\S)([^\n]+?)(?<=\S)\1", r"\2", text)
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x60]", "", text)
+    spans = re.split(r"(?<=[。！？!?])(?=[^。！？!?」』）])|(?<=[。！？!?][」』）])|\n", text)
+    if not finished and spans and not spans[-1].rstrip().endswith(tuple("。！？!?")) and not text.endswith("\n"):
+        spans.pop()
+    for span in spans:
+        span = span.strip()
+        while len(span) > 88:
+            cut = max(span.rfind(mark, 20, 88) for mark in "、，, ") + 1 or 88
+            yield span[:cut].strip()
+            span = span[cut:].strip()
+        if any(char.isalnum() for char in span):
+            yield span
+
+
+@dataclass(frozen=True)
+class Job:
+    turn: int
+    key: tuple[str, str]
+    queued: float
+    expiry: float | None = None
+
+
+class WaveFormat(ctypes.Structure):
+    _fields_ = [("format", ctypes.c_ushort), ("channels", ctypes.c_ushort),
+                ("rate", ctypes.c_uint), ("bytes_per_sec", ctypes.c_uint),
+                ("align", ctypes.c_ushort), ("bits", ctypes.c_ushort), ("extra", ctypes.c_ushort)]
+
+
+class WaveHeader(ctypes.Structure):
+    _fields_ = [("data", ctypes.c_void_p), ("size", ctypes.c_uint),
+                ("recorded", ctypes.c_uint), ("user", ctypes.c_size_t),
+                ("flags", ctypes.c_uint), ("loops", ctypes.c_uint),
+                ("next", ctypes.c_void_p), ("reserved", ctypes.c_size_t)]
+
+
+class WavePosition(ctypes.Structure):
+    _fields_ = [("unit", ctypes.c_uint), ("offset", ctypes.c_uint), ("padding", ctypes.c_uint)]
+
+
+class WindowsOutput:
+    """Keep PCM in memory and cancel the actual Windows buffer on stop."""
+
+    def __init__(self, data):
+        self.driver = ctypes.windll.winmm
+        with wav.open(io.BytesIO(data), "rb") as wave:
+            channels, width, rate = wave.getnchannels(), wave.getsampwidth(), wave.getframerate()
+            pcm = wave.readframes(wave.getnframes())
+        self.align = channels * width
+        self.handle = ctypes.c_void_p()
+        self.buffer = ctypes.create_string_buffer(pcm)
+        self.header = WaveHeader(ctypes.cast(self.buffer, ctypes.c_void_p), len(pcm))
+        self.threshold = 0
+        if TIMING and width == 2:
+            self.threshold = next((i * 2 for i, sample in enumerate(array("h", pcm)) if abs(sample) >= 128), len(pcm))
+        fmt = WaveFormat(1, channels, rate, rate * self.align, self.align, width * 8, 0)
+        self.check(self.driver.waveOutOpen(ctypes.byref(self.handle), ctypes.c_uint(-1),
+                                          ctypes.byref(fmt), ctypes.c_size_t(0), ctypes.c_size_t(0), 0))
+        try:
+            self.check(self.driver.waveOutPrepareHeader(self.handle, ctypes.byref(self.header), ctypes.sizeof(self.header)))
+        except OSError:
+            self.driver.waveOutClose(self.handle)
+            raise
+
+    @staticmethod
+    def check(status):
+        if status:
+            raise OSError(f"Windows wave output error {status}")
+
+    def start(self):
+        self.check(self.driver.waveOutWrite(self.handle, ctypes.byref(self.header), ctypes.sizeof(self.header)))
+
+    def stop(self):
+        self.driver.waveOutReset(self.handle)
+
+    def close(self):
+        self.stop()
+        self.driver.waveOutUnprepareHeader(self.handle, ctypes.byref(self.header), ctypes.sizeof(self.header))
+        self.driver.waveOutClose(self.handle)
+
+    def at_sound(self):
+        position = WavePosition(4)  # TIME_BYTES
+        if self.driver.waveOutGetPosition(self.handle, ctypes.byref(position), ctypes.sizeof(position)):
+            return False
+        size = position.offset if position.unit == 4 else position.offset * self.align if position.unit == 2 else 0
+        return size > self.threshold
+
+
+class Reader:
+    def __init__(self, assets, reference):
+        self.reference = reference
+        self.presets = {
+            entry["text"]: (assets / entry["file"]).read_bytes()
+            for entry in json.loads((assets / "presets.json").read_text(encoding="utf-8"))
+        }
+        self.changed = Condition()
+        self.jobs = deque()
+        self.clips = deque()
+        self.cache = OrderedDict()
+        self.cache_bytes = 0
+        self.turn = 0
+        self.chat = False
+        self.preload = False
+        self.partial = ""
+        self.submitted = []
+        self.base = 0  # submitted[:base] belongs to earlier answers of the same chat
+        self.played = 0
+        self.finishing = False
+        self.output = None
+        self.rendering = None
+
+    def reset(self, forget=False):
+        self.turn += 1
+        self.jobs.clear()
+        self.clips.clear()
+        self.chat = self.finishing = self.preload = False
+        self.partial = ""
+        self.submitted = []
+        self.base = 0
+        self.played = 0
+        if forget:
+            self.cache.clear()
+            self.cache_bytes = 0
+        if self.output:
+            self.output.stop()
+
+    def add(self, parts, style, expiry=None, direct=False):
+        for text in parts:
+            job = Job(self.turn, (text, style), time.monotonic(), expiry)
+            busy = self.rendering and self.rendering.turn == self.turn
+            data = self.get_clip(job.key) if direct and not self.jobs and not busy else None
+            if data is not None:
+                self.clips.append((job, *data))
+            else:
+                self.jobs.append(job)
+
+    def handle(self, message):
+        with self.changed:
+            kind = message["type"]
+            if kind == "bubble" and not self.chat:
+                self.reset()
+                text = message["text"].strip()
+                style = message["style"]
+                parts = [text] if text in self.presets else speech_parts(text, True)
+                # A newer utterance supersedes the next bubble. The deadline also drops cold results.
+                self.add(parts, style, time.monotonic() + 15, direct=True)
+            elif kind == "chatStart":
+                self.reset()
+                self.chat = self.preload = True
+            elif kind == "chatNext":
+                # Another answer in the same chat waits for the previous one to finish playing.
+                if not self.chat:
+                    self.reset()
+                self.chat = self.preload = True
+                self.finishing = False
+                self.partial = ""
+                self.base = len(self.submitted)
+            elif kind == "chatDelta" and self.chat and not self.finishing:
+                self.partial += message["text"]
+                if any(mark in message["text"] for mark in "。！？!?\n"):
+                    self.update_chat(self.submitted[:self.base] + list(speech_parts(self.partial, False)))
+            elif kind == "chatFinish" and self.chat and not self.finishing:
+                parts = self.submitted[:self.base] + list(speech_parts(message["text"], True))
+                if parts[:len(self.submitted)] != self.submitted:
+                    # A CLI can revise its streamed answer. Keep only the matching spoken prefix.
+                    heard = 0
+                    for final, spoken in zip(parts, self.submitted[:self.played]):
+                        if final != spoken:
+                            break
+                        heard += 1
+                    self.reset()
+                    self.chat = True
+                    self.submitted = parts[:heard]
+                    self.played = heard
+                self.update_chat(parts)
+                self.partial = ""
+                self.finishing = True
+                self.maybe_end()
+            elif kind in ("stop", "forget") or (kind == "chatStop" and self.chat):
+                self.reset(forget=kind == "forget")
+            self.changed.notify_all()
+
+    def update_chat(self, parts):
+        if parts[:len(self.submitted)] == self.submitted:
+            self.add(parts[len(self.submitted):], "neutral", direct=True)
+            self.submitted = parts
+
+    def maybe_end(self):
+        if self.finishing and self.played >= len(self.submitted) and not self.output:
+            self.chat = self.finishing = False
+            self.submitted = []
+            self.base = self.played = 0
+
+    def get_clip(self, key):
+        if key[0] in self.presets:
+            return self.presets[key[0]], "recorded"
+        if key in self.cache:
+            self.cache.move_to_end(key)
+            return self.cache[key], "memory"
+        return None
+
+    def remember(self, key, wave):
+        if len(wave) > CACHE_BYTES:
+            return
+        while self.cache_bytes + len(wave) > CACHE_BYTES:
+            self.cache_bytes -= len(self.cache.popitem(last=False)[1])
+        self.cache[key] = wave
+        self.cache_bytes += len(wave)
+
+    def render_loop(self, root):
+        engine = None
+        while True:
+            with self.changed:
+                # While a clip plays, allow one more to be generated and buffered.
+                available = self.changed.wait_for(
+                    lambda: self.preload or (self.jobs and not self.clips), IDLE_SECONDS if engine else None
+                )
+                if not available:
+                    engine.close()
+                    engine = None
+                    gc.collect()
+                    timing("unloaded")
+                    continue
+                preload, self.preload = self.preload, False
+                job = self.jobs.popleft() if self.jobs and not self.clips else None
+                self.rendering = job
+                clip = self.get_clip(job.key) if job else None
+            if preload or (job and not clip):
+                try:
+                    engine = engine or SynthesisProcess(root, self.reference)
+                    if job and not clip:
+                        with self.changed:
+                            if job.turn != self.turn:
+                                self.rendering = None
+                                continue
+                        clip = engine.render(*job.key), "live"
+                except Exception as error:
+                    print(f"Irodori error: {type(error).__name__}", file=sys.stderr, flush=True)
+                    if engine:
+                        engine.close()
+                        engine = None
+            if job:
+                with self.changed:
+                    self.rendering = None
+                    if job.turn != self.turn:
+                        continue
+                    if clip:
+                        if clip[1] == "live":
+                            self.remember(job.key, clip[0])
+                        self.clips.append((job, *clip))
+                    else:
+                        self.played += 1
+                        self.maybe_end()
+                    self.changed.notify_all()
+
+    def play_loop(self):
+        while True:
+            with self.changed:
+                self.changed.wait_for(lambda: self.clips)
+                job, wave, source = self.clips.popleft()
+                self.changed.notify_all()
+                if job.turn != self.turn:
+                    continue
+                if job.expiry and time.monotonic() > job.expiry:
+                    timing("expired", source=source)
+                    continue
+            output = None
+            try:
+                output = WindowsOutput(wave)
+                with self.changed:
+                    if job.turn != self.turn:
+                        continue
+                    output.start()
+                    self.output = output
+                    self.played += 1
+                    timing("play_start", source=source, queued=round(time.monotonic() - job.queued, 3), size=len(wave))
+                    audible = False
+                    while job.turn == self.turn and not (output.header.flags & 1):  # WHDR_DONE
+                        if TIMING and not audible and output.at_sound():
+                            audible = True
+                            timing("audible", source=source)
+                        self.changed.wait(0.01 if TIMING else 0.04)
+            except (OSError, ValueError) as error:
+                print(error, file=sys.stderr, flush=True)
+                with self.changed:
+                    if job.turn == self.turn and self.output is None:
+                        self.played += 1
+            finally:
+                timing("play_end", source=source)
+                with self.changed:
+                    self.output = None
+                    if output:
+                        output.close()
+                    self.maybe_end()
+                    self.changed.notify_all()
+
+
+class Engine:
+    def __init__(self, root, reference):
+        started = time.monotonic()
+        timing("loading")
+        sys.path.insert(0, str(root / "src"))
+        import torch
+        import soundfile
+        from irodori_tts.inference_runtime import InferenceRuntime, RuntimeKey, SamplingRequest, download_hf_checkpoint
+        self.sf, self.torch, self.request = soundfile, torch, SamplingRequest
+        codec_ref = root / "hf-cache/hub/models--Aratako--Semantic-DACVAE-Japanese-32dim/refs/main"
+        try:
+            compatible = codec_ref.read_text(encoding="ascii").strip() == "47376ee24834d7a05a48ebabfe3cde29b3c5e214"
+        except OSError:
+            compatible = False
+        self.reference = {"ref_latent": str(reference)} if compatible else {
+            "ref_wav": str(reference.with_name("sample.wav"))
+        }
+        torch.set_num_threads(THREADS)
+        device = os.environ.get("NEMU_VOICE_DEVICE") or ("cuda" if torch.cuda.is_available() else "cpu")
+        precision = "bf16" if device.startswith("cuda") else "fp32"
+        self.runtime = InferenceRuntime.from_key(RuntimeKey(
+            checkpoint=download_hf_checkpoint(MODEL), model_device=device, model_precision=precision,
+            codec_device=device,
+        ))
+        timing("loaded", device=device, seconds=round(time.monotonic() - started, 3))
+
+    def render(self, text, style):
+        tag, caption = STYLES[style]
+        started = time.monotonic()
+        result = self.runtime.synthesize(self.request(
+            text=f"[{tag}]{text}", style_caption=caption, **self.reference,
+            num_steps=STEPS, cfg_guidance_mode="alternating",
+        ), log_fn=self.trace)
+        wave = io.BytesIO()
+        samples = result.audio.detach().to("cpu", self.torch.float32).mean(dim=0).numpy()
+        self.sf.write(wave, samples, result.sample_rate, format="WAV", subtype="PCM_16")
+        timing("rendered", seconds=round(time.monotonic() - started, 3), duration=len(samples) / result.sample_rate)
+        return wave.getvalue()
+
+    @staticmethod
+    def trace(line):
+        if match := re.search(r"\[runtime\] (prepare_reference|sample_rf|decode_latent[^:]*): ([\d.]+) ms", line):
+            timing("stage", name=match[1], ms=float(match[2]))
+
+
+class SynthesisProcess:
+    """Initialize the native model libraries in a process without playback or pipe threads."""
+
+    def __init__(self, root, reference):
+        self.child = subprocess.Popen(
+            [sys.executable, "-I", "-X", "utf8", "-B", "-u", __file__, "--synth", str(root), str(reference)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8",
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+
+    def render(self, text, style):
+        self.child.stdin.write(json.dumps({"text": text, "style": style}, ensure_ascii=False) + "\n")
+        self.child.stdin.flush()
+        for line in self.child.stdout:
+            response = json.loads(line)
+            if "wav" in response:
+                return base64.b64decode(response["wav"])
+            if "error" in response:
+                raise RuntimeError(response["error"])
+            print(line, end="", flush=True)
+        raise RuntimeError("Irodori process stopped")
+
+    def close(self):
+        self.child.stdin.close()
+        self.child.stdout.close()
+        try:
+            self.child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            self.child.kill()
+            self.child.wait()
+
+
+def synth_main():
+    # Use stdout only for the protocol. Model dependencies also write diagnostics.
+    protocol = sys.stdout
+    with redirect_stdout(sys.stderr):
+        root, reference = map(Path, sys.argv[2:4])
+        # Load before handling requests, to overlap with the AI preparing its answer.
+        engine = Engine(root, reference)
+        for line in sys.stdin:
+            request = json.loads(line)
+            try:
+                wave = engine.render(request["text"], request["style"])
+                response = {"wav": base64.b64encode(wave).decode("ascii")}
+            except Exception as error:
+                response = {"error": type(error).__name__}
+            print(json.dumps(response), file=protocol, flush=True)
+
+
+def main():
+    root, assets = map(Path, sys.argv[1:3])
+    reader = Reader(assets, assets / "reference.pt")
+
+    def listen():
+        try:
+            for line in sys.stdin:
+                reader.handle(json.loads(line))
+        finally:
+            reader.handle({"type": "forget"})
+            # App exit must also stop inference that is already inside PyTorch.
+            os._exit(0)
+
+    Thread(target=reader.play_loop, daemon=True).start()
+    timing("ready")
+    Thread(target=listen, daemon=True).start()
+    reader.render_loop(root)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--synth":
+        synth_main()
+    else:
+        main()

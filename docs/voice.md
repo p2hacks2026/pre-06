@@ -1,0 +1,41 @@
+# NEMU. の声
+
+NEMU.（ネム）の吹き出しのセリフとチャットの返事を、[Irodori-TTS](https://github.com/Aratako/Irodori-TTS) で読み上げます（#343）。声は Irodori で作った候補の「音声14」です。文も音声も、この PC の外に出しません。
+
+Irodori の環境がない PC では、声は出ません（吹き出しとチャットは、今までどおり文字で出ます）。
+
+## しくみ
+
+- `app/src/voice.ts`（頼む側と、設定の「声」のタブ）→ `app/src-tauri/src/voice.rs`（ワーカーを 1 つ動かす）→ `app/src-tauri/voice/irodori_voice.py`（声を作って鳴らす）。
+- **録音したセリフ**：`app/src-tauri/voice/presets.json` にある文は、同じフォルダの音声をそのまま鳴らす。モデルを読み込まないので、すぐ鳴る。よく出るセリフは、ここに足す。
+- **ほかの文**：Irodori-TTS v5 Small で作る。NVIDIA の GPU と CUDA 版の PyTorch があれば GPU、なければ CPU で動く（`NEMU_VOICE_DEVICE` で選べる）。3 分使わなければ、モデルをメモリから降ろす。
+- チャットは、使う人が送ったときにモデルの用意を始め、返事が文の区切りまで届いたところから順に作る。グループチャットでは、ネムの発言だけを順に読む（ネルカの声はまだない）。
+- チャットの返事は、吹き出しにも出るが、読むのはチャットの側で 1 回だけ（`chatReply`）。吹き出しで省いた続きも読む。
+- 吹き出しの声は、15 秒以内に鳴らせなければあきらめる（遅れて鳴ると、場面と合わないため）。
+- 作った音声は、ワーカーのメモリに 8 MiB まで覚える。チャットの記録を消すと、これも消える。ファイルには残さない。
+
+## Irodori の環境を入れる
+
+環境変数 `NEMU_IRODORI_HOME` のフォルダか、`%APPDATA%\dev.oyasumidopatec.nemu\irodori` に、次のものを置く。
+
+| 場所 | 中身 |
+| --- | --- |
+| `env\Scripts\python.exe` | Python 3.12 の仮想環境（PyTorch と Irodori-TTS の依存） |
+| `src\irodori_tts\` | Irodori-TTS のソース |
+| `hf-cache\` | Hugging Face のキャッシュ（Irodori-TTS v5 Small・Semantic DACVAE・SilentCipher） |
+
+モデルだけで約 4.8 GB のディスクを使い、動いているあいだは約 5 GB のメモリを使う。
+
+## 速さ（CPU だけの PC）
+
+2026-12-10、Core i5-1335U・メモリ 16 GB の PC で、文字を出してから音が鳴りはじめるまでを測った。
+
+| 場合 | 秒 |
+| --- | ---: |
+| 録音したセリフ | 0.4〜0.5 |
+| 一度読んだ文 | 0.4 |
+| はじめての短い文（モデルを読み込み済み） | 47 |
+| はじめての短い文（モデルの読み込みから） | 134 |
+| はじめての 3 文のチャット（届いた文から順に） | 34（文の間に約 24 秒の無音が 2 回） |
+
+うまくいかないときは、`%LOCALAPPDATA%\dev.oyasumidopatec.nemu\voice.log` を見る。`NEMU_VOICE_TIMING=1` を付けて起動すると、段階ごとの秒数が出る。

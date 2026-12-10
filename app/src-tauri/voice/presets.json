@@ -1,0 +1,5 @@
+[
+  { "text": "いたっ！", "style": "happy", "file": "head-bump.wav" },
+  { "text": "……なに。いま、寝てたんだけど。", "style": "sleepy", "file": "wake.wav" },
+  { "text": "さっきの作業、終わったよ。", "style": "neutral", "file": "finished.wav" }
+]

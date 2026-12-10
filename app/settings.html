@@ -148,6 +148,27 @@
             </section>
           </div>
 
+          <div id="tab-voice" class="tab-panel" role="tabpanel" data-tab-label="声" data-tab-icon="voice">
+            <h2 class="tab-title">声</h2>
+            <section class="card" data-ui="voice" aria-labelledby="voice-title">
+              <h3 id="voice-title" class="card-title">NEMU. の声</h3>
+              <label class="row">
+                <span class="row-text">
+                  <span class="row-title">声を出す</span>
+                  <span class="row-note">吹き出しのセリフと、ネムのチャットの返事を読み上げます。声はこの PC の中で作ります。はじめて読む文は、声が出るまで時間がかかることがあります。</span>
+                </span>
+                <input id="voice-on" class="switch" type="checkbox" role="switch" />
+              </label>
+              <div class="row">
+                <span class="row-text">
+                  <span class="row-title">声を聞いてみる</span>
+                  <span id="voice-note" class="row-note">決まったセリフを 1 つ読み上げます。</span>
+                </span>
+                <button id="voice-try" class="button" type="button"><span data-icon="voice"></span>聞く</button>
+              </div>
+            </section>
+          </div>
+
           <div id="tab-brain" class="tab-panel" role="tabpanel" data-tab-label="頭脳" data-tab-icon="brain">
             <h2 class="tab-title">頭脳</h2>
             <section class="card" data-ui="brain" aria-labelledby="brain-title">

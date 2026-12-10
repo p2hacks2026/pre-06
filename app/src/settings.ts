@@ -14,6 +14,7 @@ import { readTheme, setTheme, setupTheme, type ThemeChoice } from "./theme";
 import { setupSliders, setupToast, syncSlider } from "./ui";
 import UI_LIST from "./ui.json";
 import { readStrollLevel, STROLL_KEY } from "./stroll";
+import { setupVoiceSettings } from "./voice";
 
 setupTheme();
 hydrateIcons();
@@ -268,6 +269,8 @@ motionLabelSwitch.addEventListener("change", () => {
   localStorage.setItem(MOTION_LABEL_KEY, on ? "on" : "off");
   debugStatus.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
 });
+
+void setupVoiceSettings();
 
 // ---- 散歩。NEMU. のウィンドウ（main.ts の StrollDirector）が storage のイベントで合わせる ----
 const strollSelect = document.querySelector<HTMLSelectElement>("#stroll-level")!;

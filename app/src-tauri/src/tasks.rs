@@ -444,17 +444,41 @@ pub fn task_again(app: AppHandle, id: u64) -> Result<(), String> {
 /// 「自分でやる」：AI には戻さない
 #[tauri::command]
 pub fn task_mine(app: AppHandle, id: u64) -> Result<(), String> {
+    let asked = needs_answer(id);
     update(&app, id, |t| {
         if t.state != TaskState::Done {
             t.state = TaskState::TakenOver;
         }
-    })
+    })?;
+    end_waiting(&app, asked);
+    Ok(())
 }
 
 /// 一覧から消す
 #[tauri::command]
 pub fn task_close(app: AppHandle, id: u64) -> Result<(), String> {
-    update(&app, id, |t| t.closed = true)
+    let asked = needs_answer(id);
+    update(&app, id, |t| t.closed = true)?;
+    end_waiting(&app, asked);
+    Ok(())
+}
+
+/// その作業が「確認待ち」か
+fn needs_answer(id: u64) -> bool {
+    get(id).is_some_and(|t| t.state == TaskState::NeedsAnswer)
+}
+
+/// 閉じていない「確認待ち」の作業があるか
+fn waiting(tasks: &[Task]) -> bool {
+    tasks.iter().any(|t| !t.closed && t.state == TaskState::NeedsAnswer)
+}
+
+/// 「確認待ち」の作業を閉じた・引き取ったあと、ほかに「確認待ち」がなければ、頭の上の「？」を消す（#495）。
+/// AI が操作しているあいだは、そちらの状態（取り消せない操作の前の確認を含む）を残す
+fn end_waiting(app: &AppHandle, asked: bool) {
+    if asked && !read_book(|book| waiting(&book.tasks)) && !crate::ai::is_running() {
+        crate::messages::show_state(app, crate::messages::AgentState::Idle, None);
+    }
 }
 
 /// いま AI が操作している作業を止める
@@ -486,6 +510,16 @@ mod tests {
             result: String::new(),
             closed: false,
         }
+    }
+
+    /// 閉じた「確認待ち」や、ほかの状態の作業では、「？」を残さない（#495）
+    #[test]
+    fn waiting_only_for_open_tasks_that_need_an_answer() {
+        assert!(!waiting(&[task(1, TaskState::Done), task(2, TaskState::Trouble)]));
+        assert!(waiting(&[task(1, TaskState::Done), task(2, TaskState::NeedsAnswer)]));
+        let mut closed = task(3, TaskState::NeedsAnswer);
+        closed.closed = true;
+        assert!(!waiting(&[closed]));
     }
 
     #[test]

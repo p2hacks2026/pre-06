@@ -224,7 +224,8 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
             Outcome::Done => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
             Outcome::NotDone => show_state(&app, AgentState::Trouble, Some("任された作業がうまくいかなかった")),
             Outcome::Unknown => show_state(&app, AgentState::Trouble, Some("任された作業ができたか、確かめられなかった")),
-            Outcome::Ask => show_state(&app, AgentState::Done, Some("任された作業で、確かめたいことがあるよ")),
+            // 作業の一覧の「確認待ち」とそろえる（#495）。一覧で閉じる・自分でやる・AI に戻すまで「？」を出しておく
+            Outcome::Ask => show_state(&app, AgentState::Waiting, Some("任された作業で、確かめたいことがあるよ")),
         }
         let emotion = match outcome {
             Outcome::Done => Emotion::Happy,

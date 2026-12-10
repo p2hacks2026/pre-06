@@ -79,7 +79,7 @@ if (location.hash === "#debug") {
   showTab(sessionStorage.getItem(TAB_KEY) ?? panels[0].id);
 }
 
-// ---- 家（箱庭、#383）。幅が広いときは左にチャット・右に家、せまいときは左上の ⌂ と「チャット」で切り替える（settings.css の .home） ----
+// ---- 家（箱庭、#383）。幅が広いときは左にチャット・右に家、せまいときは左右端の三角で切り替える ----
 function showNarrow(which: "house" | "chat") {
   homeView.dataset.narrow = which;
   if (which === "chat") document.querySelector<HTMLTextAreaElement>("#input")!.focus();
@@ -88,8 +88,16 @@ function showNarrow(which: "house" | "chat") {
 matchMedia("(max-width: 600px)").addEventListener("change", ({ matches }) => {
   if (matches) homeView.dataset.narrow = "chat";
 });
-document.querySelector("#show-house")!.addEventListener("click", () => showNarrow("house"));
-document.querySelector("#show-chat")!.addEventListener("click", () => showNarrow("chat"));
+const showHouseButton = document.querySelector<HTMLButtonElement>("#show-house")!;
+const showChatButton = document.querySelector<HTMLButtonElement>("#show-chat")!;
+showHouseButton.addEventListener("click", () => {
+  showNarrow("house");
+  showChatButton.focus();
+});
+showChatButton.addEventListener("click", () => {
+  showNarrow("chat");
+  showHouseButton.focus();
+});
 // ネムを押すと、ネムに話しかける（チャットの入力欄へ）
 const house = setupHouse(document.querySelector<HTMLElement>("#house")!, {
   onNemuClick: () => showNarrow("chat"),

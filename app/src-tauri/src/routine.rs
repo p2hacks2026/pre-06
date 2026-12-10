@@ -12,6 +12,8 @@
 //! ルーティンの一覧は、アプリのデータのフォルダの `routines.json` に残す（設定画面で足す・消す・オンオフする）。
 //! 形を変えるときは、設定画面（`app/src/routine.ts`）とブラウザ用のダミーも合わせる。
 
+mod schedule;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,10 +34,6 @@ const CHECK_EVERY: Duration = Duration::from_secs(15);
 const NOTHING: &str = "NONE";
 /// 「◯分ごとに見る」ルーティンで、前に知らせたことをいくつまで頭脳に渡すか
 const TOLD_KEEP: usize = 10;
-/// 毎日の時刻を過ぎてから、これより遅れたら出さない（朝 9 時の分を、昼に起動したときに出さない）
-const DAILY_LATE: Duration = Duration::from_secs(30 * 60);
-/// 毎日のルーティンを出せなかったとき（チャットの返事を考えていた・頭脳が答えなかった）、これだけ待ってやり直す
-const DAILY_RETRY: Duration = Duration::from_secs(2 * 60);
 /// ルーティンのひとことに添える、最近の作業の数
 const TASKS_SHOWN: usize = 5;
 
@@ -202,42 +200,7 @@ fn due() -> Option<Routine> {
     if crate::tasks::unread() >= crate::tasks::NOTICE_LIMIT {
         return None;
     }
-    let now = Local::now().naive_local();
-    let today = now.date();
-    for routine in state.routines.iter().filter(|r| r.on && !r.ask.trim().is_empty()) {
-        match &routine.when {
-            When::Daily { time } => {
-                let Ok(at) = NaiveTime::parse_from_str(time, "%H:%M") else { continue };
-                let late = now.time().signed_duration_since(at);
-                let in_window = late >= chrono::TimeDelta::zero()
-                    && late.to_std().is_ok_and(|d| d < DAILY_LATE);
-                // 出せなかったときは、少し待ってからやり直す（`retry_later`）
-                let waited = state.checked.get(&routine.id).is_none_or(|at| at.elapsed() >= DAILY_RETRY);
-                if in_window && waited && state.fired.get(&routine.id) != Some(&today) {
-                    state.fired.insert(routine.id.clone(), today);
-                    state.save_fired();
-                    return Some(routine.clone());
-                }
-            }
-            When::Quiet { minutes } => {
-                let wait = Duration::from_secs(u64::from((*minutes).max(1)) * 60);
-                if state.last_talk.elapsed() >= wait {
-                    // 次は、また minutes 分たってから
-                    state.last_talk = Instant::now();
-                    return Some(routine.clone());
-                }
-            }
-            When::Every { minutes } => {
-                let wait = Duration::from_secs(u64::from((*minutes).max(1)) * 60);
-                // 起動して最初の1回は、すぐ見る
-                if state.checked.get(&routine.id).is_none_or(|at| at.elapsed() >= wait) {
-                    state.checked.insert(routine.id.clone(), Instant::now());
-                    return Some(routine.clone());
-                }
-            }
-        }
-    }
-    None
+    state.next_due(Local::now().naive_local(), Instant::now())
 }
 
 /// 毎日のルーティンを出せなかったら、今日はまだ出していないことに戻す（監査⑫：出す前に「出した」と書いていた）。
@@ -248,9 +211,7 @@ fn retry_later(routine: &Routine) {
     }
     if let Ok(mut guard) = STATE.lock() {
         if let Some(state) = guard.as_mut() {
-            state.fired.remove(&routine.id);
-            state.save_fired();
-            state.checked.insert(routine.id.clone(), Instant::now());
+            state.retry_daily(&routine.id, Instant::now());
         }
     }
 }
@@ -368,12 +329,14 @@ fn prompt(routine: &Routine, told: &[String], tasks: &[String]) -> String {
     text
 }
 
-/// NEMU. がクリックされたとき：「！」を出していれば、いちばん古い知らせを話して true を返す。
-/// 途中で終わった作業の知らせなら、続けるかを確認カードで聞き、OK なら続きから AI に任せる（`tasks.rs`）
+/// NEMU. がクリックされたとき：「！」を出していれば、知らせを話して true を返す。
+/// ふつうの知らせは、たまっている分を全部、吹き出しで続けて話す（#418）。
+/// 途中で終わった作業の知らせは 1 件ずつ、続けるかを確認カードで聞き、OK なら続きから AI に任せる（`tasks.rs`）
 pub fn deliver(app: &AppHandle) -> bool {
-    let Some(notice) = crate::tasks::take_notice(app) else { return false };
-    let line = notice.text;
-    if let Some(id) = notice.resume {
+    let notices = crate::tasks::take_notices(app);
+    let Some(first) = notices.first() else { return false };
+    if let Some(id) = first.resume {
+        let line = first.text.clone();
         let asker = app.clone();
         let question = line.clone();
         std::thread::spawn(move || {
@@ -390,14 +353,13 @@ pub fn deliver(app: &AppHandle) -> bool {
     }
     send_to_body(
         app,
-        BodyCommand::Say {
-            id: None,
-            text: chat::bubble_text(&line),
+        BodyCommand::SayLines {
+            lines: notices.iter().map(|n| chat::bubble_text(&n.text)).collect(),
             emotion: Some(Emotion::Happy),
         },
     );
-    if !notice.in_chat {
-        chat::add_to_history(app, &line);
+    for notice in notices.iter().filter(|n| !n.in_chat) {
+        chat::add_to_history(app, &notice.text);
     }
     touch(None);
     true
@@ -453,7 +415,7 @@ pub fn routine_save(app: AppHandle, routines: Vec<Routine>) -> Result<(), String
 /// ルーティンを、時刻を待たずに出してみる（設定画面の「試す」）。できたひとことを返す（知らせることがなければ None）
 #[tauri::command]
 pub async fn routine_try(app: AppHandle, brain: Option<Brain>, routine: Routine) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || try_now(&app, brain, &routine))
+    tauri::async_runtime::spawn_blocking(move || run(&app, &routine, brain))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -465,7 +427,7 @@ pub fn try_first(app: &AppHandle) {
     };
     let app = app.clone();
     std::thread::spawn(move || {
-        let (text, emotion) = match try_now(&app, None, &routine) {
+        let (text, emotion) = match run(&app, &routine, None) {
             Ok(Some(_)) => return,
             Ok(None) => ("いまは知らせることがなかったよ".to_string(), Emotion::Neutral),
             Err(e) => (e, Emotion::Sad),
@@ -479,10 +441,6 @@ pub fn try_first(app: &AppHandle) {
             },
         );
     });
-}
-
-fn try_now(app: &AppHandle, brain: Option<Brain>, routine: &Routine) -> Result<Option<String>, String> {
-    run(app, routine, brain)
 }
 
 #[cfg(test)]

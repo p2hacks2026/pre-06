@@ -13,10 +13,17 @@ use super::look::{look, look_after_action, look_settled, settle};
 
 /// 道具の呼び出し1つを行う。返すのは、ログに書く名前と、AI への返事（操作のあとの画面の一覧）
 pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, Result<String, String>) {
-    let behind = behind(performer);
+    let away = behind(performer);
     // 裏で操作するあいだは、操作するウィンドウを「NEMU.」の仮想デスクトップに移す（外部監査 差2、`vdesk.rs`）。
     // 全身で動くときは、本物のマウスで押せるように使う人の画面に戻す
-    screen.go_away(behind);
+    screen.go_away(away);
+    // ふだんの Chrome のタブが使う人の画面に見えていない（後ろのタブ・ほかのウィンドウの後ろ）ときも、体は動かさずに裏で操作する。
+    // 見えないところへ歩いていって、ほかのウィンドウの上で押すしぐさをしないように
+    let behind = away || screen.out_of_sight();
+    // ほかのアプリのウィンドウは、全身で押す・打つ前に前に出す（後ろのウィンドウへ歩いていかないように）
+    if !behind && matches!(job, Job::Click { .. } | Job::ClickAt { .. } | Job::Type { .. } | Job::TypeHere { .. } | Job::Key { .. } | Job::Scroll { .. }) {
+        screen.bring_up();
+    }
     match job {
         Job::Checkpoint { .. } => unreachable!("checkpoint is handled by the worker loop"),
         Job::Windows => ("list_windows", list_windows(performer, screen)),
@@ -40,6 +47,14 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
             "read_screen",
             match window {
                 Some(0) => open_chrome(screen),
+                // ふだんの Chrome に新しいタブを開くときは、NEMU. がポーチから出して投げる動きをし、はじけたときに開く（#344）。
+                // 裏操作モードで NEMU. を隠しているあいだは、動きなしで開く
+                Some(id) if !behind && screen.opens_new_tab(id) => {
+                    let blocked = confirm::blocked_apps(performer.app());
+                    // NEMU. 用の Chrome のウィンドウがあれば、その「新しいタブ」ボタンをめがけて投げる（なければ頭の上の少し横）
+                    let at = screen.new_tab_spot(performer.scale());
+                    performer.open_tab(at, || screen.switch(id, &blocked))
+                }
                 Some(id) => screen.switch(id, &confirm::blocked_apps(performer.app())),
                 None => Ok(()),
             }

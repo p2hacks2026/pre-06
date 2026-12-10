@@ -56,6 +56,10 @@ impl Screen {
     pub fn sound(&self) -> Option<bool> {
         None
     }
+    pub fn bring_up(&mut self) {}
+    pub fn out_of_sight(&mut self) -> bool {
+        false
+    }
     pub fn download(&mut self, _url: Option<&str>) -> Result<String, String> {
         Err(ONLY_WINDOWS.into())
     }
@@ -89,6 +93,12 @@ impl Screen {
     }
     pub fn windows(&mut self, _blocked: &[String]) -> Result<Vec<Window>, String> {
         Err(ONLY_WINDOWS.into())
+    }
+    pub fn opens_new_tab(&self, _id: usize) -> bool {
+        false
+    }
+    pub fn new_tab_spot(&self, _scale: f64) -> Option<Point> {
+        None
     }
     pub fn switch(&mut self, _id: usize, _blocked: &[String]) -> Result<(), String> {
         Err(ONLY_WINDOWS.into())

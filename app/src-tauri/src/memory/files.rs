@@ -91,9 +91,20 @@ impl Store {
         self.root.join(DREAMS)
     }
 
-    /// Dreaming の機械用の記録（思い出した記録など）を置くフォルダ
-    pub fn dreams_state_dir(&self) -> PathBuf {
-        self.root.join(DAILY_DIR).join(".dreams")
+    fn dream_state_path(&self, name: &str) -> PathBuf {
+        self.root.join(DAILY_DIR).join(".dreams").join(name)
+    }
+
+    /// Dreaming の記録を読む。ファイルがないか読めないときは、その記録の初期値を使う。
+    pub(super) fn load_dream_state<T: serde::de::DeserializeOwned + Default>(&self, name: &str) -> T {
+        let path = self.dream_state_path(name);
+        read(&path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    }
+
+    pub(super) fn save_dream_state<T: Serialize>(&self, name: &str, state: &T) -> Result<(), String> {
+        let path = self.dream_state_path(name);
+        let text = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
+        write(&path, &text)
     }
 
     /// ファイルを読む。なければ空
@@ -444,11 +455,7 @@ pub fn write(path: &Path, text: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("記憶のフォルダを作れなかった: {e}"))?;
     }
-    let mut temp = path.as_os_str().to_owned();
-    temp.push(".tmp");
-    let temp = PathBuf::from(temp);
-    std::fs::write(&temp, text).map_err(|e| format!("記憶を書けなかった: {e}"))?;
-    std::fs::rename(&temp, path).map_err(|e| format!("記憶を書けなかった: {e}"))
+    crate::folder::write_atomic(path, text.as_bytes()).map_err(|e| format!("記憶を書けなかった: {e}"))
 }
 
 #[cfg(test)]

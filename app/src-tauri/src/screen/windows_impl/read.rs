@@ -14,7 +14,10 @@ impl Screen {
     /// 1つも読めなければ、少し待ってもう一度読む（Chrome・Discord などの Chromium のアプリは、
     /// UI Automation で最初に聞かれてから中身を出しはじめる）
     pub fn read(&mut self) -> Result<Vec<Item>, String> {
+        // ページが画面のどこに見えているかを測ってから読む（体が向かう場所・押す場所がずれないように）
+        let view = self.tab_view();
         if let Some(tab) = self.tab.as_mut() {
+            tab.set_view(view);
             return tab.read();
         }
         let items = self.read_once()?;
@@ -197,6 +200,76 @@ impl Screen {
     }
 
     /// Chrome のページの範囲（画面の物理ピクセル）
+    /// いま操作している、ふだんの Chrome のタブが使う人の画面に見えているか。見えていなければ true。
+    /// 見えていない（後ろのタブ・最小化・ほかのウィンドウに隠れている）ときは、NEMU. は体を動かさずに裏で操作する
+    /// （見えないところへ歩いていって、ほかのウィンドウの上で押すしぐさをしないように）
+    pub fn out_of_sight(&mut self) -> bool {
+        if self.tab.is_none() {
+            return false;
+        }
+        let view = self.tab_view();
+        if let Some(tab) = self.tab.as_mut() {
+            tab.set_view(view);
+        }
+        view.is_none()
+    }
+
+    /// 全身で動いて押す・打つ前に、いま選んでいるウィンドウ（ふだんの Chrome のタブ以外）を使う人の画面の前に出す。
+    /// 最小化していれば元の大きさに戻す。後ろにあるウィンドウへ歩いていって、手前のウィンドウの上で押すしぐさをしないように
+    /// （人も、後ろのウィンドウは前に出してから押す）。ふだんの Chrome のタブは `out_of_sight` で裏で操作する
+    pub fn bring_up(&mut self) {
+        if self.tab.is_some() || !self.chosen || self.launcher {
+            return;
+        }
+        let Ok(hwnd) = self.hwnd() else { return };
+        if restore(hwnd) {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+        }
+        if self.front().is_ok() {
+            // 前に出たウィンドウが描き終わるのを少し待つ（押す場所を測り直すので）
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+    }
+
+    /// ふだんの Chrome のタブのページが、画面のどこに見えているか（物理ピクセル）。見えていなければ None。
+    /// タブがそのウィンドウで選ばれていて、ウィンドウが最小化されておらず、ページの真ん中がほかのウィンドウに隠れていないときだけ
+    fn tab_view(&self) -> Option<crate::tab::View> {
+        use windows::Win32::UI::HiDpi::GetDpiForWindow;
+        let tab = self.tab.as_ref()?;
+        let info = crate::extension::call("tab", serde_json::json!({ "tabId": tab.id() })).ok()?;
+        if info["active"].as_bool() != Some(true) {
+            return None;
+        }
+        // Chrome のウィンドウのタイトルは「選んでいるタブのタイトル - Google Chrome」
+        let title = info["title"].as_str().unwrap_or("").trim().to_string();
+        if title.is_empty() {
+            return None;
+        }
+        let window = super::system::top_windows_with(&[])
+            .into_iter()
+            .find(|w| !w.minimized && w.title.starts_with(&title) && super::system::process_name(w.pid).eq_ignore_ascii_case("chrome.exe"))?;
+        let element = self.automation.element_from_handle(window.hwnd.into()).ok()?;
+        let page = element
+            .find_first(TreeScope::Descendants, &self.document)
+            .ok()
+            .and_then(|d| d.get_bounding_rectangle().ok())
+            .filter(|r| r.get_width() > 0 && r.get_height() > 0)?;
+        // ページの真ん中に、ほかのウィンドウが重なっていないか（NEMU. 自身のウィンドウは数えない。
+        // チャットのウィンドウの中身は WebView2 の別のプロセスなので、いちばん外のウィンドウの持ち主で見る）
+        let middle = uiautomation::types::Point::new(page.get_left() + page.get_width() / 2, page.get_top() + page.get_height() / 2);
+        let owner = self.automation.element_from_point(middle).ok()?.get_process_id().ok()?;
+        if owner != window.pid && owner != std::process::id() && super::system::root_pid_at(middle.get_x(), middle.get_y()) != Some(std::process::id()) {
+            return None;
+        }
+        let dpi = unsafe { GetDpiForWindow(window.hwnd) };
+        Some(crate::tab::View {
+            left: f64::from(page.get_left()),
+            top: f64::from(page.get_top()),
+            width: f64::from(page.get_width()),
+            dip: if dpi == 0 { 1.0 } else { f64::from(dpi) / 96.0 },
+        })
+    }
+
     pub(super) fn page_rect(&self) -> Option<Rect> {
         self.window
             .find_first(TreeScope::Descendants, &self.document)

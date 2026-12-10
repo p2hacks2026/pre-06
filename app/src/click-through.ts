@@ -39,7 +39,8 @@ export class ClickThrough {
   update(active: boolean, ...notices: HTMLButtonElement[]) {
     const c = this.cursor;
     const overNotice = c !== null && notices.some((notice) => {
-      if (notice.hidden) return false;
+      // 「！」は吹き出しが出ているあいだ visibility で隠す。隠れているところは、下のアプリに通す
+      if (notice.hidden || notice.style.visibility === "hidden") return false;
       const bounds = notice.getBoundingClientRect();
       return c.x >= bounds.left && c.x < bounds.right && c.y >= bounds.top && c.y < bounds.bottom;
     });

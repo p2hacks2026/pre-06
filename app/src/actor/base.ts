@@ -91,6 +91,11 @@ export class ActorBase {
     originalGround: number | null;
     /** 使う人が足もとを動かしたい高さ（床より下へも。CSS ピクセル）。床より下へ押しこんだら、タスクバーの上の端に腰かける */
     wantY: number;
+    /**
+     * 腰かけているところを押して、まだ動かしていないとき：押した場所（CSS ピクセル）。
+     * このあいだは腰かけたまま（タップなら立たない）。押した場所から離れたら、立ってつかまれる
+     */
+    seatedPress?: { x: number; y: number };
   } | null = null;
   /** 使う人が回した向き（ラジアン）。足もとの真ん中を通る縦の軸で、体の入れ物ごと回す */
   protected spin = 0;
@@ -139,7 +144,7 @@ export class ActorBase {
    */
   protected pocketing: {
     /** pop：ani_ポケットにしまう（ぽんっと小さくして飛ばす）。fold：ani_たたんでしまう（両手でたたんで入れる） */
-    style: "pop" | "fold";
+    style: "pop" | "fold" | "out";
     t: number;
     from: { x: number; y: number; width: number; height: number } | null;
     title: string;
@@ -327,7 +332,7 @@ export class ActorBase {
     start: () => void,
     seated = false,
   ) {
-    if (this.drag) {
+    if (this.dragging) {
       onDone?.(true);
       return;
     }
@@ -363,9 +368,14 @@ export class ActorBase {
     return Math.min(this.ground ?? this.stage.floorY, this.stage.floorY);
   }
 
+  /** つかまれて動かされているか（腰かけたまま押しているだけのあいだは入れない） */
+  protected get dragging(): boolean {
+    return this.drag !== null && !this.drag.seatedPress;
+  }
+
   /** ほかの指示の動きをしているか。このあいだは、よけない */
   protected get busy(): boolean {
-    return this.drag !== null || this.follow === "become" || this.walk !== null || this.commandActive;
+    return this.dragging || this.follow === "become" || this.walk !== null || this.commandActive;
   }
 
   protected get commandActive(): boolean {

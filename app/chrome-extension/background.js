@@ -100,10 +100,29 @@ async function run(m) {
     case "release":
       await release(m.tabId);
       return null;
+    case "navigate":
+      // アドレスバーに入れたのと同じに、ブラウザのほうで開く（描かれていないタブでも、DevTools の Page.navigate より確か）
+      return info(await chrome.tabs.update(m.tabId, { url: m.url }));
     case "download_start":
       return await downloadStart(m.url, m.tabId);
     case "download_state":
       return await downloadState(m.downloadId);
+    case "version":
+      // NEMU. が、入っている拡張が古くないかを見る（古ければ「再読み込みしてね」と言う）
+      return chrome.runtime.getManifest().version;
+    case "nemu_window": {
+      // NEMU. 用のウィンドウの場所（新しいタブがそこに出る。#344 で、NEMU. がそこをめがけて投げる）。ない・最小化しているなら null
+      const { nemuWindow } = await chrome.storage.session.get("nemuWindow");
+      if (nemuWindow === undefined) {
+        return null;
+      }
+      try {
+        const win = await chrome.windows.get(nemuWindow);
+        return win.state === "minimized" ? null : { left: win.left, top: win.top, width: win.width, height: win.height };
+      } catch {
+        return null;
+      }
+    }
     default:
       throw new Error(`知らない頼み「${m.cmd}」`);
   }

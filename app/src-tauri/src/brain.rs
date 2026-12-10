@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 use crate::messages::{send_to_body, BodyCommand, BodyEvent, Emotion};
-use crate::{ai, perform, routine, settings, tray};
+use crate::{ai, perform, place, routine, settings, tray};
 
 /// AI に任せているあいだに「止める？」と聞いた時刻
 static STOP_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
@@ -63,6 +63,11 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
     if perform::deliver(&event) {
         return;
     }
+    // 家のウィンドウの上で離したら、家に戻る
+    if let BodyEvent::Dropped { x, y } = event {
+        place::dropped(&app, x, y);
+        return;
+    }
     // 「！」を出していたら、話したかったことを話す（ルーティン #162）
     if matches!(event, BodyEvent::Clicked) && routine::deliver(&app) {
         return;
@@ -87,7 +92,8 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         | BodyEvent::Shadow { .. }
         | BodyEvent::QuitFinished
         | BodyEvent::Picked { .. }
-        | BodyEvent::PickCancelled => {}
+        | BodyEvent::PickCancelled
+        | BodyEvent::Dropped { .. } => {}
     }
 }
 

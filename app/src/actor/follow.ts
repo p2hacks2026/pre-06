@@ -88,7 +88,7 @@ export class FollowActor extends PressActor {
   protected updateFollow(dt: number) {
     // つかまれているときは、ほかのことをしない
     // 離したときは、同じ速さでゆっくり下げる（腕のポーズ側でなめらかにするので、離した直後に腕がカクッと下がらない）
-    this.held = this.drag
+    this.held = this.dragging
       ? this.held + (1 - this.held) * Math.min(1, dt * 10)
       : Math.max(0, this.held - dt / HELD_RELEASE);
     if (this.drag) return;

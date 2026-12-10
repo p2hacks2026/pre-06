@@ -1,52 +1,30 @@
-/* チャットの NEMU. の返事（Markdown と数式。markdown.ts）。吹き出しの形は settings.css の .from-nemu p にそろえる */
-.message > .md {
-  min-width: 0;
-  padding: 9px 13px;
-  font-size: 14px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  border: 1px solid var(--edge);
-  border-radius: 18px;
-  border-bottom-left-radius: 6px;
-  background: linear-gradient(155deg, #303145, #262738);
-}
+/* チャットのネムの返事（Markdown と数式。markdown.ts）。発言の形（角丸・色）は home.css の .message > .md */
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
-.md p, .md ul, .md ol, .md pre, .md blockquote, .md table { margin: 0 0 8px; }
-/* settings.css の吹き出しの形（.message p）を、中の段落には付けない */
-.message .md p {
-  padding: 0;
-  font-size: inherit;
-  line-height: inherit;
-  white-space: normal;
-  border: none;
-  border-radius: 0;
-  background: none;
-}
-.md h1, .md h2, .md h3, .md h4 { margin: 10px 0 6px; font-size: 15px; font-weight: 650; }
-.md ul, .md ol { padding-left: 20px; }
+.md p, .md ul, .md ol, .md pre, .md blockquote, .md table { margin: 0 0 var(--space-sm); }
+.md h1, .md h2, .md h3, .md h4 { margin: var(--space-md) 0 6px; font: var(--type-title-md); }
+.md ul, .md ol { padding-left: 22px; }
 .md li + li { margin-top: 2px; }
-.md a { color: var(--cyan); }
-.md strong { font-weight: 650; }
+.md a { color: var(--color-primary); text-underline-offset: 3px; }
+.md strong { font-weight: 700; }
 .md code {
-  padding: 1px 5px;
-  font-family: Consolas, "Cascadia Mono", monospace;
-  font-size: 12.5px;
-  border-radius: 5px;
-  background: #1b1c27;
+  padding: 1px 6px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
 }
 .md pre {
-  padding: 8px 10px;
+  padding: 10px var(--space-md);
   overflow-x: auto;
-  border-radius: 8px;
-  background: #1b1c27;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
 }
 .md pre code { padding: 0; background: none; }
-.md blockquote { padding-left: 10px; color: var(--muted); border-left: 3px solid var(--edge); }
+.md blockquote { padding-left: var(--space-md); color: var(--color-on-surface-variant); border-left: 3px solid var(--color-outline-variant); }
 .md table { display: block; overflow-x: auto; border-collapse: collapse; }
-.md th, .md td { padding: 4px 8px; border: 1px solid var(--edge); }
-.md th { background: #2a2b3b; }
-.md hr { border: none; border-top: 1px solid var(--edge); }
+.md th, .md td { padding: 6px var(--space-md); border: 1px solid var(--color-outline-variant); }
+.md th { font-weight: 700; background: var(--color-surface-container-high); }
+.md hr { border: none; border-top: 1px solid var(--color-outline-variant); }
 .md .katex { font-size: 1.05em; }
 .md .katex-display { margin: 6px 0; overflow-x: auto; overflow-y: hidden; }
-.md .stopped-note { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }

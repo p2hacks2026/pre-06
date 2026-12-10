@@ -42,6 +42,9 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 /// タスクトレイの「ふだんの Chrome とつなぐ」で入れ方を案内した（つながったら、NEMU. が知らせる）
 static GUIDED: AtomicBool = AtomicBool::new(false);
 
+/// 古い拡張がつないできたことを、もう使う人に言った（1回だけ言う）
+static TOLD_OLD: AtomicBool = AtomicBool::new(false);
+
 /// 拡張を待ちはじめる（起動のときに1回）
 pub fn start(app: tauri::AppHandle) {
     // 前に拡張を書き出していれば、このアプリの拡張に書き換えておく（新しくした拡張は、Chrome でカードの ↻ を押すと読み直す）
@@ -60,6 +63,18 @@ pub fn start(app: tauri::AppHandle) {
         if GUIDED.swap(false, Ordering::Relaxed) {
             crate::perform::say(&app, "ふだんの Chrome とつながったよ", crate::messages::Emotion::Happy);
         }
+        // 入っている拡張が、アプリの中のものより古ければ、再読み込みをたのむ（答えを待つので、別のスレッドで）
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let running = call("version", json!({})).ok().and_then(|v| v.as_str().map(String::from));
+            if running.as_deref() != Some(bundled_version().as_str()) && !TOLD_OLD.swap(true, Ordering::Relaxed) {
+                crate::perform::say(
+                    &app,
+                    "NEMU. の Chrome 拡張が新しくなったよ。Chrome の拡張機能の画面で、NEMU. の拡張の「再読み込み」を押してね",
+                    crate::messages::Emotion::Happy,
+                );
+            }
+        });
     });
 }
 
@@ -207,6 +222,14 @@ const FILES: [(&str, &[u8]); 4] = [
     ("icon32.png", include_bytes!("../../chrome-extension/icon32.png")),
     ("icon128.png", include_bytes!("../../chrome-extension/icon128.png")),
 ];
+
+/// アプリに入っている拡張の版（manifest.json の version）
+fn bundled_version() -> String {
+    serde_json::from_slice::<Value>(FILES[0].1)
+        .ok()
+        .and_then(|m| m["version"].as_str().map(String::from))
+        .unwrap_or_default()
+}
 
 /// 拡張のファイルを NEMU. 専用フォルダの `chrome-extension` に書き出して、そのフォルダを返す（中身が同じなら書かない）
 pub fn write_files() -> Result<std::path::PathBuf, String> {

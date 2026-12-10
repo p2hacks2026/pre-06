@@ -5,6 +5,7 @@
 //! AI が道具を呼ぶたびに、このスレッドでウィンドウを選ぶ・画面を読む・操作する → AI が終わったら、答えを NEMU. が言う。
 //! 押す前に使う人の承認は取らない（フルアクセスモードをオフにすると、取り消せない操作の前だけ聞く。`confirm.rs`）。
 //! AI は nemu の道具のほかに、CLI の組みこみの道具（シェルなど）と使う人のコネクタも使える。画面の操作は nemu の道具でさせ、NEMU. が演じる。
+//! 操作のあとの画面にロボット確認（CAPTCHA）が出ていたら、AI に解かせずに使う人に頼む（`captcha.rs`、#371）。
 //! 止めたいときは NEMU. をクリックするか、タスクトレイの「AI を止める」、作業中の画面の「代わりにやる」。
 //! 裏操作モード（#187、はじめはオン）や NEMU. が見えないときは、本物のマウス・キーボードを使わずに裏で操作し（`screen/`）、
 //! NEMU. はその場で透明なパネルを指で押す。裏操作モードがオフなら、NEMU. が全身で動いて、本物のマウスで押す。
@@ -37,6 +38,7 @@ use crate::screen::Screen;
 use crate::cli::{Brain, Setup};
 
 mod act;
+mod captcha;
 mod launch;
 #[cfg(test)]
 mod model_eval;
@@ -51,6 +53,9 @@ pub const TASK: &str = "明日の天気を調べて、いちばん上に出た�
 /// AI がこの長さのあいだ道具を1つも呼ばなかったら、固まったとみなして止める。
 /// 全体の長さでは切らない（長い頼みごとでも、手を動かしているあいだは続ける）
 const QUIET_LIMIT: Duration = Duration::from_secs(300);
+/// AI が最後の答えを出したのに CLI が終わらないとき（確かめに開いたアプリやサーバーを残したなど）、これだけ静かなら答えを受け取って終える。
+/// うしろのサブエージェントが答えのあとに続けることがあるので、すぐには打ち切らない
+const ANSWERED_GRACE: Duration = Duration::from_secs(60);
 
 /// 任せているあいだ true
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -172,6 +177,7 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
             Outcome::Done => TaskState::Done,
             Outcome::NotDone => TaskState::Trouble,
             Outcome::Unknown => TaskState::Unconfirmed,
+            Outcome::Ask => TaskState::NeedsAnswer,
         };
         let said = match &result {
             Ok((_, answer)) => answer.as_str(),
@@ -183,8 +189,13 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
             Outcome::Done => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
             Outcome::NotDone => show_state(&app, AgentState::Trouble, Some("任された作業がうまくいかなかった")),
             Outcome::Unknown => show_state(&app, AgentState::Trouble, Some("任された作業ができたか、確かめられなかった")),
+            Outcome::Ask => show_state(&app, AgentState::Done, Some("任された作業で、確かめたいことがあるよ")),
         }
-        let emotion = if outcome == Outcome::Done { Emotion::Happy } else { Emotion::Sad };
+        let emotion = match outcome {
+            Outcome::Done => Emotion::Happy,
+            Outcome::Ask => Emotion::Relaxed,
+            _ => Emotion::Sad,
+        };
         let line = match result {
             Ok((_, answer)) => answer,
             Err(e) => format!("うまくいかなかった…（{e}）"),
@@ -205,6 +216,7 @@ pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title
                 let label = match state {
                     TaskState::Done => "完了",
                     TaskState::Trouble => "未完了",
+                    TaskState::NeedsAnswer => "確認待ち",
                     TaskState::Stopped | TaskState::TakenOver => "停止",
                     _ => "完了を確認できず",
                 };
@@ -272,6 +284,13 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
             }
             return Ok("止めたよ".into());
         }
+        // 答えはもう出ているのに CLI が終わらない（確かめに起動したアプリを残したなど）。答えを受け取り、残ったものは片づける
+        if heard.elapsed() > ANSWERED_GRACE && launch::answered(brain, &work) {
+            kill_tree(&mut child);
+            log.write("ai_answered", &format!("CLI が終わらないので片づけた {} s", since.elapsed().as_secs()));
+            log.append_file("ai_stderr", &work.join("stderr.txt"));
+            return answer(brain, task, &work, true);
+        }
         if heard.elapsed() > QUIET_LIMIT {
             kill_tree(&mut child);
             log.write("timeout", "");
@@ -301,6 +320,14 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
                 set_phase(performer.app(), true);
                 let started = Instant::now();
                 let (name, result) = act(performer, &mut screen, job);
+                // ロボット確認（CAPTCHA）が出ていたら、AI に解かせずに使う人に頼む（#371）
+                let result = match result {
+                    Ok(text) if captcha::found(&hand::without_image(&text)) => {
+                        log.write("captcha", "使う人に頼む");
+                        captcha::ask_user(performer, &mut screen)
+                    }
+                    other => other,
+                };
                 log.write(
                     name,
                     &format!(

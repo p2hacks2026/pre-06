@@ -2,14 +2,14 @@
   "pages": [
     {"id": "motion-inspector.html", "kind": "debug", "label": "モーション検証"},
     {"id": "index.html", "kind": "user", "label": "NEMU. のウィンドウ（デスクトップの上の NEMU.）"},
-    {"id": "settings.html", "kind": "user", "label": "チャットと設定の画面（デバッグ用の画面もこの中）"},
+    {"id": "settings.html", "kind": "user", "label": "家（箱庭）とチャットと設定の画面（デバッグ用の画面もこの中）"},
     {"id": "preview.html", "kind": "user", "label": "作業中の画面"}
   ],
   "settings": [
-    {"id": "transparency", "kind": "user", "label": "この画面の透明度"},
     {"id": "size", "kind": "user", "label": "NEMU. の大きさ"},
-    {"id": "bubble", "kind": "user", "label": "吹き出し"},
+    {"id": "theme", "kind": "user", "label": "色のテーマ"},
     {"id": "brain", "kind": "user", "label": "NEMU. の頭脳（AI の CLI）"},
+    {"id": "reset", "kind": "user", "label": "記録を消す"},
     {"id": "memory", "kind": "user", "label": "NEMU. の記憶"},
     {"id": "ai", "kind": "user", "label": "AI に任せる"},
     {"id": "routine", "kind": "user", "label": "ルーティン（NEMU. から話しかける）"},
@@ -23,9 +23,12 @@
     {"id": "pointer", "kind": "debug", "label": "マウスとあそぶ"},
     {"id": "routine-try", "kind": "debug", "label": "ルーティンを試す"},
     {"id": "manual-ai", "kind": "debug", "label": "クリックを試す"},
-    {"id": "motion-label", "kind": "debug", "label": "動きの名前を出す"}
+    {"id": "motion-label", "kind": "debug", "label": "動きの名前を出す"},
+    {"id": "effects", "kind": "debug", "label": "リアクションのエフェクト"}
   ],
   "tray": [
+    {"id": "house", "kind": "user", "label": "家を開く"},
+    {"id": "place", "kind": "user", "label": "ネムをデスクトップに出す・部屋に戻す"},
     {"id": "ai", "kind": "user", "label": "AI に任せる"},
     {"id": "ai-claude", "kind": "debug", "in": "ai", "label": "Claude Code で決まった頼みごとを任せる"},
     {"id": "ai-codex", "kind": "debug", "in": "ai", "label": "Codex で決まった頼みごとを任せる"},

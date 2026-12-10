@@ -45,6 +45,26 @@ export function dummyLedges(): Ledge[] {
   });
 }
 
+/** ダミーのウィンドウの中の地面（地面認識モード）：タイトルバーの下の端にあるツールバーの上の端。前のダミーに隠れた部分は除く */
+export function dummyGrounds(): Ledge[] {
+  const TOOLBAR = 30; // .dummy-title の高さくらい
+  return dummies.flatMap((d, i) => {
+    const y = d.y + TOOLBAR;
+    let open: [number, number][] = [[d.x, d.x + d.w]];
+    for (const front of dummies.slice(0, i)) {
+      if (front.y > y || front.y + front.h <= y) continue;
+      open = open.flatMap(([a, b]) => {
+        const out: [number, number][] = [];
+        if (front.x > a) out.push([a, Math.min(b, front.x)]);
+        if (front.x + front.w < b) out.push([Math.max(a, front.x + front.w), b]);
+        return out.filter(([p, q]) => q - p > 40);
+      });
+    }
+    if (open.length === 0) return [];
+    return [{ id: d.id * 65536 + 1, left: d.x, right: d.x + d.w, y, bottom: d.y + d.h, open, kind: "toolbar", name: "ダミーのツールバー" }];
+  });
+}
+
 /** ダミーのウィンドウの画面の地図（前にあるものから順に） */
 export function dummyDesk(): DeskWindow[] {
   return dummies.map((d) => ({

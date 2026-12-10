@@ -6,6 +6,7 @@ fn main() {
             "body_event",
             "stage_info",
             "find_frames",
+            "find_grounds",
             "window_ledges",
             "toggle_settings",
             "play_motion",

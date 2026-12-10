@@ -105,6 +105,8 @@ struct Stepped {
     changed: bool,
     /// 兄妹が LINE でやりとりした分の、グループチャットに流すことば（だれが, 文）
     chats: Vec<(Owner, String)>,
+    /// 撮って送る写真（`photo::request` に渡す。描けたらグループに流れる、#505）
+    shots: Vec<crate::photo::Shot>,
 }
 
 /// 進めて、出来事を日記と記録に書く
@@ -113,7 +115,7 @@ fn step(rt: &mut Runtime, now: NaiveDateTime) -> Stepped {
     skip_long_gap(&mut rt.saved.state, now);
     let happened = rt.saved.state.advance(now);
     let awake = rt.saved.state.act != sim::Act::Sleep;
-    let chats = line_chats(&happened, awake, now);
+    let (chats, shots) = photo_shots(line_chats_of(&happened, awake, now), &happened, awake, now);
     for h in &happened {
         if h.diary {
             crate::memory::append_life(Owner::Nemu, h.at, &h.text);
@@ -128,27 +130,95 @@ fn step(rt: &mut Runtime, now: NaiveDateTime) -> Stepped {
     rt.saved.log.extend(happened);
     let over = rt.saved.log.len().saturating_sub(LOG_KEEP);
     rt.saved.log.drain(..over);
-    Stepped { changed: rt.saved.state.act != before, chats }
+    Stepped { changed: rt.saved.state.act != before, chats, shots }
 }
 
 /// ネムの返事を、LINE が来てからこの長さのうちならグループに出す（閉じていたあいだの分は、寝ていたか分からないので出さない）
 const REPLY_WITHIN: Span = Span::minutes(10);
 
 /// 出来事のうち、兄妹の LINE のやりとりを、グループチャットに流すことばにする（#435）。`awake` はネムがいま起きているか
+#[cfg(test)]
 fn line_chats(happened: &[Happening], awake: bool, now: NaiveDateTime) -> Vec<(Owner, String)> {
+    line_chats_of(happened, awake, now).into_iter().flat_map(|(_, lines)| lines).collect()
+}
+
+/// `line_chats` を、出来事ごとに分けたもの（写真の出来事を見分けるため）
+fn line_chats_of(happened: &[Happening], awake: bool, now: NaiveDateTime) -> Vec<(&Happening, Vec<(Owner, String)>)> {
     let mut out = Vec::new();
     for h in happened {
         let Some(view) = &h.nelka else { continue };
+        let mut lines = Vec::new();
         for (who, text) in catalog::line_chat(view) {
             let owner = match who {
                 catalog::Says::Nelka => Owner::Nelka,
                 catalog::Says::NemuIfAwake if awake && now - h.at < REPLY_WITHIN => Owner::Nemu,
                 catalog::Says::NemuIfAwake => continue,
             };
-            out.push((owner, text.to_string()));
+            lines.push((owner, text.to_string()));
+        }
+        if !lines.is_empty() {
+            out.push((h, lines));
         }
     }
     out
+}
+
+/// LINE の「（雪だるまの写真）」のような発言（写真を送ったことを文で書いたもの）か
+fn is_photo_line(text: &str) -> bool {
+    text.starts_with('（') && text.ends_with("写真）")
+}
+
+/// 箱庭の出来事が写真になる見込み（1000 分の）。1 日の上限（`photo::PER_DAY`）があるので、多めでもよい
+const SNAP_PER_MILLE: u64 = 60;
+
+/// LINE のやりとりのうち写真を送ったものと、ときどき起きたことを、写真の頼みにする（#505）。
+/// 写真の LINE は、写真が描けてから続きを流す（描けなければ、前と同じ文の発言を流す）。閉じていたあいだの分は撮らない
+fn photo_shots(
+    chats: Vec<(&Happening, Vec<(Owner, String)>)>,
+    happened: &[Happening],
+    awake: bool,
+    now: NaiveDateTime,
+) -> (Vec<(Owner, String)>, Vec<crate::photo::Shot>) {
+    use crate::photo::{Kind, Shot};
+    let mut lines = Vec::new();
+    let mut shots = Vec::new();
+    for (h, said) in chats {
+        let live = now - h.at < REPLY_WITHIN;
+        match said.iter().position(|(owner, text)| *owner == Owner::Nelka && is_photo_line(text)) {
+            Some(i) if live => shots.push(Shot {
+                owner: Owner::Nelka,
+                kind: Kind::Thing,
+                what: h.nelka.clone().unwrap_or_default(),
+                at: h.at,
+                then: said[i + 1..].to_vec(),
+                instead: said,
+            }),
+            _ => lines.extend(said),
+        }
+    }
+    for h in happened.iter().filter(|h| now - h.at < REPLY_WITHIN && snaps(h)) {
+        let fact = h.fact.as_deref().unwrap_or_default();
+        let shot = |owner, kind, what: String| Shot { owner, kind, what, at: h.at, then: Vec::new(), instead: Vec::new() };
+        if let (Some(view), true) = (&h.nelka, fact.starts_with("ネルカ：")) {
+            // ネルカがひとりで見たもの（学校・外・家事）
+            shots.push(shot(Owner::Nelka, Kind::Thing, view.clone()));
+        } else if !awake || h.nelka.as_deref().is_some_and(|v| !catalog::line_chat(v).is_empty()) {
+            // ネムが寝ているとき・LINE の出来事は、ネムは撮らない
+        } else if h.nelka.is_some() {
+            shots.push(shot(Owner::Nemu, Kind::Selfie, format!("{}（ネルカも一緒に写る）", h.text)));
+        } else if h.diary {
+            shots.push(shot(Owner::Nemu, Kind::Selfie, h.text.clone()));
+        }
+    }
+    (lines, shots)
+}
+
+/// この出来事を写真にするか（出来事の時刻と文で決まる、ときどき）
+fn snaps(h: &Happening) -> bool {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (h.at, &h.text).hash(&mut hasher);
+    hasher.finish() % 1000 < SNAP_PER_MILLE
 }
 
 /// 頭脳に出来事を書かせるのは、まだ使っていないものがこの数より少ないとき
@@ -218,9 +288,12 @@ pub fn start(app: AppHandle) {
         Saved { state: State::new(midnight, seed), log: Vec::new() }
     });
     let mut rt = Runtime { saved, told: [first; 2] };
-    let chats = step(&mut rt, first).chats;
+    let stepped = step(&mut rt, first);
     save(&rt.saved);
-    crate::chat::post_to_group(&app, chats);
+    crate::chat::post_to_group(&app, stepped.chats);
+    for shot in stepped.shots {
+        crate::photo::request(&app, shot);
+    }
     if let Ok(mut slot) = RUNTIME.lock() {
         *slot = Some(rt);
     }
@@ -229,7 +302,7 @@ pub fn start(app: AppHandle) {
         if crate::tray::is_quitting() {
             break;
         }
-        let (view, prompt, chats) = {
+        let (view, prompt, chats, shots) = {
             let Ok(mut slot) = RUNTIME.lock() else {
                 continue;
             };
@@ -237,9 +310,12 @@ pub fn start(app: AppHandle) {
             let stepped = step(rt, now());
             let prompt = generation_due(rt);
             save(&rt.saved);
-            (stepped.changed.then(|| rt.saved.state.view()), prompt, stepped.chats)
+            (stepped.changed.then(|| rt.saved.state.view()), prompt, stepped.chats, stepped.shots)
         };
         crate::chat::post_to_group(&app, chats);
+        for shot in shots {
+            crate::photo::request(&app, shot);
+        }
         if let Some(view) = view {
             let _ = app.emit("life", view);
         }
@@ -355,6 +431,44 @@ mod tests {
             !line_chats(&s.advance(at(15, 0)), false, at(15, 0)).is_empty()
         });
         assert!(found);
+    }
+
+    /// 写真を送った LINE は、写真の頼みにして続きを写真のあとに回す。ときどき起きたことも写真になる（#505）
+    #[test]
+    fn photos_from_the_house() {
+        let line = |view: &str, at: NaiveDateTime| Happening {
+            nelka: Some(view.to_string()),
+            ..Happening::new(at, "ネム側の文".to_string(), true)
+        };
+        let snow = [line("雪だるまを見つけたので、写真をネムに送った", at(3, 9))];
+        let (chats, shots) = photo_shots(line_chats_of(&snow, true, at(3, 9)), &[], true, at(3, 9));
+        assert!(chats.is_empty(), "{chats:?}");
+        assert_eq!(shots.len(), 1);
+        let shot = &shots[0];
+        assert_eq!((shot.owner, shot.kind), (Owner::Nelka, crate::photo::Kind::Thing));
+        assert!(shot.what.contains("雪だるま"));
+        assert_eq!(shot.then.len(), 2, "写真のあとに、ネルカのことばとネムの返事");
+        assert_eq!(shot.instead.first().map(|(_, t)| t.as_str()), Some("（雪だるまの写真）"));
+        // 閉じていたあいだの分は撮らずに、前と同じ文で流す
+        let (chats, shots) = photo_shots(line_chats_of(&snow, true, at(3, 12)), &[], true, at(3, 12));
+        assert!(shots.is_empty() && chats.iter().any(|(_, t)| t == "（雪だるまの写真）"));
+        // 写真でない LINE はそのまま
+        let wash = [line("ネムに「洗濯物取り込んどいて」と LINE した。既読だけついた", at(3, 9))];
+        let (chats, shots) = photo_shots(line_chats_of(&wash, true, at(3, 9)), &[], true, at(3, 9));
+        assert!(shots.is_empty() && chats.len() == 1);
+        // ときどき起きたことも写真になる。2 週間で、1 日あたりの頼みは多すぎない（上限は photo::PER_DAY）
+        for seed in 1..=5 {
+            let mut s = State::new(at(1, 0), seed);
+            let all = s.advance(at(15, 0));
+            let mut per_day = std::collections::BTreeMap::new();
+            for h in &all {
+                let (_, shots) = photo_shots(Vec::new(), std::slice::from_ref(h), true, h.at);
+                *per_day.entry(h.at.date()).or_insert(0) += shots.len();
+            }
+            let total: usize = per_day.values().sum();
+            assert!((7..=60).contains(&total), "seed {seed}: 2 週間で {total} 枚 {per_day:?}");
+        }
+        assert!(is_photo_line("（雪だるまの写真）") && !is_photo_line("写真撮った"));
     }
 
     /// ネルカが絡む出来事は、ネルカの見方の文と共有の事実も持つ。会話に渡すのは、話している相手の見方だけ（#358）

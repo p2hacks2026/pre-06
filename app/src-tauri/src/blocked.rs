@@ -106,4 +106,28 @@ mod tests {
         assert!(!is_blocked("", &blocked));
         assert!(!is_blocked("chrome", &[]));
     }
+
+    /// 設定画面の「触らせないアプリ」は 1 行に 1 つの手書き。書き方がゆれても同じアプリを外し、別のアプリは外さない
+    #[test]
+    fn excludes_the_same_app_however_it_is_written() {
+        // 空の行・前後の空白・大文字・パスの区切り（/）
+        let blocked = vec!["".to_string(), "  1Password.EXE ".to_string(), "C:/Tools/KeePass.exe".to_string()];
+        assert!(is_blocked("1password", &blocked));
+        assert!(is_blocked(r"C:\Users\me\AppData\Local\1Password\app\8\1Password.exe", &blocked));
+        assert!(is_blocked("keepass.exe", &blocked));
+        // 空の行で、名前の分からないプロセスまで外さない
+        assert!(!is_blocked("", &blocked));
+        assert!(!is_blocked("   ", &blocked));
+        // 名前の一部が同じだけの別のアプリは外さない
+        assert!(!is_blocked("1password-helper.exe", &blocked));
+        assert!(!is_blocked("keepassxc", &blocked));
+        assert!(!is_blocked("chromedriver.exe", &["chrome".to_string()]));
+    }
+
+    /// 開く前の確かめ：触らせないアプリが一つもないときは、ショートカットや関連付けを調べもしない（外さない）
+    #[test]
+    fn opening_is_not_blocked_without_a_list() {
+        assert!(!shortcut_blocked(Path::new("C:/nowhere/app.lnk"), &[]));
+        assert!(!default_app_blocked(Path::new("C:/nowhere/a.txt"), &[]));
+    }
 }

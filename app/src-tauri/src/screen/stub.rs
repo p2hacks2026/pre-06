@@ -90,6 +90,12 @@ impl Screen {
     pub fn windows(&mut self, _blocked: &[String]) -> Result<Vec<Window>, String> {
         Err(ONLY_WINDOWS.into())
     }
+    pub fn opens_new_tab(&self, _id: usize) -> bool {
+        false
+    }
+    pub fn new_tab_spot(&self, _scale: f64) -> Option<Point> {
+        None
+    }
     pub fn switch(&mut self, _id: usize, _blocked: &[String]) -> Result<(), String> {
         Err(ONLY_WINDOWS.into())
     }

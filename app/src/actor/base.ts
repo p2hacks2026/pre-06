@@ -139,7 +139,7 @@ export class ActorBase {
    */
   protected pocketing: {
     /** pop：ani_ポケットにしまう（ぽんっと小さくして飛ばす）。fold：ani_たたんでしまう（両手でたたんで入れる） */
-    style: "pop" | "fold";
+    style: "pop" | "fold" | "out";
     t: number;
     from: { x: number; y: number; width: number; height: number } | null;
     title: string;

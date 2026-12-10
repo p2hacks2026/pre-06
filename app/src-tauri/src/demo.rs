@@ -30,7 +30,10 @@ fn run(performer: &Performer) -> Result<(), String> {
     performer.say("Chrome を開くね", Emotion::Happy);
     let chrome = Chrome::open()?;
     performer.say("新しいタブを開くよ", Emotion::Happy);
-    operate(performer, &chrome, Step::NewTab, None)?;
+    // 新しいタブのボタンをめがけて、ポーチから出した粒を投げる。はじけたときに本当に開く（#344）
+    let target = chrome.locate(Step::NewTab)?;
+    let at = Point { x: target.x, y: target.y };
+    performer.open_tab(Some(at), || chrome.press(Step::NewTab, &target, None))?;
     // 新しいタブのアドレスバーが出るのを待つ
     std::thread::sleep(Duration::from_millis(800));
     performer.say(&format!("ここに「{QUERY}」を入れて調べるよ"), Emotion::Happy);

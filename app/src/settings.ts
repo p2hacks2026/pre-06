@@ -84,6 +84,10 @@ function showNarrow(which: "house" | "chat") {
   homeView.dataset.narrow = which;
   if (which === "chat") document.querySelector<HTMLTextAreaElement>("#input")!.focus();
 }
+// 2 列から 1 列に戻るたびに、設定を開けるホームを先に表示する。
+matchMedia("(max-width: 600px)").addEventListener("change", ({ matches }) => {
+  if (matches) homeView.dataset.narrow = "chat";
+});
 document.querySelector("#show-house")!.addEventListener("click", () => showNarrow("house"));
 document.querySelector("#show-chat")!.addEventListener("click", () => showNarrow("chat"));
 // ネムを押すと、ネムに話しかける（チャットの入力欄へ）

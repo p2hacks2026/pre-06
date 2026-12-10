@@ -4,7 +4,8 @@
 /* ---- 並べ方：広いときは左にチャットのシート、右に家 ---- */
 .home {
   display: grid;
-  grid-template-columns: clamp(360px, 36vw, 600px) minmax(0, 1fr);
+  grid-template-columns: min(100%, 600px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100vh;
 }
 .home > .chat {
@@ -263,7 +264,7 @@
 .house-debug input[type="range"] { accent-color: var(--color-primary); }
 
 /* ---- せまいとき：家とチャットのどちらか一方を出し、上のボタンで切り替える ---- */
-@media (max-width: 759px) {
+@media (max-width: 600px) {
   .home { grid-template-columns: minmax(0, 1fr); }
   .home > .chat { margin: var(--space-sm); }
   .home[data-narrow="chat"] > .house,

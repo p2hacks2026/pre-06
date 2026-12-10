@@ -49,6 +49,15 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "chinRest",
   "handsBack",
   "deskNap",
+  "tidy",
+  "sleeves",
+  "hairSweep",
+  "wristLoosen",
+  "kneeHug",
+  "heelFix",
+  "compare",
+  "pointOut",
+  "footTest",
   "palmWait",
   "findLine",
   "nodOff",
@@ -491,6 +500,90 @@ export function restState(m: Motion) {
   };
 }
 
+/**
+ * 用事の前後に出るしぐさの進み。main は主に動く手（side が 1 なら右）、other は反対の手の度合い。
+ * pull は引っぱる・払う・押し込む進み（0〜1）、turn・nod・tilt は頭、lean は上体、step・touch は足
+ */
+export function gestureState(m: Motion) {
+  const i = m.idle;
+  if (!i) return null;
+  const at = (...f: [number, number][]) => keys(i.t, f) * i.w;
+  const end = i.time;
+  const s = i.side;
+  const g = { main: 0, other: 0, pull: 0, turn: 0, nod: 0, tilt: 0, lean: 0, step: 0, touch: 0, second: 0 };
+  const [A, B] = (m.sights ?? [-0.5, 0.5]).map((v) => Math.sign(v) * Math.max(0.35, Math.min(0.65, Math.abs(v))));
+  switch (i.act) {
+    case "tidy":
+      // 目が先に袖口を見つけ、一度だけ引いて直し、手を離してから顔を上げる
+      g.other = at([0.35, 0], [0.95, 1], [2.8, 1], [end, 0]);
+      g.main = at([0.6, 0], [1.2, 1], [2.1, 1], [2.8, 0]);
+      g.pull = at([1.3, 0], [1.65, 1], [1.95, 1], [2.1, 0.8]);
+      g.nod = at([0, 0], [0.4, 0.32], [2.6, 0.32], [3.2, 0]);
+      g.turn = -s * at([0, 0], [0.4, 0.25], [2.6, 0.25], [3.2, 0]);
+      break;
+    case "sleeves":
+      // 片方ずつ袖を整え、最後に手を作業の位置へ運ぶ
+      g.second = i.t > 2.3 ? 1 : 0;
+      g.other = at([0.1, 0], [0.5, 1], [end - 0.6, 1], [end, 0]);
+      g.main = at([0.3, 0], [0.8, 1], [1.6, 1], [2.0, 0.3], [2.3, 0.6], [2.7, 1], [end - 0.6, 1], [end, 0]);
+      g.pull = keys(i.t, [[0.9, 0], [1.4, 1], [2, 0], [2.6, 0], [3.1, 1], [3.5, 0]]);
+      g.nod = at([0, 0], [0.3, 0.28], [3.4, 0.28], [4.0, 0.08], [end, 0]);
+      break;
+    case "hairSweep":
+      g.main = at([0.1, 0], [0.75, 1], [1.7, 1], [2.5, 0]);
+      g.pull = keys(i.t, [[0.75, 0], [1.4, 1]]);
+      g.nod = at([0, 0.14], [0.4, 0.1], [1.4, -0.08], [2.2, 0]);
+      g.tilt = -s * at([0.5, 0], [1, 0.07], [1.5, -0.05], [2.2, 0]);
+      break;
+    case "wristLoosen":
+      g.main = at([0.1, 0], [0.7, 1], [3.2, 1], [end, 0]);
+      g.other = at([0.3, 0], [1, 0.8], [3, 0.8], [end - 0.2, 0]);
+      g.pull = keys(i.t, [[2.2, 0], [2.6, 1], [3, 1], [3.3, 0]]);
+      g.touch = keys(i.t, [[0.8, 0], [1, 1], [1.5, 0.8], [2.1, 0]]);
+      g.nod = at([0.2, 0], [0.8, 0.22], [2.6, 0.22], [3.4, 0]);
+      g.turn = -s * at([0.2, 0], [0.8, 0.2], [2.6, 0.2], [3.4, 0]);
+      break;
+    case "kneeHug":
+      g.step = 0;
+      g.second = at([0.3, 0], [1.3, 1], [end - 1.4, 1], [end - 0.4, 0]);
+      g.main = at([0.6, 0], [1.5, 1], [end - 2, 1], [end - 1.3, 0]);
+      g.other = at([0.9, 0], [1.8, 1], [end - 2.2, 1], [end - 1.5, 0]);
+      g.lean = at([0.8, 0], [1.8, 0.22], [end - 2, 0.22], [end - 1.2, 0]);
+      g.nod = at([1.6, 0], [2.6, 0.02], [end - 2, 0.02], [end - 1.4, 0]);
+      g.tilt = s * at([2, 0], [3, 0.12], [end - 2.4, 0.12], [end - 1.6, 0]);
+      break;
+    case "heelFix":
+      g.second = at([0.5, 0], [1.3, 1], [4.1, 1], [4.9, 0]);
+      g.main = at([0.9, 0], [1.6, 1], [3.4, 1], [4, 0]);
+      g.other = at([0.7, 0], [1.4, 1], [3.8, 1], [4.4, 0]);
+      g.pull = keys(i.t, [[1.8, 0], [2.1, 1], [2.4, 0], [2.6, 1], [2.9, 0]]);
+      g.lean = at([0.6, 0], [1.4, 0.42], [3.5, 0.42], [4.4, 0]);
+      g.nod = at([0, 0], [0.5, 0.25], [3.4, 0.25], [4.2, 0]);
+      break;
+    case "compare":
+      // A の全体 → B の全体 → 最後に A の気になった一点（首をかしげて、狭く見る）
+      g.turn = at([0.1, 0], [0.7, A * 1.1], [1.6, A * 0.9], [2.2, B * 1.1], [3, B * 0.95], [3.5, A * 0.85], [4.7, A * 0.85], [end, 0]);
+      g.nod = at([3.4, 0], [3.8, 0.06], [4.7, 0.06], [end, 0]);
+      g.tilt = -Math.sign(A) * at([3.5, 0], [4, 0.1], [4.7, 0.1], [end, 0]);
+      break;
+    case "pointOut":
+      // 対象を見る → 指さす → 指したまま、こちらへ短く目配せ → 同じ対象へ顔を戻す
+      g.main = at([0.5, 0], [1.1, 1], [3.7, 1], [end - 0.1, 0]);
+      g.turn = A * at([0, 0], [0.5, 0.7], [1.6, 0.7], [1.95, 0], [2.6, 0], [3, 0.7], [3.8, 0.7], [end, 0]);
+      g.nod = at([1.7, 0], [1.95, 0.05], [2.5, 0.05], [2.8, 0]);
+      break;
+    case "footTest":
+      g.nod = at([0, 0], [0.5, 0.3], [2.9, 0.3], [3.6, 0]);
+      g.step = at([0.7, 0], [1.3, 1], [2.6, 1], [3.3, 0]);
+      g.touch = keys(i.t, [[1.2, 0], [1.4, 1], [1.7, 0], [2, 1], [2.5, 1], [2.8, 0]]);
+      g.lean = at([0.6, 0], [1.2, 0.06], [2.6, 0.06], [3.3, 0]);
+      break;
+    default:
+      return null;
+  }
+  return g;
+}
+
 /** 待機の動きを、ポーズに足す */
 export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: Hip = { half: 0, front: 0, down: 0 }): IdleResult {
   const out: IdleResult = { drop: 0, rise: 0, yaw: 0, phone: 0, swipe: 0, shift: 0, plant: 0, slide: 0 };
@@ -925,6 +1018,30 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       addRotation(pose, "head", 0.1 * look - 0.03 * p, 0, 0);
       holdBreath(keys(k, [[0.46, 0], [0.52, 1], [0.64, 1], [0.7, 0]]) * a);
       settle(clasp);
+      break;
+    }
+    case "tidy":
+    case "sleeves":
+    case "hairSweep":
+    case "wristLoosen":
+    case "kneeHug":
+    case "heelFix":
+    case "compare":
+    case "pointOut":
+    case "footTest": {
+      const g = gestureState(m)!;
+      addRotation(pose, "spine", g.lean, 0, 0);
+      addRotation(pose, "chest", g.lean * 0.4, 0, 0);
+      addRotation(pose, "head", g.nod, g.turn, g.tilt);
+      out.yaw += 0;
+      if (g.step > 0) {
+        // 足場を確かめる：腰は支える足に残し、もう片方の足を前へ出して、つま先で軽く触れる
+        moveFoot(pose, rig, R, 0.14 * g.step, 0.05 * g.step * (1 - g.touch), 0.35 * g.step);
+        out.drop += 0.012 * g.step;
+        stand(s > 0 ? 1 : -1, g.step);
+        weight.loose *= 1 - g.step;
+      }
+      settle(Math.max(g.main, g.other));
       break;
     }
     case "chinRest": {

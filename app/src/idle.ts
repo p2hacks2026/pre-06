@@ -38,6 +38,16 @@ const TIMES: Record<IdleAct, number> = {
   chinRest: 8.5,
   handsBack: 8.5,
   deskNap: 12,
+  // 用事の前後に出るしぐさ（依頼文 A6・A7、B1・B6〜B10・B12）
+  tidy: 3.8,
+  sleeves: 4.8,
+  hairSweep: 3.0,
+  wristLoosen: 4.2,
+  kneeHug: 9,
+  heelFix: 5.5,
+  compare: 5.5,
+  pointOut: 4.6,
+  footTest: 4.2,
   palmWait: 2.6,
   findLine: 6,
   nodOff: 10,
@@ -66,6 +76,7 @@ function choices(stage: number): [IdleAct, number][] {
   if (stage >= 1) {
     // 体重を預ける姿勢（指示書 J）。場所が合うとき（画面の端・座っているとき）だけ、体が見せられる動きに残る
     list.push(["wallLean", 2.5], ["chinRest", 1.2], ["handsBack", 1.2]);
+    list.push(["kneeHug", 1], ["heelFix", 0.5], ["compare", 0.6], ["pointOut", 0.5], ["footTest", 0.6]);
     list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1], ["wander", 1.2]);
     // 立ったしぐさ（指示書 I）。座っているときは、上半身だけでできるもの（溜息・深呼吸）だけが残る
     list.push(
@@ -153,7 +164,7 @@ export class IdleClock {
       this.idleFor += dt;
     }
     if (quiet) {
-      if (this.current && this.current.act !== "startle") this.fading = true;
+      if (this.current && this.current.act !== "startle" && this.current.act !== "sleeves") this.fading = true;
       // 考え中・作業中が長く続いても、終わってすぐ居眠りしないよう、待ち時間はここで止める（立って待つ体重の乗せかえは続く）。
       // 終わってすぐ次の動きを始めないよう、あいだもあける
       this.idleFor = Math.min(this.idleFor, QUIET_MAX);

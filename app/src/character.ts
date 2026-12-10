@@ -38,6 +38,8 @@ export interface Climb {
 export type GaitKind = "kickBack" | "pebble" | "gaze" | "cross" | "twirl";
 
 export interface Motion {
+  /** 見比べる・指さす相手のある向き（-1〜1。画面の右がプラス）。画面のウィンドウから決める */
+  sights?: [number, number];
   /** 寄りかかれる壁（画面の端）：どちら側（1 = 画面の右）か、足もとの真ん中からの距離（メートル）。なければ省く */
   wall?: { side: 1 | -1; dist: number } | null;
   /** 変わった歩き方で歩いている（characters/gait-kinds.ts）。ふつうに歩くあいだは null か省く */
@@ -238,6 +240,15 @@ export type IdleAct =
   | "chinRest"
   | "handsBack"
   | "deskNap"
+  | "tidy"
+  | "sleeves"
+  | "hairSweep"
+  | "wristLoosen"
+  | "kneeHug"
+  | "heelFix"
+  | "compare"
+  | "pointOut"
+  | "footTest"
   | "palmWait"
   | "findLine"
   | "nodOff";

@@ -68,6 +68,7 @@ import { POCKET_TIME, popTimeline, type PocketPop } from "./characters/pocket-po
 import { FollowActor } from "./actor/follow";
 import { CursorWatch } from "./actor/watch";
 import { GrooveClock } from "./actor/groove";
+import { HideBehind } from "./actor/hide";
 import type { Music } from "./backend";
 import type { PatEvent } from "./actor/pat";
 import { AIR_LEDGE, FLOOR_LEDGE, type Ledge } from "./actor/sit";
@@ -131,6 +132,8 @@ export class Actor extends FollowActor {
   private readonly watch = new CursorWatch();
   /** 曲に合わせて揺れる（groove）の時間割 */
   private readonly grooveClock = new GrooveClock();
+  /** ウィンドウの後ろに隠れる（hideBehind）の段取り。後ろにいるあいだは main.ts が絵を切り抜く */
+  readonly hide = new HideBehind(this);
 
   constructor(...args: ConstructorParameters<typeof FollowActor>) {
     super(...args);
@@ -744,6 +747,11 @@ export class Actor extends FollowActor {
     });
   }
 
+  /** 体の背の高さ（メートル） */
+  get height(): number {
+    return this.body.height;
+  }
+
   /** 床（タスクバーの上の端）の高さ（ウィンドウの上からの CSS ピクセル） */
   get floorY(): number {
     return this.stage.floorY;
@@ -798,6 +806,8 @@ export class Actor extends FollowActor {
   grab(x: number, y: number) {
     if (this.drag) return;
     this.idleClock.wake(true);
+    // 後ろに隠れていたら、そこでやめる（つかんだら前に出てくる）
+    this.hide.stop(true);
     // 腰かけているときは、押しただけでは立たない（タップしても腰かけたまま）。動かしはじめたら、立ってつかまれる
     if (this.sitClock.active && !this.sitClock.rising) {
       this.drag = { offX: x - this.x, offY: y - this.groundY, moved: 0, originalGround: this.ground, wantY: this.groundY,
@@ -978,6 +988,7 @@ export class Actor extends FollowActor {
     // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
     if (this.patClock.motion) names.add("pat");
     if (this.grooveClock.moving) names.add("groove");
+    if (this.hide.active) names.add("hideBehind");
     // 考え中は、体のゆれではなく考えるポーズ（thinkClock）で見せる
     const state = STATE_NAMES[this.state];
     const shown = this.state === "thinking" ? this.thinkClock.amount : this.stateAmount;
@@ -1033,6 +1044,7 @@ export class Actor extends FollowActor {
 
   update(dt: number, cue: CuePose | null = null) {
     this.time += dt;
+    this.hide.update(dt);
     const before = this.x;
     // 頭の場所は、前のコマで描いた高さで測る
     const headSpot = this.headSpot;

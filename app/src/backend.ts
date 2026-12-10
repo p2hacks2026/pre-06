@@ -1,4 +1,5 @@
 import type { Ledge } from "./actor/sit";
+import type { DeskMap } from "./desk";
 import type { BodyCommand, BodyEvent } from "./messages";
 
 /** 舞台の情報 */
@@ -14,6 +15,8 @@ export interface FrameRect {
   right: number;
   bottom: number;
   kind: string;
+  /** 名前（ボタンの文字・アイコンの名前など）。ないときは空か、なし */
+  name?: string;
 }
 
 /** 使う人が聞いている曲の様子（src-tauri/src/music/ の MusicPayload と同じ形） */
@@ -44,6 +47,11 @@ export interface Backend {
    * 調べられないとき（Windows でない・バックエンドがまだ知らない）は空
    */
   ledges(): Promise<Ledge[]>;
+  /**
+   * 画面の地図（ウィンドウの見えている枠と重なりの順、腰かけられるふち）を受け取る。ウィンドウが動いた・前に出た・閉じたなどのたびに届く。
+   * 届かないあいだ（古い版のバックエンド）は ledges() で聞き直す
+   */
+  onDesk(handler: (map: DeskMap) => void): Promise<void>;
   /** バックエンドからの指示を受け取る */
   onCommand(handler: (command: BodyCommand) => void): Promise<void>;
   /** 体で起きたことをバックエンドに知らせる */

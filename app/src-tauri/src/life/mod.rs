@@ -48,8 +48,8 @@ struct Saved {
 
 struct Runtime {
     saved: Saved,
-    /// この時刻より後の出来事を、まだ頭脳に伝えていない
-    told: NaiveDateTime,
+    /// この時刻より後の出来事を、まだ頭脳に伝えていない（キャラごと。ネムとネルカの会話は別々に続く）
+    told: [NaiveDateTime; 2],
 }
 
 static RUNTIME: Mutex<Option<Runtime>> = Mutex::new(None);
@@ -99,11 +99,21 @@ fn skip_long_gap(state: &mut State, now: NaiveDateTime) {
     }
 }
 
-/// 進めて、出来事を日記と記録に書く。いまの行動が替わったら true
-fn step(rt: &mut Runtime, now: NaiveDateTime) -> bool {
+/// `step` で起きたこと
+struct Stepped {
+    /// いまの行動が替わった
+    changed: bool,
+    /// 兄妹が LINE でやりとりした分の、グループチャットに流すことば（だれが, 文）
+    chats: Vec<(Owner, String)>,
+}
+
+/// 進めて、出来事を日記と記録に書く
+fn step(rt: &mut Runtime, now: NaiveDateTime) -> Stepped {
     let before = rt.saved.state.act;
     skip_long_gap(&mut rt.saved.state, now);
     let happened = rt.saved.state.advance(now);
+    let awake = rt.saved.state.act != sim::Act::Sleep;
+    let chats = line_chats(&happened, awake, now);
     for h in &happened {
         if h.diary {
             crate::memory::append_life(Owner::Nemu, h.at, &h.text);
@@ -118,7 +128,27 @@ fn step(rt: &mut Runtime, now: NaiveDateTime) -> bool {
     rt.saved.log.extend(happened);
     let over = rt.saved.log.len().saturating_sub(LOG_KEEP);
     rt.saved.log.drain(..over);
-    rt.saved.state.act != before
+    Stepped { changed: rt.saved.state.act != before, chats }
+}
+
+/// ネムの返事を、LINE が来てからこの長さのうちならグループに出す（閉じていたあいだの分は、寝ていたか分からないので出さない）
+const REPLY_WITHIN: Span = Span::minutes(10);
+
+/// 出来事のうち、兄妹の LINE のやりとりを、グループチャットに流すことばにする（#435）。`awake` はネムがいま起きているか
+fn line_chats(happened: &[Happening], awake: bool, now: NaiveDateTime) -> Vec<(Owner, String)> {
+    let mut out = Vec::new();
+    for h in happened {
+        let Some(view) = &h.nelka else { continue };
+        for (who, text) in catalog::line_chat(view) {
+            let owner = match who {
+                catalog::Says::Nelka => Owner::Nelka,
+                catalog::Says::NemuIfAwake if awake && now - h.at < REPLY_WITHIN => Owner::Nemu,
+                catalog::Says::NemuIfAwake => continue,
+            };
+            out.push((owner, text.to_string()));
+        }
+    }
+    out
 }
 
 /// 頭脳に出来事を書かせるのは、まだ使っていないものがこの数より少ないとき
@@ -187,9 +217,10 @@ pub fn start(app: AppHandle) {
         let seed = first.and_utc().timestamp() as u64 ^ std::process::id() as u64;
         Saved { state: State::new(midnight, seed), log: Vec::new() }
     });
-    let mut rt = Runtime { saved, told: first };
-    step(&mut rt, first);
+    let mut rt = Runtime { saved, told: [first; 2] };
+    let chats = step(&mut rt, first).chats;
     save(&rt.saved);
+    crate::chat::post_to_group(&app, chats);
     if let Ok(mut slot) = RUNTIME.lock() {
         *slot = Some(rt);
     }
@@ -198,16 +229,17 @@ pub fn start(app: AppHandle) {
         if crate::tray::is_quitting() {
             break;
         }
-        let (view, prompt) = {
+        let (view, prompt, chats) = {
             let Ok(mut slot) = RUNTIME.lock() else {
                 continue;
             };
             let Some(rt) = slot.as_mut() else { continue };
-            let changed = step(rt, now());
+            let stepped = step(rt, now());
             let prompt = generation_due(rt);
             save(&rt.saved);
-            (changed.then(|| rt.saved.state.view()), prompt)
+            (stepped.changed.then(|| rt.saved.state.view()), prompt, stepped.chats)
         };
+        crate::chat::post_to_group(&app, chats);
         if let Some(view) = view {
             let _ = app.emit("life", view);
         }
@@ -235,8 +267,9 @@ fn seen_by(h: &Happening, owner: Owner) -> Option<&str> {
 pub fn news_for_chat(owner: Owner, fresh: bool) -> Option<String> {
     let mut slot = RUNTIME.lock().ok()?;
     let rt = slot.as_mut()?;
-    let since = rt.told;
-    rt.told = rt.saved.state.clock;
+    let told = &mut rt.told[owner as usize];
+    let since = *told;
+    *told = rt.saved.state.clock;
     if fresh {
         return None;
     }
@@ -296,6 +329,32 @@ mod tests {
         assert!(p.contains("12月25日（金曜日）"), "{p}");
         assert!(p.contains("クリスマス") && p.contains("冬休み") && p.contains("学校が休み"));
         assert!(p.contains("- ガチャで爆死") && p.contains("すやすやタイマー") && !p.contains('{'));
+    }
+
+    /// 兄妹の LINE は、グループチャットに 2 人の発言として流す。ネムが寝ていれば、ネムの返事はない（#435）
+    #[test]
+    fn line_goes_to_the_group() {
+        let line = |view: &str, at: NaiveDateTime| Happening {
+            nelka: Some(view.to_string()),
+            ..Happening::new(at, "ネム側の文".to_string(), true)
+        };
+        let snow = [line("雪だるまを見つけたので、写真をネムに送った", at(3, 9))];
+        let awake = line_chats(&snow, true, at(3, 9));
+        assert_eq!(awake.first().map(|(o, _)| *o), Some(Owner::Nelka));
+        assert_eq!(awake.last().map(|(o, _)| *o), Some(Owner::Nemu));
+        assert!(line_chats(&snow, false, at(3, 9)).iter().all(|(o, _)| *o == Owner::Nelka));
+        // 閉じていたあいだの分には、ネムは返さない
+        assert!(line_chats(&snow, true, at(3, 12)).iter().all(|(o, _)| *o == Owner::Nelka));
+        let wash = [line("ネムに「洗濯物取り込んどいて」と LINE した。既読だけついた", at(3, 9))];
+        assert_eq!(line_chats(&wash, true, at(3, 9)), vec![(Owner::Nelka, "洗濯物取り込んどいて".to_string())]);
+        // LINE でない出来事は流さない
+        assert!(line_chats(&[line("宿題を片づけた", at(3, 9))], true, at(3, 9)).is_empty());
+        // 2 週間過ごせば、LINE が少なくとも 1 回はグループに流れる
+        let found = (1..=5).any(|seed| {
+            let mut s = State::new(at(1, 0), seed);
+            !line_chats(&s.advance(at(15, 0)), false, at(15, 0)).is_empty()
+        });
+        assert!(found);
     }
 
     /// ネルカが絡む出来事は、ネルカの見方の文と共有の事実も持つ。会話に渡すのは、話している相手の見方だけ（#358）

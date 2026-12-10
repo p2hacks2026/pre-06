@@ -24,14 +24,14 @@ pub enum Emotion {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum BodyCommand {
-    /// (x, y) の真下（真上）まで、いま立っている高さのまま歩く（`y` は使わない。高さを変えるのは `MoveTo`）。`slow` なら ani_ゆっくり歩く
+    /// (x, y) の真下（真上）まで、いま立っている高さのまま歩く（`y` は使わない。高さを変えるのは `MoveTo`）。`slow` を省くと距離で歩き方を決め、`Some(true)` なら ani_ゆっくり歩く、`Some(false)` なら ani_歩く
     WalkTo {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
         x: f64,
         y: f64,
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
-        slow: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        slow: Option<bool>,
     },
     /// 画面の中の (x, y) へ移動する：いまの高さのまま x まで歩き、y の高さへ跳び移る。
     /// `y` は足もとの高さ。床より下なら床に下りる。着いて立ったら `Done` を返す

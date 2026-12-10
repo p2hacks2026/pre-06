@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { CharacterBody, ClimbStyle, IdleAct, IdleMotion, Low, Motion, Sit, SlowGait } from "./character";
+import type { CharacterBody, ClimbStyle, IdleAct, IdleMotion, Low, Motion, Sit } from "./character";
 import { CueBoard, cueFacing, type CuePose } from "./cue-board";
 import type { AgentState, Emotion, PressStyle } from "./messages";
 import { clamp, PX_PER_METER, SIZE } from "./stage";
@@ -65,6 +65,7 @@ import { POCKET_FOLD_TIME, FOLD_FLY } from "./characters/pocket-fold-pose";
 import { OPEN_TIME, openTabTimeline, type OpenTabPop } from "./characters/open-tab-pose";
 import { POCKET_TIME, popTimeline, type PocketPop } from "./characters/pocket-pose";
 import { FollowActor } from "./actor/follow";
+import type { WalkPace } from "./actor/base";
 import { CursorWatch } from "./actor/watch";
 import { GrooveClock } from "./actor/groove";
 import { HideBehind } from "./actor/hide";
@@ -587,12 +588,12 @@ export class Actor extends FollowActor {
   }
 
   /**
-   * x の真下まで床の上を移動する。slow なら ani_ゆっくり歩く で歩く（速さと形の一部を渡すと、その値に変える）。着いたら onArrive(false) を呼ぶ。
+   * x の真下まで床の上を移動する。pace の意味は WalkPace（ふつうは指示で歩く "instructed"。指示のない移動は "free"）。着いたら onArrive(false) を呼ぶ。
    * 着く前に次の walkTo が来たら、前の移動は onArrive(true)（途中で止められた）で終わる。
    * 歩くあいだは、進む向きへ体を回し、足を運ぶ。いま立っている高さのまま歩く（高さを変えるのは moveTo）
    */
-  walkTo(x: number, onArrive?: (interrupted: boolean) => void, slow: boolean | Partial<SlowGait> = false) {
-    this.startMotion(onArrive, () => this.startWalk(x, onArrive, slow));
+  walkTo(x: number, onArrive?: (interrupted: boolean) => void, pace: WalkPace = "instructed") {
+    this.startMotion(onArrive, () => this.startWalk(x, onArrive, pace));
   }
 
   /**

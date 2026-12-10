@@ -9,7 +9,7 @@ import type { CharacterBody } from "../character";
 type Clip = { seconds: number; start(actor: Actor): void };
 const clip = (seconds: number, start: Clip["start"]): Clip => ({ seconds, start });
 const samples: Record<string, Clip> = {
-  "motion-walk": clip(3, a => a.walkTo(a.x - 320)),
+  "motion-walk": clip(3, a => a.walkTo(a.x - 320, undefined, false)),
   "motion-slow-walk": clip(5, a => a.walkTo(a.x - 480, undefined, true)),
   "motion-jump": clip(2, a => a.jump()),
   "motion-climb": clip(5, a => a.climbTo(a.x, a.groundY - 240)),

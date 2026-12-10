@@ -696,7 +696,7 @@ h2 { font-size: 17px; font-weight: 650; }
 /* ---- 家（箱庭、#383）とチャットを 1 つのウィンドウに。広いときは左にチャット・右に家 ---- */
 .home {
   display: grid;
-  grid-template-columns: clamp(340px, 34vw, 440px) minmax(0, 1fr);
+  grid-template-columns: clamp(340px, 34vw, 600px) minmax(0, 1fr);
   height: 100vh;
 }
 .home > .chat { position: relative; order: -1; min-width: 0; border-right: 1px solid var(--edge); }

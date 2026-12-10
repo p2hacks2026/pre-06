@@ -85,7 +85,7 @@ function row(task: Task): HTMLElement {
 }
 
 /** 「できた」の知らせを見せておく時間。人が選ぶことはないので、確かめられるだけ見せて自動で閉じる（#406） */
-const DONE_SHOW_MS = 2500;
+const DONE_SHOW_MS = 2000;
 /** 自動で閉じる予定の作業の番号（同じ作業に何度も予定を入れない） */
 const closing = new Set<number>();
 

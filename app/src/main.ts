@@ -298,7 +298,8 @@ function handle(command: BodyCommand) {
   // 見本で人の手の代わりに動かしていたら、そこで終える（影を変えるのは動きの指示ではないので除く）
   if (command.type !== "setShadow" && command.type !== "motionLabel") stopScript();
   // 指示が来たら、待機の動きはすぐやめる（影を変える・待機を見るは、動きの指示ではないので除く）
-  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle") nemu.wake();
+  // 操作のあとの動き（react、#171）は待機の動きで見せるので、待機の動きを止めない
+  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle" && command.type !== "react") nemu.wake();
   // ほかの動きの指示が来たら、ウィンドウの後ろから出てくる（後ろで待っているあいだは歩いていないので、ここで止める）
   if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "hideBehind") nemu.hide.stop(true);
   const id = "id" in command ? command.id : undefined;
@@ -498,6 +499,12 @@ function handle(command: BodyCommand) {
     }
     case "effect":
       fx.play(command.kind);
+      break;
+    case "react":
+      // うまくいった・うまくいかなかったは、頭の上にも漫符を出す（作業の「できた」「困った」と同じ）
+      if (command.kind === "success") fx.play("sparkle");
+      else if (command.kind === "failure") fx.play("sweat");
+      nemu.react(command.kind);
       break;
     case "quit": {
       // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
@@ -926,11 +933,22 @@ function placeZzz() {
 }
 
 // ---- 登場：起動したとき、床の下から出てくる。見本（sample の enter・exit）でもう一度出すときも ----
+/** 腰かけたまま出てくるときに、ふわっと見えてくるまで（ミリ秒） */
+const SEATED_FADE_IN = 300;
 function playOpening() {
   opening?.cancel();
   // 部屋に戻ってボフッと消えていたら、見えるように戻す
   gone?.cancel();
   gone = undefined;
+  if (nemu.seated) {
+    // 腰かけたまま隠れていた（部屋に戻した・いったん消えた）：立って下から跳び出さず、腰かけたままその場に出てくる
+    viewport.classList.remove("opening");
+    opening = canvas.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: reducedMotion.matches ? 0 : SEATED_FADE_IN,
+      easing: "ease-out",
+    });
+    return;
+  }
   const rise = Math.max(0, stage.floorY - nemu.topY) + 8;
   viewport.classList.add("opening");
   const duration = JUMP_CROUCH + JUMP_AIR + JUMP_LAND;

@@ -515,6 +515,7 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "motion-enter" => sample(app, SampleMotion::Enter),
         "motion-exit" => sample(app, SampleMotion::Exit),
         "motion-say" => send_to_body(app, BodyCommand::SaySample),
+        "motion-stroll" => send_to_body(app, BodyCommand::StrollNow),
         id if id.starts_with("idle-") => {
             let act = &id["idle-".len()..];
             send_to_body(

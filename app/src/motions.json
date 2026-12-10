@@ -31,6 +31,7 @@
   {"id": "motion-enter", "group": "motion", "label": "登場", "symbol": "⇡", "ani": "ani_登場"},
   {"id": "motion-exit", "group": "motion", "label": "退場（また出てくる）", "symbol": "⇣", "ani": "ani_退場"},
   {"id": "motion-say", "group": "motion", "label": "セリフを試す", "symbol": "❝"},
+  {"id": "motion-stroll", "group": "motion", "label": "散歩して、気になるものを眺める", "symbol": "⌕"},
   {"id": "state-thinking", "group": "state", "label": "考え中", "symbol": "…", "ani": "ani_考え中"},
   {"id": "state-working", "group": "state", "label": "作業中", "symbol": "⚙", "ani": "ani_作業中"},
   {"id": "state-waiting", "group": "state", "label": "確認待ち", "symbol": "?", "ani": "ani_確認待ち"},

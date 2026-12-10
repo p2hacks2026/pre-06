@@ -176,6 +176,8 @@ pub enum BodyCommand {
     Sample { motion: SampleMotion },
     /// `PressAt` で押したまま待っている体を、着地させる（クリックを送り終えたとき）
     Release { id: u32 },
+    /// デバッグ：待たずに今すぐ散歩して、気になるもの（画面に見えている枠のあるもの）を眺める（指示書 D）
+    StrollNow,
     /// 吹き出しにセリフを出し、そのあいだ表情を変える
     Say {
         #[serde(skip_serializing_if = "Option::is_none")]

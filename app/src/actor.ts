@@ -685,6 +685,21 @@ export class Actor extends FollowActor {
     }
   }
 
+  /** 散歩（stroll.ts）を始めてよいか：何もしていない・座っていない・つかまれていない・作業中でない・マウスとあそんでいない */
+  get canStroll(): boolean {
+    return !this.busy && !this.sitClock.active && this.held <= 0.01 && this.state === "idle" && !this.follow && !this.patted;
+  }
+
+  /** 何も指示がないまま待っている時間（秒） */
+  get idleSeconds(): number {
+    return this.idleClock.idleFor;
+  }
+
+  /** 画面の (x, y) を見る（散歩で眺める）。null で見るのをやめる。ほかの動きが始まると消える */
+  lookAt(point: { x: number; y: number } | null) {
+    this.gaze = point;
+  }
+
   /** 実際のクリックが終わったら、押した手を戻す（pressAt なら着地する） */
   release(id?: number) {
     if (this.press && this.press.id === id) this.press.released = true;

@@ -296,6 +296,7 @@ function loadImage(src: string) {
 
 // ---- 画面に置く ----
 export type HouseOptions = {
+  chatPlaceButton: HTMLButtonElement;
   /** ネムを押したとき（チャットの入力欄へ） */
   onNemuClick: () => void;
 };
@@ -873,12 +874,20 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   placeButton.type = "button";
   placeButton.className = "button is-primary house-place";
   container.append(placeButton);
-  placeButton.addEventListener("click", () => void setPlace(place === "room" ? "desktop" : "room"));
+  const { chatPlaceButton } = options;
+  function togglePlace() {
+    void setPlace(place === "room" ? "desktop" : "room");
+  }
+  placeButton.addEventListener("click", togglePlace);
+  chatPlaceButton.addEventListener("click", togglePlace);
   function showPlace(next: Place) {
     const prev = place;
     place = next;
     placeButton.textContent = place === "room" ? "デスクトップに出す" : "部屋に戻す";
     placeButton.title = place === "room" ? "ネムをデスクトップに出す（ネムをウィンドウの外へドラッグしても出せる）" : "ネムを部屋に戻す（デスクトップのネムをこのウィンドウへドラッグしても戻せる）";
+    chatPlaceButton.textContent = place === "room" ? "呼び出す" : "部屋に戻す";
+    chatPlaceButton.title = placeButton.title;
+    chatPlaceButton.hidden = false;
     if (prev === next) return;
     if (next === "desktop") {
       if (nemu.visible) puffAt(nemu);

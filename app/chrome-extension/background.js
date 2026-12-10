@@ -87,8 +87,7 @@ async function run(m) {
     case "new_tab":
       return info(await newTab(m.url || "about:blank"));
     case "cdp":
-      await attach(m.tabId);
-      return await chrome.debugger.sendCommand({ tabId: m.tabId }, m.method, m.params || {});
+      return await cdp(m.tabId, m.method, m.params || {});
     case "front": {
       const tab = await chrome.tabs.update(m.tabId, { active: true });
       const win = await chrome.windows.get(tab.windowId);
@@ -101,6 +100,29 @@ async function run(m) {
     case "release":
       await release(m.tabId);
       return null;
+    case "navigate":
+      // アドレスバーに入れたのと同じに、ブラウザのほうで開く（描かれていないタブでも、DevTools の Page.navigate より確か）
+      return info(await chrome.tabs.update(m.tabId, { url: m.url }));
+    case "download_start":
+      return await downloadStart(m.url, m.tabId);
+    case "download_state":
+      return await downloadState(m.downloadId);
+    case "version":
+      // NEMU. が、入っている拡張が古くないかを見る（古ければ「再読み込みしてね」と言う）
+      return chrome.runtime.getManifest().version;
+    case "nemu_window": {
+      // NEMU. 用のウィンドウの場所（新しいタブがそこに出る。#344 で、NEMU. がそこをめがけて投げる）。ない・最小化しているなら null
+      const { nemuWindow } = await chrome.storage.session.get("nemuWindow");
+      if (nemuWindow === undefined) {
+        return null;
+      }
+      try {
+        const win = await chrome.windows.get(nemuWindow);
+        return win.state === "minimized" ? null : { left: win.left, top: win.top, width: win.width, height: win.height };
+      } catch {
+        return null;
+      }
+    }
     default:
       throw new Error(`知らない頼み「${m.cmd}」`);
   }
@@ -115,7 +137,220 @@ function info(t) {
     active: !!t.active,
     audible: !!t.audible,
     incognito: !!t.incognito,
+    // 眠っているタブ（メモリの節約で中身を捨てた・止めた）は、そのままでは DevTools の命令に答えない
+    discarded: !!t.discarded,
+    frozen: !!t.frozen,
   };
+}
+
+/** 1つの命令の答えを待つ長さ。NEMU. の待つ長さ（`extension.rs` の ANSWER_LIMIT、20 秒）より短くして、どこで止まったかを返す */
+const STEP_LIMIT = 8_000;
+
+/** `promise` が `ms` までに終わらなければ、`what` で止まったとことわる */
+function within(promise, ms, what) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what}で Chrome が ${ms / 1000} 秒答えなかった`)), ms);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * タブに DevTools Protocol の命令を送る。
+ * 後ろのタブは、Chrome がメモリの節約で眠らせていることがある（中身を捨てた discarded・止めた frozen）。
+ * そのままでは命令が返ってこないので、前に出さずに起こしてから送る（捨てたタブは読み込み直す）
+ */
+async function cdp(tabId, method, params) {
+  let tab = await chrome.tabs.get(tabId);
+  if (tab.discarded) {
+    await within(reloadQuietly(tabId), STEP_LIMIT, "眠っていたタブの読み込み直し");
+    tab = await chrome.tabs.get(tabId);
+  }
+  await within(attach(tabId), STEP_LIMIT, "タブへのつなぎ（debugger）");
+  if (tab.frozen) {
+    await within(
+      chrome.debugger.sendCommand({ tabId }, "Page.setWebLifecycleState", { state: "active" }),
+      STEP_LIMIT,
+      "止まっていたタブの起こし",
+    ).catch(() => {});
+  }
+  if (!sized.has(tabId)) {
+    sized.add(tabId);
+    await within(giveSize(tab), STEP_LIMIT, "後ろのタブの大きさ決め").catch(() => {});
+  }
+  // 見えていないタブは Chrome が描いていないので、撮ろうとしても答えが返ってこない。待たずにそう返す
+  if (method === "Page.captureScreenshot" && (await hidden(tabId))) {
+    throw new Error("後ろのタブは画面を撮れない（Chrome が描いていない）。read_screen の一覧で進めるか、ファイルは download で取る");
+  }
+  if (method === "Input.dispatchMouseEvent" && (await hidden(tabId))) {
+    return await within(mouseInPage(tabId, params), STEP_LIMIT, `「${method}」（後ろのタブ）`);
+  }
+  return await within(chrome.debugger.sendCommand({ tabId }, method, params), STEP_LIMIT, `「${method}」`);
+}
+
+/** タブが見えていない（後ろのタブ・ほかのタブの裏）か */
+async function hidden(tabId) {
+  const { result } = await chrome.debugger.sendCommand({ tabId }, "Runtime.evaluate", {
+    expression: "document.visibilityState",
+    returnByValue: true,
+  });
+  return result && result.value === "hidden";
+}
+
+/**
+ * 見えていないタブには、Chrome がマウスの命令（Input.dispatchMouseEvent）を届けない（キーと文字は届く）。
+ * そのときは、ページの中で同じ場所のものに、押す・離す・クリック・ホイールの出来事を起こす
+ */
+async function mouseInPage(tabId, params) {
+  const { exceptionDetails } = await chrome.debugger.sendCommand({ tabId }, "Runtime.evaluate", {
+    expression: `(${pageMouse.toString()})(${JSON.stringify(params)})`,
+    returnByValue: true,
+  });
+  if (exceptionDetails) {
+    throw new Error(`後ろのタブで押せなかった：${exceptionDetails.text || ""}`);
+  }
+  return {};
+}
+
+/** ページの中で動かす（`mouseInPage`）。(x, y) は CSS ピクセル。同じオリジンの iframe の中まで探す */
+function pageMouse(p) {
+  let doc = document;
+  let x = p.x;
+  let y = p.y;
+  let el = doc.elementFromPoint(x, y);
+  while (el && el.tagName === "IFRAME") {
+    let inner;
+    try {
+      inner = el.contentDocument;
+    } catch {
+      break;
+    }
+    if (!inner) break;
+    const r = el.getBoundingClientRect();
+    x -= r.left + el.clientLeft;
+    y -= r.top + el.clientTop;
+    doc = inner;
+    el = doc.elementFromPoint(x, y);
+  }
+  if (!el) return false;
+  const view = doc.defaultView;
+  const button = { left: 0, middle: 1, right: 2 }[p.button] ?? 0;
+  const base = { bubbles: true, cancelable: true, composed: true, view, clientX: x, clientY: y, button, detail: p.clickCount || 1 };
+  const fire = (Kind, type, extra = {}) => el.dispatchEvent(new Kind(type, { ...base, ...extra }));
+  switch (p.type) {
+    case "mouseMoved":
+      fire(view.PointerEvent, "pointermove");
+      fire(view.MouseEvent, "mousemove");
+      fire(view.MouseEvent, "mouseover");
+      return true;
+    case "mousePressed": {
+      fire(view.PointerEvent, "pointerdown", { buttons: 1 << button });
+      if (fire(view.MouseEvent, "mousedown", { buttons: 1 << button })) {
+        const focusable = el.closest("input, textarea, select, button, a[href], [tabindex], [contenteditable='true'], [contenteditable='']");
+        if (focusable) focusable.focus();
+      }
+      return true;
+    }
+    case "mouseReleased":
+      fire(view.PointerEvent, "pointerup");
+      fire(view.MouseEvent, "mouseup");
+      if (button === 2) {
+        fire(view.MouseEvent, "contextmenu");
+      } else if (button === 0) {
+        // click() は、リンクを開く・チェックを入れるなど、本物のクリックと同じことをする
+        if ((p.clickCount || 1) === 1) el.click();
+        else fire(view.MouseEvent, "dblclick");
+      }
+      return true;
+    case "mouseWheel": {
+      if (!fire(view.WheelEvent, "wheel", { deltaX: p.deltaX || 0, deltaY: p.deltaY || 0 })) return true;
+      // ホイールで動く、いちばん近いスクロールできるもの（なければページ）を動かす
+      let box = el;
+      while (box && box !== doc.documentElement) {
+        const style = view.getComputedStyle(box);
+        if (/(auto|scroll)/.test(style.overflowY + style.overflowX) && box.scrollHeight > box.clientHeight) break;
+        box = box.parentElement;
+      }
+      (box && box !== doc.documentElement ? box : view).scrollBy(p.deltaX || 0, p.deltaY || 0);
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * ふだんの Chrome（ログインしたまま）で、URL のファイルをダウンロードし始める（#391）。
+ * URL がなければ、タブ `tabId` で開いているページ（Chrome で表示している PDF など）を落とす。
+ * 保存の画面は出さない（「保存する前に場所を確認する」がオンでも）。保存先は Chrome のダウンロードのフォルダ
+ */
+async function downloadStart(url, tabId) {
+  if (!url && tabId !== undefined) {
+    const tab = await chrome.tabs.get(tabId);
+    url = tab.url || tab.pendingUrl || "";
+  }
+  if (!/^https?:/.test(url || "")) {
+    throw new Error(`落とせる URL ではない：${url || "（空）"}`);
+  }
+  const downloadId = await chrome.downloads.download({ url, saveAs: false, conflictAction: "uniquify" });
+  return { downloadId, url };
+}
+
+/** ダウンロードのいまの様子（state は in_progress・complete・interrupted） */
+async function downloadState(downloadId) {
+  const [item] = await chrome.downloads.search({ id: downloadId });
+  if (!item) {
+    throw new Error("ダウンロードが見つからない（消された？）");
+  }
+  return {
+    state: item.state,
+    filename: item.filename || "",
+    mime: item.mime || "",
+    bytes: item.bytesReceived || 0,
+    total: item.totalBytes || 0,
+    error: item.error || "",
+  };
+}
+
+/** 大きさを決めたタブ（つなぐたびに 1 回だけ調べる） */
+const sized = new Set();
+
+/**
+ * 一度も前に出ていない後ろのタブ（眠っていて読み込み直したタブなど）は、表示の大きさが 0 で、中のものの場所が決まらない。
+ * そのときは、ウィンドウと同じくらいの大きさで描かせる（debugger を外すと元に戻る）
+ */
+async function giveSize(tab) {
+  const target = { tabId: tab.id };
+  const { result } = await chrome.debugger.sendCommand(target, "Runtime.evaluate", {
+    expression: "innerWidth * innerHeight",
+    returnByValue: true,
+  });
+  if (result && result.value > 0) {
+    return;
+  }
+  const win = await chrome.windows.get(tab.windowId);
+  await chrome.debugger.sendCommand(target, "Emulation.setDeviceMetricsOverride", {
+    width: Math.max(800, win.width || 0),
+    // タブの並びとツールバーのぶんを引く
+    height: Math.max(600, (win.height || 0) - 90),
+    deviceScaleFactor: 0,
+    mobile: false,
+  });
+}
+
+/** 捨てられたタブを、前に出さずに読み込み直して、読み終わるまで待つ */
+async function reloadQuietly(tabId) {
+  const loaded = new Promise((resolve) => {
+    const listener = (id, change) => {
+      if (id === tabId && change.status === "complete") {
+        chrome.tabs.onUpdated.removeListener(listener);
+        resolve();
+      }
+    };
+    chrome.tabs.onUpdated.addListener(listener);
+  });
+  await chrome.tabs.reload(tabId);
+  await loaded;
 }
 
 /**
@@ -164,6 +399,7 @@ async function attach(tabId) {
 
 async function release(tabId) {
   attached.delete(tabId);
+  sized.delete(tabId);
   try {
     await chrome.debugger.detach({ tabId });
   } catch {
@@ -247,6 +483,7 @@ rememberAll();
 chrome.debugger.onDetach.addListener((source) => {
   if (source.tabId !== undefined) {
     attached.delete(source.tabId);
+    sized.delete(source.tabId);
   }
 });
 

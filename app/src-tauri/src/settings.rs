@@ -41,9 +41,15 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
+    // はじめの大きさは 630×960（もとの 420×640 の 1.5 倍）。画面が低いときは、作業領域の高さの 9 割までにする
+    let (width, mut height) = (630.0, 960.0);
+    if let Ok(Some(monitor)) = app.primary_monitor() {
+        let area = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
+        height = f64::min(height, area.height * 0.9);
+    }
     let window = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
         .title("NEMU.")
-        .inner_size(420.0, 640.0)
+        .inner_size(width, height)
         .min_inner_size(340.0, 300.0)
         .resizable(true)
         .center()

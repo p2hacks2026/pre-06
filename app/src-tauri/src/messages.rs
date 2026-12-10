@@ -120,6 +120,24 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         style: Option<PocketStyle>,
     },
+    /// openTab（#344。名前はまだない）：ani_ポケットにしまう の逆。腰のポーチから光る粒をつまみ出して投げ、
+    /// `x`・`y`（新しいタブが出る場所の真ん中。CSS ピクセル）でぽんっとはじけて、`width`・`height` の紙のタブに広がる。
+    /// 場所を省くと頭の上の少し横、大きさを省くと小さな紙。はじけるのは始めてから 0.95 秒（`perform.rs` の OPEN_POP）。
+    /// 紙が消えたら `Done` を返す
+    OpenTab {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<u32>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        x: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        y: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        width: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        height: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    },
     /// `seconds` 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする
     Scroll {
         #[serde(skip_serializing_if = "Option::is_none")]

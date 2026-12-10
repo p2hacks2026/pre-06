@@ -41,9 +41,11 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
+    let (width, height) = window_size(&app);
     let window = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
         .title("NEMU.")
-        .inner_size(420.0, 640.0)
+        // 広いと左にチャット・右に家（箱庭、#383）。せまくすると、チャットだけになる（settings.css の .home）
+        .inner_size(width, height)
         .min_inner_size(340.0, 300.0)
         .resizable(true)
         .center()
@@ -53,17 +55,24 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
         )
         .map_err(|error| error.to_string())?;
 
-    #[cfg(target_os = "windows")]
-    let window = window
-        .theme(Some(tauri::Theme::Dark))
-        .transparent(true)
-        .shadow(false);
-
+    // ふつうの（透明でない）ウィンドウ。タイトルバーの明るさは、フロントエンドの theme.ts が昼と夜に合わせる
     let window = window.build().map_err(|error| error.to_string())?;
     crate::app_icon::apply_to_window(&window);
     // NEMU. の体はフォーカスを取らないので、そのままだとほかのアプリのうしろに開く
     crate::front::bring_to_front(&app, &window);
     Ok(())
+}
+
+/// 開くときの大きさ（論理 px）。1620x960 にしたいが、画面に入らなければ、作業できる広さの 92% に縦横の比を保って縮める
+fn window_size(app: &AppHandle) -> (f64, f64) {
+    const WANT: (f64, f64) = (1620.0, 960.0);
+    const FIT: f64 = 0.92;
+    let Ok(Some(monitor)) = app.primary_monitor() else {
+        return WANT;
+    };
+    let area = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
+    let k = (area.width * FIT / WANT.0).min(area.height * FIT / WANT.1).min(1.0);
+    (WANT.0 * k, WANT.1 * k)
 }
 
 #[tauri::command]
@@ -72,6 +81,14 @@ pub fn play_motion(app: AppHandle, motion: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err("動きを再生できませんでした".into())
+    }
+}
+
+/// 設定画面のデバッグ用の「リアクションのエフェクト」から、体の頭の上にエフェクトを出す
+#[tauri::command]
+pub fn show_effect(app: AppHandle, kind: String) {
+    if !crate::tray::is_quitting() {
+        crate::messages::send_to_body(&app, crate::messages::BodyCommand::Effect { kind });
     }
 }
 

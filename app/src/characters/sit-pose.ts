@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Motion } from "../character";
 import { idleWeight } from "./idle-pose";
+import { poseMocapSwing } from "./swing-mocap";
 import { addRotation, type BoneName, type Pose, type Rig, squatLegs } from "./motion";
 
 // 人型が、ふちに腰かける（`sit`）ときの骨の角度。いつ座る・立つかはアプリ（actor/sit.ts）が決め、ここは形だけを決める。
@@ -56,7 +57,7 @@ export interface SitResult {
  * 脚は、ほかの動きで決まった形から、腰かけた形へ k の度合いで置きかえる（上半身の動きは、そのまま残す）。
  * seatHeight は、立っているときの足もとから、お尻をのせる高さまで（メートル）
  */
-export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, before: number): SitResult | null {
+export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, before: number, mocap = false): SitResult | null {
   const s = m.sit;
   if (!s || s.k <= 0 && s.tuck <= 0) return null;
   // 腰かけた脚・しゃがんだ脚の形を、別に作ってから混ぜる
@@ -66,7 +67,7 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
     addRotation(seat, `${side}LowerLeg`, SEAT.knee, 0, 0);
     addRotation(seat, `${side}Foot`, SEAT.foot, 0, 0);
   }
-  swingLegs(seat, m);
+  swingLegs(seat, m, mocap);
   const tuck: Pose = {};
   const squat = squatLegs(tuck, rig, TUCK.thigh, TUCK.shin);
   const k = Math.max(s.k, s.tuck);
@@ -109,19 +110,21 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
 }
 
 /** 腰かけた脚を、ぶらぶら振る（待機の swing）。じっと座っているあいだも、ゆっくり小さく振る */
-function swingLegs(seat: Pose, m: Motion) {
+function swingLegs(seat: Pose, m: Motion, mocap: boolean) {
   const i = m.idle;
   const a = i?.act === "swing" ? idleWeight(m) : 0;
+  if (mocap && i?.act === "swing") poseMocapSwing(seat, m, "legs");
+  const proceduralSwing = mocap ? 0 : a;
   const t = m.time;
   const fast = (2 * Math.PI * t) / SWING.time;
   const slow = (2 * Math.PI * t) / DANGLE.time;
   for (const [side, phase] of [["left", 0], ["right", Math.PI]] as const) {
     // すねを前後に振る（前へ上がるのはマイナス）。足首は少し遅れてついてくる（フォロースルー）
-    const shin = -Math.sin(fast + phase) * SWING.shin * a - Math.sin(slow + phase) * DANGLE.shin * (1 - a);
+    const shin = -Math.sin(fast + phase) * SWING.shin * proceduralSwing - Math.sin(slow + phase) * DANGLE.shin * (1 - a);
     addRotation(seat, `${side}LowerLeg`, shin, 0, 0);
-    addRotation(seat, `${side}UpperLeg`, Math.sin(fast + phase - 0.4) * SWING.thigh * a, 0, 0);
+    addRotation(seat, `${side}UpperLeg`, Math.sin(fast + phase - 0.4) * SWING.thigh * proceduralSwing, 0, 0);
     addRotation(seat, `${side}Foot`,
-      Math.sin(fast + phase - SWING.lag) * SWING.foot * a + Math.sin(slow + phase - 0.8) * DANGLE.foot * (1 - a), 0, 0);
+      Math.sin(fast + phase - SWING.lag) * SWING.foot * proceduralSwing + Math.sin(slow + phase - 0.8) * DANGLE.foot * (1 - a), 0, 0);
   }
 }
 

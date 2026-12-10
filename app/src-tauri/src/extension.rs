@@ -42,8 +42,17 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 /// タスクトレイの「ふだんの Chrome とつなぐ」で入れ方を案内した（つながったら、NEMU. が知らせる）
 static GUIDED: AtomicBool = AtomicBool::new(false);
 
+/// 古い拡張がつないできたことを、もう使う人に言った（1回だけ言う）
+static TOLD_OLD: AtomicBool = AtomicBool::new(false);
+
 /// 拡張を待ちはじめる（起動のときに1回）
 pub fn start(app: tauri::AppHandle) {
+    // 前に拡張を書き出していれば、このアプリの拡張に書き換えておく（新しくした拡張は、Chrome でカードの ↻ を押すと読み直す）
+    if crate::folder::root().join("chrome-extension").is_dir() {
+        if let Err(e) = write_files() {
+            eprintln!("{e}");
+        }
+    }
     let closed_app = app.clone();
     let _ = ON_NOTICE.set(Box::new(move |notice| {
         if notice["type"].as_str() == Some("closed") {
@@ -54,6 +63,18 @@ pub fn start(app: tauri::AppHandle) {
         if GUIDED.swap(false, Ordering::Relaxed) {
             crate::perform::say(&app, "ふだんの Chrome とつながったよ", crate::messages::Emotion::Happy);
         }
+        // 入っている拡張が、アプリの中のものより古ければ、再読み込みをたのむ（答えを待つので、別のスレッドで）
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let running = call("version", json!({})).ok().and_then(|v| v.as_str().map(String::from));
+            if running.as_deref() != Some(bundled_version().as_str()) && !TOLD_OLD.swap(true, Ordering::Relaxed) {
+                crate::perform::say(
+                    &app,
+                    "NEMU. の Chrome 拡張が新しくなったよ。Chrome の拡張機能の画面で、NEMU. の拡張の「再読み込み」を押してね",
+                    crate::messages::Emotion::Happy,
+                );
+            }
+        });
     });
 }
 
@@ -94,15 +115,25 @@ pub fn call(cmd: &str, mut args: Value) -> Result<Value, String> {
     if !args.is_object() {
         args = json!({});
     }
+    // どの命令で止まったかが、ログと AI の答えで分かるように（cdp は、中の命令の名前も出す）
+    let what = match args["method"].as_str() {
+        Some(method) => format!("{cmd}・{method}"),
+        None => cmd.to_string(),
+    };
     args["id"] = json!(id);
     args["cmd"] = json!(cmd);
     let (reply, answer) = channel();
     sender
         .send((args, reply))
         .map_err(|_| "ふだんの Chrome とのつながりが切れた".to_string())?;
-    answer
+    let result = answer
         .recv_timeout(ANSWER_LIMIT)
-        .map_err(|_| format!("ふだんの Chrome が答えなかった（{cmd}）"))?
+        .map_err(|_| format!("ふだんの Chrome が {} 秒答えなかった（{what}）", ANSWER_LIMIT.as_secs()))
+        .and_then(|r| r);
+    if let Err(e) = &result {
+        eprintln!("ふだんの Chrome（{what}）: {e}");
+    }
+    result
 }
 
 /// つないできた相手が NEMU. の拡張か（Origin を見る。Web のページは Origin を偽れない）
@@ -191,6 +222,14 @@ const FILES: [(&str, &[u8]); 4] = [
     ("icon32.png", include_bytes!("../../chrome-extension/icon32.png")),
     ("icon128.png", include_bytes!("../../chrome-extension/icon128.png")),
 ];
+
+/// アプリに入っている拡張の版（manifest.json の version）
+fn bundled_version() -> String {
+    serde_json::from_slice::<Value>(FILES[0].1)
+        .ok()
+        .and_then(|m| m["version"].as_str().map(String::from))
+        .unwrap_or_default()
+}
 
 /// 拡張のファイルを NEMU. 専用フォルダの `chrome-extension` に書き出して、そのフォルダを返す（中身が同じなら書かない）
 pub fn write_files() -> Result<std::path::PathBuf, String> {

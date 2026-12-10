@@ -38,25 +38,31 @@ fn sound(screen: &Screen) -> String {
 pub(super) fn look_settled(screen: &mut Screen, before: &str) -> Result<String, String> {
     let until = Instant::now() + SETTLE_LIMIT;
     let mut title = screen.title();
-    let mut items = screen.read()?;
+    // ページが移る途中は読めないことがある（押せたのに「読めなかった」と返さないよう、読めるまで待つ）
+    let mut items = screen.read();
     let mut quiet_since = Instant::now();
     loop {
         let quiet = if title == before { SETTLE_QUIET } else { SETTLE_QUIET_MOVED };
         // Chrome ではページの中のものが出るまで待つ。ほかのアプリはページがないので、変わらなくなるまでだけ待つ
-        let loaded = !screen.on_browser() || items.iter().any(|i| i.in_page);
+        let loaded = items.as_ref().is_ok_and(|items| !screen.on_browser() || items.iter().any(|i| i.in_page));
         let ready = loaded && quiet_since.elapsed() >= quiet;
         if ready || Instant::now() >= until {
             break;
         }
         settle(250);
         let next_title = screen.title();
-        let next = screen.read()?;
-        if next_title != title || page_part(&next, screen.on_browser()) != page_part(&items, screen.on_browser()) {
+        let next = screen.read();
+        let same = match (&next, &items) {
+            (Ok(next), Ok(items)) => page_part(next, screen.on_browser()) == page_part(items, screen.on_browser()),
+            _ => false,
+        };
+        if next_title != title || !same {
             quiet_since = Instant::now();
         }
         title = next_title;
         items = next;
     }
+    let items = items?;
     preview::set_target(&title, &screen.app_name(), screen.on_browser());
     Ok(describe(&title, &items) + &sound(screen))
 }

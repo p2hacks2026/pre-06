@@ -141,13 +141,14 @@ export const CROUCH_HOLD = 1.5;
 export const TAP_HOLD = 0.08;
 /**
  * 体の横を人差し指でつつく ani_クリック（透明なパネル・物理キー）の時間割（秒）。人が指でつんつんするときの順：
- * 腕を構える（ready）→ 指を少し引いてためる（cock）→ すばやく突く（strike。だんだん速く）→ 触れて止まる（contact）→
- * はね返って、構えより少し手前まで戻る（recoil）→ 構えに落ち着く（settle）。2回続けてつつく2回目は、ためを短くする（quick 倍）
+ * 腕を構える（ready）→ 指を少し引いてためる（cock）→ 突く（strike。ゆっくり出て、触れる前に少し速くなる）→ 触れて止まる（contact）→
+ * なめらかに戻って、構えより少し手前まで行く（recoil）→ 構えに落ち着く（settle）。2回続けてつつく2回目は、ためを短くする（quick 倍）。
+ * 突くのと戻るのが速すぎると、手を急に出して急に引っこめるように見える（きんぐだむさん、#368）
  */
-export const POKE = { ready: 0.22, cock: 0.11, strike: 0.075, contact: 0.06, recoil: 0.13, settle: 0.17, quick: 0.45 };
-/** つつく前に指を引く大きさと、はね返って行きすぎる大きさ（構えから触れるまでの長さに対する割合） */
-export const POKE_COCK = 0.35;
-export const POKE_OVERSHOOT = 0.14;
+export const POKE = { ready: 0.22, cock: 0.14, strike: 0.16, contact: 0.08, recoil: 0.22, settle: 0.2, quick: 0.45 };
+/** つつく前に指を引く大きさと、戻って行きすぎる大きさ（構えから触れるまでの長さに対する割合） */
+export const POKE_COCK = 0.3;
+export const POKE_OVERSHOOT = 0.08;
 /** 続けてつつくとみなす間（秒）。前につついてからこれより早く次をつつくなら、ためを短くして同じあたりをつつく */
 export const POKE_AGAIN = 0.15;
 /**

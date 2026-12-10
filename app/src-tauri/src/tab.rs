@@ -17,7 +17,6 @@ use crate::screen::{BaseKey, ClickKind, Done, Item, KeySpec};
 
 const READ_PAGE: &str = include_str!("../scripts/read-page.js");
 
-
 /// ページの見え方（最後に読んだとき）
 #[derive(Debug, Clone, Copy)]
 struct Frame {
@@ -28,11 +27,24 @@ struct Frame {
     chrome_top: f64,
     /// 物理ピクセル ÷ CSS ピクセル
     dpr: f64,
+    /// ページの表示の範囲の幅（CSS ピクセル）
+    width: f64,
+}
+
+/// 画面の上で、ページが見えている場所（Windows の UI Automation で測った、物理ピクセル）。
+/// あれば、ページの点を画面の点にするのに見積もり（`Frame`）でなくこちらを使う（ページの拡大率を変えていてもずれない）
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct View {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    /// 物理ピクセル ÷ DIP（Windows の表示スケール。100% なら 1）
+    pub dip: f64,
 }
 
 impl Default for Frame {
     fn default() -> Self {
-        Self { screen_x: 0.0, screen_y: 0.0, chrome_top: 0.0, dpr: 1.0 }
+        Self { screen_x: 0.0, screen_y: 0.0, chrome_top: 0.0, dpr: 1.0, width: 0.0 }
     }
 }
 
@@ -44,6 +56,8 @@ pub struct Tab {
     frame: Frame,
     /// 最後に `see` で撮った画像の、画像のピクセル ÷ CSS ピクセル
     shot_scale: Option<f64>,
+    /// 画面の上で、ページが見えている場所（見えていなければ None）
+    view: Option<View>,
 }
 
 impl Tab {
@@ -61,7 +75,7 @@ impl Tab {
     }
 
     fn with_id(id: i64) -> Self {
-        Self { id, items: Vec::new(), frame: Frame::default(), shot_scale: None }
+        Self { id, items: Vec::new(), frame: Frame::default(), shot_scale: None, view: None }
     }
 
     pub fn id(&self) -> i64 {
@@ -110,6 +124,7 @@ impl Tab {
             screen_y: number("screenY", 0.0),
             chrome_top: number("chromeTop", 0.0),
             dpr: number("dpr", 1.0).max(0.1),
+            width: number("width", 0.0),
         };
         let url = page["url"].as_str().unwrap_or("").to_string();
         let mut items = vec![(
@@ -118,7 +133,7 @@ impl Tab {
                 kind: "textbox",
                 name: "アドレスバー".into(),
                 value: Some(clip(&url, 120)),
-                at: self.to_screen(0.0, -self.frame.chrome_top / 2.0),
+                at: self.address_bar(),
                 in_page: false,
             },
             0.0,
@@ -126,10 +141,12 @@ impl Tab {
         )];
         for raw in page["items"].as_array().cloned().unwrap_or_default() {
             let (x, y) = (raw["x"].as_f64().unwrap_or(0.0), raw["y"].as_f64().unwrap_or(0.0));
+            let kind = kind_name(raw["kind"].as_str().unwrap_or("button"));
             let item = Item {
                 id: items.len() + 1,
-                kind: kind_name(raw["kind"].as_str().unwrap_or("button")),
-                name: clip(raw["name"].as_str().unwrap_or(""), 80),
+                kind,
+                // 文は設問や課題文なので、長めに残す
+                name: clip(raw["name"].as_str().unwrap_or(""), if kind == "text" { 300 } else { 80 }),
                 value: raw["value"].as_str().map(|v| clip(v, 120)),
                 at: self.to_screen(x, y),
                 in_page: true,
@@ -140,8 +157,23 @@ impl Tab {
         Ok(self.items.iter().map(|(item, _, _)| item.clone()).collect())
     }
 
-    /// ページの CSS ピクセルの点を、画面の物理ピクセルにする（見積もり）
+    /// 画面の上でページが見えている場所を覚える（`screen` が測る。見えていなければ None）
+    pub fn set_view(&mut self, view: Option<View>) {
+        self.view = view;
+    }
+
+    /// 物理ピクセル ÷ CSS ピクセル。測った場所があれば、その幅とページの幅から（ページの拡大率もふくむ）
+    fn scale(&self) -> Option<(View, f64)> {
+        let view = self.view?;
+        (self.frame.width > 0.0 && view.width > 0.0).then(|| (view, view.width / self.frame.width))
+    }
+
+    /// ページの CSS ピクセルの点を、画面の物理ピクセルにする。
+    /// 測った場所がなければ、ページから読んだウィンドウの位置で見積もる（ページの拡大率を変えているとずれる）
     fn to_screen(&self, x: f64, y: f64) -> Point {
+        if let Some((view, scale)) = self.scale() {
+            return Point { x: (view.left + x * scale).round() as i32, y: (view.top + y * scale).round() as i32 };
+        }
         let f = self.frame;
         Point {
             x: ((f.screen_x + x) * f.dpr).round() as i32,
@@ -151,8 +183,19 @@ impl Tab {
 
     /// 画面の物理ピクセルの点を、ページの CSS ピクセルにする（`to_screen` の逆）
     fn to_page(&self, at: Point) -> (f64, f64) {
+        if let Some((view, scale)) = self.scale() {
+            return ((f64::from(at.x) - view.left) / scale, (f64::from(at.y) - view.top) / scale);
+        }
         let f = self.frame;
         (f64::from(at.x) / f.dpr - f.screen_x, f64::from(at.y) / f.dpr - f.screen_y - f.chrome_top)
+    }
+
+    /// アドレスバーのあたり（ページの上のツールバーの、左のほう）
+    fn address_bar(&self) -> Point {
+        match self.view {
+            Some(view) => Point { x: (view.left + 240.0 * view.dip).round() as i32, y: (view.top - 22.0 * view.dip).round() as i32 },
+            None => self.to_screen(0.0, -self.frame.chrome_top / 2.0),
+        }
     }
 
     fn entry(&self, id: usize) -> Result<&(Item, f64, f64), String> {
@@ -241,9 +284,56 @@ impl Tab {
         if item.in_page {
             cdp.enter("")?;
         } else {
-            cdp.open("", text)?;
+            let before = self.eval("location.href").ok();
+            // ブラウザのほうで開く（拡張 0.3.1 から）。古い拡張なら DevTools で開く
+            match crate::extension::call("navigate", json!({ "tabId": self.id, "url": crate::cdp::address(text) })) {
+                Err(e) if e.contains("知らない頼み") => cdp.open("", text)?,
+                result => {
+                    result?;
+                }
+            }
+            let before = before.as_ref().and_then(Value::as_str);
+            // 同じ URL を開き直すときは、URL が変わらなくてよい
+            let same = before == Some(crate::cdp::address(text).as_str());
+            self.wait_for_page(before.filter(|_| !same), &crate::cdp::address(text))?;
         }
         Ok(Done::Quietly)
+    }
+
+    /// 開いたページを読み終わるまで待つ（すぐ read_screen すると、前のページを読んでしまう）。
+    /// `before` は開く前の URL（URL が変わるまで待つ。`None` なら変わらなくてよい）。`target` は開こうとした URL。
+    /// 変わらないまま時間が過ぎたら、開けなかったとことわる（新しいタブが about:blank のままなのを「開いた」にしない）
+    fn wait_for_page(&self, before: Option<&str>, target: &str) -> Result<(), String> {
+        use std::time::{Duration, Instant};
+        const LIMIT: Duration = Duration::from_secs(10);
+        let blank = |href: &str| href == "about:blank" && target != "about:blank";
+        let since = Instant::now();
+        let mut last = None;
+        while since.elapsed() < LIMIT {
+            std::thread::sleep(Duration::from_millis(300));
+            // 移っている途中は、答えないことや、ことわることがある
+            let Ok(now) = self.eval("[location.href, document.readyState]") else { continue };
+            let href = now[0].as_str().unwrap_or("").to_string();
+            let moved = before != Some(href.as_str()) && !blank(&href);
+            if moved && now[1].as_str() == Some("complete") {
+                return Ok(());
+            }
+            last = Some(href);
+        }
+        // ページが一度も答えなかったときは、ブラウザに聞く（成功にしてしまうと、開けていないのに AI が進む）
+        if last.is_none() {
+            last = crate::extension::call("tab", json!({ "tabId": self.id }))
+                .ok()
+                .and_then(|t| t["url"].as_str().map(str::to_string));
+        }
+        match last {
+            Some(href) if blank(&href) => {
+                Err("ページが開かなかった（about:blank のまま）。もう一度アドレスバーに入れるか、開いているタブを使う".into())
+            }
+            Some(href) if before == Some(href.as_str()) => Err(format!("ページが移らなかった（いまも {href}）")),
+            // 移ったが、読み終わらない（重いページ）。読める分だけ読めばよい
+            _ => Ok(()),
+        }
     }
 
     /// フォーカスのあるところに文字を入れる。`submit` なら最後に Enter
@@ -296,6 +386,11 @@ impl Tab {
         Ok((jpeg, width, height))
     }
 
+    /// このタブで開いているページ（Chrome で表示している PDF など）か `url` を、ログインしたままダウンロードする（#391）
+    pub fn download(&self, url: Option<&str>) -> Result<String, String> {
+        download(url, Some(self.id))
+    }
+
     /// 最後に `see` で撮った画像の座標（x, y）が、画面のどこか
     pub fn shot_point(&self, x: f64, y: f64) -> Result<Point, String> {
         let scale = self.shot_scale.ok_or("先に see でタブの画像を見て、その画像の座標を入れる")?;
@@ -334,6 +429,8 @@ fn kind_name(kind: &str) -> &'static str {
         "treeitem" => "treeitem",
         "checkbox" => "checkbox",
         "radio" => "radio",
+        // 押せない文（設問・課題文・説明など）
+        "text" => "text",
         _ => "button",
     }
 }
@@ -419,12 +516,73 @@ mod tests {
     }
 
     #[test]
+    fn maps_page_points_to_the_measured_view() {
+        let mut tab = Tab::with_id(1);
+        // 表示スケール 150%・ページの拡大率 67%（Ctrl+- を 3 回）：ページの幅 1910 CSS ピクセルが、画面では 1920 物理ピクセル
+        tab.frame = Frame { screen_x: -8.0, screen_y: -8.0, chrome_top: 0.0, dpr: 1.0, width: 1910.0 };
+        tab.set_view(Some(View { left: 0.0, top: 130.0, width: 1920.0, dip: 1.5 }));
+        let at = tab.to_screen(955.0, 100.0);
+        assert_eq!((at.x, at.y), (960, 231));
+        let (x, y) = tab.to_page(at);
+        assert!((x - 955.0).abs() < 1.0 && (y - 100.0).abs() < 1.0, "{x} {y}");
+        assert_eq!(tab.address_bar().y, 97);
+        // 測れなければ、前と同じ見積もり
+        tab.set_view(None);
+        assert_eq!(tab.to_screen(10.0, 20.0).x, 2);
+    }
+
+    #[test]
     fn makes_key_events() {
         assert_eq!(key_event(BaseKey::Named(0x0D)).unwrap().0, "Enter");
         assert_eq!(key_event(BaseKey::Named(0x74)).unwrap().0, "F5");
         let a = key_event(BaseKey::Char('a')).unwrap();
         assert_eq!((a.1.as_str(), a.2), ("KeyA", 0x41));
         assert!(key_event(BaseKey::Media(0xB3)).is_none());
+    }
+
+    /// ふだんの Chrome（拡張を入れたもの）で、後ろにあるタブを読み、新しいタブで URL を開く。NEMU. を止めてから動かす
+    /// （`NEMU_TEST_TAB=<タブの URL の一部> NEMU_TEST_PRESS=<押すリンクの名前> NEMU_TEST_OPEN=<開く URL> cargo test tab::tests::drives_the_usual_chrome -- --ignored --nocapture`）
+    #[test]
+    #[ignore]
+    fn drives_the_usual_chrome() {
+        use std::time::{Duration, Instant};
+        crate::extension::listen(|| {});
+        let since = Instant::now();
+        while !crate::extension::connected() {
+            assert!(since.elapsed() < Duration::from_secs(30), "拡張がつないでこなかった");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let want = std::env::var("NEMU_TEST_TAB").unwrap();
+        let tabs = crate::extension::call("tabs", json!({})).unwrap();
+        let found = tabs.as_array().unwrap().iter().find(|t| t["url"].as_str().unwrap_or("").contains(&want)).cloned();
+        let found = found.unwrap_or_else(|| panic!("{want} のタブがない"));
+        println!("タブ: {found}");
+        let started = Instant::now();
+        let mut tab = Tab::attach(found["id"].as_i64().unwrap()).unwrap();
+        let items = tab.read();
+        println!("読んだ（{} ms）: {:?}", started.elapsed().as_millis(), items.as_ref().map(|i| i.iter().take(8).map(|i| i.name.clone()).collect::<Vec<_>>()));
+        let items = items.unwrap();
+        assert!(items.len() > 1, "ページの中のものが読めない");
+        // NEMU_TEST_PRESS の名前のもの（リンクなど）を押して、ページが移るか
+        if let Ok(name) = std::env::var("NEMU_TEST_PRESS") {
+            let id = items.iter().find(|i| i.name == name).unwrap_or_else(|| panic!("「{name}」がない")).id;
+            let before = tab.eval("location.href").unwrap();
+            tab.press(id).unwrap();
+            std::thread::sleep(Duration::from_millis(2000));
+            let after = tab.eval("location.href").unwrap();
+            println!("押した: {before} → {after}");
+            assert_ne!(before, after);
+        }
+        drop(tab);
+
+        let open = std::env::var("NEMU_TEST_OPEN").unwrap();
+        let mut tab = Tab::open_new().unwrap();
+        tab.read().unwrap();
+        let started = Instant::now();
+        tab.submit(1, &open).unwrap();
+        let items = tab.read().unwrap();
+        println!("開いた（{} ms）: {:?}", started.elapsed().as_millis(), items.iter().take(8).map(|i| (i.name.clone(), i.value.clone())).collect::<Vec<_>>());
+        assert_ne!(items[0].value.as_deref(), Some("about:blank"));
     }
 
     /// 入っている Chromium に NEMU. の拡張を入れて、拡張を通して読む・押す・打つ・送る・撮るができるか
@@ -465,6 +623,8 @@ mod tests {
             let mut tab = Tab::open_new()?;
             // ページは小さな HTTP サーバーで出す（拡張からは data: の URL に移れないため）
             let html = "<!doctype html><meta charset=utf-8><title>Test</title>\
+                <p>問1 <b>正しいもの</b>を選べ</p><label><input type=radio name=r>盲点は見えない</label>\
+                <input type=radio name=r aria-labelledby=a2><div id=a2>b. 色は恒常</div>\
                 <label>名前 <input id=q></label>\
                 <button onclick=\"document.title='clicked:'+q.value\">go</button>\
                 <select id=s onchange=\"document.title='picked:'+s.value\"><option value=a>りんご</option><option value=b>みかん</option></select>\
@@ -476,11 +636,17 @@ mod tests {
                 use std::io::{Read, Write};
                 for mut stream in server.incoming().flatten() {
                     let mut buf = [0u8; 2048];
-                    let _ = stream.read(&mut buf);
+                    let n = stream.read(&mut buf).unwrap_or(0);
+                    // /AIprog10.pdf は PDF として返す（ダウンロードを試す）
+                    let (kind, body) = if String::from_utf8_lossy(&buf[..n]).starts_with("GET /AIprog10.pdf") {
+                        ("application/pdf", "%PDF-1.4 test")
+                    } else {
+                        ("text/html; charset=utf-8", html)
+                    };
                     let _ = write!(
                         stream,
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
-                        html.len()
+                        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
                     );
                 }
             });
@@ -493,6 +659,11 @@ mod tests {
             let items = tab.read()?;
             let find = |items: &[Item], name: &str| items.iter().find(|i| i.name == name).map(|i| i.id).unwrap_or_else(|| panic!("「{name}」がない: {items:?}"));
             assert_eq!(items[0].name, "アドレスバー");
+            // 設問の文は text で読め、ラベル・ボタンの文はくり返さない
+            let texts: Vec<&str> = items.iter().filter(|i| i.kind == "text").map(|i| i.name.as_str()).collect();
+            assert!(texts.contains(&"問1 正しいものを選べ"), "{texts:?}");
+            assert!(!texts.iter().any(|t| t.contains("盲点") || t.contains("恒常") || t.contains("go") || t.contains("名前")), "{texts:?}");
+            assert!(items.iter().any(|i| i.kind == "radio" && i.name == "盲点は見えない"), "{items:?}");
             assert!(items.iter().all(|i| i.name != "いちばん下"), "画面の外のものは出さない: {items:?}");
             let input = find(&items, "名前");
             let button = find(&items, "go");
@@ -523,6 +694,13 @@ mod tests {
             tab.click_at(at, ClickKind::Left)?;
 
             tab.press_key(&crate::screen::parse_key("end")?)?;
+
+            // ふだんの Chrome のダウンロードで、保存の画面を出さずにファイルを落とす（#391）
+            let done = tab.download(Some(&format!("{url}AIprog10.pdf")))?;
+            println!("{done}");
+            let path = done.trim_start_matches("ダウンロードした：").split('（').next().unwrap_or("").to_string();
+            assert_eq!(std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?, "%PDF-1.4 test");
+            let _ = std::fs::remove_file(&path);
             // アドレスバーで開く
             tab.read()?;
             tab.submit(1, "about:blank")?;
@@ -534,5 +712,101 @@ mod tests {
         let _ = child.wait();
         let _ = std::fs::remove_dir_all(&profile);
         result.unwrap();
+    }
+}
+
+/// ダウンロードが終わるのを待つ長さ
+const DOWNLOAD_LIMIT: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// ふだんの Chrome（ログインしたまま）で `url` をダウンロードし、終わったら保存した場所を返す（#391）。
+/// `url` がなければ、タブ `tab` で開いているページを落とす。保存の画面は出さない
+pub fn download(url: Option<&str>, tab: Option<i64>) -> Result<String, String> {
+    let mut args = json!({});
+    if let Some(url) = url.map(str::trim).filter(|u| !u.is_empty()) {
+        args["url"] = json!(url);
+    } else if let Some(tab) = tab {
+        args["tabId"] = json!(tab);
+    } else {
+        return Err("落とす URL がない。url を入れるか、ふだんの Chrome のタブを read_screen で選んでから使う".into());
+    }
+    let started = crate::extension::call("download_start", args).map_err(old_extension)?;
+    let id = started["downloadId"].as_i64().ok_or("ダウンロードを始められなかった")?;
+    let since = std::time::Instant::now();
+    loop {
+        let state = crate::extension::call("download_state", json!({ "downloadId": id })).map_err(old_extension)?;
+        if let Some(done) = download_done(&state) {
+            return done;
+        }
+        if since.elapsed() > DOWNLOAD_LIMIT {
+            return Err(format!("{} 秒たってもダウンロードが終わらない（{}）", DOWNLOAD_LIMIT.as_secs(), progress(&state)));
+        }
+        if crate::ai::stopping() {
+            return Err("止められた".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+/// 拡張が古くてダウンロードを知らないときは、更新のしかたを言う
+fn old_extension(error: String) -> String {
+    if error.contains("知らない頼み") {
+        "NEMU. の拡張が古くて、ダウンロードできない。使う人に、chrome://extensions の NEMU. のカードの ↻ を押してもらう".into()
+    } else {
+        error
+    }
+}
+
+/// ダウンロードの様子（拡張の download_state）から、終わっていれば保存した場所かエラーを返す。まだなら None
+fn download_done(state: &Value) -> Option<Result<String, String>> {
+    match state["state"].as_str() {
+        Some("complete") => {
+            let path = state["filename"].as_str().unwrap_or("");
+            let bytes = state["bytes"].as_u64().unwrap_or(0);
+            let mime = state["mime"].as_str().unwrap_or("");
+            if path.is_empty() {
+                return Some(Err("ダウンロードは終わったが、保存した場所が分からない".into()));
+            }
+            // ファイルでなくページのリンクだった・ログインが切れていてログインのページが落ちた。使う人のダウンロードのフォルダに残さない
+            if mime.contains("html") {
+                let _ = std::fs::remove_file(path);
+                return Some(Err(
+                    "落ちてきたのはファイルではなく Web ページ（HTML）だったので、消した。ページへのリンクだったか、ログインが切れている。read_screen でファイルのリンク（PDF など）を探して、その URL を download に入れる".into(),
+                ));
+            }
+            Some(Ok(format!("ダウンロードした：{path}（{} KB{}）", bytes.div_ceil(1024), if mime.is_empty() { String::new() } else { format!("、{mime}") })))
+        }
+        Some("interrupted") => Some(Err(format!("ダウンロードが止まった（{}）", state["error"].as_str().unwrap_or("理由は不明")))),
+        _ => None,
+    }
+}
+
+fn progress(state: &Value) -> String {
+    let bytes = state["bytes"].as_u64().unwrap_or(0);
+    match state["total"].as_u64().filter(|t| *t > 0) {
+        Some(total) => format!("{} / {} KB", bytes / 1024, total / 1024),
+        None => format!("{} KB", bytes / 1024),
+    }
+}
+
+#[cfg(test)]
+mod download_tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_download_state() {
+        assert!(download_done(&json!({ "state": "in_progress", "bytes": 10 })).is_none());
+        let done = download_done(&json!({ "state": "complete", "filename": "C:\\Users\\a\\Downloads\\AIprog10.pdf", "bytes": 2048, "mime": "application/pdf" }))
+            .unwrap()
+            .unwrap();
+        assert!(done.contains("AIprog10.pdf") && done.contains("2 KB"), "{done}");
+        // ログインのページが落ちたら、そう言う
+        // ページ（HTML）が落ちたら、消してそう言う
+        let page = std::env::temp_dir().join(format!("nemu-download-page-{}.htm", std::process::id()));
+        std::fs::write(&page, "<html></html>").unwrap();
+        let html = download_done(&json!({ "state": "complete", "filename": page.to_string_lossy(), "bytes": 13, "mime": "text/html" })).unwrap().unwrap_err();
+        assert!(html.contains("消した") && !page.exists(), "{html}");
+        let stopped = download_done(&json!({ "state": "interrupted", "error": "NETWORK_FAILED" })).unwrap().unwrap_err();
+        assert!(stopped.contains("NETWORK_FAILED"));
+        assert!(old_extension("知らない頼み「download_start」".into()).contains("↻"));
     }
 }

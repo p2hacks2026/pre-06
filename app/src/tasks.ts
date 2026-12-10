@@ -5,14 +5,16 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 /** tasks.rs の TaskState と同じ */
-type TaskState = "working" | "done" | "trouble" | "stopped" | "takenOver" | "interrupted";
+type TaskState = "working" | "done" | "trouble" | "unconfirmed" | "needsAnswer" | "stopped" | "takenOver" | "interrupted";
 /** tasks.rs の Task と同じ */
-type Task = { id: number; ask: string; brain: string; state: TaskState; lastStep: string; result: string };
+type Task = { id: number; ask: string; brain: string; state: TaskState; lastStep: string; result: string; session?: { brief: string; updates: string[] } };
 
 const LABEL: Record<TaskState, string> = {
   working: "作業中",
   done: "できた",
   trouble: "うまくいかなかった",
+  unconfirmed: "できたか分からない",
+  needsAnswer: "確認待ち",
   stopped: "止めた",
   takenOver: "引き取った",
   interrupted: "途中で終わった",
@@ -24,7 +26,7 @@ const box = document.querySelector<HTMLElement>("#tasks")!;
 function button(text: string, onClick: () => Promise<unknown>, primary = false): HTMLButtonElement {
   const b = document.createElement("button");
   b.type = "button";
-  b.className = primary ? "task-primary" : "text-button";
+  b.className = primary ? "button is-attention is-small" : "button is-text is-small";
   b.textContent = text;
   b.addEventListener("click", () => {
     b.disabled = true;
@@ -53,7 +55,7 @@ function row(task: Task): HTMLElement {
   state.textContent = LABEL[task.state];
   const ask = document.createElement("span");
   ask.className = "task-ask";
-  ask.textContent = task.ask;
+  ask.textContent = `#${task.id} ${task.ask}`;
   ask.title = task.result || task.lastStep;
   head.append(state, ask);
   const buttons = document.createElement("div");
@@ -62,7 +64,7 @@ function row(task: Task): HTMLElement {
   const close = () => button("閉じる", () => invoke("task_close", { id: task.id }));
   switch (task.state) {
     case "working":
-      buttons.append(button("止める", () => invoke("task_stop")));
+      buttons.append(button("止める", () => invoke("task_stop", { id: task.id })));
       break;
     case "interrupted":
       buttons.append(again("続ける"), button("自分でやる", () => invoke("task_mine", { id: task.id })));
@@ -74,6 +76,11 @@ function row(task: Task): HTMLElement {
       buttons.append(again("AI に戻す"), close());
   }
   li.append(head, buttons);
+  if (task.session && task.state === "working" && task.lastStep) {
+    const progress = document.createElement("div");
+    progress.textContent = task.lastStep;
+    li.append(progress);
+  }
   return li;
 }
 

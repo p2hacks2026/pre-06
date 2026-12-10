@@ -26,6 +26,8 @@ pub struct Voice(Mutex<VoiceState>);
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum VoiceRequest {
     Configure { enabled: bool },
+    /// モデルの用意を始める（GPU のある PC だけ。ワーカーが決める）
+    Warm,
     /// 吹き出しのセリフ
     Bubble { text: String, style: String },
     /// 使う人がチャットで話しかけた（前の読み上げを止め、モデルの用意を始める）
@@ -100,9 +102,10 @@ impl Voice {
             VoiceRequest::Configure { enabled } => {
                 state.enabled = enabled;
                 if enabled {
-                    return Ok(());
+                    VoiceRequest::Warm
+                } else {
+                    VoiceRequest::Stop
                 }
-                VoiceRequest::Stop
             }
             other => other,
         };
@@ -116,7 +119,7 @@ impl Voice {
                 *worker = None;
             }
         }
-        if worker.is_none() && matches!(request, VoiceRequest::Bubble { .. } | VoiceRequest::ChatStart | VoiceRequest::ChatNext) {
+        if worker.is_none() && matches!(request, VoiceRequest::Warm | VoiceRequest::Bubble { .. } | VoiceRequest::ChatStart | VoiceRequest::ChatNext) {
             if let Some(root) = runtime_root(app) {
                 *worker = Some(start_worker(app, &root).map_err(|error| error.to_string())?);
             }

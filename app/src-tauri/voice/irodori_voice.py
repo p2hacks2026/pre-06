@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from threading import Condition, Thread
@@ -21,7 +22,11 @@ import wave as wav
 MODEL = "Aratako/Irodori-TTS-v5-Small"
 STEPS = 4
 THREADS = 6
-IDLE_SECONDS = 180
+# With an NVIDIA GPU, a sentence takes 2-5 s but loading takes 40-100 s: load at startup and keep it longer.
+GPU = shutil.which("nvidia-smi") is not None and os.environ.get("NEMU_VOICE_DEVICE") != "cpu"
+IDLE_SECONDS = 900 if GPU else 180
+# Below this much VRAM the codec runs on the CPU, to leave room for NEMU. and other apps.
+SMALL_VRAM = 6 * 1024 ** 3
 CACHE_BYTES = 8 * 1024 * 1024
 STYLES = {
     "neutral": ("gentle", "友だちに話しかける。自然でやわらかく、少しだけ気だるそう。"),
@@ -189,6 +194,8 @@ class Reader:
                 parts = [text] if text in self.presets else speech_parts(text, True)
                 # A newer utterance supersedes the next bubble. The deadline also drops cold results.
                 self.add(parts, style, time.monotonic() + 15, direct=True)
+            elif kind == "warm":
+                self.preload = self.preload or GPU
             elif kind == "chatStart":
                 self.reset()
                 self.chat = self.preload = True
@@ -360,9 +367,10 @@ class Engine:
         torch.set_num_threads(THREADS)
         device = os.environ.get("NEMU_VOICE_DEVICE") or ("cuda" if torch.cuda.is_available() else "cpu")
         precision = "bf16" if device.startswith("cuda") else "fp32"
+        codec = "cpu" if device.startswith("cuda") and torch.cuda.get_device_properties(device).total_memory < SMALL_VRAM else device
         self.runtime = InferenceRuntime.from_key(RuntimeKey(
             checkpoint=download_hf_checkpoint(MODEL), model_device=device, model_precision=precision,
-            codec_device=device,
+            codec_device=codec,
         ))
         timing("loaded", device=device, seconds=round(time.monotonic() - started, 3))
 

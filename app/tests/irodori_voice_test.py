@@ -50,6 +50,12 @@ class SpeechTests(unittest.TestCase):
             ["ドアを開けたよ。", "風が気持ちよかった。", "明日も晴れるといいな"],
         )
 
+    def test_warm_loads_only_with_a_gpu(self):
+        for gpu in (False, True):
+            voice.GPU = gpu
+            self.send("warm")
+            self.assertEqual(self.reader.preload, gpu)
+
     def test_next_answer_waits_for_the_previous_one(self):
         self.send("chatStart")
         self.send("chatNext")

@@ -29,7 +29,7 @@ impl Agent {
             json!({
                 "cwd": cwd,
                 "model": self.setup.model,
-                "developerInstructions": instructions(desktop),
+                "developerInstructions": instructions(self.owner, desktop),
                 "ephemeral": true,
                 "config": {
                     "mcp_servers.nemu_memory.url": mcp_url,

@@ -43,8 +43,9 @@ impl Session {
                 .brain
                 .find()
                 .ok_or(format!("{} が見つからない", self.brain.label()))?;
-            let url = memory::serve()?;
-            let mut agent = Agent::start(self.brain, &exe, &url, &self.setup, false)?;
+            let owner = memory::active();
+            let url = memory::serve(owner)?;
+            let mut agent = Agent::start(self.brain, &exe, owner, &url, &self.setup, false)?;
             agent.trace = Some(
                 std::fs::OpenOptions::new()
                     .create(true)
@@ -55,7 +56,7 @@ impl Session {
             self.agent = Some(agent);
         }
         let agent = self.agent.as_mut().expect("直前に入れた");
-        let sent = match (agent.fresh, memory::startup_context()) {
+        let sent = match (agent.fresh, memory::startup_context(agent.owner)) {
             (true, Some(context)) => format!("{context}{text}"),
             _ => text.to_string(),
         };
@@ -87,5 +88,54 @@ impl Session {
     /// 会話を終える（使う人がアプリを閉じたときと同じに、最近のやりとりを日記に残す）。次の `say` で起動し直す
     pub fn restart(&mut self) {
         self.agent = None;
+    }
+}
+
+/// グループチャット（#435）の掛け合いを、本物の CLI で 1 回ためす。画面がないので `chat::group` と同じ順番をここで回す。
+/// `cargo test group_sample -- --ignored --nocapture`（Claude Code にログインしていること。記憶はドキュメント\NEMU を使う）
+#[cfg(test)]
+mod group_sample {
+    use super::super::room::{self, Speaker, GROUP_LINES};
+    use super::super::{Agent, Setup};
+    use crate::cli::Brain;
+    use crate::memory::{self, Owner};
+
+    fn start(owner: Owner) -> Agent {
+        let exe = Brain::Claude.find().expect("claude がない");
+        let url = memory::serve(owner).unwrap();
+        let setup = Setup { model: Some("haiku".into()), effort: None };
+        Agent::start(Brain::Claude, &exe, owner, &url, &setup, true).unwrap()
+    }
+
+    #[test]
+    #[ignore]
+    fn group_sample() {
+        let mut agents = [start(Owner::Nemu), start(Owner::Nelka)];
+        let mut log: Vec<(Speaker, String)> = Vec::new();
+        let mut seen = [0usize; 2];
+        let mut last = None;
+        let asks = std::env::var("NEMU_GROUP_ASKS").unwrap_or_else(|_| "おはよ〜。二人とも今日なにしてた？|ネルカ、今日の夕飯なに？|ネム、新しいガチャどうだった？".into());
+        for ask in asks.split('|') {
+            println!("\n使う人: {ask}");
+            let first = room::first_speaker(ask, last);
+            last = Some(first);
+            log.push((None, ask.to_string()));
+            let mut owner = first;
+            for turn in 0..GROUP_LINES {
+                let i = owner as usize;
+                let heard: Vec<_> = log[seen[i]..].iter().filter(|(w, _)| *w != Some(owner)).cloned().collect();
+                seen[i] = log.len();
+                let note = if agents[i].room.is_none() { room::switch_note(owner, super::super::Room::Group) } else { String::new() };
+                agents[i].room = Some(super::super::Room::Group);
+                let reply = agents[i].turn(None, &format!("{note}{}", room::group_prompt(owner, &heard, turn))).unwrap();
+                if turn > 0 && room::is_pass(&reply.text) {
+                    println!("（{} は PASS）", owner.name());
+                    break;
+                }
+                println!("{}: {}", owner.name(), reply.text.trim());
+                log.push((Some(owner), reply.text));
+                owner = owner.other();
+            }
+        }
     }
 }

@@ -7,6 +7,8 @@ import { SIZE } from "./stage";
  */
 /** パネルの真ん中を、指先からどれだけ外へずらすか（CSS ピクセル。NEMU. の大きさ 100% のとき） */
 const PANEL_OUTSIDE = 30;
+/** 体の横にあるパネルを、体のほうへ向ける角度（度） */
+const TILT = 6;
 
 export class Panel {
   /** パネルの真ん中の、NEMU. の足もとからのずれ（CSS ピクセル） */
@@ -27,13 +29,15 @@ export class Panel {
   place(x: number, headY: number, handY: number, amount: number) {
     this.el.hidden = amount < 0.02;
     if (this.el.hidden) return;
-    const off = this.offset ?? { x: 0, y: (headY + handY) / 2 - handY };
+    // まだ押していないうちは、頭より手もとに近い高さに出す（指が届く高さ）
+    const off = this.offset ?? { x: 0, y: (headY - handY) * 0.25 };
     this.el.style.left = `${x + off.x}px`;
     this.el.style.top = `${handY + off.y}px`;
     this.el.style.opacity = String(amount);
-    // 体の横にあるときは、体のほうへ少し向ける（奥行きがあるように見せる）。パネルの大きさは NEMU. の大きさに合わせる
+    // 体の横にあるときは、体のほうへほんの少しだけ向ける。大きく傾けると、手もとから離れた奥にあるように見える（#368）。
+    // パネルの大きさは NEMU. の大きさに合わせる
     const side = Math.sign(off.x);
-    this.el.style.transform = `translate(-50%, -50%) perspective(400px) rotateY(${side * 18}deg) rotateX(6deg) scale(${SIZE * (0.85 + 0.15 * amount)})`;
+    this.el.style.transform = `translate(-50%, -50%) perspective(400px) rotateY(${side * TILT}deg) scale(${SIZE * (0.85 + 0.15 * amount)})`;
   }
 
   /** 指がパネルに届いた。届いたところ（x, y）を光らせ、パネルをそこへ少し寄せる */

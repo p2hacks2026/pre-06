@@ -718,6 +718,9 @@ pub fn follow_up(app: &AppHandle, origin: Origin, brain: Brain, setup: Setup, ta
         settle_forgotten(&app);
         if failed {
             show_state(&app, AgentState::Trouble, Some("任せた作業の続きを考えられなかった"));
+        } else if outcome == Outcome::Ask {
+            // 確かめたいことを使う人に聞いた。作業の一覧の「確認待ち」とそろえる（#495）
+            show_state(&app, AgentState::Waiting, Some("任せた作業で、確かめたいことがあるよ"));
         } else {
             show_state(&app, AgentState::Done, Some("任せた作業の結果を伝えたよ"));
         }

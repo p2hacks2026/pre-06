@@ -47,8 +47,9 @@ export interface Motion {
    * 歩いて向かっている先（行き先を決めて歩いているあいだだけ。歩き出す前の、行き先を見ているあいだも入る）：
    * left は残りの距離（CSS ピクセル。プラスで右）、eta は着くまでの時間（秒）。
    * 体は、動き出す前に行き先を見て向きを変えはじめ、止まる場所に足をそろえて着く
+   * slow は ani_ゆっくり歩く で歩く
    */
-  walk?: { left: number; eta: number } | null;
+  walk?: { left: number; eta: number; slow: boolean } | null;
   /** 床から浮いている高さ（カーソルになって浮く分・ジャンプ・押すときに跳ぶ分の合計）と、クリックされてはねている高さ */
   lift: number;
   hop: number;
@@ -361,6 +362,8 @@ export interface LowReach {
 export interface CharacterBody {
   /** その場で跳ぶモーションキャプチャの各段階の長さ（秒） */
   readonly mocapJump?: { crouch: number; air: number; land: number };
+  /** ani_ゆっくり歩く の速さ（メートル/秒）。その動きがない体は省く（ani_歩く で歩く） */
+  readonly slowWalkSpeed?: number;
   /** 立ったまま手で押すとき、対象からどれだけ横に離れて立てるか（メートル）。 */
   pointTapOffset?(above: number): number | null;
   /** 3D の体。原点が足もとの真ん中、正面が +z。向き（体を回す）と形は、体が自分で決める */

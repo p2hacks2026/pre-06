@@ -108,6 +108,14 @@ interface Foot {
   swing: Swing | null;
 }
 
+/** 床に置いた足：平らに置いたときの足首の場所（足もとから）、つま先の向き、足の傾き（プラスでかかとが上がっている） */
+export interface FootSpot {
+  x: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+}
+
 export interface GaitInput {
   dt: number;
   /** このフレームで、足もとが動いた量 */
@@ -166,6 +174,49 @@ export class Gait {
   /** 足を床に残している（もとのポーズに上書きしている） */
   get active(): boolean {
     return this.engaged && this.weight > 0;
+  }
+
+  /** いま床に置いた足（0 = 左、1 = 右。なければ -1） */
+  get landed(): number {
+    return this.feet.findIndex((foot) => !foot.swing && foot.age === 0 && !foot.final);
+  }
+
+  /** 床に置いた足の場所（左・右の順） */
+  get spots(): FootSpot[] {
+    return this.feet.map(({ x, z, yaw }) => ({ x, z, yaw, pitch: 0 }));
+  }
+
+  /**
+   * 歩く形を、ほかの動き（slow-walk.ts）が作っているあいだ、advance の代わりに呼ぶ：
+   * その足の場所を覚えておき、次の advance から、そこに足を置いた形で歩きつづける。spots は前のコマの足の場所
+   */
+  follow(f: GaitInput, spots: FootSpot[]) {
+    if (f.dt <= 0) return;
+    this.input = f;
+    this.engaged = true;
+    this.weight = 1;
+    this.velX = f.moveX / f.dt;
+    this.velZ = f.moveZ / f.dt;
+    this.speed = Math.hypot(this.velX, this.velZ);
+    this.accel = this.stillT = this.dropSoft = 0;
+    this.stepping = 1;
+    if (this.speed > 0.03) {
+      this.dirX = this.velX / this.speed;
+      this.dirZ = this.velZ / this.speed;
+    }
+    this.feet.forEach((foot, index) => {
+      const spot = spots[index];
+      foot.x = spot.x - f.moveX;
+      foot.z = spot.z - f.moveZ;
+      foot.yaw = spot.yaw;
+      // つま先が上がっていれば、いまかかとから着いたところ
+      foot.strike = Math.min(HEEL_STRIKE, Math.max(0, -spot.pitch));
+      foot.age = foot.strike > 0.05 ? DOUBLE_MIN / 2 : 1;
+      foot.final = false;
+      foot.swing = null;
+    });
+    const ahead = (this.feet[0].x - this.feet[1].x) * this.dirX + (this.feet[0].z - this.feet[1].z) * this.dirZ;
+    this.stride = Math.min(1, Math.max(-1, ahead / Math.max(this.stepLength(this.speed), 0.3)));
   }
 
   /** 足のずれを消して、もとのポーズに戻す（動きを途中で作り直すとき） */

@@ -482,12 +482,12 @@ export class Actor extends FollowActor {
   }
 
   /**
-   * x の真下まで床の上を移動する。着いたら onArrive(false) を呼ぶ。
+   * x の真下まで床の上を移動する。slow なら ani_ゆっくり歩く で歩く。着いたら onArrive(false) を呼ぶ。
    * 着く前に次の walkTo が来たら、前の移動は onArrive(true)（途中で止められた）で終わる。
    * 歩くあいだは、進む向きへ体を回し、足を運ぶ。いま立っている高さのまま歩く（高さを変えるのは moveTo）
    */
-  walkTo(x: number, onArrive?: (interrupted: boolean) => void) {
-    this.startMotion(onArrive, () => this.startWalk(x, onArrive));
+  walkTo(x: number, onArrive?: (interrupted: boolean) => void, slow = false) {
+    this.startMotion(onArrive, () => this.startWalk(x, onArrive, slow));
   }
 
   /**
@@ -957,7 +957,7 @@ export class Actor extends FollowActor {
     if (this.follow === "become") names.add("ani_カーソルになる");
     // マウスを追いかける・よけるは、ani_歩く で書く
     if (this.walk || this.dodge?.phase === "walk" || (this.follow === "chase" && this.chase.phase !== "idle")) {
-      names.add("ani_歩く");
+      names.add(this.walk?.slow ? "ani_ゆっくり歩く" : "ani_歩く");
     }
     if (this.jumping) names.add("ani_ジャンプ");
     if (this.climbing) names.add("ani_よじ上る");
@@ -1168,7 +1168,7 @@ export class Actor extends FollowActor {
       // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
       stride: this.floating > 0.3 || this.dragging || low?.drop || fly ? 0 : moved,
       moved,
-      walk: this.walk ? { left: this.walk.to - this.x, eta: Math.max(0, this.walk.time - this.walk.t) } : null,
+      walk: this.walk ? { left: this.walk.to - this.x, eta: Math.max(0, this.walk.time - this.walk.t), slow: !!this.walk.slow } : null,
       lift: this.lift,
       hop,
       floating: this.floating,

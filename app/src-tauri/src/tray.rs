@@ -394,7 +394,8 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         return false;
     }
     match id {
-        "motion-walk" => walk(app),
+        "motion-walk" => walk(app, false),
+        "motion-slow-walk" => walk(app, true),
         "motion-move" => move_around(app),
         "motion-fly" => fly_around(app),
         "motion-jump" => send_to_body(app, BodyCommand::Jump { id: None }),
@@ -588,7 +589,7 @@ fn css_size(app: &AppHandle) -> Option<(f64, f64)> {
 }
 
 /// 画面の左の 3 割のところと、右の端の近く（最初に立っている場所）へ、交互に歩く
-fn walk(app: &AppHandle) {
+fn walk(app: &AppHandle, slow: bool) {
     let Some((width, _)) = css_size(app) else {
         return;
     };
@@ -600,6 +601,7 @@ fn walk(app: &AppHandle) {
             id: None,
             x,
             y: 0.0,
+            slow,
         },
     );
 }

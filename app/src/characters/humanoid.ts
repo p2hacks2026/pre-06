@@ -4,7 +4,8 @@ import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion } from "../character";
 import { CUE_PICKUP, CUE_REACH_START, cueBoardLayout, cueEase, cueFacing, cueGrip, type CuePose } from "../cue-board";
 import { ClimbPoser } from "./climb-pose";
-import { Gait } from "./gait";
+import { Gait, type GaitInput } from "./gait";
+import { SlowWalk } from "./slow-walk";
 import { LeapFeet } from "./leap-feet";
 import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
@@ -301,6 +302,9 @@ export class HumanoidBody implements CharacterBody {
   private readonly leapFeet: LeapFeet;
   /** 歩く・立って向きを変えるときの足の運び */
   private readonly gait: Gait;
+  /** ani_ゆっくり歩く の、歩いている途中の形 */
+  private readonly slowWalk: SlowWalk;
+  readonly slowWalkSpeed?: number;
   private leapFootPitch = 0;
   /** クリックでつま先立ちになっている、かかとの角度（ラジアン） */
   private tapPitch = 0;
@@ -446,6 +450,8 @@ export class HumanoidBody implements CharacterBody {
     this.jetpack = this.makeJetpack();
     this.hipsY = this.rig.bones.hips?.getWorldPosition(new THREE.Vector3()).y ?? model.height * 0.5;
     this.climbs = new ClimbPoser(this.hipsY);
+    this.slowWalk = new SlowWalk(this.rig, this.object, this.hipsY);
+    if (this.gait.available) this.slowWalkSpeed = this.slowWalk.speed;
     this.low = this.measureLow();
     // 腰かける高さ：脚のつけ根の骨から、お尻の厚みの分だけ下。脚はふちから、すねの長さと少しだけ下がる
     const legRoot = this.rig.bones.leftUpperLeg?.getWorldPosition(new THREE.Vector3()).y ?? this.hipsY;
@@ -671,6 +677,7 @@ export class HumanoidBody implements CharacterBody {
 
   resetMotion() {
     this.gait.reset();
+    this.slowWalk.reset();
     this.walkWeight = this.turnWeight = 0;
     this.handsFront = this.facingScreen = 0;
   }
@@ -694,6 +701,7 @@ export class HumanoidBody implements CharacterBody {
     addRotation(pose, "leftShoulder", 0, 0, (breath + 1) * 0.03 * still);
 
     this.updateWalk(dt, m);
+    this.slowWalk.addTo(pose);
     // カーソルになっているとき：浮かび、指さす腕をカーソルへ向け、足を少し曲げてぶらさげる（宙に浮いているので、腰は下げない）
     if (m.floating > 0) {
       this.pointArm(POINT_ANGLE, m.floating, m.floatLift);
@@ -831,7 +839,7 @@ export class HumanoidBody implements CharacterBody {
       const moved = m.stride / PX_PER_METER;
       const left = m.walk ? m.walk.left / PX_PER_METER : 0;
       const stopYaw = this.reachK > 0 ? clamp(this.stopYaw, -PRESS_TURN, PRESS_TURN) : this.stopYaw;
-      this.gait.advance({
+      const input: GaitInput = {
         dt,
         moveX: moved * c,
         moveZ: moved * sn,
@@ -846,7 +854,11 @@ export class HumanoidBody implements CharacterBody {
         enabled:
           !m.leap && !tap && (!m.low || m.low.kind === "squat") && !m.jump && !m.climb && !m.fly && !m.sit && !m.pocket &&
           m.held < 0.01 && m.floating < 0.01 && !scrollFeet && !m.cue && m.lift === 0 && m.hop === 0,
-      });
+      };
+      // ani_ゆっくり歩く の形に替わるのは、進む向きへ向ききってから
+      const faced = this.walkFace === 1 && Math.abs(this.yaw - walkYaw) < 0.1;
+      const slow = m.walk?.slow && input.enabled && (this.slowWalk.on || faced);
+      this.slowWalk.advance(input, this.gait, slow ? m.walk!.eta : null);
     }
     if (idle.plant > 0) {
       this.drop += plantFeet(pose, this.rig, this.hipHalf, this.hipFront, planted, (pose.hips?.y ?? 0) * idle.plant);
@@ -888,6 +900,7 @@ export class HumanoidBody implements CharacterBody {
     this.eyeX += (e.x - this.eyeX) * e.w;
     this.eyeY += (e.y - this.eyeY) * e.w;
     this.applyLean();
+    this.slowWalk.sway(this.object.position, this.yaw);
     // 支持足を固定した向き直りから、待機中の体の揺れにゆっくり戻す。
     this.scrollSway = scrollFeet ? 0 : Math.min(1, this.scrollSway + dt * 3);
     if (this.model.idleSway && !m.leap && !tap && !m.climb) {
@@ -902,7 +915,8 @@ export class HumanoidBody implements CharacterBody {
     }
     applyPose(this.rig, pose);
     if (this.object.parent) {
-      if (this.gait.active) this.drop += this.gait.solve(this.object.parent, feetYaw, dt);
+      const steps = this.gait.active ? this.gait.solve(this.object.parent, feetYaw, dt) : 0;
+      this.drop += this.slowWalk.applyLegs(this.object.parent, this.yaw, steps);
       const up = m.lift + this.rise - this.drop;
       if (m.leap) this.drop += this.leapFeet.apply(this.object.parent, m.leap, up, this.leapFootPitch, this.turnFrom, backYaw);
       if (scrollFeet) {

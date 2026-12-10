@@ -25,6 +25,8 @@ export class ActorBase {
     time: number;
     /** 速さの変わり方（歩き出してからの時間で、進んだ距離が決まる） */
     plan: WalkPlan;
+    /** ani_ゆっくり歩く で歩く */
+    slow?: boolean;
     onArrive?: (interrupted: boolean) => void;
     /** よけるための歩き（ほかの指示の歩きではない） */
     dodge?: boolean;
@@ -362,17 +364,20 @@ export class ActorBase {
     notify();
   }
 
-  protected startWalk(x: number, onArrive?: (interrupted: boolean) => void) {
+  protected startWalk(x: number, onArrive?: (interrupted: boolean) => void, wantSlow = false) {
     this.atHome = false;
     const to = this.clampX(x);
     // 同じ向きへ歩いている途中なら、いまの速さのまま続ける（いったん止まらない）
     const going = Math.sign(this.walkV) === Math.sign(to - this.x) ? Math.abs(this.walkV) : 0;
-    const plan = planWalk(Math.abs(to - this.x), WALK_SPEED, going, WALK_ACCEL, WALK_DECEL);
+    // ani_ゆっくり歩く は、その動きの足がすべらない速さで歩く
+    const slowSpeed = wantSlow ? this.body.slowWalkSpeed : undefined;
+    const cruise = slowSpeed ? slowSpeed * PX_PER_METER : WALK_SPEED;
+    const plan = planWalk(Math.abs(to - this.x), cruise, going, WALK_ACCEL, WALK_DECEL);
     // しゃがんだところから歩き出すときは、立ち上がってから歩く（立ちながら足がすべらないように）
     const rise = this.transition ? Math.max(0, this.transition.heightTime - TRANSITION_TIME) : 0;
     // 立っているところから歩き出すときは、先に行き先を見て、体を向けはじめる
     const lead = going > 0 ? 0 : WALK_LEAD;
-    this.walk = { from: this.x, to, t: -rise - lead, time: plan.time, plan, onArrive };
+    this.walk = { from: this.x, to, t: -rise - lead, time: plan.time, plan, slow: !!slowSpeed, onArrive };
   }
 
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。床より下にはならない */

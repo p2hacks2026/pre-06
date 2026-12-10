@@ -45,7 +45,7 @@ impl Session {
                 .ok_or(format!("{} が見つからない", self.brain.label()))?;
             let owner = memory::active();
             let url = memory::serve(owner)?;
-            let mut agent = Agent::start(self.brain, &exe, owner, &url, &self.setup, false)?;
+            let mut agent = Agent::start(self.brain, &exe, owner, &url, &self.setup, false, false)?;
             agent.trace = Some(
                 std::fs::OpenOptions::new()
                     .create(true)
@@ -104,7 +104,7 @@ mod group_sample {
         let exe = Brain::Claude.find().expect("claude がない");
         let url = memory::serve(owner).unwrap();
         let setup = Setup { model: Some("haiku".into()), effort: None };
-        Agent::start(Brain::Claude, &exe, owner, &url, &setup, true).unwrap()
+        Agent::start(Brain::Claude, &exe, owner, &url, &setup, true, false).unwrap()
     }
 
     #[test]

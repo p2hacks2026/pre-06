@@ -9,7 +9,7 @@ import { ClimbPoser } from "./climb-pose";
 import { Gait } from "./gait";
 import { poseSlowWalk, SLOW_WALK, slowWalkSway } from "./slow-walk";
 import { LeapFeet } from "./leap-feet";
-import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, lieState, palmAmount, poseIdle, restState } from "./idle-pose";
+import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, lieState, gestureState, palmAmount, poseIdle, restState } from "./idle-pose";
 import { posePat } from "./pat-pose";
 import { poseGroove } from "./groove-pose";
 import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, sitSwingBody, swingBody } from "./sit-pose";
@@ -716,6 +716,8 @@ export class HumanoidBody implements CharacterBody {
   }
 
   pose(m: Motion) {
+    // 見比べる・指さす相手の向きを、体の正面から見た向きに直す（立つ向きは 360° のどこでもよい）
+    if (m.sights) m = { ...m, sights: m.sights.map((v) => clamp(wrap(v * 1.4 - this.yaw) / 1.4, -1, 1)) as [number, number] };
     const pose = this.pose_;
     const dt = m.dt;
     this.spin = m.spin;
@@ -1003,6 +1005,7 @@ export class HumanoidBody implements CharacterBody {
     this.reachDoze(m);
     this.reachLie(m);
     this.reachRest(m);
+    this.reachGesture(m);
     this.reachPalm(m);
     this.reachBehind(m);
     this.reachPage(m);
@@ -2194,6 +2197,100 @@ export class HumanoidBody implements CharacterBody {
         to.y = DESK.height + 0.035 + (arm === "right" ? 0.03 : 0);
         this.reachArm(arm, to, out.clone().addScaledVector(front, 0.35), w, finder.up, wrist);
         if (wrist) this.orientHand(arm, wrist, new THREE.Vector3(sign, 0, 0), out.clone().multiplyScalar(-1), new THREE.Vector3(0, 1, 0), w);
+      }
+    }
+  }
+
+  /** 用事の前後に出るしぐさの手。骨にポーズを当てたあとに呼ぶ */
+  private reachGesture(m: Motion) {
+    const i = m.idle;
+    const g = gestureState(m);
+    if (!i || !g) return;
+    const finder = this.boneFinder(m);
+    const head = finder.at("head");
+    const ls = finder.at("leftUpperArm");
+    const rs = finder.at("rightUpperArm");
+    if (!head || !ls || !rs) return;
+    const L = this.armLength;
+    const front = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    const left = new THREE.Vector3(front.z, 0, -front.x);
+    const mid = ls.clone().add(rs).multiplyScalar(0.5);
+    type Arm = "left" | "right";
+    const main: Arm = i.side > 0 ? "right" : "left";
+    const other: Arm = main === "right" ? "left" : "right";
+    const out = (arm: Arm) => left.clone().multiplyScalar(arm === "left" ? 1 : -1);
+    /** 肩の真ん中から、腕の長さとの比で決めた場所 */
+    const spot = (arm: Arm, f: number, o: number, y: number) => mid.clone().addScaledVector(front, f * L).addScaledVector(out(arm), o * L).add(new THREE.Vector3(0, y * L, 0));
+    const reach = (arm: Arm, to: THREE.Vector3, k: number, pole?: THREE.Vector3, finger?: THREE.Vector3, back?: THREE.Vector3) => {
+      const wrist = this.rig.bones[`${arm}Hand`];
+      this.reachArm(arm, to, pole ?? new THREE.Vector3(0, -1, 0).addScaledVector(out(arm), 0.8), k, finder.up, wrist);
+      if (wrist && finger && back) this.orientHand(arm, wrist, new THREE.Vector3(arm === "left" ? 1 : -1, 0, 0), finger.normalize(), back.normalize(), k);
+    };
+    const UP = new THREE.Vector3(0, 1, 0);
+    switch (i.act) {
+      case "tidy":
+      case "sleeves": {
+        const a: Arm = g.second ? other : main; // 直す手
+        const b: Arm = g.second ? main : other; // 直される袖
+        const done = i.act === "sleeves" ? THREE.MathUtils.smoothstep(i.t, 3.4, 4) : 0;
+        const cuff = spot(b, 0.5, 0.16, -0.5);
+        const pinch = cuff.clone().addScaledVector(out(b), 0.02 + (i.act === "sleeves" ? 0.07 : -0.04) * g.pull).addScaledVector(front, 0.05);
+        pinch.y += 0.03;
+        const ka = i.act === "sleeves" ? g.main : g.main;
+        const kb = g.other;
+        const ready = (arm: Arm) => spot(arm, 0.62, 0.22, -0.45);
+        reach(b, cuff.lerp(ready(b), done), kb, undefined, out(b).multiplyScalar(-0.7).add(front.clone().multiplyScalar(0.6)), UP.clone());
+        reach(a, pinch.lerp(ready(a), done), ka, undefined, out(a).multiplyScalar(-0.8).add(front.clone().multiplyScalar(0.3)), UP.clone().addScaledVector(front, 0.4));
+        break;
+      }
+      case "hairSweep": {
+        const from = head.clone().addScaledVector(front, 0.17).addScaledVector(out(main), 0.03);
+        const to = head.clone().addScaledVector(front, 0.05).addScaledVector(out(main), 0.2);
+        const at = from.lerp(to, g.pull);
+        at.y += 0.06 + 0.03 * Math.sin(Math.PI * g.pull);
+        reach(main, at, g.main, out(main).add(new THREE.Vector3(0, -0.7, 0)), UP.clone().addScaledVector(out(main), -0.5 + g.pull), front.clone());
+        break;
+      }
+      case "wristLoosen": {
+        const shake = Math.sin(i.t * 21) * g.touch;
+        const at = spot(main, 0.55, 0.28, -0.42);
+        at.y += 0.02 * shake;
+        reach(main, at, g.main, undefined, front.clone().addScaledVector(out(main), -0.2).add(new THREE.Vector3(0, -0.9 + 0.9 * shake + 1.5 * g.pull, 0)), UP.clone().addScaledVector(front, 0.3));
+        reach(other, spot(other, 0.35, 0.12, -0.7), g.other, undefined, out(other).multiplyScalar(-1), front.clone().addScaledVector(UP, 0.3));
+        break;
+      }
+      case "kneeHug": {
+        const knee = finder.at(`${main}LowerLeg`);
+        if (!knee) break;
+        for (const arm of [main, other] as const) {
+          const at = knee.clone().addScaledVector(front, 0.09).addScaledVector(out(arm), 0.035);
+          at.y -= 0.05;
+          reach(arm, at, arm === main ? g.main : g.other, out(arm).add(new THREE.Vector3(0, -0.6, 0)), out(arm).multiplyScalar(-1).add(new THREE.Vector3(0, -0.2, 0)), front.clone());
+        }
+        break;
+      }
+      case "heelFix": {
+        const foot = finder.at(`${main}Foot`);
+        const knee = finder.at(`${main}LowerLeg`);
+        if (!foot || !knee) break;
+        const heel = foot.clone().addScaledVector(out(main), 0.04).addScaledVector(front, 0.02);
+        heel.y += 0.03 - 0.03 * g.pull;
+        reach(main, heel, g.main, out(main).add(new THREE.Vector3(0, 0.3, 0)));
+        // 反対の手は、座面について体を支える
+        const hips = finder.at("hips") ?? mid;
+        const hold = hips.clone().addScaledVector(out(other), 0.4 * L).addScaledVector(front, 0.1 * L);
+        hold.y = 0.04;
+        reach(other, hold, g.other);
+        break;
+      }
+      case "pointOut": {
+        const d = Math.sign(m.sights?.[0] ?? -0.5);
+        const arm: Arm = d > 0 ? "left" : "right";
+        const shoulder = arm === "left" ? ls : rs;
+        const at = shoulder.clone().addScaledVector(out(arm), 0.85 * L).addScaledVector(front, 0.35 * L);
+        at.y += 0.06;
+        reach(arm, at, g.main, new THREE.Vector3(0, -1, 0), out(arm).addScaledVector(front, 0.35), UP.clone());
+        break;
       }
     }
   }

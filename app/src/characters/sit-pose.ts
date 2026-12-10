@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Motion } from "../character";
-import { idleWeight } from "./idle-pose";
+import { gestureState, idleWeight } from "./idle-pose";
 import { poseMocapSwing } from "./swing-mocap";
 import { addRotation, type BoneName, type Pose, type Rig, squatLegs } from "./motion";
 
@@ -76,7 +76,7 @@ function sitSwing(m: Motion): { a: number; back: number; t: number } {
 const LEGS: BoneName[] = ["leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg", "rightFoot"];
 
 /** 座っているあいだ、腕を使う待機の動き（ふちから手を離す） */
-const ARM_ACTS = new Set(["look", "yawn", "stretch", "scratch", "phone", "doze", "startle", "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "chinRest", "handsBack", "deskNap"]);
+const ARM_ACTS = new Set(["look", "yawn", "stretch", "scratch", "phone", "doze", "startle", "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "chinRest", "handsBack", "deskNap", "kneeHug", "heelFix", "hairSweep", "tidy", "pointOut"]);
 
 export interface SitResult {
   /** 体が下がる量（メートル）。脚で決まる分と置きかえる（ほかの動きの drop に、腰かけている度合いで混ぜる） */
@@ -103,6 +103,17 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
     addRotation(seat, `${side}Foot`, SEAT.foot, 0, 0);
   }
   swingLegs(seat, m, mocap);
+  // 片膝を抱える・靴のかかとを直す：片足を、手の届くところへ引き上げる
+  const act = m.idle?.act;
+  if (act === "kneeHug" || act === "heelFix") {
+    const side = m.idle!.side > 0 ? "right" : "left";
+    const sign = side === "right" ? 1 : -1;
+    const up = gestureState(m)?.second ?? 0;
+    const hug = act === "kneeHug";
+    addRotation(seat, `${side}UpperLeg`, (hug ? -0.95 : -0.9) * up, hug ? 0 : sign * 0.35 * up, 0);
+    addRotation(seat, `${side}LowerLeg`, (hug ? 0.75 : 0.8) * up, 0, hug ? 0 : sign * 0.35 * up);
+    addRotation(seat, `${side}Foot`, -0.3 * up, 0, 0);
+  }
   const tuck: Pose = {};
   const squat = squatLegs(tuck, rig, TUCK.thigh, TUCK.shin);
   const k = Math.max(s.k, s.tuck);

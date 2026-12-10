@@ -17,6 +17,10 @@ const FOLD2: [number, number] = [1.3, 1.65];
 /** 右手をポーチへ下ろす。紙がポーチに沈む */
 const TO_POUCH: [number, number] = [1.75, 2.25];
 const SINK: [number, number] = [2.1, 2.4];
+/** 続けて閉じた紙を、手もとの紙に重ねて束にできるのは、右手をポーチへ下ろしはじめるまで（秒） */
+export const FOLD_JOIN_UNTIL = TO_POUCH[0];
+/** 紙がポーチに沈みきる（秒）。ここより前に閉じたタブが戻ったら、しまうのをやめる */
+export const FOLD_STORED = SINK[1];
 /** ぽんぽんとたたく */
 const PATS: [number, number] = [2.45, 3.0];
 

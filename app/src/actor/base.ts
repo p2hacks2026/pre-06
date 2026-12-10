@@ -68,6 +68,9 @@ export class ActorBase {
     /** 別の高さへ跳び移るとき：跳ぶ前と着く先の、足もとの高さ（CSS ピクセル）。跳んでいる時間（秒） */
     fromY?: number;
     toY?: number;
+    /** 横へ跳ぶとき：跳ぶ前と着く先の、x（CSS ピクセル） */
+    fromX?: number;
+    toX?: number;
     air: number;
     opening?: boolean;
     mocap?: CharacterBody["mocapJump"];
@@ -173,6 +176,10 @@ export class ActorBase {
     t: number;
     from: { x: number; y: number; width: number; height: number } | null;
     title: string;
+    /** 手もとの紙の枚数（続けて閉じた分を重ねた束） */
+    count: number;
+    /** 紙が縮みはじめてから届いた分。しまい終えたら、まとめてもう 1 回だけしまう。止められたら捨てる（あとから最初から演じない） */
+    later: { count: number; from: { x: number; y: number; width: number; height: number } | null; title: string } | null;
     onDone?: (interrupted: boolean) => void;
   } | null = null;
   /** 体の前の透明なパネルを出しているか（裏操作モード、#187）。shown は見えている度合い、next は次に押すまでの秒 */

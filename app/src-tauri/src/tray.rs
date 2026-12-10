@@ -541,6 +541,7 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
             let on = !PANEL.fetch_xor(true, Ordering::Relaxed);
             send_to_body(app, BodyCommand::Panel { on });
         }
+        "motion-over" => sample(app, SampleMotion::StepOver),
         "motion-hop" => sample(app, SampleMotion::Hop),
         "motion-press" => sample(app, SampleMotion::Press),
         "motion-grab" => sample(app, SampleMotion::Grab),

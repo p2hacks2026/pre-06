@@ -337,6 +337,8 @@ fn settle(state: AgentState, text: Option<String>, ai: Option<AgentState>, think
 pub enum SampleMotion {
     /// その場で小さくはねる（NEMU. をクリックしたとき）
     Hop,
+    /// 柵（試験用に出す）をまたぐ
+    StepOver,
     /// 立ったまま、横の跳ばずに届く高さを押す（押すふりだけ）
     Press,
     /// マウスでつかまれて持ち上げられ、ゆらされて、はなされる

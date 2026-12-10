@@ -1,5 +1,6 @@
 import { Actor } from "../actor";
 import type { IdleAct } from "../character";
+import { FENCE_HEIGHT, placeFence } from "../fence";
 import catalog from "../motions.json";
 import { PX_PER_METER } from "../stage";
 import type { Scene } from "three";
@@ -8,6 +9,7 @@ import type { CharacterBody } from "../character";
 
 type Clip = { seconds: number; start(actor: Actor): void };
 const clip = (seconds: number, start: Clip["start"]): Clip => ({ seconds, start });
+let previewScene: Scene | null = null;
 const samples: Record<string, Clip> = {
   "motion-walk": clip(3, a => a.walkTo(a.x - 320, undefined, false)),
   "motion-slow-walk": clip(5, a => a.walkTo(a.x - 480, undefined, true)),
@@ -15,6 +17,10 @@ const samples: Record<string, Clip> = {
   "motion-climb": clip(5, a => a.climbTo(a.x, a.groundY - 240)),
   "motion-fly": clip(5, a => a.flyTo(a.x - 320, a.groundY - 120)),
   "motion-crouch": clip(4, a => a.crouch()),
+  "motion-over": clip(5, a => {
+    const x = a.stepOver(-1, FENCE_HEIGHT, 0.4);
+    placeFence(previewScene!, x / PX_PER_METER, previewFloorY);
+  }),
   "motion-hop": clip(1, a => a.hop()),
   "motion-tap": clip(2, a => a.tapInFront()),
   "motion-press": clip(3, a => {
@@ -65,6 +71,7 @@ export const previewFloorY = (800 - 760) / PX_PER_METER;
 
 /** OS のウィンドウやカーソルに左右されず、同じ開始位置から本体の Actor を動かす。 */
 export function previewActor(scene: Scene, body: CharacterBody, random: () => number) {
+  previewScene = scene;
   const height = 800;
   return new Actor({
     scene, width: 1280, height, floorY: 760,

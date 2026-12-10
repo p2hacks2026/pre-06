@@ -1,3 +1,4 @@
+import { FENCE_HEIGHT, placeFence } from "./fence";
 import "./fonts";
 import { BODY_SMOKE_SECONDS, Effects, drawBodySmoke } from "./effects";
 import { invoke } from "@tauri-apps/api/core";
@@ -1148,6 +1149,15 @@ function playSample(motion: SampleMotion) {
     case "hop":
       nemu.hop();
       break;
+    case "stepOver": {
+      // 試験用の柵を足もとの先に出して、またぐ。途中でつかまれたら、柵も消す
+      const dir = nemu.x > stage.width / 2 ? -1 : 1;
+      let clear = () => {};
+      const x = nemu.stepOver(dir, FENCE_HEIGHT, 0.4, () => window.setTimeout(() => clear(), 900));
+      const at = stage.toWorld(x, nemu.groundY);
+      clear = placeFence(stage.scene, at.x, at.y);
+      break;
+    }
     case "press": {
       // 押すふりだけなので、手が届いたら、すぐ戻す
       const at = nemu.sampleStand();

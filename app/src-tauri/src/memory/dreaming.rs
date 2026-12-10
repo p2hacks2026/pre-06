@@ -221,13 +221,13 @@ pub fn append_diary(store: &Store, text: &str) -> Result<(), String> {
 }
 
 /// 夢日記を頼む文。書くことがなければ None
-pub fn diary_prompt(report: &Report) -> Option<String> {
+pub fn diary_prompt(report: &Report, who: &str) -> Option<String> {
     if report.light.is_empty() && report.promoted.is_empty() && report.themes.is_empty() {
         return None;
     }
-    let mut text = String::from(
-        "あなたは NEMU.（ねむ）。使う人のデスクトップに住む小さなキャラクター。いま夜で、眠りながら今日のことを整理した。\n\
-         下のかけらから、NEMU. の夢日記を 2〜4 文で書いて。やわらかい話し言葉、敬語なし。かけらにないことは作らない。日記の本文だけを出す。\n\n",
+    let mut text = format!(
+        "{who}いま夜で、眠りながら今日のことを整理した。\n\
+         下のかけらから、自分の夢日記を 2〜4 文で書いて。やわらかい話し言葉、敬語なし。かけらにないことは作らない。日記の本文だけを出す。\n\n"
     );
     for s in &report.light {
         text.push_str(&format!("- 今日のこと：{s}\n"));
@@ -293,7 +293,7 @@ mod tests {
         }
         let report = sweep(&store, at("2026-12-09", "03:00")).unwrap();
         assert_eq!(report.promoted.len(), 1, "{report:?}");
-        assert!(diary_prompt(&report).unwrap().contains("毎朝 Rust の勉強をしている"));
+        assert!(diary_prompt(&report, "あなたは NEMU.（ねむ）。").unwrap().contains("毎朝 Rust の勉強をしている"));
         append_diary(&store, "Rust の夢を見たよ。").unwrap();
         let long = store.read_rel("MEMORY.md").unwrap();
         assert!(long.contains("- 毎朝 Rust の勉強をしている [score="), "{long}");

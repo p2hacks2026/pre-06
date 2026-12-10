@@ -45,12 +45,12 @@ static GUIDED: AtomicBool = AtomicBool::new(false);
 /// 古い拡張がつないできたことを、もう使う人に言った（1回だけ言う）
 static TOLD_OLD: AtomicBool = AtomicBool::new(false);
 
-/// 拡張を待ちはじめる（起動のときに1回）。
-/// 前に拡張を入れた人のフォルダは、ここでアプリの中の新しいファイルに書きかえる（Chrome で再読み込みすると新しくなる）
+/// 拡張を待ちはじめる（起動のときに1回）
 pub fn start(app: tauri::AppHandle) {
-    if crate::folder::root().join("chrome-extension").exists() {
+    // 前に拡張を書き出していれば、このアプリの拡張に書き換えておく（新しくした拡張は、Chrome でカードの ↻ を押すと読み直す）
+    if crate::folder::root().join("chrome-extension").is_dir() {
         if let Err(e) = write_files() {
-            eprintln!("拡張のファイルを新しくできなかった: {e}");
+            eprintln!("{e}");
         }
     }
     let closed_app = app.clone();
@@ -115,15 +115,25 @@ pub fn call(cmd: &str, mut args: Value) -> Result<Value, String> {
     if !args.is_object() {
         args = json!({});
     }
+    // どの命令で止まったかが、ログと AI の答えで分かるように（cdp は、中の命令の名前も出す）
+    let what = match args["method"].as_str() {
+        Some(method) => format!("{cmd}・{method}"),
+        None => cmd.to_string(),
+    };
     args["id"] = json!(id);
     args["cmd"] = json!(cmd);
     let (reply, answer) = channel();
     sender
         .send((args, reply))
         .map_err(|_| "ふだんの Chrome とのつながりが切れた".to_string())?;
-    answer
+    let result = answer
         .recv_timeout(ANSWER_LIMIT)
-        .map_err(|_| format!("ふだんの Chrome が答えなかった（{cmd}）"))?
+        .map_err(|_| format!("ふだんの Chrome が {} 秒答えなかった（{what}）", ANSWER_LIMIT.as_secs()))
+        .and_then(|r| r);
+    if let Err(e) = &result {
+        eprintln!("ふだんの Chrome（{what}）: {e}");
+    }
+    result
 }
 
 /// つないできた相手が NEMU. の拡張か（Origin を見る。Web のページは Origin を偽れない）

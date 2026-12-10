@@ -45,6 +45,7 @@ export class ActorBase {
     toY?: number;
     air: number;
     opening?: boolean;
+    mocap?: CharacterBody["mocapJump"];
     onDone?: (interrupted: boolean) => void;
   } | null = null;
   /**
@@ -223,14 +224,14 @@ export class ActorBase {
     }[];
   } | null = null;
   /** 待機の動き（何も指示がないあいだ）の時間割 */
-  protected readonly idleClock = new IdleClock();
+  protected readonly idleClock: IdleClock;
   protected idle: IdleMotion | null = null;
   /** 何もしないで立っている度合い（0〜1。Motion.rest） */
   protected rest = 0;
   /** 頭を撫でられる（`pat`）の時間割 */
   protected readonly patClock = new PatClock();
   /** 考え中（ani_考え中）の時間割 */
-  protected readonly thinkClock = new ThinkClock();
+  protected readonly thinkClock: ThinkClock;
   /** カーソルが頭の上にあって、撫でられる */
   protected overHead = false;
   /** 吹き出しでしゃべっているあいだ。待機の動きをしない */
@@ -246,9 +247,12 @@ export class ActorBase {
   protected returnSeat: { ledge: Ledge; x: number } | null = null;
 
   constructor(
-    protected readonly stage: Stage,
+    protected readonly stage: Pick<Stage, "scene" | "width" | "height" | "floorY" | "toWorld" | "clipInside">,
     protected body: CharacterBody,
+    protected readonly random = Math.random,
   ) {
+    this.idleClock = new IdleClock(random);
+    this.thinkClock = new ThinkClock(random);
     stage.scene.add(this.root);
     this.root.add(body.object);
     castShadow(body.object);

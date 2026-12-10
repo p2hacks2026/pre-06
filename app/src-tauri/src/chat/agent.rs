@@ -10,18 +10,17 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
-use crate::chrome::hidden;
 use crate::cli::Brain;
 use super::{instructions, Agent, Reply, Setup, DEFAULT_CONTEXT_WINDOW};
 
 impl Agent {
-    pub(super) fn start(brain: Brain, exe: &Path, mcp_url: &str, setup: &Setup) -> Result<Self, String> {
+    pub(super) fn start(brain: Brain, exe: &Path, mcp_url: &str, setup: &Setup, desktop: bool) -> Result<Self, String> {
         let work = work_dir()?;
-        let mut command = hidden(Command::new(exe));
+        let mut command = crate::cli::command(exe);
         match brain {
             Brain::Claude => {
                 let persona = work.join("persona.md");
-                std::fs::write(&persona, instructions()).map_err(|e| e.to_string())?;
+                std::fs::write(&persona, instructions(desktop)).map_err(|e| e.to_string())?;
                 let mcp = work.join("mcp.json");
                 let config = json!({ "mcpServers": { "nemu_memory": { "type": "http", "url": mcp_url } } });
                 std::fs::write(&mcp, config.to_string()).map_err(|e| e.to_string())?;
@@ -41,16 +40,11 @@ impl Agent {
                 // stdin・stdout で NEMU. に聞いてくる（`tool_allowed`）
                 command.args([
                     "--allowedTools",
-                    "mcp__nemu_memory__memory_search,mcp__nemu_memory__memory_get,mcp__nemu_memory__memory_write,mcp__nemu_memory__memory_edit,mcp__nemu_memory__forget,mcp__nemu_memory__use_pc",
+                    "mcp__nemu_memory__memory_search,mcp__nemu_memory__memory_get,mcp__nemu_memory__memory_write,mcp__nemu_memory__memory_edit,mcp__nemu_memory__forget,mcp__nemu_memory__use_pc,mcp__nemu_memory__start_task,mcp__nemu_memory__manage_task",
                     "--permission-prompt-tool",
                     "stdio",
                 ]);
-                if let Some(model) = &setup.model {
-                    command.arg("--model").arg(model);
-                }
-                if let Some(effort) = &setup.effort {
-                    command.arg("--effort").arg(effort);
-                }
+                setup.apply_cli_args(&mut command, brain);
             }
             Brain::Codex => {
                 command.arg("app-server");
@@ -59,7 +53,7 @@ impl Agent {
         let mut agent = Agent::spawn(brain, command, work)?;
         agent.setup = setup.clone();
         if brain == Brain::Codex {
-            agent.codex_start(mcp_url)?;
+            agent.codex_start(mcp_url, desktop)?;
         }
         Ok(agent)
     }
@@ -99,10 +93,12 @@ impl Agent {
             thread_id: String::new(),
             setup: Setup::default(),
             fresh: true,
+            owner: crate::memory::active(),
             transcript: Vec::new(),
             context_tokens: 0,
             context_window: DEFAULT_CONTEXT_WINDOW,
             flushed: false,
+            trace: None,
         })
     }
 
@@ -136,6 +132,7 @@ impl Agent {
     }
 
     pub(super) fn write(&mut self, json: &Value) -> Result<(), String> {
+        self.record("out", json);
         writeln!(self.stdin, "{json}")
             .and_then(|_| self.stdin.flush())
             .map_err(|_| format!("{} が止まっちゃった", self.brain.label()))
@@ -144,7 +141,10 @@ impl Agent {
     /// 1行待つ。CLI が終わっていたらエラー、時間切れなら None
     pub(super) fn next(&self, wait: Duration) -> Result<Option<Value>, String> {
         match self.lines.recv_timeout(wait) {
-            Ok(v) => Ok(Some(v)),
+            Ok(v) => {
+                self.record("in", &v);
+                Ok(Some(v))
+            }
             Err(RecvTimeoutError::Timeout) => Ok(None),
             Err(RecvTimeoutError::Disconnected) => Err(format!(
                 "{} が途中で終わっちゃった。ログインし直してみてね",
@@ -153,8 +153,18 @@ impl Agent {
         }
     }
 
+    /// eval のときだけ、CLI とやりとりした行を時刻つきで残す（`chat/eval.rs` が、最初の文字までの時間や道具の回数を数える）
+    fn record(&self, dir: &str, json: &Value) {
+        let Some(mut file) = self.trace.as_ref() else { return };
+        let ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let _ = writeln!(file, "{}", json!({ "ms": ms, "dir": dir, "line": json }));
+    }
+
     /// 1回話しかけて、返事が終わるまで待つ
-    pub(super) fn turn(&mut self, app: &AppHandle, text: &str) -> Result<Reply, String> {
+    pub(super) fn turn(&mut self, app: Option<&AppHandle>, text: &str) -> Result<Reply, String> {
         match self.brain {
             Brain::Claude => self.claude_turn(app, text),
             Brain::Codex => self.codex_turn(app, text),

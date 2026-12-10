@@ -1,3 +1,4 @@
+import { poseMocapJump } from "./mocap-jump";
 import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion } from "../character";
@@ -246,6 +247,7 @@ export interface HumanoidModel {
 }
 
 export class HumanoidBody implements CharacterBody {
+  mocapJump?: CharacterBody["mocapJump"];
   readonly object = new THREE.Group();
   readonly height: number;
   readonly reach: number;
@@ -343,7 +345,7 @@ export class HumanoidBody implements CharacterBody {
   /** よじ上る形（Mixamo の動き） */
   private readonly climbs: ClimbPoser;
 
-  constructor(private readonly model: HumanoidModel) {
+  constructor(private readonly model: HumanoidModel, private readonly random = Math.random) {
     this.object.add(model.object);
     this.rig = model.rig;
     this.leapFeet = new LeapFeet(this.rig, this.object);
@@ -488,7 +490,7 @@ export class HumanoidBody implements CharacterBody {
       const f = this.flame;
       flame.visible = f > 0.02;
       flame.castShadow = false;
-      const jitter = 0.8 + 0.4 * Math.random();
+      const jitter = 0.8 + 0.4 * this.random();
       flame.scale.set(0.6 + 0.4 * f, Math.max(0.01, f * jitter * (i % 2 ? 1.1 : 1)), 0.6 + 0.4 * f);
     }
   }
@@ -715,7 +717,8 @@ export class HumanoidBody implements CharacterBody {
       this.turnWeight = this.turnPhase = 0;
     } else {
       const about = m.cue ? 1 : m.climb ? (climb && climb.w > 0.01 ? 0 : 1) : m.crouchTurn > 0.005 ? 1 - m.crouch : 0;
-      const step = m.cue ? TURN_STEP : CROUCH_TURN / 2;
+      // しゃがむ前の向き替えは小さいので、左右 1 歩ずつ踏んで回る。よじ上る前後の半回りは、後ろを向くときと同じ歩幅
+      const step = m.cue || m.climb ? TURN_STEP : CROUCH_TURN / 2;
       this.stepTurn(dt, this.yaw - yawBefore + cueTurn, about * (1 - this.walkWeight) * (1 - m.floating) * (1 - m.held), step);
     }
     // 待機：体の向きを変えても、足は床の元の場所に残す。腰は横へずらす（足を残してあるので、画面の横へそのまま動かす）
@@ -1188,6 +1191,10 @@ export class HumanoidBody implements CharacterBody {
   private poseJump(m: Motion) {
     const j = m.jump;
     if (!j) return;
+    if (j.mocap) {
+      this.drop += poseMocapJump(this.pose_, j);
+      return;
+    }
     let bend: number;
     let arms = 0; // 腕を上げる度合い（0〜1）
     let grounded = true; // 足が床についているか（ついていれば、ひざを曲げた分だけ腰を下げる）

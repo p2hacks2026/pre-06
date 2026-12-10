@@ -7,6 +7,7 @@
 // 家の中の場所へ歩いていく。学校・お出かけのあいだは玄関から出ていく。昼と夜の絵は PC の時計で切り替える（夕方は混ぜる）。
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { Effects, type EffectKind } from "./effects";
 
 /** ネムがしていること（src-tauri/src/life/sim.rs の Act と同じ名前） */
 export type Act = "sleep" | "shorts" | "gacha" | "fight" | "dev" | "anime" | "eat" | "laze" | "outing";
@@ -30,7 +31,8 @@ type Scene = Rect & { ax: number; ay: number; baseY: number; frames: (Rect & { a
 type HouseData = {
   size: [number, number];
   front: FrontPart[];
-  sprites: Record<Who, Record<string, Rect>>;
+  /** 歩きのコマと、つままれた絵（pinch-0・pinch-1）。つままれた絵は、つまむ点（コマの中の px・py）を持つ */
+  sprites: Record<Who, Record<string, Rect & { px?: number; py?: number }>>;
   scenes: Record<string, Scene>;
 };
 type Who = "nemu" | "nelka";
@@ -178,8 +180,21 @@ type Walker = {
   dir: { back: boolean; flip: boolean };
   tag: HTMLElement;
   label: string;
+  /** 頭の上のエフェクト（漫符）と、次にひとりでに出すまでの秒 */
+  fx: Effects;
+  nextFx: number;
 };
 const SPEED = 170; // 家の絵の px / 秒
+/** これだけ動かしたらドラッグ（それより小さければクリック）。CSS ピクセル */
+const DRAG_START = 6;
+/** つままれて揺れる振り子：重さ（px/秒²）、つまんだところから重心までの長さ、揺れのおさまりやすさ、いちばん大きく振れる角度、じたばたし始める回る速さ */
+const SWING_GRAVITY = 2200;
+const SWING_LENGTH = 90;
+const SWING_DAMP = 1.8;
+const SWING_MAX = 1.1;
+const FLAIL_SPIN = 5;
+/** 宙につまみ上げたときは、まわりが暗くてもこれより暗くしない（夜でも見えるように） */
+const HELD_LIGHT = 0.6;
 
 function placeAt(w: Walker, spot: Spot) {
   w.visible = true;
@@ -301,7 +316,35 @@ export type HouseOptions = {
   onNemuClick: () => void;
 };
 
-export async function setupHouse(container: HTMLElement, options: HouseOptions) {
+/** ネムがいるところ（place.rs）：家か、デスクトップか */
+type Place = "room" | "desktop";
+
+/** していることごとに、ときどき出すエフェクト（同じ重みで選ぶ。2 回書けば 2 倍出やすい） */
+const FX_BY_SCENE: Record<string, EffectKind[]> = {
+  "nemu-desk": ["burst", "sweat", "exclaim", "sweat", "note"],
+  "nemu-gacha": ["gloom", "gloom", "gloom", "sparkle", "shock"],
+  "nemu-fight": ["anger", "anger", "sweat", "exclaim"],
+  "nemu-phone": ["burst", "burst", "note", "heart"],
+  "nemu-sofa": ["heart", "sparkle", "burst", "shock"],
+  "nemu-eat": ["heart", "note", "sparkle"],
+  "nemu-beanbag": ["note", "zzz", "heart"],
+  "nemu-sleep": ["zzz"],
+  "nelka-desk": ["question", "burst", "sweat", "note"],
+  "nelka-cook": ["note", "sparkle", "note"],
+  "nelka-eat": ["heart", "note", "sweat"],
+  "nelka-sleep": ["zzz"],
+};
+/** 頭の半径（家の絵の px） */
+const HEAD_R = 24;
+/** エフェクトの大きさ（頭の半径の何倍で描くか）。家全体を見ているときに小さすぎないように */
+const FX_SCALE = 1.5;
+
+export type House = {
+  /** 家のネム・ネルカの頭の上にエフェクトを出す */
+  play: (who: Who, kind: EffectKind) => void;
+};
+
+export async function setupHouse(container: HTMLElement, options: HouseOptions): Promise<House> {
   const desktop = isTauri();
   const canvas = container.querySelector<HTMLCanvasElement>(".house-canvas")!;
   const tags = container.querySelector<HTMLElement>(".house-tags")!;
@@ -363,6 +406,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
     dir: { back: false, flip: false },
     tag: makeTag(`is-${who}`),
     label: "",
+    fx: new Effects(),
+    nextFx: 3 + Math.random() * 4,
   });
   const nemu = makeWalker("nemu", "ネム");
   const nelka = makeWalker("nelka", "ネルカ");
@@ -376,6 +421,74 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
     return key;
   }
 
+  /** 頭のてっぺん（家の絵の px）。座っている・寝ているところは描き込んだ絵の上の端 */
+  function headTop(w: Walker): [number, number] {
+    // つままれているあいだは、つまんだ指（カーソル）を避けて少し横に
+    if (held?.w === w && pinchTarget) return [held.px + HEAD_R * 1.4, held.py + HEAD_R * 0.8];
+    const name = sceneName(w);
+    if (name) {
+      const sc = data.scenes[name];
+      return [w.x, sc.y + HEAD_R * 0.6];
+    }
+    const f = data.sprites[w.who][frameOf(w).frame] ?? data.sprites[w.who]["walk-fr-0"];
+    return [w.x, w.y - (f?.h ?? 150) + HEAD_R * 0.5];
+  }
+
+  /** ネムがいなくなった・現れたところに出す、ぽんっのけむり */
+  const puffs: { x: number; y: number; fx: Effects }[] = [];
+  function puffAt(w: Walker) {
+    const [x, y] = headTop(w);
+    const fx = new Effects();
+    fx.play("puff");
+    puffs.push({ x, y, fx });
+  }
+
+  /** していること（act）を、エフェクトの表の名前にする。ガチャ・レスバは机でも別にする */
+  function fxKey(w: Walker): string | null {
+    if (!w.visible || w.path.length || !w.spot) return null;
+    if (w.who === "nemu" && view && (view.act === "gacha" || view.act === "fight")) return `nemu-${view.act}`;
+    return `${w.who}-${w.spot.frame}`;
+  }
+
+  function stepFx(w: Walker, dt: number) {
+    w.fx.update(dt);
+    const key = fxKey(w);
+    if (!key) return;
+    const list = FX_BY_SCENE[key];
+    if (!list) return;
+    // 寝ているあいだは Zzz を出しつづける
+    if (list.length === 1 && list[0] === "zzz") {
+      if (!w.fx.has("zzz")) w.fx.play("zzz");
+      return;
+    }
+    w.nextFx -= dt;
+    if (w.nextFx > 0) return;
+    w.nextFx = 6 + Math.random() * 8;
+    w.fx.play(list[Math.floor(Math.random() * list.length)]);
+  }
+
+  let place: Place = "room";
+  /** ネムをつかんで動かしているあいだ（家の絵の px のずれ） */
+  /**
+   * つまんでいるキャラ。頭のてっぺん（pivot）をつまみ、体はそこからぶら下がる振り子（angle：真下から右回りのラジアン）。
+   * マウスを速く振ると、つまんだところの加速度で揺れる
+   */
+  let held: {
+    w: Walker;
+    moved: number;
+    sx: number;
+    sy: number;
+    /** つまんだところ（家の絵の px）と、その速さ */
+    px: number;
+    py: number;
+    vx: number;
+    vy: number;
+    angle: number;
+    spin: number;
+    /** じたばたを見せる残り秒 */
+    flail: number;
+  } | null = null;
+
   let view: LifeView | null = null;
   let started = false;
   /** ブラウザでは、ダミーの操作で時刻を変えられる */
@@ -384,7 +497,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
 
   function apply(next: LifeView) {
     view = next;
-    const nemuTo = nemuSpot(next.act);
+    const nemuTo = place === "desktop" ? null : nemuSpot(next.act);
     const nelkaTo = nelkaSpot(next, hourNow());
     if (!started) {
       // 開いたときは、歩かずにその場所にいる
@@ -396,8 +509,13 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
         if (s) placeAt(w, s);
       }
     } else {
-      goTo(nemu, nemuTo);
-      goTo(nelka, nelkaTo);
+      if (place === "desktop") {
+        // デスクトップに出ているあいだは、家にいない（玄関へ歩かずに消える）
+        nemu.visible = false;
+        nemu.path = [];
+        nemu.spot = null;
+      } else if (held?.w !== nemu) goTo(nemu, nemuTo);
+      if (held?.w !== nelka) goTo(nelka, nelkaTo);
     }
     nemu.label = next.label;
     nelka.label = NELKA_LABELS.get(nelkaTo) ?? next.nelka;
@@ -411,6 +529,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
     }
     const h = hourNow();
     const parts = [`${Math.floor(h)}:${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`];
+    if (place === "desktop") parts.push("ネムはデスクトップに出てる");
     if (view.act === "outing") parts.push(`ネムとネルカはお出かけ中（${hhmm(view.until)} ごろ帰る）`);
     else if (view.nelka === "学校") parts.push("ネルカは学校");
     else if (view.nelka === "出かけてる") parts.push("ネルカは出かけてる");
@@ -480,11 +599,33 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
     g.fillStyle = shadow;
     g.fillRect(w.x - 28, w.y - 28, 56, 56);
     g.restore();
+    const [src, sx, sy] = lit(w, f, day, w.x, w.y - f.h * 0.45);
+    g.save();
+    g.translate(w.x, w.y);
+    if (flip) g.scale(-1, 1);
+    g.drawImage(src, sx, sy, f.w, f.h, -f.w / 2, -f.h, f.w, f.h);
+    g.restore();
+  }
+
+  /** つままれているキャラ：つまんだところ（頭のてっぺん）からぶら下げて、揺れの角度だけ回す。宙にいるので足もとの影はなし */
+  function drawHeld(w: Walker, h: NonNullable<typeof held>, day: number) {
+    const f = pinchFrame(w, h);
+    if (!f) return;
+    const [src, sx, sy] = lit(w, f, day, w.x, w.y, HELD_LIGHT);
+    g.save();
+    g.translate(h.px, h.py);
+    g.rotate(-h.angle);
+    g.drawImage(src, sx, sy, f.w, f.h, -(f.px ?? f.w / 2), -(f.py ?? f.h * 0.04), f.w, f.h);
+    g.restore();
+  }
+
+  /** コマに、その場所の明るさを掛けたもの（昼はアトラスのまま） */
+  function lit(w: Walker, f: Rect, day: number, lx: number, ly: number, floor = 0): [CanvasImageSource, number, number] {
     let src: CanvasImageSource = atlas[w.who];
     let [sx, sy] = [f.x, f.y];
     if (day < 1) {
-      // 胸のあたりの明るさを、昼の 1 から夜の比へ混ぜて掛ける（multiply のあと、コマの形で切り抜く）
-      const c = mix([1, 1, 1], lightAt(w.x, w.y - f.h * 0.45), 1 - day).map((v) => v * 255) as Rgb;
+      // その場所の明るさを、昼の 1 から夜の比へ混ぜて掛ける（multiply のあと、コマの形で切り抜く）
+      const c = mix([1, 1, 1], lightAt(lx, ly), 1 - day).map((v) => Math.max(floor, v) * 255) as Rgb;
       if (tint.width < f.w || tint.height < f.h) {
         tint.width = Math.max(tint.width, f.w);
         tint.height = Math.max(tint.height, f.h);
@@ -501,11 +642,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
       src = tint;
       [sx, sy] = [0, 0];
     }
-    g.save();
-    g.translate(w.x, w.y);
-    if (flip) g.scale(-1, 1);
-    g.drawImage(src, sx, sy, f.w, f.h, -f.w / 2, -f.h, f.w, f.h);
-    g.restore();
+    return [src, sx, sy];
   }
 
   /**
@@ -562,6 +699,12 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
     const drawn = new Set<string>();
     for (const w of [nemu, nelka]) {
       if (!w.visible) continue;
+      const h = held;
+      if (h?.w === w && pinchTarget) {
+        // つまみ上げているあいだは、家具より手前に
+        items.push({ y: Infinity, draw: () => drawHeld(w, h, day) });
+        continue;
+      }
       const name = sceneName(w);
       if (!name) {
         items.push({ y: w.y, draw: () => drawWalker(w, day) });
@@ -589,6 +732,13 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
       g.fillRect(0, 0, W, H);
       g.globalCompositeOperation = "source-over";
     }
+    // エフェクト（漫符）は、明るさを掛けずにいちばん上に
+    for (const w of [nemu, nelka]) {
+      if (!w.visible || !w.fx.active) continue;
+      const [x, y] = headTop(w);
+      w.fx.draw(g, x, y, HEAD_R * FX_SCALE);
+    }
+    for (const p of puffs) p.fx.draw(g, p.x, p.y, HEAD_R * FX_SCALE);
   }
 
   // ---- 名前と、していることの札 ----
@@ -598,9 +748,10 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
       w.tag.hidden = !w.visible;
       if (!w.visible) continue;
       const name = sceneName(w);
-      const top = name ? data.scenes[name].y : w.y - (data.sprites[w.who][frameOf(w).frame]?.h ?? 150);
+      const top = held?.w === w && pinchTarget ? held.py : name ? data.scenes[name].y : w.y - (data.sprites[w.who][frameOf(w).frame]?.h ?? 150);
       const x = (w.x * scale + offX) / devicePixelRatio;
-      let y = ((top - 4) * scale + offY) / devicePixelRatio;
+      // 頭の上はエフェクト（漫符）のために空けておく
+      let y = ((top - HEAD_R * FX_SCALE * 1.4) * scale + offY) / devicePixelRatio;
       const text = `${w.name}${w.path.length ? "" : `：${w.label}`}`;
       if (w.tag.textContent !== text) w.tag.textContent = text;
       // 2 人が近いときは、札が重ならないように後の札を上にずらす
@@ -611,29 +762,167 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
     }
   }
 
-  // ---- ネムを押すとチャットへ ----
-  function onNemu(event: MouseEvent) {
-    if (!nemu.visible) return false;
+  const toHouse = (event: MouseEvent): [number, number] => {
     const rect = canvas.getBoundingClientRect();
-    const hx = ((event.clientX - rect.left) * devicePixelRatio - offX) / scale;
-    const hy = ((event.clientY - rect.top) * devicePixelRatio - offY) / scale;
-    const name = sceneName(nemu);
+    return [((event.clientX - rect.left) * devicePixelRatio - offX) / scale, ((event.clientY - rect.top) * devicePixelRatio - offY) / scale];
+  };
+  // ---- ネム・ネルカに当たったか（ネムを押すとチャットへ） ----
+  function hitWalker(w: Walker, event: MouseEvent) {
+    if (!w.visible) return false;
+    const [hx, hy] = toHouse(event);
+    const name = sceneName(w);
     if (name) {
-      // 描き込んだ絵の四角。2 人で 1 枚のときは、ネム側の半分だけ
+      // 描き込んだ絵の四角。2 人で 1 枚のときは、ネムは左・ネルカは右の半分
       const sc = data.scenes[name];
-      const right = name === "both-eat" ? (nemu.x + nelka.x) / 2 : sc.x + sc.w;
-      return hx > sc.x && hx < right && hy > sc.y && hy < sc.y + sc.h;
+      let [left, right] = [sc.x, sc.x + sc.w];
+      if (name === "both-eat") {
+        const mid = (nemu.x + nelka.x) / 2;
+        if (w === nemu) right = mid;
+        else left = mid;
+      }
+      return hx > left && hx < right && hy > sc.y && hy < sc.y + sc.h;
     }
-    const f = data.sprites.nemu[frameOf(nemu).frame] ?? data.sprites.nemu["walk-fr-0"];
+    const f = data.sprites[w.who][frameOf(w).frame] ?? data.sprites[w.who]["walk-fr-0"];
     if (!f) return false;
-    return Math.abs(hx - nemu.x) < f.w / 2 && hy < nemu.y && hy > nemu.y - f.h;
+    return Math.abs(hx - w.x) < f.w / 2 && hy < w.y && hy > w.y - f.h;
   }
-  canvas.addEventListener("click", (event) => {
-    if (onNemu(event)) options.onNemuClick();
+  // ---- ネム・ネルカをつまんで動かす。ネムはウィンドウの外で離すとデスクトップへ。家の中で離すと元の場所へ ----
+  /** カーソルの位置（つまんだところが向かう先）。動かすのは毎フレームの stepHeld */
+  let pinchTarget: [number, number] | null = null;
+  const walkerAt = (event: MouseEvent) => (hitWalker(nemu, event) ? nemu : hitWalker(nelka, event) ? nelka : null);
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    const w = walkerAt(event);
+    if (!w) return;
+    canvas.setPointerCapture(event.pointerId);
+    held = { w, moved: 0, sx: event.clientX, sy: event.clientY, px: 0, py: 0, vx: 0, vy: 0, angle: 0, spin: 0, flail: 0 };
   });
   canvas.addEventListener("pointermove", (event) => {
-    canvas.style.cursor = onNemu(event) ? "pointer" : "";
+    if (!held) {
+      canvas.style.cursor = walkerAt(event) ? "grab" : "";
+      return;
+    }
+    const w = held.w;
+    held.moved = Math.max(held.moved, Math.hypot(event.clientX - held.sx, event.clientY - held.sy));
+    if (held.moved < DRAG_START) return;
+    canvas.style.cursor = "grabbing";
+    const [hx, hy] = toHouse(event);
+    if (!pinchTarget) {
+      // つまみ上げた：座っていた絵・歩きから、つままれた絵に替える
+      w.spot = null;
+      w.path = [];
+      held.px = hx;
+      held.py = hy;
+      w.fx.play("sweat");
+    }
+    pinchTarget = [hx, hy];
   });
+  const letGo = (event: PointerEvent) => {
+    const h = held;
+    held = null;
+    pinchTarget = null;
+    canvas.style.cursor = "";
+    if (!h) return;
+    const w = h.w;
+    if (h.moved < DRAG_START) {
+      if (event.type === "pointerup") {
+        w.fx.play("exclaim");
+        if (w === nemu) options.onNemuClick();
+      }
+      return;
+    }
+    const outside = event.clientX < 0 || event.clientY < 0 || event.clientX >= innerWidth || event.clientY >= innerHeight;
+    if (w === nemu && outside && event.type === "pointerup") {
+      void setPlace("desktop", event.screenX, event.screenY);
+      return;
+    }
+    // 家の中で離した：ぽんっと元の場所へ
+    puffAt(w);
+    const spot = view ? (w === nemu ? (place === "desktop" ? null : nemuSpot(view.act)) : nelkaSpot(view, hourNow())) : null;
+    if (spot) placeAt(w, spot);
+    else w.visible = false;
+    if (w.visible) puffAt(w);
+  };
+  canvas.addEventListener("pointerup", letGo);
+  canvas.addEventListener("pointercancel", letGo);
+
+  /** つまんでいるあいだ：つまんだところをカーソルへ寄せ、その加速度で体を振り子のように揺らす */
+  function stepHeld(dt: number) {
+    if (!held || !pinchTarget || dt <= 0) return;
+    const h = held;
+    const [tx, ty] = pinchTarget;
+    const vx = (tx - h.px) / dt;
+    const vy = (ty - h.py) / dt;
+    // 加速度はカーソルのがたつきで暴れないよう、少しならす
+    const ax = ((vx - h.vx) / dt) * 0.5;
+    const ay = ((vy - h.vy) / dt) * 0.5;
+    h.vx += (vx - h.vx) * 0.5;
+    h.vy += (vy - h.vy) * 0.5;
+    h.px = tx;
+    h.py = ty;
+    // 振り子：重さで真下へ戻り、つまんだところが加速すると反対へふられる
+    const g = SWING_GRAVITY + ay;
+    const acc = (-g * Math.sin(h.angle) - ax * Math.cos(h.angle)) / SWING_LENGTH - SWING_DAMP * h.spin;
+    h.spin += acc * dt;
+    h.angle = Math.max(-SWING_MAX, Math.min(SWING_MAX, h.angle + h.spin * dt));
+    if (Math.abs(h.angle) >= SWING_MAX) h.spin *= -0.3;
+    // 大きく揺れたら、しばらくじたばた
+    h.flail = Math.abs(h.spin) > FLAIL_SPIN ? 0.6 : Math.max(0, h.flail - dt);
+    if (h.flail > 0 && !h.w.fx.has("sweat") && Math.random() < dt * 1.5) h.w.fx.play("sweat");
+    const w = h.w;
+    w.visible = true;
+    // 足もと（重なりの順と札に使う）：つまんだところから体の長さぶん下、揺れの向きへ
+    const f = pinchFrame(w, h);
+    w.x = h.px + Math.sin(h.angle) * f.h * 0.9;
+    w.y = h.py + Math.cos(h.angle) * f.h;
+  }
+
+  /** つままれた絵（なければ歩きの正面のコマ）。じたばた中は 2 枚目 */
+  function pinchFrame(w: Walker, h: { flail: number }): Rect & { px?: number; py?: number } {
+    const sprites = data.sprites[w.who];
+    return (h.flail > 0 ? sprites["pinch-1"] : undefined) ?? sprites["pinch-0"] ?? sprites["walk-fr-0"];
+  }
+
+  // ---- ネムを出す・戻す ----
+  const placeButton = document.createElement("button");
+  placeButton.type = "button";
+  placeButton.className = "house-place";
+  container.append(placeButton);
+  placeButton.addEventListener("click", () => void setPlace(place === "room" ? "desktop" : "room"));
+  function showPlace(next: Place) {
+    const prev = place;
+    place = next;
+    placeButton.textContent = place === "room" ? "デスクトップに出す" : "部屋に戻す";
+    placeButton.title = place === "room" ? "ネムをデスクトップに出す（ネムをウィンドウの外へドラッグしても出せる）" : "ネムを部屋に戻す（デスクトップのネムをこのウィンドウへドラッグしても戻せる）";
+    if (prev === next) return;
+    if (next === "desktop") {
+      if (nemu.visible) puffAt(nemu);
+      nemu.visible = false;
+      nemu.path = [];
+      nemu.spot = null;
+    } else {
+      const spot = view ? nemuSpot(view.act) : null;
+      if (spot) {
+        placeAt(nemu, spot);
+        puffAt(nemu);
+        nemu.fx.play("sparkle");
+      }
+    }
+    showStatus();
+  }
+  async function setPlace(next: Place, screenX?: number, screenY?: number) {
+    if (desktop) {
+      // 結果は nemu-place の知らせで受け取る
+      await invoke("set_nemu_place", { place: next, screenX: screenX ?? null, screenY: screenY ?? null }).catch(console.error);
+    } else {
+      showPlace(next);
+    }
+  }
+  showPlace("room");
+  if (desktop) {
+    void invoke<Place>("nemu_place").then(showPlace).catch(console.error);
+    void listen<Place>("nemu-place", (event) => showPlace(event.payload));
+  }
 
   // ---- 毎フレーム。見えていないあいだは描かない ----
   let last = performance.now();
@@ -643,8 +932,13 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
     if (!container.offsetParent || document.hidden) return;
-    stepWalker(nemu, dt);
-    stepWalker(nelka, dt);
+    if (held?.w !== nemu) stepWalker(nemu, dt);
+    if (held?.w !== nelka) stepWalker(nelka, dt);
+    stepHeld(dt);
+    stepFx(nemu, dt);
+    stepFx(nelka, dt);
+    for (const p of puffs) p.fx.update(dt);
+    for (let i = puffs.length - 1; i >= 0; i--) if (!puffs[i].fx.active) puffs.splice(i, 1);
     frame(dt, false);
     draw();
     placeTags();
@@ -677,6 +971,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions) 
       showStatus();
     });
   }
+  return { play: (who, kind) => (who === "nemu" ? nemu : nelka).fx.play(kind) };
 }
 
 /** ブラウザだけで開いたとき：ネム・ネルカの状態と時刻を手で変えられるようにする（デバッグ用。アプリには出ない） */

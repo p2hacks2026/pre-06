@@ -1,4 +1,5 @@
 import "./fonts";
+import { Effects } from "./effects";
 import { invoke } from "@tauri-apps/api/core";
 import { Actor } from "./actor";
 import { JUMP_AIR, JUMP_CROUCH, JUMP_LAND, SPIN_PER_PX } from "./actor/timing";
@@ -293,6 +294,9 @@ function handle(command: BodyCommand) {
       nemu.talking = true;
       break;
     case "status":
+      if (command.state === "done") fx.play("sparkle");
+      else if (command.state === "trouble") fx.play("sweat");
+      else if (command.state === "waiting") fx.play("question");
       stateMark.set(command.state, command.text);
       nemu.setState(command.state);
       // できた・困ったは、吹き出しが出ていなければ表情でも見せる（吹き出しはセリフの表情を優先）
@@ -302,7 +306,10 @@ function handle(command: BodyCommand) {
       break;
     case "notice":
       // 気づいてほしいので、出すときに小さく跳ねる
-      if (command.on && !notice.shown) nemu.hop();
+      if (command.on && !notice.shown) {
+        nemu.hop();
+        fx.play("exclaim");
+      }
       notice.toggle(command.on);
       break;
     case "saySample": {
@@ -324,6 +331,20 @@ function handle(command: BodyCommand) {
       break;
     case "sit":
       nemu.sit(command.on);
+      break;
+    case "appear": {
+      // 家からドラッグで出てきた：離したところでつかまれていた形にして、その下へ下りる
+      if (opening && opening.playState !== "finished") opening.finish();
+      canvas.getAnimations().forEach((a) => a.cancel());
+      nemu.grab(nemu.x, nemu.groundY);
+      nemu.dragTo(command.x, command.y + APPEAR_BELOW_CURSOR);
+      nemu.letGo();
+      fx.play("puff");
+      fx.play("sparkle");
+      break;
+    }
+    case "effect":
+      fx.play(command.kind);
       break;
     case "quit": {
       // 起動直後に来た指示は、準備完了を知らせたあとにバックエンドからもう一度受け取る。
@@ -404,6 +425,7 @@ nemu.onHeadBump = () => {
   const now = performance.now();
   if (quitting || bubble.shown || now - headBumpLineAt < HEAD_BUMP_LINE_GAP) return;
   headBumpLineAt = now;
+  fx.play("shock");
   showReactionLine(chooseLine(HEAD_BUMP_LINES, undefined), true);
 };
 
@@ -445,6 +467,35 @@ function showHandCursor() {
   canvas.classList.toggle("pat", hand);
 }
 
+// ---- リアクションのエフェクト（漫符、effects.ts）。体の canvas の上に重ねた 2D の canvas に、頭のてっぺんを基準に描く ----
+const fxCanvas = document.createElement("canvas");
+fxCanvas.className = "effects";
+fxCanvas.setAttribute("aria-hidden", "true");
+document.body.append(fxCanvas);
+const fxCtx = fxCanvas.getContext("2d")!;
+const fx = new Effects();
+let fxDrawn = false;
+function drawEffects(dt: number) {
+  fx.update(dt);
+  if (!fx.active && !fxDrawn) return;
+  const w = Math.round(innerWidth * devicePixelRatio);
+  const h = Math.round(innerHeight * devicePixelRatio);
+  if (fxCanvas.width !== w || fxCanvas.height !== h) {
+    fxCanvas.width = w;
+    fxCanvas.height = h;
+  }
+  fxCtx.setTransform(1, 0, 0, 1, 0, 0);
+  fxCtx.clearRect(0, 0, w, h);
+  fxDrawn = fx.active;
+  if (!fx.active) return;
+  fxCtx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  const head = nemu.headSpot;
+  fx.draw(fxCtx, head.x, nemu.crownY + head.r * 0.35, head.r * 0.85);
+}
+
+/** 家から出てくるとき、離したカーソルから足もとまで（CSS ピクセル）。つまんだのは胸のあたり */
+const APPEAR_BELOW_CURSOR = 70;
+
 // ---- NEMU. をクリック・ドラッグ ----
 // 押して動かさずに離したらクリック、動かしたらドラッグ（離した場所に置く）。
 // Ctrl を押しながらドラッグすると、3D のソフトでモデルを回すように左右に回す（#170）。Ctrl＋クリックで正面に戻す
@@ -469,7 +520,10 @@ const release = (event: PointerEvent) => {
     if (event.type === "pointerup" && (!notice.shown || bubble.shown) && cue.request()) return;
     nemu.hop();
     void backend.send({ type: "clicked" });
+    return;
   }
+  // 家のウィンドウの上で離したら、家に戻る（バックエンドが決める）
+  if (event.type === "pointerup") void backend.send({ type: "dropped", x: event.clientX, y: event.clientY });
 };
 canvas.addEventListener("pointerup", release);
 canvas.addEventListener("pointercancel", release);
@@ -894,6 +948,7 @@ function frame(now: number) {
   keyboard.place(nemu.x, nemu.handY);
   pocketView.update(nemu);
   placeZzz();
+  drawEffects(dt);
   placeMotionLabel();
   showHandCursor();
   panel.place(nemu.x, nemu.headY, nemu.handY, nemu.panelAmount);

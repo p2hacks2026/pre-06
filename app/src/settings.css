@@ -733,6 +733,23 @@ h2 { font-size: 17px; font-weight: 650; }
   pointer-events: none;
 }
 .home-button { display: none; }
+/* ネムをデスクトップに出す・部屋に戻す（place.rs） */
+.house-place {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 7px 14px;
+  color: #1b1530;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(155deg, #fff3c4, #ffd36e);
+  box-shadow: 0 3px 10px #0006;
+  cursor: pointer;
+}
+.house-place:hover { filter: brightness(1.05); }
 /* ブラウザだけで開いたとき（npm run dev）の、ダミーの状態を変える操作（デバッグ用） */
 .house-debug {
   position: absolute;

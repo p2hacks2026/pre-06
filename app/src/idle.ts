@@ -33,6 +33,7 @@ const TIMES: Record<IdleAct, number> = {
   holdLaugh: 5.6,
   fingerPlay: 5.2,
   lieDown: 16,
+  palmWait: 2.6,
   nodOff: 10,
   // 撮った動きの長さ。後ろへ手をつく・戻る時刻は characters/sit-pose.ts の LEAN_BACK
   sitSwingBack: 12.3,

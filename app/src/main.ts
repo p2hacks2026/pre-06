@@ -33,7 +33,7 @@ import { GroundView } from "./ground-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 import { readStrollLevel, STROLL_KEY, StrollDirector } from "./stroll";
-import { ScenePlayer } from "./scenes";
+import { answersNow, ScenePlayer } from "./scenes";
 
 declare global {
   interface Window {
@@ -89,6 +89,8 @@ const scenes = new ScenePlayer({
   emotion: (emotion) => nemu.setEmotion(emotion),
   lookAside: (side) =>
     nemu.lookAt(side === 0 ? null : { x: nemu.x + side * 180 * SIZE, y: nemu.groundY - 20 * SIZE }),
+  act: (name) => nemu.playIdle(name),
+  draft: (text) => (text === null ? keyboard.hide() : keyboard.show(text)),
 });
 const stroll = new StrollDirector(
   nemu,
@@ -881,13 +883,22 @@ const release = (event: PointerEvent) => {
       scenes.wake();
       return;
     }
-    nemu.hop();
+    // 作業中の軽いクリックには、目だけで気づいたと返す（要望43）。続けて呼ばれたら、ちゃんとはねて応じる
+    const working = nemu.agentState === "working" || nemu.agentState === "thinking";
+    const now = performance.now() / 1000;
+    if (answersNow(working, now - lastGlance)) nemu.hop();
+    else {
+      lastGlance = now;
+      scenes.play("busyGlance");
+    }
     void backend.send({ type: "clicked" });
     return;
   }
   // 家のウィンドウの上で離したら、家に戻る（バックエンドが決める）
   void backend.send({ type: "dropped", x: event.clientX, y: event.clientY });
 };
+/** 作業中のクリックに目だけで返した最後の時刻（秒） */
+let lastGlance = -Infinity;
 /** 居眠りが終わってから、この秒数のうちにクリックされたら「起こされた」とみなす（近づくカーソルで先にはっと気づくため） */
 const WOKEN_WITHIN = 4;
 /**

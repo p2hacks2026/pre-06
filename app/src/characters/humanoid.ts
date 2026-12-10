@@ -9,7 +9,7 @@ import { ClimbPoser } from "./climb-pose";
 import { Gait } from "./gait";
 import { poseSlowWalk, SLOW_WALK, slowWalkSway } from "./slow-walk";
 import { LeapFeet } from "./leap-feet";
-import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, lieState, poseIdle } from "./idle-pose";
+import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, lieState, palmAmount, poseIdle } from "./idle-pose";
 import { posePat } from "./pat-pose";
 import { poseGroove } from "./groove-pose";
 import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, sitSwingBody, swingBody } from "./sit-pose";
@@ -976,6 +976,7 @@ export class HumanoidBody implements CharacterBody {
     this.reachCrouch(m);
     this.reachDoze(m);
     this.reachLie(m);
+    this.reachPalm(m);
     this.reachTap(m);
     this.reachPoke(m);
     if (m.cue) this.poseCue(m.cue, m.lift + this.rise + m.hop - this.drop);
@@ -1978,6 +1979,33 @@ export class HumanoidBody implements CharacterBody {
       hand.y += DOZE_HANDS.up;
       this.reachArm(side, hand, out.add(new THREE.Vector3(0, 0.6, 0)).addScaledVector(front, -0.3), k, up);
     }
+  }
+
+  /** 「ちょっと待って」（palmWait）：ひじを下げたまま、肩の前に手のひらを立てて見せる。骨にポーズを当てたあとに呼ぶ */
+  private reachPalm(m: Motion) {
+    const w = palmAmount(m);
+    if (w <= 0 || !m.idle) return;
+    const side = m.idle.side > 0 ? "right" : "left";
+    const finder = this.boneFinder(m);
+    const shoulder = finder.at(`${side}UpperArm`);
+    const hand = this.rig.bones[`${side}Hand`];
+    if (!shoulder || !hand) return;
+    const front = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    const out = new THREE.Vector3(front.z, 0, -front.x).multiplyScalar(side === "left" ? 1 : -1);
+    const push = Math.sin(Math.PI * clamp((m.idle.t - 0.6) / 0.5, 0, 1)) * 0.03;
+    const to = shoulder.clone().addScaledVector(front, 0.12 + push).addScaledVector(out, 0.1);
+    to.y -= 0.02;
+    this.reachArm(side, to, out.clone().multiplyScalar(0.5).add(new THREE.Vector3(0, -1, 0)), w, finder.up, hand);
+    // 指を上、手のひらを前へ（右手は -x、左手は +x が指先、-y が手のひら）
+    const sign = side === "left" ? 1 : -1;
+    const ex = new THREE.Vector3(0, sign, 0);
+    const ey = front.clone().multiplyScalar(-1);
+    const ez = ex.clone().cross(ey);
+    const root = this.object.parent ?? this.object;
+    const world = root.getWorldQuaternion(new THREE.Quaternion()).multiply(
+      new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(ex, ey, ez)));
+    const parent = hand.parent!.getWorldQuaternion(new THREE.Quaternion());
+    hand.quaternion.slerp(parent.invert().multiply(world), w * 0.85);
   }
 
   /** 柵をまたぐ（要望38）。足の場所は、体の真ん中から見た前後・上下で決め、ひざはそこから解く */

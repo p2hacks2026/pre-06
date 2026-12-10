@@ -119,6 +119,7 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   holdLaugh: "holdLaugh",
   fingerPlay: "fingerPlay",
   lieDown: "lieDown",
+  palmWait: "palmWait",
   nodOff: "nodOff",
   sitSwingBack: "ani_後ろに手をついてぶらぶら",
 };
@@ -128,7 +129,7 @@ const IDLE_NAMES: Record<IdleAct, string> = {
  */
 const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
   "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing", "sigh", "deepBreath", "nodOff",
-  "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "sitSwingBack",
+  "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "palmWait", "sitSwingBack",
 ]);
 /**
  * AI に任せた操作のあとの動き（#171）で見せる待機の動き。専用の動きはまだないので、近い待機の動きで見せる。
@@ -1168,6 +1169,11 @@ export class Actor extends FollowActor {
     return this.still && !(this.cursor && this.isNear(this.cursor.x, this.cursor.y));
   }
   private still = false;
+
+  /** AI の状態（考え中・作業中など） */
+  get agentState(): AgentState {
+    return this.state;
+  }
 
   /** (x, y)（CSS ピクセル）で NEMU. をつかむ。空中なら、表示されている高さで受け止める */
   grab(x: number, y: number) {

@@ -17,6 +17,8 @@ const TIMES: Record<IdleAct, number> = {
   doze: Infinity,
   startle: 0.9,
   swing: 6.5,
+  // characters/clips/wander-mocap.json の長さ
+  wander: 15,
 };
 /**
  * 段階が上がる待ち時間（秒）。1：あくび・のびなど、2：スマホ、3：居眠り
@@ -39,7 +41,7 @@ function choices(stage: number): [IdleAct, number][] {
     ["swing", 3],
   ];
   if (stage >= 1) {
-    list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1]);
+    list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1], ["wander", 1.2]);
   }
   if (stage >= 2) list.push(["phone", 4]);
   return list;

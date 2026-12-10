@@ -1,4 +1,5 @@
 import { poseMocapJump } from "./mocap-jump";
+import { poseWander, wanderSpan } from "./wander-pose";
 import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion } from "../character";
@@ -354,6 +355,8 @@ export class HumanoidBody implements CharacterBody {
   private scrollSway = 1;
   /** 体の向き（ラジアン。0 が正面、プラスで画面の右を向く） */
   private yaw = 0;
+  /** 使う人が体を回した角度（Motion.spin。前のフレームの値） */
+  private spin = 0;
   private cueYaw = 0;
   /** カンペを出す動きのあいだ、正面へ向く度合い（0〜1） */
   private cueFront = 0;
@@ -687,6 +690,7 @@ export class HumanoidBody implements CharacterBody {
   pose(m: Motion) {
     const pose = this.pose_;
     const dt = m.dt;
+    this.spin = m.spin;
     for (const name of Object.keys(pose) as BoneName[]) pose[name]!.set(0, 0, 0);
     addRotation(pose, "rightUpperArm", 0, 0, ARM_DOWN);
     addRotation(pose, "leftUpperArm", 0, 0, -ARM_DOWN);
@@ -744,6 +748,19 @@ export class HumanoidBody implements CharacterBody {
     this.posePoke(m);
     // 待機の動き（ほかの動きをしていないときだけ来る）
     const idle = poseIdle(pose, this.rig, m, ARM_DOWN, { half: this.hipHalf, front: this.hipFront, down: this.hipDown });
+    // ふらふら眺める（wander）：全身を撮った動きに置きかえ、腰の位置も動きのとおりに動かす（足は動きのデータの中で床に固定してある）
+    const wander = poseWander(pose, m, this.hipsY);
+    if (wander.w > 0) {
+      const keep = 1 - wander.w;
+      this.drop *= keep;
+      this.rise *= keep;
+      idle.drop = idle.drop * keep - Math.min(0, wander.up);
+      idle.rise = idle.rise * keep + Math.max(0, wander.up);
+      idle.slide = idle.slide * keep + wander.slide;
+      idle.shift = idle.shift * keep + wander.shift;
+      idle.yaw *= keep;
+      idle.plant *= keep;
+    }
     this.slide += idle.slide;
     this.drop += idle.drop;
     this.rise += idle.rise;
@@ -860,7 +877,7 @@ export class HumanoidBody implements CharacterBody {
         // しゃがむときは、足を置いたまま（向きを変えるなら踏みかえて）ひざを曲げるので、働かせたままにする
         enabled:
           !m.leap && !tap && (!m.low || m.low.kind === "squat") && !m.jump && !m.climb && !m.fly && !m.sit && !m.pocket &&
-          m.held < 0.01 && m.floating < 0.01 && !scrollFeet && !m.cue && m.lift === 0 && m.hop === 0,
+          m.held < 0.01 && m.floating < 0.01 && !scrollFeet && !m.cue && m.lift === 0 && m.hop === 0 && wander.w === 0,
       });
     }
     if (idle.plant > 0) {
@@ -896,7 +913,14 @@ export class HumanoidBody implements CharacterBody {
       this.eyeX = p.side * 0.7 * p.ready;
       this.eyeY = -0.35 * p.ready;
     } else if (!m.cue) {
+      // ふらふら眺めているあいだは、カーソルを見ない（撮った動きの首の向きのまま）
+      const head = pose.head?.clone();
       this.lookAtCursor(m, sit?.turn ?? 0);
+      if (wander.w > 0 && head) {
+        pose.head!.lerp(head, wander.w);
+        this.eyeX *= 1 - wander.w;
+        this.eyeY *= 1 - wander.w;
+      }
     }
     // 考え中は、目を上のほう・横へ泳がせる
     const e = think.eyes;
@@ -1241,6 +1265,12 @@ export class HumanoidBody implements CharacterBody {
     return this.object.localToWorld(at);
   }
 
+  /** wander を side の側でするとき、いまの向きで、体が画面の左右へどこまで出るか（メートル） */
+  wanderSpan(side: 1 | -1): { left: number; right: number } {
+    const span = wanderSpan(side, this.yaw + this.spin);
+    return { left: span.left * this.hipsY, right: span.right * this.hipsY };
+  }
+
   /** 立つ向きを置き直す（出てきたときの向き。360° のどの向きでもよい） */
   setFacing(yaw: number) {
     this.yaw = this.restYaw = this.restTarget = this.stopYaw = this.walkFrom = this.turnFrom = this.turnWant = yaw;
@@ -1367,7 +1397,7 @@ export class HumanoidBody implements CharacterBody {
     o.position.set(
       x - (x * c + y * sn) + this.shift * Math.cos(this.yaw) + this.slide * Math.sin(this.yaw),
       y - (-x * sn + y * c),
-      this.slide * Math.cos(this.yaw),
+      this.slide * Math.cos(this.yaw) - this.shift * Math.sin(this.yaw),
     );
   }
 
@@ -2389,9 +2419,11 @@ export class HumanoidBody implements CharacterBody {
       this.wanderT = REST_WANDER[0] + Math.random() * (REST_WANDER[1] - REST_WANDER[0]);
       return this.restYaw;
     }
-    // 立つ向きを変えてよいのは、立ったまま、ほかの向きが決まっている動きをしていないとき。居眠りのあいだも変えない
+    // wander は、そのときの向きのまま全身を撮った動きに置きかえる。向きを変えている途中なら、そこでやめる
+    if (m.idle?.act === "wander") this.restTarget = this.restYaw;
+    // 立つ向きを変えてよいのは、立ったまま、ほかの向きが決まっている動きをしていないとき。居眠り・wander のあいだも変えない
     const free = still > 0.9 && !m.sit && !m.pocket && !m.fly && !m.climb && !m.cue && m.floating < 0.01 && this.reachK === 0 &&
-      this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0 && m.idle?.act !== "doze";
+      this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0 && m.idle?.act !== "doze" && m.idle?.act !== "wander";
     const look = m.look && !m.look.screen ? m.look : null;
     // 見ているものは、NEMU. と同じ画面の上にある：横にあるほど、そちらへ真横に近く向く
     const toward = look ? closest(clamp(Math.atan2((look.x - look.feetX) / PX_PER_METER, 0.6), -1.4, 1.4), this.restTarget) : 0;

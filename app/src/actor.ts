@@ -119,6 +119,7 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   fingerPlay: "fingerPlay",
   lieDown: "lieDown",
   nodOff: "nodOff",
+  sitSwingBack: "ani_後ろに手をついてぶらぶら",
 };
 /**
  * 腰かけているあいだに見せる待機の動き（上半身だけの動きと、座り専用の動き）。脚で立つ動き（体重移動・つま先トントン・かかとトントン）と、
@@ -126,7 +127,7 @@ const IDLE_NAMES: Record<IdleAct, string> = {
  */
 const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
   "look", "yawn", "stretch", "neck", "scratch", "phone", "doze", "startle", "swing", "sigh", "deepBreath", "nodOff",
-  "earScratch", "eyeRub", "holdLaugh", "fingerPlay",
+  "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "sitSwingBack",
 ]);
 /**
  * AI に任せた操作のあとの動き（#171）で見せる待機の動き。専用の動きはまだないので、近い待機の動きで見せる。
@@ -138,7 +139,7 @@ const REACTION_ACTS: Record<Exclude<Reaction, "success">, IdleAct> = {
   search: "look",
 };
 /** 座り専用の待機の動き。立っているときは選ばない */
-const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff"]);
+const SIT_ONLY_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>(["swing", "nodOff", "sitSwingBack"]);
 /** ドラッグで離したとき、腰（お尻）がふちからこれだけの範囲（メートル。上・下）にあれば、そのふちに腰かける */
 const SIT_SNAP_ABOVE = 0.3;
 const SIT_SNAP_BELOW = 0.2;

@@ -8,15 +8,22 @@
 //! 1. 最初に答えるのは、呼ばれたほう（文の頭の名前 → 1 人だけ名前が出たらその子）。呼ばれていなければ、話の中身で選び
 //!    （学校・家事はネルカ、ゲーム・ネット・プログラムはネム）、それでも決まらなければ、前に最初に答えなかったほう（`first_speaker`）
 //! 2. 最初の子は必ず答える。そのあと、もう 1 人が読んで、言いたいことがあれば言う（なければ `PASS`）。
-//!    言ったら最初の子がもう一度だけ返せる。1 回の話しかけで、多くて `GROUP_LINES` 回まで（掛け合いが止まらなくならないように）
+//!    言ったら最初の子が返し、話の流れで必要なだけ交互に続ける（どちらかが `PASS` したら終わり）。
+//!    1 回の話しかけで、多くて `GROUP_LINES` 回まで（掛け合いが止まらなくならないように、#508）
 //! 3. 作業や道具が要る頼みは、最初に答えた子が引き受ける（2 人で同じ作業を始めない）
 
 use serde::{Deserialize, Serialize};
 
 use crate::memory::Owner;
 
-/// 1 回の話しかけで、グループで返事をする回数の上限（最初の子・もう 1 人・最初の子）
-pub const GROUP_LINES: usize = 3;
+/// 1 回の話しかけで、グループで返事をする回数の上限（最初の子・もう 1 人・… と交互に。こうのすけ「必要に応じて長くなってもいい」#508）
+pub const GROUP_LINES: usize = 6;
+/// 掛け合いがこの回数を越えたら、「そろそろ区切る」ように頼む
+const GROUP_LONG: usize = 3;
+/// LINE のように続けて送る発言の数の上限（`split_burst`）
+const BURST_MAX: usize = 3;
+/// 続けて送る発言 1 つの長さの上限（文字）。これより長い文は分けない
+const BURST_CHARS: usize = 60;
 /// 頭脳を起動し直したとき（新しい会話のはじめ）に渡す、グループの最近のやりとりの数
 pub const GROUP_CONTEXT: usize = 12;
 /// 「言うことがない」ときの答え
@@ -210,9 +217,14 @@ pub fn group_prompt(owner: Owner, heard: &[(Speaker, String)], turn: usize) -> S
     let ask = if turn == 0 {
         format!("あなた（{me}）が先に答える。使う人に向けて答える。{other}に話をふってもいい。作業や道具が要る頼みは、あなたが引き受ける。")
     } else {
+        let long = if turn >= GROUP_LONG {
+            "掛け合いが続いている。話が一区切りついていたら、無理に続けず PASS にする（同じ話を引きのばさない）。"
+        } else {
+            ""
+        };
         format!(
             "{other}が答えた。あなた（{me}）も言いたいことがあれば、短く言う（{other}へのツッコミ・使う人への一言など）。\
-             {other}と同じことはくり返さない。作業や道具が要る頼みは{other}が引き受けているので、同じ作業は始めない。\
+             {other}と同じことはくり返さない。作業や道具が要る頼みは{other}が引き受けているので、同じ作業は始めない。{long}\
              言うことがなければ {PASS} とだけ答える（リアクションだけしたいときは、［👍］のように絵文字だけ答える）。"
         )
     };
@@ -220,6 +232,22 @@ pub fn group_prompt(owner: Owner, heard: &[(Speaker, String)], turn: usize) -> S
         "（グループチャット。ここから下は、前にあなたが話してからグループで言われたこと）\n{}\n（ここまで）\n{ask}{SHORT}",
         lines.join("\n")
     )
+}
+
+/// LINE のように、短い発言を続けて送るときの分け方（#508）。頭脳が空行で区切った 2〜`BURST_MAX` 個の短い 1 行の文なら、
+/// 1 つずつの発言にする。長い文・箇条書き・表・コード・見出しは、読みにくくなるので分けない
+pub fn split_burst(text: &str) -> Vec<&str> {
+    let parts: Vec<&str> = text.trim().split("\n\n").map(str::trim).filter(|p| !p.is_empty()).collect();
+    let listy = |p: &str| {
+        p.starts_with(['-', '*', '#', '|', '>', '`', '・'])
+            || p.chars().next().is_some_and(|c| c.is_ascii_digit()) && p.chars().nth(1).is_some_and(|c| c == '.' || c == ')')
+    };
+    let short = |p: &&str| !p.contains('\n') && p.chars().count() <= BURST_CHARS && !listy(p);
+    if (2..=BURST_MAX).contains(&parts.len()) && parts.iter().all(short) {
+        parts
+    } else {
+        vec![text]
+    }
 }
 
 /// 会話の記録（日記に残す、聞いたこと）にする文。`memory::GROUP_MARK` を頭に付ける
@@ -231,6 +259,25 @@ pub fn heard_line(heard: &[(Speaker, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_lines_go_one_by_one() {
+        assert_eq!(split_burst("え、まじ？\n\nちょっと待って見てくる"), vec!["え、まじ？", "ちょっと待って見てくる"]);
+        assert_eq!(split_burst("  草\n\n\nそれな\n\nkwsk  "), vec!["草", "それな", "kwsk"]);
+        // 1 つだけ・多すぎる・長い・箇条書き・2 行の文は分けない
+        assert_eq!(split_burst("ひとことだけ"), vec!["ひとことだけ"]);
+        assert_eq!(split_burst("a\n\nb\n\nc\n\nd").len(), 1);
+        assert_eq!(split_burst(&format!("{}\n\n短い", "長".repeat(61))).len(), 1);
+        assert_eq!(split_burst("手順はこう\n\n- 開く\n- 押す").len(), 1);
+        assert_eq!(split_burst("1. 開く\n\n2. 押す").len(), 1);
+        assert_eq!(split_burst("1 行目\n2 行目\n\n次").len(), 1);
+    }
+
+    #[test]
+    fn long_talks_are_asked_to_wrap_up() {
+        assert!(!group_prompt(Owner::Nemu, &[], 1).contains("一区切り"));
+        assert!(group_prompt(Owner::Nemu, &[], GROUP_LONG).contains("一区切り"));
+    }
 
     #[test]
     fn the_one_you_call_answers_first() {

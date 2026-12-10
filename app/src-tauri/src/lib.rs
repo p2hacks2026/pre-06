@@ -27,6 +27,7 @@ mod music;
 mod perform;
 mod photo;
 mod place;
+mod play;
 mod pocket;
 mod policy;
 mod preview;

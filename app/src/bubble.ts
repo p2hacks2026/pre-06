@@ -54,6 +54,11 @@ export class Bubble {
     this.finish(true);
   }
 
+  /** 途中でやめて消す（相手に話を譲るとき） */
+  hush() {
+    if (this.shown) this.finish(true);
+  }
+
   private finish(interrupted: boolean) {
     window.clearTimeout(this.timer);
     this.el.hidden = true;

@@ -33,6 +33,7 @@ import { GroundView } from "./ground-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 import { readStrollLevel, STROLL_KEY, StrollDirector } from "./stroll";
+import { PLAY_KEY, PlayClock, readPlayLevel } from "./play";
 import { answersNow, ScenePlayer } from "./scenes";
 
 declare global {
@@ -77,6 +78,12 @@ let strollLevel = readStrollLevel(localStorage.getItem(STROLL_KEY));
 window.addEventListener("storage", (event) => {
   if (event.key === STROLL_KEY) strollLevel = readStrollLevel(event.newValue);
 });
+// 気になったアプリを開いて短い操作をする（指示書 E）。設定で選ぶまでは、しない
+let playLevel = readPlayLevel(localStorage.getItem(PLAY_KEY));
+const playClock = new PlayClock();
+window.addEventListener("storage", (event) => {
+  if (event.key === PLAY_KEY) playLevel = readPlayLevel(event.newValue);
+});
 // 性格の出る短い場面（要望45・47。scenes.ts）。セリフ・表情・目線を順に出す
 const scenes = new ScenePlayer({
   say(text, emotion) {
@@ -85,6 +92,10 @@ const scenes = new ScenePlayer({
     });
     nemu.setEmotion(emotion);
     nemu.talking = true;
+  },
+  hush: () => {
+    bubble.hush();
+    nemu.talking = false;
   },
   emotion: (emotion) => nemu.setEmotion(emotion),
   lookAside: (side) =>
@@ -388,7 +399,15 @@ function handle(command: BodyCommand) {
   // 散歩・観察は、明示の指示が来たらすぐ譲る（指示書 D）
   if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "strollNow") stroll.cancel("指示が来た");
   // 短い場面も、明示の指示が来たらやめる（場面を見せる指示そのものは除く）
-  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "scene") scenes.cancel();
+  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "scene") {
+    // 話しかけられた（考え始めた）とき、自分の話の途中なら、そこで相手に譲る（依頼文 B15）
+    if (scenes.current && command.type === "status" && command.state === "thinking") {
+      bubble.hush();
+      nemu.talking = false;
+      nemu.setEmotion("neutral");
+    }
+    scenes.cancel();
+  }
   const id = "id" in command ? command.id : undefined;
   const done = (interrupted: boolean) => {
     if (id != null) void backend.send({ type: "done", id, interrupted });
@@ -1512,6 +1531,7 @@ function frame(now: number) {
   }
   const cuePose = cue.pose(now);
   if (!quitting) stroll.tick(dt);
+  if (!quitting && playClock.tick(dt, playLevel, nemu.canStroll && stroll.phase === "off", nemu.idleSeconds)) backend.playApp().catch(console.error);
   nemu.update(dt, cuePose);
   if (nemu.typedThisFrame) {
     for (const side of ["left", "right"] as const) {

@@ -48,6 +48,7 @@ const TIMES: Record<IdleAct, number> = {
   compare: 5.5,
   pointOut: 4.6,
   footTest: 4.2,
+  scoot: 3,
   palmWait: 2.6,
   findLine: 6,
   nodOff: 10,
@@ -140,9 +141,10 @@ export class IdleClock {
   /**
    * 確かめるため（タスクトレイの「待機を見る」）：act を今すぐ始める。act を省くと、待ち時間を次の段階まで飛ばす
    */
-  play(act?: IdleAct) {
+  play(act?: IdleAct, side?: 1 | -1) {
     if (act) {
       this.current = this.start(act);
+      if (side) this.current.side = side;
       this.fading = false;
       // あとで選ぶ動きが、見せた動きと同じ段階になるように
       const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" || act === "lieDown" ? 2 : ["look", "shift", "swing", "sitSwingBack"].includes(act) ? 0 : 1;

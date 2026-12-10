@@ -58,6 +58,7 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "compare",
   "pointOut",
   "footTest",
+  "scoot",
   "palmWait",
   "findLine",
   "nodOff",
@@ -573,6 +574,15 @@ export function gestureState(m: Motion) {
       g.turn = A * at([0, 0], [0.5, 0.7], [1.6, 0.7], [1.95, 0], [2.6, 0], [3, 0.7], [3.8, 0.7], [end, 0]);
       g.nod = at([1.7, 0], [1.95, 0.05], [2.5, 0.05], [2.8, 0]);
       break;
+    case "scoot":
+      // 空ける側を確かめる → そちらの縁に手をつく → 腰を少し浮かせて横へ運ぶ → 座り直して手を離す（動かすのは actor）
+      g.turn = s * at([0, 0], [0.35, 0.5], [1.2, 0.4], [2, 0]);
+      g.nod = at([0, 0], [0.35, 0.12], [1.2, 0.1], [1.8, 0]);
+      g.main = at([0.3, 0], [0.8, 1], [1.9, 1], [2.6, 0]);
+      g.touch = at([0.8, 0], [1.05, 1], [1.5, 1], [1.8, 0]);
+      g.lean = at([0.6, 0], [1, 0.18], [1.5, 0.15], [2.2, 0]);
+      g.tilt = -s * 0.05 * at([0.7, 0], [1.1, 1], [1.6, 1], [2, 0]);
+      break;
     case "footTest":
       g.nod = at([0, 0], [0.5, 0.3], [2.9, 0.3], [3.6, 0]);
       g.step = at([0.7, 0], [1.3, 1], [2.6, 1], [3.3, 0]);
@@ -1030,6 +1040,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
     case "heelFix":
     case "compare":
     case "pointOut":
+    case "scoot":
     case "footTest": {
       const g = gestureState(m)!;
       addRotation(pose, "spine", g.lean, 0, 0);

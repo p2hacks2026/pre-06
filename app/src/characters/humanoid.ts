@@ -1,3 +1,4 @@
+import { poseMocapJump } from "./mocap-jump";
 import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion } from "../character";
@@ -245,6 +246,7 @@ export interface HumanoidModel {
 }
 
 export class HumanoidBody implements CharacterBody {
+  mocapJump?: CharacterBody["mocapJump"];
   readonly object = new THREE.Group();
   readonly height: number;
   readonly reach: number;
@@ -1187,6 +1189,10 @@ export class HumanoidBody implements CharacterBody {
   private poseJump(m: Motion) {
     const j = m.jump;
     if (!j) return;
+    if (j.mocap) {
+      this.drop += poseMocapJump(this.pose_, j);
+      return;
+    }
     let bend: number;
     let arms = 0; // 腕を上げる度合い（0〜1）
     let grounded = true; // 足が床についているか（ついていれば、ひざを曲げた分だけ腰を下げる）

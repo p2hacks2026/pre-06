@@ -3,6 +3,7 @@ import { createPlaceholderBody } from "./placeholder";
 import { createSlimeBody } from "./slime";
 import { loadVrmBody } from "./vrm";
 import LIST from "./list.json";
+import { MOCAP_JUMP } from "./mocap-jump";
 
 /** 専用のセリフがないキャラや、ドラッグ＆ドロップで読み込んだ VRM 用 */
 export const GENERIC_SAMPLE_LINES = ["こんにちは。", "聞こえますか？", "準備できました。"] as const;
@@ -39,7 +40,10 @@ const BODIES: Record<string, Body> = {
     },
     // public/models/nemu.vrm を読む。読めなければ（Git LFS から取っていないなど）仮の体。
     // BASE_URL は、NEMU. 図鑑（GitHub Pages の /pre-06/play/）に置くときのため。アプリと npm run dev では "/"
-    create: () => loadVrmBody(`${import.meta.env.BASE_URL}models/nemu.vrm`).catch(() => createPlaceholderBody()),
+    create: () => loadVrmBody(`${import.meta.env.BASE_URL}models/nemu.vrm`).then((body) => {
+      body.mocapJump = MOCAP_JUMP;
+      return body;
+    }).catch(() => createPlaceholderBody()),
   },
   dummy: {
     sampleLines: ["テスト中です。", "ここにいます。", "準備できました。"],

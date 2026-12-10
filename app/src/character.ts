@@ -54,7 +54,7 @@ export interface Motion {
   /** しゃがむ前に、ひざが見えるよう体の向きを変える度合い（0〜1）。しゃがむ前に足踏みして向きを変え、立ってから足踏みして向き直る */
   crouchTurn: number;
   /** ジャンプ：crouch（かがむ）→ air（跳んでいる）→ land（着地してひざで受けとめる）と、その段階の進み */
-  jump: { opening?: boolean; phase: "crouch" | "air" | "land"; k: number } | null;
+  jump: { opening?: boolean; mocap?: boolean; phase: "crouch" | "air" | "land"; k: number } | null;
   /** よじ上る（climbTo）。していなければ null */
   climb: Climb | null;
   /**
@@ -350,6 +350,8 @@ export interface LowReach {
 
 /** キャラの体。アプリは object を足もとの位置に置き、毎フレーム pose → （置く）→ settle の順に呼ぶ */
 export interface CharacterBody {
+  /** その場で跳ぶモーションキャプチャの各段階の長さ（秒） */
+  readonly mocapJump?: { crouch: number; air: number; land: number };
   /** 立ったまま手で押すとき、対象からどれだけ横に離れて立てるか（メートル）。 */
   pointTapOffset?(above: number): number | null;
   /** 3D の体。原点が足もとの真ん中、正面が +z。向き（体を回す）と形は、体が自分で決める */

@@ -6,8 +6,9 @@
 //! - 「！」は 1 枠ではなく、残る順番待ち（キュー）。読まないうちに終了しても、次の起動でまた出る。クリックごとに古いものから 1 件話す
 //! - チャットの画面の上に、終わっていない作業と、止める・続ける・AI に戻す・自分でやるのボタンを出す（`app/src/tasks.ts`）
 
-use std::path::PathBuf;
-use std::sync::Mutex;
+mod store;
+
+use store::{edit_book, read_book};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
@@ -119,14 +120,6 @@ struct Book {
     accepting_updates: bool,
 }
 
-static BOOK: Mutex<Option<Book>> = Mutex::new(None);
-
-fn file() -> Result<PathBuf, String> {
-    let root = crate::folder::root();
-    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    Ok(root.join("tasks.json"))
-}
-
 fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -134,41 +127,15 @@ fn now() -> u64 {
         .unwrap_or(0)
 }
 
-/// 帳面を読んで（まだなら）、`f` で変え、保存する。保存できなくても、この起動のあいだは覚えている
-fn with<T>(f: impl FnOnce(&mut Book) -> T) -> T {
-    let mut guard = BOOK.lock().unwrap_or_else(|e| e.into_inner());
-    let book = guard.get_or_insert_with(|| {
-        file()
-            .ok()
-            .and_then(|f| std::fs::read_to_string(f).ok())
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
-    });
-    let out = f(book);
-    if let Err(e) = save(book) {
-        eprintln!("作業の記録を保存できなかった: {e}");
-    }
-    out
-}
-
-/// 一時ファイルに書いてから置きかえる（書いている途中で落ちても、前の記録が残る）
-fn save(book: &Book) -> Result<(), String> {
-    let path = file()?;
-    let text = serde_json::to_string_pretty(book).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
-}
-
 /// 起動したときに呼ぶ：作業中のまま終わった作業を「途中で終わった」にし、知らせが残っていれば「！」を出す
 pub fn start(app: &AppHandle) {
-    let notices = with(|book| {
+    let notices = edit_book(|book| {
         let left = mark_interrupted(book);
         let words = std::mem::take(&mut book.forget_later);
         if words.is_empty() { left } else { forget_in(book, &words).1 }
     });
     if notices > 0 {
-        send_to_body(app, BodyCommand::Notice { on: true });
+        show_count(app);
     }
 }
 
@@ -189,7 +156,7 @@ fn mark_interrupted(book: &mut Book) -> usize {
 
 /// 任せた作業を記録し、番号を返す
 pub fn begin(app: &AppHandle, ask: &str, brain: Brain, setup: Setup, session: Option<Session>) -> u64 {
-    let id = with(|book| {
+    let id = edit_book(|book| {
         book.next_id += 1;
         let id = book.next_id;
         let at = now();
@@ -256,11 +223,11 @@ impl Book {
 }
 
 pub fn revise(id: u64, instruction: &str) -> Result<(), String> {
-    with(|book| book.revise(id, instruction))
+    edit_book(|book| book.revise(id, instruction))
 }
 
 pub fn take_updates(id: u64, seen: &mut usize, delivery: Delivery) -> Option<String> {
-    BOOK.lock().unwrap_or_else(|e| e.into_inner()).as_mut()?.take_updates(id, seen, delivery)
+    store::take_updates(id, seen, delivery)
 }
 
 pub fn progress(app: &AppHandle, text: &str) {
@@ -270,7 +237,7 @@ pub fn progress(app: &AppHandle, text: &str) {
 
 /// いま操作している作業の、最後にした操作を残す（続けるときに AI に渡す）
 pub fn step(text: &str) {
-    with(|book| {
+    edit_book(|book| {
         let Some(id) = book.current else { return };
         if let Some(task) = book.tasks.iter_mut().find(|t| t.id == id) {
             task.last_step = clip(text, 200);
@@ -282,7 +249,7 @@ pub fn step(text: &str) {
 /// 作業が終わった。操作している途中に忘れてと言われていたら、その作業の記録を消して true を返す
 /// （呼んだ側は、答えを「！」やチャットの記録に残さない）
 pub fn finish(app: &AppHandle, id: u64, state: TaskState, result: &str) -> bool {
-    let forgotten = with(|book| {
+    let forgotten = edit_book(|book| {
         if book.current == Some(id) {
             book.current = None;
         }
@@ -293,12 +260,12 @@ pub fn finish(app: &AppHandle, id: u64, state: TaskState, result: &str) -> bool 
         }
         let words = std::mem::take(&mut book.forget_later);
         let had = book.tasks.iter().any(|t| t.id == id);
-        let (removed, left) = if words.is_empty() { (false, book.notices.len()) } else { forget_in(book, &words) };
-        (had && !book.tasks.iter().any(|t| t.id == id), removed && left == 0)
+        let removed = !words.is_empty() && forget_in(book, &words).0;
+        (had && !book.tasks.iter().any(|t| t.id == id), removed)
     });
-    let (forgotten, no_notice) = forgotten;
-    if no_notice {
-        send_to_body(app, BodyCommand::Notice { on: false });
+    let (forgotten, removed) = forgotten;
+    if removed {
+        show_count(app);
     }
     changed(app);
     forgotten
@@ -306,47 +273,58 @@ pub fn finish(app: &AppHandle, id: u64, state: TaskState, result: &str) -> bool 
 
 /// 「！」の知らせを足す
 pub fn notify(app: &AppHandle, text: &str) {
-    with(|book| {
+    edit_book(|book| {
         book.notices.push(Notice { text: text.to_string(), resume: None, in_chat: false });
     });
-    send_to_body(app, BodyCommand::Notice { on: true });
+    show_count(app);
 }
 
 /// 「！」の知らせを足す。ことばはもうチャットの記録にあるので、クリックされたら話すだけにする（#373）
 pub fn notify_in_chat(app: &AppHandle, text: &str) {
-    with(|book| {
+    edit_book(|book| {
         book.notices.push(Notice { text: text.to_string(), resume: None, in_chat: true });
     });
-    send_to_body(app, BodyCommand::Notice { on: true });
+    show_count(app);
 }
 
 /// 読んでいない「！」の数
 pub fn unread() -> usize {
-    with(|book| book.notices.len())
+    read_book(|book| book.notices.len())
 }
 
-/// いちばん古い「！」を取り出す。残りがなければ「！」を消す
-pub fn take_notice(app: &AppHandle) -> Option<Notice> {
-    let (notice, left) = with(|book| {
-        let notice = (!book.notices.is_empty()).then(|| book.notices.remove(0));
-        (notice, book.notices.len())
+/// 体に、読んでいない「！」の数を伝える（0 なら「！」を消す。2 以上なら右上に赤丸の件数を出す。#418）
+fn show_count(app: &AppHandle) {
+    send_to_body(app, BodyCommand::Notice { count: unread() });
+}
+
+/// クリックで話す「！」を取り出す（#418）。ふつうの知らせ（作業が終わった・ルーティン）は 1 回で全部。
+/// ふつうの知らせがなければ、途中で終わった作業の知らせを 1 件だけ（続けるかを確認カードで 1 件ずつ聞くため）
+pub fn take_notices(app: &AppHandle) -> Vec<Notice> {
+    let taken = edit_book(|book| {
+        if book.notices.iter().any(|n| n.resume.is_none()) {
+            let (plain, resume): (Vec<_>, Vec<_>) = book.notices.drain(..).partition(|n| n.resume.is_none());
+            book.notices = resume;
+            plain
+        } else if book.notices.is_empty() {
+            Vec::new()
+        } else {
+            vec![book.notices.remove(0)]
+        }
     });
-    if notice.is_some() && left == 0 {
-        send_to_body(app, BodyCommand::Notice { on: false });
+    if !taken.is_empty() {
+        show_count(app);
     }
-    notice
+    taken
 }
 
 /// 忘れたことばが入っている作業の記録と「！」の知らせを消す（外部監査⑬。`memory/` の `forget_matching` と
 /// `chat/` の `forgot` から呼ぶ）。いま AI が操作している作業は、続きの記録に使うので、終わってから消す（`finish`）
 pub fn forget(app: &AppHandle, words: &[String]) {
-    let (removed, left) = with(|book| forget_in(book, words));
+    let (removed, _) = edit_book(|book| forget_in(book, words));
     if !removed {
         return;
     }
-    if left == 0 {
-        send_to_body(app, BodyCommand::Notice { on: false });
-    }
+    show_count(app);
     changed(app);
 }
 
@@ -373,12 +351,12 @@ fn forget_in(book: &mut Book, words: &[String]) -> (bool, usize) {
 
 /// 作業 1 件
 pub fn get(id: u64) -> Option<Task> {
-    with(|book| book.tasks.iter().find(|t| t.id == id).cloned())
+    read_book(|book| book.tasks.iter().find(|t| t.id == id).cloned())
 }
 
 /// 作業の状態を変える（自分でやる・一覧から消す）
 fn update(app: &AppHandle, id: u64, f: impl FnOnce(&mut Task)) -> Result<(), String> {
-    with(|book| {
+    edit_book(|book| {
         let task = book.tasks.iter_mut().find(|t| t.id == id).ok_or("その作業は見つからない")?;
         f(task);
         task.updated = now();
@@ -386,9 +364,7 @@ fn update(app: &AppHandle, id: u64, f: impl FnOnce(&mut Task)) -> Result<(), Str
         book.notices.retain(|n| n.resume != Some(id));
         Ok::<(), String>(())
     })?;
-    if unread() == 0 {
-        send_to_body(app, BodyCommand::Notice { on: false });
-    }
+    show_count(app);
     changed(app);
     Ok(())
 }
@@ -435,7 +411,7 @@ fn state_word(state: &TaskState) -> &'static str {
 
 /// 最近の作業のいまの状態（新しい順に `limit` 件、1 件 1 行）。ルーティンのひとことで、終わった作業を「途中」と言わないように渡す（#392）
 pub fn recent_states(limit: usize) -> Vec<String> {
-    with(|book| {
+    read_book(|book| {
         book.tasks
             .iter()
             .rev()
@@ -448,7 +424,7 @@ pub fn recent_states(limit: usize) -> Vec<String> {
 /// チャットの画面に出す作業（閉じていないもの、新しい順に 5 件まで）
 #[tauri::command]
 pub fn tasks_list() -> Vec<Task> {
-    with(|book| book.tasks.iter().rev().filter(|t| !t.closed).take(5).cloned().collect())
+    read_book(|book| book.tasks.iter().rev().filter(|t| !t.closed).take(5).cloned().collect())
 }
 
 /// 「続ける」「AI に戻す」：同じ頼みごとを、もう一度 AI に任せる。途中で終わったものは続きから
@@ -484,7 +460,7 @@ pub fn task_close(app: AppHandle, id: u64) -> Result<(), String> {
 /// いま AI が操作している作業を止める
 #[tauri::command]
 pub fn task_stop(id: u64) -> Result<(), String> {
-    with(|book| {
+    edit_book(|book| {
         book.active_task_mut(id)?;
         book.accepting_updates = false;
         crate::ai::stop();

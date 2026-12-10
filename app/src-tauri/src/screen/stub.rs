@@ -60,6 +60,10 @@ impl Screen {
     pub fn sound(&self) -> Option<bool> {
         None
     }
+    pub fn bring_up(&mut self) {}
+    pub fn out_of_sight(&mut self) -> bool {
+        false
+    }
     pub fn download(&mut self, _url: Option<&str>) -> Result<String, String> {
         Err(ONLY_WINDOWS.into())
     }

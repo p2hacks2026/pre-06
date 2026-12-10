@@ -77,23 +77,21 @@ export async function setupRoutines(status: HTMLElement, brain: () => string | n
     // 1段目：オンオフ・いつ
     const top = document.createElement("div");
     top.className = "routine-row";
-    const toggle = document.createElement("label");
-    toggle.className = "toggle";
     const on = document.createElement("input");
     on.type = "checkbox";
     on.role = "switch";
-    on.className = "routine-on";
+    on.className = "switch routine-on";
     on.checked = routine.on;
     on.setAttribute("aria-label", "このルーティンを使う");
     on.addEventListener("change", () => {
       routine.on = on.checked;
       saveSoon(0);
     });
-    toggle.append(on);
 
     const when = document.createElement("span");
     when.className = "routine-row routine-when grow";
     const kind = document.createElement("select");
+    kind.className = "select is-small";
     kind.setAttribute("aria-label", "いつ話しかけるか");
     kind.append(
       new Option("毎日", "daily"),
@@ -108,6 +106,7 @@ export async function setupRoutines(status: HTMLElement, brain: () => string | n
       if (routine.when.kind === "daily") {
         const time = document.createElement("input");
         time.type = "time";
+        time.className = "input is-small";
         time.value = routine.when.time;
         time.setAttribute("aria-label", "時刻");
         time.addEventListener("change", () => {
@@ -120,6 +119,7 @@ export async function setupRoutines(status: HTMLElement, brain: () => string | n
       } else {
         const minutes = document.createElement("input");
         minutes.type = "number";
+        minutes.className = "input is-small";
         minutes.min = "1";
         minutes.max = "1440";
         minutes.value = String(routine.when.minutes);
@@ -148,11 +148,11 @@ export async function setupRoutines(status: HTMLElement, brain: () => string | n
     });
     showDetail();
     when.append(kind, detail);
-    top.append(toggle, when);
+    top.append(on, when);
 
     // 2段目：何をしてほしいか
     const ask = document.createElement("textarea");
-    ask.className = "routine-ask";
+    ask.className = "input routine-ask";
     ask.rows = 2;
     ask.value = routine.ask;
     ask.placeholder = "NEMU. にしてほしいこと（例：おはようと言って、今日やりたいことを聞く）";
@@ -168,7 +168,7 @@ export async function setupRoutines(status: HTMLElement, brain: () => string | n
     buttons.className = "routine-buttons";
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "text-button";
+    remove.className = "button is-danger is-small";
     remove.textContent = "消す";
     remove.addEventListener("click", () => {
       routines = routines.filter((r) => r !== routine);
@@ -187,7 +187,7 @@ export async function setupRoutines(status: HTMLElement, brain: () => string | n
     item.className = "routine-row";
     const tryButton = document.createElement("button");
     tryButton.type = "button";
-    tryButton.className = "action";
+    tryButton.className = "button is-tonal is-small";
     tryButton.textContent = "いま試す";
     tryButton.addEventListener("click", async () => {
       tryButton.disabled = true;

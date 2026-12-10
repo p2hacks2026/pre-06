@@ -113,7 +113,7 @@ export async function setupMemoryView(status: HTMLElement) {
         date.title = note.path;
         const button = document.createElement("button");
         button.type = "button";
-        button.className = "text-button";
+        button.className = "button is-text is-small";
         button.textContent = "忘れる";
         button.setAttribute("aria-label", `「${note.text}」を忘れる`);
         button.addEventListener("click", async () => {

@@ -17,7 +17,6 @@ use crate::screen::{BaseKey, ClickKind, Done, Item, KeySpec};
 
 const READ_PAGE: &str = include_str!("../scripts/read-page.js");
 
-
 /// ページの見え方（最後に読んだとき）
 #[derive(Debug, Clone, Copy)]
 struct Frame {
@@ -28,11 +27,24 @@ struct Frame {
     chrome_top: f64,
     /// 物理ピクセル ÷ CSS ピクセル
     dpr: f64,
+    /// ページの表示の範囲の幅（CSS ピクセル）
+    width: f64,
+}
+
+/// 画面の上で、ページが見えている場所（Windows の UI Automation で測った、物理ピクセル）。
+/// あれば、ページの点を画面の点にするのに見積もり（`Frame`）でなくこちらを使う（ページの拡大率を変えていてもずれない）
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct View {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    /// 物理ピクセル ÷ DIP（Windows の表示スケール。100% なら 1）
+    pub dip: f64,
 }
 
 impl Default for Frame {
     fn default() -> Self {
-        Self { screen_x: 0.0, screen_y: 0.0, chrome_top: 0.0, dpr: 1.0 }
+        Self { screen_x: 0.0, screen_y: 0.0, chrome_top: 0.0, dpr: 1.0, width: 0.0 }
     }
 }
 
@@ -44,6 +56,8 @@ pub struct Tab {
     frame: Frame,
     /// 最後に `see` で撮った画像の、画像のピクセル ÷ CSS ピクセル
     shot_scale: Option<f64>,
+    /// 画面の上で、ページが見えている場所（見えていなければ None）
+    view: Option<View>,
 }
 
 impl Tab {
@@ -61,7 +75,7 @@ impl Tab {
     }
 
     fn with_id(id: i64) -> Self {
-        Self { id, items: Vec::new(), frame: Frame::default(), shot_scale: None }
+        Self { id, items: Vec::new(), frame: Frame::default(), shot_scale: None, view: None }
     }
 
     pub fn id(&self) -> i64 {
@@ -110,6 +124,7 @@ impl Tab {
             screen_y: number("screenY", 0.0),
             chrome_top: number("chromeTop", 0.0),
             dpr: number("dpr", 1.0).max(0.1),
+            width: number("width", 0.0),
         };
         let url = page["url"].as_str().unwrap_or("").to_string();
         let mut items = vec![(
@@ -118,7 +133,7 @@ impl Tab {
                 kind: "textbox",
                 name: "アドレスバー".into(),
                 value: Some(clip(&url, 120)),
-                at: self.to_screen(0.0, -self.frame.chrome_top / 2.0),
+                at: self.address_bar(),
                 in_page: false,
             },
             0.0,
@@ -142,8 +157,23 @@ impl Tab {
         Ok(self.items.iter().map(|(item, _, _)| item.clone()).collect())
     }
 
-    /// ページの CSS ピクセルの点を、画面の物理ピクセルにする（見積もり）
+    /// 画面の上でページが見えている場所を覚える（`screen` が測る。見えていなければ None）
+    pub fn set_view(&mut self, view: Option<View>) {
+        self.view = view;
+    }
+
+    /// 物理ピクセル ÷ CSS ピクセル。測った場所があれば、その幅とページの幅から（ページの拡大率もふくむ）
+    fn scale(&self) -> Option<(View, f64)> {
+        let view = self.view?;
+        (self.frame.width > 0.0 && view.width > 0.0).then(|| (view, view.width / self.frame.width))
+    }
+
+    /// ページの CSS ピクセルの点を、画面の物理ピクセルにする。
+    /// 測った場所がなければ、ページから読んだウィンドウの位置で見積もる（ページの拡大率を変えているとずれる）
     fn to_screen(&self, x: f64, y: f64) -> Point {
+        if let Some((view, scale)) = self.scale() {
+            return Point { x: (view.left + x * scale).round() as i32, y: (view.top + y * scale).round() as i32 };
+        }
         let f = self.frame;
         Point {
             x: ((f.screen_x + x) * f.dpr).round() as i32,
@@ -153,8 +183,19 @@ impl Tab {
 
     /// 画面の物理ピクセルの点を、ページの CSS ピクセルにする（`to_screen` の逆）
     fn to_page(&self, at: Point) -> (f64, f64) {
+        if let Some((view, scale)) = self.scale() {
+            return ((f64::from(at.x) - view.left) / scale, (f64::from(at.y) - view.top) / scale);
+        }
         let f = self.frame;
         (f64::from(at.x) / f.dpr - f.screen_x, f64::from(at.y) / f.dpr - f.screen_y - f.chrome_top)
+    }
+
+    /// アドレスバーのあたり（ページの上のツールバーの、左のほう）
+    fn address_bar(&self) -> Point {
+        match self.view {
+            Some(view) => Point { x: (view.left + 240.0 * view.dip).round() as i32, y: (view.top - 22.0 * view.dip).round() as i32 },
+            None => self.to_screen(0.0, -self.frame.chrome_top / 2.0),
+        }
     }
 
     fn entry(&self, id: usize) -> Result<&(Item, f64, f64), String> {
@@ -472,6 +513,22 @@ mod tests {
         let jpeg = [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x02, 0x00, 0x03, 0x03, 0, 0, 0, 0, 0, 0];
         assert_eq!(jpeg_size(&jpeg), Some((3, 2)));
         assert_eq!(jpeg_size(&[0xFF, 0xD8]), None);
+    }
+
+    #[test]
+    fn maps_page_points_to_the_measured_view() {
+        let mut tab = Tab::with_id(1);
+        // 表示スケール 150%・ページの拡大率 67%（Ctrl+- を 3 回）：ページの幅 1910 CSS ピクセルが、画面では 1920 物理ピクセル
+        tab.frame = Frame { screen_x: -8.0, screen_y: -8.0, chrome_top: 0.0, dpr: 1.0, width: 1910.0 };
+        tab.set_view(Some(View { left: 0.0, top: 130.0, width: 1920.0, dip: 1.5 }));
+        let at = tab.to_screen(955.0, 100.0);
+        assert_eq!((at.x, at.y), (960, 231));
+        let (x, y) = tab.to_page(at);
+        assert!((x - 955.0).abs() < 1.0 && (y - 100.0).abs() < 1.0, "{x} {y}");
+        assert_eq!(tab.address_bar().y, 97);
+        // 測れなければ、前と同じ見積もり
+        tab.set_view(None);
+        assert_eq!(tab.to_screen(10.0, 20.0).x, 2);
     }
 
     #[test]

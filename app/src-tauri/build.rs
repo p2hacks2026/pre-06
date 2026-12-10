@@ -13,7 +13,6 @@ fn main() {
             "set_shadow",
             "configure_cue",
             "cue_status",
-            "glass_backdrop",
             "app_icon",
             "set_app_icon",
             "chat_brains",

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { CharacterBody, ClimbStyle, IdleMotion, SlowGait } from "../character";
+import type { CharacterBody, ClimbStyle, Sit, IdleMotion, SlowGait } from "../character";
 import { IdleClock } from "../idle";
 import type { AgentState, Emotion, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, Stage } from "../stage";
@@ -71,6 +71,9 @@ export class ActorBase {
     /** 横へ跳ぶとき：跳ぶ前と着く先の、x（CSS ピクセル） */
     fromX?: number;
     toX?: number;
+    /** 横へ跳ぶとき：跳ぶ側（1 = 画面の右、-1 = 左）と、腰かけたところから跳ぶなら、その姿勢 */
+    side?: 1 | -1;
+    sit?: Sit | null;
     air: number;
     opening?: boolean;
     mocap?: CharacterBody["mocapJump"];

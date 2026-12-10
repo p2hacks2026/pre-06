@@ -376,6 +376,9 @@ function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
     },
     head: headZone(loaded, height),
     crownOffset: measureCrown(loaded, bones.head),
+    syncPose() {
+      loaded.humanoid.update();
+    },
     settle(m, dx, dy, floorY) {
       updateFace(m);
       // しゃがむ・腹ばいになるあいだは、コートを腕に合わせない（形は立った姿勢で作ってある）

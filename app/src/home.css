@@ -100,6 +100,13 @@
   border-radius: var(--radius-full);
   background: var(--color-surface);
 }
+.reaction { color: inherit; cursor: pointer; }
+.reaction:hover { background: var(--color-surface-container-high); }
+/* リアクションを押すと出す、だれが付けたかの一覧（.menu の上に乗せる） */
+.reaction-card { position: fixed; z-index: 30; display: grid; gap: 2px; min-width: 148px; }
+.reaction-row { display: flex; align-items: center; gap: var(--space-sm); padding: 4px 8px; font: var(--type-label-md); }
+.reaction-row .avatar { width: 24px; height: 24px; }
+.reaction-name { flex: 1; }
 
 /* ネムとネルカの発言の横のアイコン（public/nemu-avatar.png・nelka-avatar.png） */
 .avatar {

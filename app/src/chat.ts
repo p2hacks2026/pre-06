@@ -150,6 +150,7 @@ function save() {
 
 /** 部屋を切り替える（上のタブ） */
 function openRoom(next: Room) {
+  closeReactionCard();
   room = next;
   unread.delete(next);
   localStorage.setItem(ROOM_KEY, next);
@@ -233,16 +234,70 @@ function bubble(turn: Turn, prev?: Turn): HTMLLIElement {
     const groups = new Map<string, Speaker[]>();
     for (const reaction of turn.reactions) groups.set(reaction.emoji, [...(groups.get(reaction.emoji) ?? []), reaction.from]);
     for (const [emoji, from] of groups) {
-      const pill = document.createElement("span");
+      // 押すと、だれが付けたかの一覧を出す（LINE のように）
+      const pill = document.createElement("button");
+      pill.type = "button";
       pill.className = "reaction";
-      pill.title = `${from.map((who) => NAMES[who]).join("と")}のリアクション`;
+      pill.setAttribute("aria-label", `${from.map((who) => NAMES[who]).join("と")}のリアクション ${emoji}`);
+      pill.setAttribute("aria-haspopup", "dialog");
       pill.textContent = from.length > 1 ? `${emoji} ${from.length}` : emoji;
+      const all = turn.reactions;
+      pill.addEventListener("click", (event) => {
+        event.stopPropagation();
+        toggleReactionCard(pill, all);
+      });
       reactions.append(pill);
     }
     text.append(reactions);
   }
   item.append(text);
   return item;
+}
+
+/** リアクションを押したときに出す、だれが付けたかの一覧（いつも 1 つだけ） */
+let reactionCard: HTMLElement | null = null;
+let reactionAnchor: HTMLElement | null = null;
+
+function closeReactionCard() {
+  reactionCard?.remove();
+  reactionCard = null;
+  reactionAnchor = null;
+}
+
+function toggleReactionCard(pill: HTMLElement, reactions: Reaction[]) {
+  if (reactionAnchor === pill) {
+    closeReactionCard();
+    return;
+  }
+  closeReactionCard();
+  const card = document.createElement("div");
+  card.className = "menu reaction-card";
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-label", "リアクションした人");
+  for (const reaction of reactions) {
+    const row = document.createElement("div");
+    row.className = "reaction-row";
+    const face = document.createElement("span");
+    face.className = `avatar is-${reaction.from}`;
+    face.setAttribute("aria-hidden", "true");
+    const name = document.createElement("span");
+    name.className = "reaction-name";
+    name.textContent = NAMES[reaction.from];
+    const emoji = document.createElement("span");
+    emoji.textContent = reaction.emoji;
+    row.append(face, name, emoji);
+    card.append(row);
+  }
+  document.body.append(card);
+  // ピルのすぐ下に出す（下に入らなければ上）。画面からはみ出さないように寄せる
+  const at = pill.getBoundingClientRect();
+  const size = card.getBoundingClientRect();
+  const gap = 6;
+  const below = at.bottom + gap + size.height <= window.innerHeight;
+  card.style.top = `${below ? at.bottom + gap : Math.max(gap, at.top - gap - size.height)}px`;
+  card.style.left = `${Math.min(Math.max(gap, at.left), window.innerWidth - size.width - gap)}px`;
+  reactionCard = card;
+  reactionAnchor = pill;
 }
 
 function render() {
@@ -650,13 +705,25 @@ input.addEventListener("input", fitInput);
 document.querySelector("#confirm-ok")!.addEventListener("click", () => void answerConfirm(true));
 document.querySelector("#confirm-cancel")!.addEventListener("click", () => void answerConfirm(false));
 modelButton.addEventListener("click", () => openMenu(modelMenu.hidden));
+// リアクションの一覧は、ピルの位置に置いているので、発言が動いたら閉じる
+list.addEventListener("scroll", closeReactionCard);
+window.addEventListener("resize", closeReactionCard);
 // メニューの外を押すか Esc で閉じる
 document.addEventListener("pointerdown", (event) => {
+  if (reactionCard && !(event.target instanceof Node && (reactionCard.contains(event.target) || reactionAnchor?.contains(event.target)))) {
+    closeReactionCard();
+  }
   if (!modelMenu.hidden && !(event.target instanceof Node && modelButton.parentElement!.contains(event.target))) {
     openMenu(false);
   }
 });
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && reactionCard) {
+    const pill = reactionAnchor;
+    closeReactionCard();
+    pill?.focus();
+    return;
+  }
   if (event.key === "Escape" && !modelMenu.hidden) {
     openMenu(false);
     modelButton.focus();

@@ -1,5 +1,6 @@
 import { poseMocapJump } from "./mocap-jump";
 import { poseWander, wanderSpan } from "./wander-pose";
+import { overState } from "./over-pose";
 import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion, SlowGait } from "../character";
@@ -745,6 +746,7 @@ export class HumanoidBody implements CharacterBody {
       this.drop += climb.drop;
     }
     this.poseFly(m);
+    this.poseOver(m);
     this.posePress(m);
     const back = this.poseLeap(m);
     const low = this.poseLow(m);
@@ -837,10 +839,12 @@ export class HumanoidBody implements CharacterBody {
     const tapYaw = tap ? closest(tap.side * Math.PI / 2, this.turnFrom) : 0;
     this.yaw = m.climb
       ? this.turnFrom + (backYaw - this.turnFrom) * m.climb.turn
+      : m.over
+      ? this.turnFrom + (closest(m.over.dir * 1.2, this.turnFrom) - this.turnFrom) * overState(m.over).face
       : tap
       ? this.turnFrom + (tapYaw - this.turnFrom) * tap.turn
       : m.leap ? this.turnFrom + (backYaw - this.turnFrom) * back : this.yaw + THREE.MathUtils.clamp((turn - this.yaw) * Math.min(1, dt * rate), -YAW_SPEED * dt, YAW_SPEED * dt);
-    if (!tap && !m.leap && !m.climb) this.turnFrom = this.yaw;
+    if (!tap && !m.leap && !m.climb && !m.over) this.turnFrom = this.yaw;
     // 足踏みは、後ろを向く・向き直るときと、しゃがむ前に向きを変える・立ってから向き直るとき。
     // 手を前に出すときの小さな向き替えは、いままでどおり体をひねるだけ。しゃがんでいるあいだは足を上げない
     // ani_クリックで横を向くときの足の位置は、アニメーションの進みに合わせて解く。
@@ -889,7 +893,7 @@ export class HumanoidBody implements CharacterBody {
             : Math.abs(heading - this.yaw) > 0.05 ? feetYaw + (heading - this.yaw) : null,
         // しゃがむときは、足を置いたまま（向きを変えるなら踏みかえて）ひざを曲げるので、働かせたままにする
         enabled:
-          !m.leap && !tap && (!m.low || m.low.kind === "squat") && !m.jump && !m.climb && !m.fly && !m.sit && !m.pocket &&
+          !m.leap && !tap && (!m.low || m.low.kind === "squat") && !m.jump && !m.climb && !m.fly && !m.over && m.idle?.act !== "lieDown" && !m.sit && !m.pocket &&
           m.held < 0.01 && m.floating < 0.01 && !scrollFeet && !m.cue && m.lift === 0 && m.hop === 0 && wander.w === 0,
       });
     }
@@ -946,7 +950,7 @@ export class HumanoidBody implements CharacterBody {
     this.object.position.z -= sway.x * Math.sin(this.yaw);
     // 支持足を固定した向き直りから、待機中の体の揺れにゆっくり戻す。
     this.scrollSway = scrollFeet ? 0 : Math.min(1, this.scrollSway + dt * 3);
-    if (this.model.idleSway && !m.leap && !tap && !m.climb) {
+    if (this.model.idleSway && !m.leap && !tap && !m.climb && !m.over) {
       this.object.rotation.y +=
         Math.sin(m.time * 0.7) * this.scrollSway *
         0.15 *
@@ -1975,6 +1979,32 @@ export class HumanoidBody implements CharacterBody {
     }
   }
 
+  /** 柵をまたぐ（要望38）。足の場所は、体の真ん中から見た前後・上下で決め、ひざはそこから解く */
+  private poseOver(m: Motion) {
+    const o = m.over;
+    if (!o) return;
+    const pose = this.pose_;
+    const s = overState(o);
+    // 先に出すのは、見ている人から遠い足（近い足が柵を越えるところが見える）
+    const lead = o.dir > 0 ? "left" : "right";
+    const trail = o.dir > 0 ? "right" : "left";
+    for (const [side, foot] of [[lead, s.lead], [trail, s.trail]] as const) {
+      moveFoot(pose, this.rig, side, (foot.x - s.body) * s.face, foot.up + s.sink, foot.pitch);
+    }
+    this.drop += s.sink;
+    addRotation(pose, "spine", s.lean, 0, 0);
+    addRotation(pose, "head", 0.5 * s.down - s.lean * 0.6, 0, 0);
+    this.eyeY = -0.8 * s.down;
+    // 手を少し広げてつり合いをとる（先に出す足と反対の手を、少し前へ）
+    addRotation(pose, "rightUpperArm", (lead === "left" ? -0.25 : 0.2) * s.arms, 0, -0.3 * s.arms);
+    addRotation(pose, "leftUpperArm", (lead === "right" ? -0.25 : 0.2) * s.arms, 0, 0.3 * s.arms);
+  }
+
+  /** 脚の長さ（メートル）。またげる高さを決めるのに使う */
+  get legLength(): number {
+    return this.rig.thigh + this.rig.shin;
+  }
+
   /**
    * 寝っ転がる（lieDown）：体のいちばん低いところが床に乗る高さまで下ろし、両手を床につく。骨にポーズを当てたあとに呼ぶ。
    * 下になる手は、倒れる側の床から頭の下へ（枕）。上になる手は、胸の前の床へ（起きるときに押す手）
@@ -2506,8 +2536,8 @@ export class HumanoidBody implements CharacterBody {
     // wander は、そのときの向きのまま全身を撮った動きに置きかえる。向きを変えている途中なら、そこでやめる
     if (m.idle?.act === "wander") this.restTarget = this.restYaw;
     // 立つ向きを変えてよいのは、立ったまま、ほかの向きが決まっている動きをしていないとき。居眠り・wander のあいだも変えない
-    const free = still > 0.9 && !m.sit && !m.pocket && !m.fly && !m.climb && !m.cue && m.floating < 0.01 && this.reachK === 0 &&
-      this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0 && m.idle?.act !== "doze" && m.idle?.act !== "wander";
+    const free = still > 0.9 && !m.sit && !m.pocket && !m.fly && !m.over && !m.climb && !m.cue && m.floating < 0.01 && this.reachK === 0 &&
+      this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0 && m.idle?.act !== "doze" && m.idle?.act !== "lieDown" && m.idle?.act !== "wander";
     const look = m.look && !m.look.screen ? m.look : null;
     // 見ているものは、NEMU. と同じ画面の上にある：横にあるほど、そちらへ真横に近く向く
     const toward = look ? closest(clamp(Math.atan2((look.x - look.feetX) / PX_PER_METER, 0.6), -1.4, 1.4), this.restTarget) : 0;

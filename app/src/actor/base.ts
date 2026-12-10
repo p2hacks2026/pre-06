@@ -1,3 +1,4 @@
+import type { Over } from "../characters/over-pose";
 import * as THREE from "three";
 import type { CharacterBody, ClimbStyle, IdleMotion, SlowGait } from "../character";
 import { IdleClock } from "../idle";
@@ -99,6 +100,7 @@ export class ActorBase {
    * ジェットパックで飛ぶ（flyTo）。t は始めてからの時間（秒）。足もとの位置は (fromX, fromY) から (toX, toY) へ（CSS ピクセル）。
    * cruise は横へ飛ぶ時間（秒）、arc は飛ぶ道をふくらませる高さ（メートル）
    */
+  protected overing: (Over & { x: number; onDone?: (interrupted: boolean) => void }) | null = null;
   protected flying: {
     t: number;
     fromX: number;
@@ -330,13 +332,14 @@ export class ActorBase {
     }
     this.patClock.stop();
     this.thinkClock.stop();
-    const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.climbing?.onDone ?? this.flying?.onDone ?? this.crouching?.onDone ??
+    const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.climbing?.onDone ?? this.flying?.onDone ?? this.overing?.onDone ?? this.crouching?.onDone ??
       this.scrolling?.onDone ?? this.tapping?.onDone ?? this.typing?.onDone ?? this.pocketing?.onDone;
     this.walk = null;
     this.press = null;
     this.jumping = null;
     this.climbing = null;
     this.flying = null;
+    this.overing = null;
     this.crouching = null;
     this.scrolling = null;
     this.tapping = null;
@@ -431,6 +434,7 @@ export class ActorBase {
       this.jumping !== null ||
       this.climbing !== null ||
       this.flying !== null ||
+      this.overing !== null ||
       this.crouching !== null ||
       this.hopT >= 0
     );

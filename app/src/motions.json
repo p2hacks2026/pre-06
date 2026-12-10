@@ -8,6 +8,7 @@
   {"id": "motion-fly", "group": "motion", "label": "ジェットパックで飛ぶ", "symbol": "✈", "ani": "ani_ジェットパックで飛ぶ"},
   {"id": "motion-crouch", "group": "motion", "label": "しゃがむ", "symbol": "↓", "ani": "ani_しゃがむ"},
   {"id": "motion-hop", "group": "motion", "label": "はねる", "symbol": "⌒", "ani": "ani_はねる"},
+  {"id": "motion-over", "group": "motion", "label": "柵をまたぐ（試験用の柵）", "symbol": "∏"},
   {"id": "motion-tap", "group": "motion", "label": "クリック", "symbol": "◎", "ani": "ani_クリック"},
   {"id": "motion-press", "group": "motion", "label": "立って押す", "symbol": "↥", "ani": "ani_立って押す"},
   {"id": "motion-stretch", "group": "motion", "label": "背伸びジャンプで押す", "symbol": "⤒", "ani": "ani_背伸びジャンプで押す"},

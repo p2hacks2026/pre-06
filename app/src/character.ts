@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import type { Over } from "./characters/over-pose";
 import type { CuePose } from "./cue-board";
 import type { Emotion } from "./messages";
 
@@ -145,6 +146,8 @@ export interface Motion {
     tuck?: number;
   } | null;
   emotion: Emotion;
+  /** 柵をまたぐ（stepOver。characters/over-pose.ts） */
+  over?: Over | null;
   /** 待機の動き（何も指示がないあいだ）。ほかの動きをしているあいだは null（重ねない。#146） */
   idle: IdleMotion | null;
   /** 使う人がマウスで頭を撫でている（`pat`）。撫でられていなければ null */

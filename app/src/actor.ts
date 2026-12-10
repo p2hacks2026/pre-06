@@ -1,3 +1,4 @@
+import { canOver, OVER_REFUSE_TIME, OVER_STAND, OVER_TIME, overState } from "./characters/over-pose";
 import * as THREE from "three";
 import type { CharacterBody, ClimbStyle, IdleAct, IdleMotion, Low, Motion, Sit } from "./character";
 import { CueBoard, cueFacing, type CuePose } from "./cue-board";
@@ -1128,6 +1129,34 @@ export class Actor extends FollowActor {
     });
   }
 
+  /**
+   * 柵をまたぐ（要望38）。いまの場所のすぐ先（dir の向き）に、高さ height メートルの柵があるとして、向こうへ越える。
+   * 高すぎれば、目で高さを測ってやめる（onDone(true)）。柵の場所（CSS ピクセルの x）を返す
+   */
+  stepOver(dir: 1 | -1, height: number, leg: number, onDone?: (interrupted: boolean) => void): number {
+    const x = this.x + dir * OVER_STAND * PX_PER_METER;
+    const land = x + dir * OVER_STAND * PX_PER_METER;
+    const refuse = !canOver(height, leg) || Math.abs(this.clampX(land) - land) > 1;
+    this.startMotion(onDone, () => {
+      this.atHome = false;
+      this.overing = { t: 0, dir, height, refuse, x, onDone };
+    });
+    return x;
+  }
+
+  private updateOver(dt: number): Motion["over"] {
+    const o = this.overing;
+    if (!o) return null;
+    o.t += dt;
+    this.x = o.x + o.dir * overState(o).body * PX_PER_METER;
+    if (o.t >= (o.refuse ? OVER_REFUSE_TIME : OVER_TIME)) {
+      this.overing = null;
+      o.onDone?.(o.refuse);
+      return null;
+    }
+    return o;
+  }
+
   /** つかまれているか。このあいだは、NEMU. の外でもクリックを受け取る（つかんだまま動かすため） */
   get holding(): boolean {
     return this.drag !== null;
@@ -1437,6 +1466,7 @@ export class Actor extends FollowActor {
     const jump = this.updateJump(dt);
     const climb = this.updateClimb(dt);
     const fly = this.updateFly(dt);
+    const over = this.updateOver(dt);
     const leap = this.press?.style ? this.updateLeap(dt) : null;
     const low = this.press?.low ? this.updateLow(dt) : null;
     const press = this.press?.style || this.press?.low ? null : this.updatePress(dt);
@@ -1453,7 +1483,7 @@ export class Actor extends FollowActor {
       if (this.hopT > HOP_TIME) this.hopT = -1;
     }
     const activeCue = this.headBumpTime !== null || this.dragging || this.held > 0.15 || this.floating > 0.15 ||
-      jump || climb || fly || press || low || leap || tap || poke || typing || pocket || scroll ? null : cue;
+      jump || climb || fly || over || press || low || leap || tap || poke || typing || pocket || scroll ? null : cue;
     // 頭を撫でられる。ほかの動きをしているあいだは始めない（つかむ・回す・押すなどが先）
     const c = this.cursor;
     const patOk =
@@ -1547,7 +1577,7 @@ export class Actor extends FollowActor {
       dt,
       time: this.time,
       // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
-      stride: this.floating > 0.3 || this.dragging || low?.drop || fly ? 0 : moved,
+      stride: this.floating > 0.3 || this.dragging || low?.drop || fly || over ? 0 : moved,
       moved,
       walk: this.walk ? { left: this.walk.to - this.x, eta: Math.max(0, this.walk.time - this.walk.t), slow: this.walk.slow ?? null } : null,
       lift: this.lift,
@@ -1559,6 +1589,7 @@ export class Actor extends FollowActor {
       jump,
       climb,
       fly,
+      over,
       press,
       leap,
       low,
@@ -1590,7 +1621,7 @@ export class Actor extends FollowActor {
       talking: this.talking,
     };
     const busy =
-      !!(activeCue || this.walk || jump || climb || fly || press || leap || low || tap || typing || pocket || scroll || hop || pat || (this.press?.settle ?? 0) > 0) ||
+      !!(activeCue || this.walk || jump || climb || fly || over || press || leap || low || tap || typing || pocket || scroll || hop || pat || (this.press?.settle ?? 0) > 0) ||
       this.held > 0.01 ||
       this.floating > 0.01 ||
       this.crouchAmount > 0.01;

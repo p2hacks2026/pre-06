@@ -1,7 +1,8 @@
 //! ウィンドウの中のパーツを UI Automation で読むところ。よじ上る先（`frames.rs`）と地面認識モードの地面（`grounds.rs`）は、
 //! 同じ 1 回の読み取りから作る（#450。前は 2 か所が同じウィンドウの木を別々に読んでいた）。
 //!
-//! ウィンドウの一覧と重なりの順は画面の地図（`crate::desk`）から取り、見えているウィンドウを並べて（1 つに 1 スレッド）読む。
+//! ウィンドウの一覧と重なりの順は画面の地図（`crate::desk`）から取り、見えているウィンドウを前から順に読む。
+//! スレッドを分けて同時に読むと、アプリの終了のときに UIAutomationCore.dll の後片づけが終わらないことがあるので、並べては読まない。
 //! 前のウィンドウにすっかり隠れたウィンドウは読まない。
 //! 1 つのウィンドウの中は、キャッシュの要求（TreeScope::Subtree）で木をまとめて 1 回で読み、手もとでたどる。
 //! - よじ上る先：スクロールする場所（ScrollPattern のあるもの・ページ表示部分）の中へも入り、その場所の外にはみ出たパーツを除く
@@ -15,7 +16,8 @@ use std::time::Instant;
 
 use uiautomation::types::{ControlType, UIProperty};
 use uiautomation::variants::Variant;
-use uiautomation::UIElement;
+use uiautomation::core::UICacheRequest;
+use uiautomation::{UIAutomation, UIElement};
 
 use super::frames::{cache_request, check_frame, dedup, desktop_icons, frame_kind, hwnd, rect_of, MAX_PER_WINDOW};
 use super::grounds::{check_ground, merge};
@@ -31,6 +33,8 @@ const GROUND_WINDOWS: usize = 6;
 /// 1 つのウィンドウでたどる要素の数。地面は、スクロールする場所の外の要素を `GROUND_NODES` 個まで
 const MAX_NODES: usize = 6000;
 const GROUND_NODES: usize = 4000;
+/// 読むのにかける時間の目安（秒）。越えたら、それまでに見つけたものを返す
+const BUDGET: f64 = 1.5;
 /// 読んだ結果を使い回す長さ（秒）。ページをスクロールするとよじ上る先は動くので、短くする
 const FRESH: f64 = 1.5;
 
@@ -138,7 +142,7 @@ fn covered(rect: Rect, fronts: &[Rect]) -> bool {
     false
 }
 
-/// 見えているウィンドウを並べて読む。`own` は NEMU. のプロセス（自分の体は読まない）、`scale` は拡大率（大きさの判定に使う）
+/// 見えているウィンドウを前から順に読む。`own` は NEMU. のプロセス（自分の体は読まない）、`scale` は拡大率（大きさの判定に使う）
 fn read(own: u32, blocked: &[String], scale: f64) -> Result<Parts, String> {
     let own_name = if own == 0 { String::new() } else { process_name(own) };
     // 前にあるウィンドウの見えている枠（タスクバー・最前面のもの・NEMU. のチャットと設定もふくむ）。この裏に隠れたものは使わない
@@ -178,28 +182,25 @@ fn read(own: u32, blocked: &[String], scale: f64) -> Result<Parts, String> {
     let automation = client()?;
     limit_wait(&automation);
     let request = cache_request(&automation)?;
-    let shared = Shared { automation, request };
-    let shared = &shared;
-    let found: Vec<Result<Parts, String>> = std::thread::scope(|s| {
-        let threads: Vec<_> = jobs.iter().map(|job| s.spawn(move || read_one(shared, job, scale))).collect();
-        threads.into_iter().map(|t| t.join().unwrap_or_else(|_| Err("ウィンドウを読むスレッドが落ちた".into()))).collect()
-    });
     let mut frames = Vec::new();
     let mut grounds = Vec::new();
-    for parts in found {
-        let parts = parts?;
+    let started = Instant::now();
+    for job in &jobs {
+        if started.elapsed().as_secs_f64() > BUDGET {
+            break;
+        }
+        let parts = read_one(&automation, &request, job, scale);
         frames.extend(parts.frames);
         grounds.extend(parts.grounds);
     }
     Ok(Parts { frames: dedup(frames), grounds: merge(grounds, scale) })
 }
 
-/// 応えないアプリを待つ長さ（ミリ秒）。ウィンドウは並べて読むので、全体はいちばん遅いウィンドウで決まる。
-/// 固まったアプリが 1 つあっても、読み取り全体（とそれを待つ、よじ上る・地面）がこれより長く止まらないようにする
+/// 応えないアプリを待つ長さ（ミリ秒）。固まったアプリがあっても、読み取り（とそれを待つ、よじ上る・地面）が長く止まらないようにする
 const WAIT_MS: u32 = 1500;
 
 /// UI Automation が相手のアプリを待つ長さを `WAIT_MS` にする（ふだんは 20 秒ほど待つ）。設定できなければそのまま
-fn limit_wait(automation: &uiautomation::UIAutomation) {
+fn limit_wait(automation: &UIAutomation) {
     use windows::core::Interface;
     use windows::Win32::UI::Accessibility::{IUIAutomation, IUIAutomation2};
     let raw: &IUIAutomation = automation.as_ref();
@@ -211,30 +212,18 @@ fn limit_wait(automation: &uiautomation::UIAutomation) {
     }
 }
 
-/// 読むスレッドみんなで使う UI Automation（スレッドごとに作ると、同時に作ったときに失敗する）
-struct Shared {
-    automation: uiautomation::UIAutomation,
-    request: uiautomation::core::UICacheRequest,
-}
-
-// SAFETY: 使うスレッドはみんな `Com`（MTA）で初期化していて、UI Automation の COM オブジェクトは MTA の中ならどのスレッドから呼んでもよい。
-// 中身を変える呼び出しは、スレッドを始める前に済ませる
-unsafe impl Sync for Shared {}
-
 /// ウィンドウ 1 つを読む。途中で閉じたウィンドウなど、読めないものは空で返す
-fn read_one(shared: &Shared, job: &Job, scale: f64) -> Result<Parts, String> {
-    let _com = Com::new()?;
-    let Shared { automation, request } = shared;
+fn read_one(automation: &UIAutomation, request: &UICacheRequest, job: &Job, scale: f64) -> Parts {
     let mut parts = Parts::default();
-    let Ok(element) = automation.element_from_handle(hwnd(job.hwnd).into()) else { return Ok(parts) };
+    let Ok(element) = automation.element_from_handle(hwnd(job.hwnd).into()) else { return parts };
     let frame = match job.frame {
         Some(frame) => frame,
         None => match element.get_bounding_rectangle() {
             Ok(r) => rect_of(&r),
-            Err(_) => return Ok(parts),
+            Err(_) => return parts,
         },
     };
-    let Ok(root) = element.build_updated_cache(request) else { return Ok(parts) };
+    let Ok(root) = element.build_updated_cache(request) else { return parts };
     let mut walk = Walk {
         window: job.hwnd,
         frame,
@@ -248,7 +237,7 @@ fn read_one(shared: &Shared, job: &Job, scale: f64) -> Result<Parts, String> {
         ground_nodes: 0,
     };
     walk.children(&root, frame, job.grounds_on.then_some(frame));
-    Ok(parts)
+    parts
 }
 
 /// 1 つのウィンドウの木をたどる

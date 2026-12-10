@@ -18,8 +18,8 @@ interface WalkData extends ClipData {
 }
 const DATA = walkData as WalkData;
 /** 左足・右足が床に着くとき・離れるとき（1 周を 1 とした進み） */
-const LAND = [6 / 33, 22 / 33] as const;
-const LIFT = [27 / 33, 10.5 / 33] as const;
+const LAND = [7 / 33, 23 / 33] as const;
+const LIFT = [26.5 / 33, 10.5 / 33] as const;
 /** 床についていた足が離れたあと、データの場所へ寄る速さ（1 秒あたりの割合） */
 const RELEASE = 8;
 /** 床に残した足のかかとを上げてよい角度。これでも脚が届かなければ、腰を下げる */
@@ -42,11 +42,8 @@ const LEG_BONES = [
 ] as const satisfies readonly BoneName[];
 const LEGS: ReadonlySet<string> = new Set(LEG_BONES);
 
-const UP = new THREE.Vector3(0, 1, 0);
-const X = new THREE.Vector3(1, 0, 0);
 const q = new THREE.Quaternion();
 const euler = new THREE.Euler();
-const v = new THREE.Vector3();
 const identity = new THREE.Quaternion();
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -145,7 +142,7 @@ export class SlowWalk {
     const swing = (LAND[index] - LIFT[index] + 1) % 1;
     const u = ((this.phase - LIFT[index] + 1) % 1) / swing;
     if (u >= 1) return 0;
-    return CLEAR * THREE.MathUtils.smoothstep(Math.min(u, 1 - u), 0, 0.2);
+    return CLEAR * THREE.MathUtils.smoothstep(Math.min(u, 1 - u), 0, 0.12);
   }
 
   /** 上半身と腰の形を、ポーズに混ぜる。脚は applyLegs で入れるので、ここでは腰の傾きが脚に出ないように打ち消しておく */
@@ -191,12 +188,17 @@ export class SlowWalk {
       const step = this.steps[i];
       const at = root.worldToLocal(leg.foot.getWorldPosition(new THREE.Vector3()));
       const facing = rootInverse.clone().multiply(leg.foot.getWorldQuaternion(new THREE.Quaternion()));
-      v.set(0, 0, 1).applyQuaternion(facing);
-      const footYaw = Math.atan2(v.x, v.z);
-      const tilt = Math.asin(THREE.MathUtils.clamp(-v.y, -1, 1));
-      // 足首の高さに合わせて、つま先・かかとが床に沈まない傾きまで、足を寝かせる
-      const base = this.level(tilt, at.y - drop, this.clearance(i));
-      const flatAt = this.place(at, footYaw, base.pitch);
+      euler.setFromQuaternion(facing, "YXZ");
+      const footYaw = euler.y;
+      const sideways = euler.z;
+      const clear = this.clearance(i);
+      // 靴の裏のいちばん低いところが床に沈まない高さまで、足首を上げる。床についているときは、ちょうど床につける
+      const tilt = THREE.MathUtils.clamp(euler.x, -ROLL_MAX, Math.min(ROLL_MAX, Math.atan2(this.sole.toe, this.sole.ankle)));
+      const high = (pitch: number) => {
+        const floor = this.lowest(pitch) + clear;
+        return clear === 0 ? floor : Math.max(at.y - drop, floor);
+      };
+      const flatAt = this.place(at, footYaw, tilt);
       if (step.spot) {
         step.x = step.spot.x - flatAt.x;
         step.z = step.spot.z - flatAt.z;
@@ -212,19 +214,19 @@ export class SlowWalk {
       const toward = footYaw + step.yaw;
       const hip = root.worldToLocal(leg.upper.getWorldPosition(new THREE.Vector3()));
       const aim = (roll: number) => {
-        const pitch = base.pitch + roll;
+        const pitch = tilt + roll;
         const target = this.ankleAt(flatAt.x + step.x, flatAt.z + step.z, toward, pitch);
-        target.y = Math.max(base.high, this.lowest(pitch) + this.clearance(i));
+        target.y = high(pitch);
         const flat = (hip.x - target.x) ** 2 + (hip.z - target.z) ** 2;
         return { pitch, target, short: hip.y - drop - target.y - Math.sqrt(Math.max(0, reach * reach - flat)) };
       };
       // 床に残した足に脚が届かないときは、まず、つま先を床に残したままかかとを上げる
       step.roll *= Math.max(0, 1 - this.dt * RELEASE);
       let best = aim(step.roll);
-      while (step.spot && base.pitch >= 0 && best.short > this.more && best.pitch < ROLL_MAX) best = aim((step.roll += 0.01));
+      while (step.spot && tilt >= 0 && best.short > this.more && best.pitch < ROLL_MAX) best = aim((step.roll += 0.01));
       more = Math.max(more, best.short);
-      facing.premultiply(new THREE.Quaternion().setFromAxisAngle(UP, step.yaw))
-        .multiply(new THREE.Quaternion().setFromAxisAngle(X, best.pitch - tilt));
+      // 床についている足は、左右に傾けない
+      facing.setFromEuler(euler.set(best.pitch, toward, sideways * (clear / CLEAR), "YXZ"));
       const spot: FootSpot = { x: flatAt.x + step.x, z: flatAt.z + step.z, yaw: toward, pitch: best.pitch };
       return { leg, target: best.target, facing, spot };
     });
@@ -262,22 +264,5 @@ export class SlowWalk {
   private lowest(pitch: number): number {
     const { toe, heel, ankle } = this.sole;
     return ankle * Math.cos(pitch) + (pitch >= 0 ? toe : heel) * Math.abs(Math.sin(pitch));
-  }
-
-  /**
-   * 足首が床から high の高さにあるときの、足の傾き（tilt より寝かせる。プラスでかかとが上がる）と、足首の高さ。
-   * 靴の裏のいちばん低いところを、床から clear だけ離す。clear が 0（床についている）なら、ちょうど床につける
-   */
-  private level(tilt: number, high: number, clear: number): { pitch: number; high: number } {
-    const { toe, heel, ankle } = this.sole;
-    const tip = tilt >= 0 ? toe : heel;
-    const height = (angle: number) => ankle * Math.cos(angle) + tip * Math.sin(angle) + clear;
-    const top = Math.atan2(tip, ankle);
-    let angle = Math.min(Math.abs(tilt), top);
-    if (height(angle) > high) {
-      angle = Math.max(0, top - Math.acos(THREE.MathUtils.clamp((high - clear) / Math.hypot(ankle, tip), -1, 1)));
-    }
-    const floor = height(angle);
-    return { pitch: Math.sign(tilt) * angle, high: clear === 0 ? floor : Math.max(high, floor) };
   }
 }

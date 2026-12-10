@@ -73,6 +73,7 @@ export class ClickThrough {
     const hit = wantsClicks({
       active,
       cursorInside: c !== null,
+      clicking: this.nemu.clicking,
       picking: this.picking,
       dragging: this.nemu.holding || this.nemu.spinning,
       patted: this.nemu.patted,

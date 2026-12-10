@@ -8,6 +8,8 @@ export type HitInput = {
   active: boolean;
   /** マウスがこのウィンドウの中にあるか（別のモニターや画面の外なら false） */
   cursorInside: boolean;
+  /** AI の操作で、いまクリックを下のアプリへ送るところ（カーソルがどこにあっても通す） */
+  clicking: boolean;
   /** デバッグ用の「クリックを試す」で、押す場所を選んでもらっている */
   picking: boolean;
   /** NEMU. をつかんでいる・回している（マウスが体から外れても受け取り続ける） */
@@ -26,6 +28,8 @@ export function wantsClicks(s: HitInput): boolean {
   if (!s.active) return false;
   // つかんでいるあいだは、ウィンドウの外へ出ても離すまで受け取る（ドラッグを続ける・別のモニターへ運ぶため）
   if (s.dragging) return true;
+  // NEMU. が押すクリックを、NEMU. が受け取ってしまわないように
+  if (s.clicking) return false;
   if (s.picking) return true;
   // カーソルがウィンドウの外なら、撫でる・ボタンの判定は残さない（外へ出たのに画面を吸い続けない）
   if (!s.cursorInside) return false;

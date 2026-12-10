@@ -118,11 +118,11 @@ export class LeapFeet {
    * angle は押す側を向いたときの体の向き（真横。from にいちばん近い値）。
    * from は向きを変える前の体の向き（もう押す側を向いていれば、足は置き直さない）。終わると from へ戻る
    */
-  applyClick(root: THREE.Object3D, angle: number, turn: number, offsetY: number, pitch = 0, from = 0): number {
+  applyClick(root: THREE.Object3D, angle: number, turn: number, offsetY: number, pitch = 0, from = 0, weight = 1): number {
     // 回る側の足から置き直す
     const leading = angle >= from ? 0 : 1;
     const moved = Math.min(1, Math.abs(angle - from) / (Math.PI / 2));
-    return this.solve(root, from + (angle - from) * turn, offsetY, 1, (leg) => {
+    return this.solve(root, from + (angle - from) * turn, offsetY, weight, (leg) => {
       const step = THREE.MathUtils.clamp(turn * 2 - (leg.index === leading ? 0 : 1), 0, 1);
       this.place(leg, from + (angle - from) * THREE.MathUtils.smoothstep(step, 0, 1), CLICK_STEP_HEIGHT * moved * Math.sin(Math.PI * step), pitch);
     });

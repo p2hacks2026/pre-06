@@ -289,6 +289,8 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src/characters/index.ts` | キャラの一覧 |
 | `src/characters/humanoid.ts` | 人型のキャラの体。`Motion` を骨の角度にする |
 | `src/characters/motion.ts` | 人型の動きの部品（骨の名前と決まり、ひざを曲げる、足を床に置く、歩く）。作り方は [`docs/decisions/008-motion-by-code.md`](../docs/decisions/008-motion-by-code.md) |
+| `src/actor/links.ts` | 中間アニメーションのルール（指示のないあいだに、何を気にして次に何をするか）。つなぎ方は `src/behavior-record.json`（行動記録ファイル）から選ぶ。測り方は [`scripts/links/README.md`](scripts/links/README.md) |
+| `src/characters/gaze.ts` | 人型の顔の向き。首が回る範囲におさめ、ばねで追いかける |
 | `src/actor/watch.ts` | 近くのマウスカーソルを見る（いつ・どれだけ見るか） |
 | `src/idle.ts` | 待機の動きの時間割。何も指示がないあいだ、どの動きをいつするかを決める |
 | `src/characters/idle-pose.ts` | 人型の待機の動き（体重の乗せかえ、きょろきょろ、あくび、のび、スマホ、居眠りなど）の骨の角度と顔 |

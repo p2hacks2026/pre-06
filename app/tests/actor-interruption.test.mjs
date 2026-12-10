@@ -179,8 +179,10 @@ for (const side of [-1, 1]) {
     actor.release(239);
     advanceUntil(actor, () => notifications.length === 2, "the actor should finish after release");
     assert.equal(notifications[1], false);
-    assert.ok(Math.abs(body.yaw) < 0.05);
-    assert.ok(Math.cos(body.object.rotation.y) > 0.98);
+    // 押した側を向いたまま（元の向きへは戻らない）
+    assert.ok(Math.abs(body.yaw - side * Math.PI / 2) < 0.05);
+    advance(actor, 120);
+    assert.ok(Math.abs(body.yaw - side * Math.PI / 2) < 0.05);
     assert.ok(Math.abs(middle.rotation.z) < 0.05);
   });
 }
@@ -375,7 +377,9 @@ for (const how of ["squat", "prone", "drop"]) {
     const done = [];
     const { actor, motion } = lowPress(how, undefined, (value) => interrupted.push(value));
     actor.scroll(true, 1, (value) => done.push(value));
-    advance(actor, 1);
+    // とびおりている途中なら、足が着いてから次の動きを始める
+    if (how === "drop") advanceUntil(actor, () => motion().scroll, "the scroll should start after landing");
+    else advance(actor, 1);
     assert.equal(motion().low, null);
     assert.ok(motion().scroll);
     advance(actor, 100);

@@ -441,6 +441,8 @@ fn click_where_picked(performer: &Performer) -> Result<(), String> {
             not_stopped()?;
             crate::screen::click_anywhere(at)
         })?;
+        // 押されたアプリがクリックを受け取ってから、次の場所を選んでもらう（選ぶあいだは、画面全体のクリックを NEMU. が受け取るため）
+        std::thread::sleep(Duration::from_millis(300));
     }
     Ok(())
 }

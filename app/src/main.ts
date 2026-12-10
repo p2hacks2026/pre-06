@@ -29,7 +29,8 @@ import { Panel } from "./panel";
 import { pickClimbTarget } from "./climb-target";
 import { PocketView } from "./pocket-view";
 import type { Ledge } from "./actor/sit";
-import { setDesk, type DeskWindow } from "./desk";
+import { newcomer } from "./actor/links";
+import { deskWindows, setDesk, type DeskWindow } from "./desk";
 import { GroundView } from "./ground-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
@@ -1453,7 +1454,10 @@ function useLedges() {
 }
 void backend.onDesk((map) => {
   deskQuiet = 0;
+  // 新しく開いたウィンドウ・ページに気づく（最初の知らせは、もともと開いていたもの）
+  const opened = deskKey === "" ? null : newcomer(deskWindows(), map.windows);
   setDesk(map.windows);
+  if (opened) nemu.noticeWindow(opened);
   edgeLedges = map.ledges;
   const key = JSON.stringify(map.windows);
   if (key !== deskKey) {

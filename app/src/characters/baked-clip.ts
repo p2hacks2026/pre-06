@@ -11,9 +11,6 @@ export interface ClipData {
   hipsRest: number;
   frames: number;
   hips: number[] | null;
-  /** 腰の左右（プラスで体の左）・前後（プラスで前）の揺れ（cm）。なければ 0 */
-  hipsX?: number[];
-  hipsZ?: number[];
   bones: Record<string, number[]>;
 }
 
@@ -48,29 +45,14 @@ export class BakedClip {
     return (h[i] + (h[i + 1] - h[i]) * k) * this.unit;
   }
 
-  /** t 秒の腰の揺れ（メートル。x は体の左、z は前がプラス） */
-  sway(t: number): { x: number; z: number } {
-    const { i, k } = this.at(t);
-    const of = (v?: number[]) => (v ? (v[i] + (v[i + 1] - v[i]) * k) * this.unit : 0);
-    return { x: of(this.data.hipsX), z: of(this.data.hipsZ) };
-  }
-
-  /** t 秒の骨の角度 */
-  rotation(bone: BoneName, t: number, out: THREE.Quaternion) {
-    const { i, k } = this.at(t);
-    const v = this.data.bones[bone];
-    out.fromArray(v, i * 4).slerp(q1.fromArray(v, i * 4 + 4), k);
-  }
-
   /**
    * t 秒の骨の角度を、weight（0〜1）の分だけ pose に混ぜる（それまでの形を、weight の分だけこの動きの角度に置きかえる）。
-   * VRM の upperChest・neck は NEMU. の動きでは使わないので、chest・head に足す。use を渡すと、true を返した骨だけ混ぜる
+   * VRM の upperChest・neck は NEMU. の動きでは使わないので、chest・head に足す
    */
-  addTo(pose: Pose, t: number, weight: number, use?: (bone: string) => boolean) {
+  addTo(pose: Pose, t: number, weight: number) {
     if (weight <= 0) return;
     const { i, k } = this.at(t);
     for (const [bone, v] of Object.entries(this.data.bones)) {
-      if (use && !use(bone)) continue;
       q0.fromArray(v, i * 4);
       q1.fromArray(v, i * 4 + 4);
       euler.setFromQuaternion(q0.slerp(q1, k), "XYZ");

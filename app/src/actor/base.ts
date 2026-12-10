@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { CharacterBody, ClimbStyle, IdleMotion } from "../character";
+import type { CharacterBody, ClimbStyle, IdleMotion, SlowGait } from "../character";
 import { IdleClock } from "../idle";
 import type { AgentState, Emotion, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, Stage } from "../stage";
@@ -25,8 +25,8 @@ export class ActorBase {
     time: number;
     /** 速さの変わり方（歩き出してからの時間で、進んだ距離が決まる） */
     plan: WalkPlan;
-    /** ani_ゆっくり歩く で歩く */
-    slow?: boolean;
+    /** ani_ゆっくり歩く で歩くときの、速さと形 */
+    slow?: SlowGait;
     onArrive?: (interrupted: boolean) => void;
     /** よけるための歩き（ほかの指示の歩きではない） */
     dodge?: boolean;
@@ -364,20 +364,20 @@ export class ActorBase {
     notify();
   }
 
-  protected startWalk(x: number, onArrive?: (interrupted: boolean) => void, wantSlow = false) {
+  protected startWalk(x: number, onArrive?: (interrupted: boolean) => void, slow: boolean | Partial<SlowGait> = false) {
     this.atHome = false;
     const to = this.clampX(x);
     // 同じ向きへ歩いている途中なら、いまの速さのまま続ける（いったん止まらない）
     const going = Math.sign(this.walkV) === Math.sign(to - this.x) ? Math.abs(this.walkV) : 0;
-    // ani_ゆっくり歩く は、その動きの足がすべらない速さで歩く
-    const slowSpeed = wantSlow ? this.body.slowWalkSpeed : undefined;
-    const cruise = slowSpeed ? slowSpeed * PX_PER_METER : WALK_SPEED;
+    // ani_ゆっくり歩く で歩けない体は、ani_歩く で歩く
+    const gait = slow && this.body.slowWalk ? { ...this.body.slowWalk, ...(slow === true ? {} : slow) } : undefined;
+    const cruise = gait?.speed ?? WALK_SPEED;
     const plan = planWalk(Math.abs(to - this.x), cruise, going, WALK_ACCEL, WALK_DECEL);
     // しゃがんだところから歩き出すときは、立ち上がってから歩く（立ちながら足がすべらないように）
     const rise = this.transition ? Math.max(0, this.transition.heightTime - TRANSITION_TIME) : 0;
     // 立っているところから歩き出すときは、先に行き先を見て、体を向けはじめる
     const lead = going > 0 ? 0 : WALK_LEAD;
-    this.walk = { from: this.x, to, t: -rise - lead, time: plan.time, plan, slow: !!slowSpeed, onArrive };
+    this.walk = { from: this.x, to, t: -rise - lead, time: plan.time, plan, slow: gait, onArrive };
   }
 
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。床より下にはならない */

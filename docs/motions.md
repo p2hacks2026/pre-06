@@ -25,7 +25,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ani_登場 | `opening` | `main.ts` | アプリを起動する。「動きを見る」→「登場」でも出る |
 | ani_退場 | `quit`（`fadeOut`） | `messages.ts`、`main.ts` | タスクトレイのメニューの「NEMU. を終了」。「動きを見る」→「退場（また出てくる）」でも出る（アプリは終わらない） |
 | ani_歩く | `walkTo` | `actor.ts` | 「動きを見る」→「歩く」 |
-| ani_ゆっくり歩く | `walkTo` の `slow`（体に渡すのは `Motion` の `walk` の `slow`。形は `SlowWalk`） | `actor.ts`、`character.ts`、`characters/slow-walk.ts` | 「動きを見る」→「ゆっくり歩く」 |
+| ani_ゆっくり歩く | `walkTo` の `slow`（体に渡すのは `Motion` の `walk` の `slow`。速さと形の値は `SlowGait`、形は `poseSlowWalk`） | `actor.ts`、`character.ts`、`characters/slow-walk.ts`、`characters/humanoid.ts` | 「動きを見る」→「ゆっくり歩く」 |
 | ani_ジャンプ | `jump` | `actor.ts` | 「動きを見る」→「ジャンプ」 |
 | ani_画面上端に頭をぶつける | `headBump` | `actor.ts`、`characters/humanoid.ts` | NEMU. をつかんで頭を画面上端に当てる。「動きを見る」→「画面上端に頭をぶつける」でも出る |
 | ani_よじ上る | `climbTo`（体に渡すのは `Motion` の `climb`。上り方は `ClimbStyle` の `"step"`・`"ledge"`・`"hang"`） | `actor.ts`、`character.ts` | 「動きを見る」→「よじ上る」（近くの上れるアイコンなどを探して上る） |

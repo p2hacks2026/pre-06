@@ -18,7 +18,7 @@ use tauri::{
 
 use crate::messages::{
     send_to_body, show_state, AgentState, BodyCommand, FollowMode, LowSample, PressStyle, SampleMotion,
-    PocketStyle, ScrollDirection,
+    PocketStyle, Reaction, ScrollDirection,
 };
 use crate::ui::{ui_list, Kind};
 
@@ -87,9 +87,20 @@ pub fn nemu_hidden() -> bool {
 }
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
+/// 家のウィンドウの × で終わるか（セリフを出さずに、ボフッと消える）
+static VANISH: AtomicBool = AtomicBool::new(false);
 
 pub fn is_quitting() -> bool {
     QUITTING.load(Ordering::Relaxed)
+}
+
+/// 終わるときに体へ送る指示。メニューの「終了」はセリフを出してから、家のウィンドウの × はボフッと消える
+pub fn quit_command() -> BodyCommand {
+    if VANISH.load(Ordering::Relaxed) {
+        BodyCommand::Vanish
+    } else {
+        BodyCommand::Quit
+    }
 }
 
 fn request_quit(app: &AppHandle) {
@@ -97,8 +108,35 @@ fn request_quit(app: &AppHandle) {
         return;
     }
     send_to_body(app, BodyCommand::Quit);
+    exit_later(app);
+}
 
-    // WebView が準備中だったり応答しなかったりしても終了できるようにする。
+/// 家のウィンドウ（アプリの本体）の × を押したとき：ウィンドウを閉じて、アプリも終わる。
+/// ネムがデスクトップにいれば、ボフッと消えてから。家にいれば、体は見えていないのですぐ終わる
+pub fn quit_from_window(app: &AppHandle) {
+    if QUITTING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    VANISH.store(true, Ordering::Relaxed);
+    if let Some(window) = app.get_webview_window("settings") {
+        if let Err(e) = window.hide() {
+            eprintln!("家のウィンドウを隠せなかった: {e}");
+        }
+    }
+    if crate::place::current() == crate::place::Place::Room {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            crate::chat::shutdown();
+            app.exit(0);
+        });
+        return;
+    }
+    send_to_body(app, BodyCommand::Vanish);
+    exit_later(app);
+}
+
+/// WebView が準備中だったり応答しなかったりしても終了できるようにする。
+fn exit_later(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(5));
@@ -515,17 +553,8 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "motion-enter" => sample(app, SampleMotion::Enter),
         "motion-exit" => sample(app, SampleMotion::Exit),
         "motion-say" => send_to_body(app, BodyCommand::SaySample),
-        // デバッグの「押す途中で相手が消える」（依頼文 A1）：press-cancel-full は最後まで押す。press-cancel-0.5 なら手が半分出たところで消える
-        id if id.starts_with("press-cancel-") => {
-            let at = match &id["press-cancel-".len()..] {
-                "full" => None,
-                n => match n.parse::<f64>() {
-                    Ok(v) if v.is_finite() => Some(v.clamp(0.0, 1.0)),
-                    _ => return false,
-                },
-            };
-            send_to_body(app, BodyCommand::PressCancelSample { at });
-        }
+        // デバッグの「押しに行く途中で、押す相手が消える」（依頼文 A1）：手が半分出たところで消える
+        "press-cancel-half" => send_to_body(app, BodyCommand::PressCancelSample { at: Some(0.5) }),
         "motion-stroll" => send_to_body(app, BodyCommand::StrollNow),
         id if id.starts_with("idle-") => {
             let act = &id["idle-".len()..];
@@ -542,6 +571,10 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "state-done" => show_state(app, AgentState::Done, None),
         "state-trouble" => show_state(app, AgentState::Trouble, None),
         "state-idle" => show_state(app, AgentState::Idle, None),
+        "react-success" => send_to_body(app, BodyCommand::React { kind: Reaction::Success }),
+        "react-failure" => send_to_body(app, BodyCommand::React { kind: Reaction::Failure }),
+        "react-waiting" => send_to_body(app, BodyCommand::React { kind: Reaction::Waiting }),
+        "react-search" => send_to_body(app, BodyCommand::React { kind: Reaction::Search }),
         "follow-chase" => follow(app, FollowMode::Chase),
         "follow-become" => follow(app, FollowMode::Become),
         "follow-off" => follow(app, FollowMode::Off),

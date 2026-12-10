@@ -49,6 +49,11 @@ export class Bubble {
     return !this.el.hidden;
   }
 
+  /** 出ている吹き出しをすぐ消す（途中で止めた扱い） */
+  clear() {
+    this.finish(true);
+  }
+
   private finish(interrupted: boolean) {
     window.clearTimeout(this.timer);
     this.el.hidden = true;

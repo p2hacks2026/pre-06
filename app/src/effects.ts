@@ -409,3 +409,88 @@ const DRAW: Record<EffectKind, Draw> = {
     }
   },
 };
+
+/** 体を包むけむりの玉の並び（体の縦横を 1 とした位置と、大きさの倍率）。決まった形にして、毎回同じ雲になるようにする */
+const BODY_SMOKE: { x: number; y: number; r: number }[] = [
+  { x: 0, y: -0.38, r: 1.0 },
+  { x: -0.55, y: -0.25, r: 0.85 },
+  { x: 0.55, y: -0.22, r: 0.9 },
+  { x: -0.2, y: -0.05, r: 1.15 },
+  { x: 0.3, y: 0.02, r: 1.05 },
+  { x: -0.7, y: 0.12, r: 0.8 },
+  { x: 0.75, y: 0.15, r: 0.8 },
+  { x: 0, y: 0.25, r: 1.1 },
+  { x: -0.45, y: 0.38, r: 0.95 },
+  { x: 0.45, y: 0.4, r: 0.95 },
+  { x: -0.15, y: 0.55, r: 0.85 },
+  { x: 0.25, y: 0.6, r: 0.8 },
+];
+
+/** 体を包むけむりが出て晴れるまで（秒） */
+export const BODY_SMOKE_SECONDS = 0.9;
+
+/**
+ * ボフッ：体ぜんぶを包む白いけむり（家のウィンドウの × で終了するとき）。
+ * x は体の真ん中、top と bottom は体のいちばん上と下（g の座標）、t は出てからの秒。
+ * はじめの 0.15 秒で玉がふくらんで体を隠し、そのあと外へ広がりながら薄くなって消える
+ */
+export function drawBodySmoke(g: CanvasRenderingContext2D, x: number, top: number, bottom: number, t: number) {
+  const p = clamp01(t / BODY_SMOKE_SECONDS);
+  if (p >= 1) return;
+  const h = bottom - top;
+  const cy = (top + bottom) / 2;
+  const grow = 1 - (1 - clamp01(t / 0.15)) ** 3;
+  const spread = 1 + p * 0.7;
+  const rise = -p * h * 0.12;
+  const shrink = 1 - 0.45 * clamp01((p - 0.35) / 0.65);
+  const balls = BODY_SMOKE.map((b) => ({
+    x: x + b.x * h * 0.26 * spread,
+    y: cy + b.y * h * 0.62 * spread + rise,
+    r: Math.max(0.5, b.r * h * 0.17 * grow * shrink),
+  }));
+  // 小さな玉がまわりへ飛び散る
+  const bits = Array.from({ length: 8 }, (_, i) => {
+    const a = (i / 8) * Math.PI * 2 + 0.3;
+    const d = h * (0.3 + p * 0.55);
+    return { x: x + Math.cos(a) * d * 0.75, y: cy + Math.sin(a) * d + rise, r: Math.max(0.5, h * 0.05 * grow * (1 - p)) };
+  });
+  // 薄くなるときに玉の重なりの線が透けないよう、別のキャンバスに濃く描いてから、まとめて薄くして重ねる
+  const layer = smokeLayer(g);
+  const s = layer.getContext("2d")!;
+  s.setTransform(1, 0, 0, 1, 0, 0);
+  s.clearRect(0, 0, layer.width, layer.height);
+  s.setTransform(g.getTransform());
+  s.shadowColor = "rgba(255,255,255,0.55)";
+  s.shadowBlur = h * 0.04;
+  // ふちの線を先に全部引き、上から白で塗る。重なったところの線は消え、雲の外側にだけ線が残る
+  s.strokeStyle = "rgba(43,33,64,0.35)";
+  s.lineWidth = Math.max(1.5, h * 0.012) * 2;
+  for (const b of [...balls, ...bits]) {
+    s.beginPath();
+    s.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    s.stroke();
+  }
+  s.shadowBlur = 0;
+  s.fillStyle = "#ffffff";
+  for (const b of [...balls, ...bits]) {
+    s.beginPath();
+    s.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    s.fill();
+  }
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalAlpha = fadeOut(p, 0.45);
+  g.drawImage(layer, 0, 0);
+  g.restore();
+}
+
+let layerCanvas: HTMLCanvasElement | undefined;
+/** g と同じ大きさの、けむりを描くための下書き用キャンバス */
+function smokeLayer(g: CanvasRenderingContext2D): HTMLCanvasElement {
+  layerCanvas ??= document.createElement("canvas");
+  if (layerCanvas.width !== g.canvas.width || layerCanvas.height !== g.canvas.height) {
+    layerCanvas.width = g.canvas.width;
+    layerCanvas.height = g.canvas.height;
+  }
+  return layerCanvas;
+}

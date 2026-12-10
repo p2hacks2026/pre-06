@@ -15,13 +15,11 @@
         <canvas class="house-canvas"></canvas>
         <div class="house-tags" aria-live="polite"></div>
         <p class="house-status chip"></p>
-        <button id="show-chat" class="button is-tonal is-small home-switch" type="button"><span data-icon="chat"></span>チャット</button>
       </div>
       <main id="chat" class="chat sheet">
         <header class="app-bar">
           <span class="app-name">NEMU.</span>
           <button id="chat-place" class="button is-tonal is-small" type="button" hidden></button>
-          <button id="show-house" class="button is-tonal is-small home-switch" type="button"><span data-icon="home"></span>家</button>
           <button id="open-settings" class="icon-button" type="button" title="設定" aria-label="設定を開く"><span data-icon="settings"></span></button>
         </header>
         <!-- 話す相手：ネムとの個チャ・ネルカとの個チャ・3 人のグループ（#435。中身は chat.ts が入れる） -->
@@ -48,6 +46,8 @@
           </div>
         </form>
       </main>
+      <button id="show-house" class="icon-button is-tonal home-switch" type="button" title="家を開く" aria-label="家を開く" aria-controls="house"></button>
+      <button id="show-chat" class="icon-button is-tonal home-switch" type="button" title="チャットに戻る" aria-label="チャットに戻る" aria-controls="chat"></button>
     </div>
 
     <!-- 設定。タブ（.tab-panel）ごとに、欄（class が card の section。data-ui に ui.json の id を書く）を並べる。

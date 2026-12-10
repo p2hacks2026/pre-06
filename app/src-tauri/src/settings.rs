@@ -1,29 +1,30 @@
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::stage::Rect;
 
 static OPENING: Mutex<()> = Mutex::new(());
 
-/// NEMU. を右クリックしたとき：チャットのウィンドウが開いていれば閉じ、開いていなければ開く
+/// NEMU. を右クリックしたとき：家のウィンドウ（チャット）が見えていれば最小化し、最小化・非表示なら元に戻して前に出す。
+/// 閉じる（× ）とアプリが終わるので、ここでは閉じない
 #[tauri::command]
 pub async fn toggle_settings(app: AppHandle) -> Result<(), String> {
-    if close_settings(&app) {
+    if minimize_settings(&app) {
         return Ok(());
     }
     open_settings(app).await
 }
 
-/// チャットのウィンドウが開いていて（最小化していない）見えていれば閉じて true を返す。
-/// NEMU. をクリック・右クリックしたときに使う。最小化しているときは閉じない（右クリックで元に戻す）
-pub fn close_settings(app: &AppHandle) -> bool {
+/// 家のウィンドウが開いていて（最小化していない）見えていれば最小化して true を返す。
+/// NEMU. をクリック・右クリックしたとき、チャットを開くキーを押したときに使う
+pub fn minimize_settings(app: &AppHandle) -> bool {
     let Some(window) = app.get_webview_window("settings") else { return false };
     let shown = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
     if !shown {
         return false;
     }
-    if let Err(e) = window.close() {
-        eprintln!("チャットのウィンドウを閉じられなかった: {e}");
+    if let Err(e) = window.minimize() {
+        eprintln!("家のウィンドウを最小化できなかった: {e}");
         return false;
     }
     true
@@ -38,9 +39,8 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
     // ウィンドウの取得と作成を順番に行い、続けて右クリックされても1枚だけ開く。
     let _opening = OPENING.lock().map_err(|error| error.to_string())?;
     if let Some(window) = app.get_webview_window("settings") {
-        window.unminimize().map_err(|error| error.to_string())?;
-        // 隠れたまま（show していない）だと、前に出しても見えない（#36）
         window.show().map_err(|error| error.to_string())?;
+        window.unminimize().map_err(|error| error.to_string())?;
         if !visible_on_screen(&window) {
             center_near_nemu(&app, &window);
         }
@@ -67,6 +67,16 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
     // NEMU. を別のモニターへ運んでいたら、そのモニターのまん中に開く（.center() はメインのモニター）
     center_near_nemu(&app, &window);
     crate::app_icon::apply_to_window(&window);
+    // × で閉じると、アプリも終わる（家のウィンドウがアプリの本体。こうのすけ 12/10）。デスクトップのネムはボフッと消える
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            if !crate::tray::is_quitting() {
+                api.prevent_close();
+                crate::tray::quit_from_window(&handle);
+            }
+        }
+    });
     // NEMU. の体はフォーカスを取らないので、そのままだとほかのアプリのうしろに開く
     crate::front::bring_to_front(&app, &window);
     Ok(())

@@ -87,7 +87,33 @@ export function easeClick(t: number): number {
 export function castShadow(object: THREE.Object3D) {
   object.traverse((o) => {
     o.castShadow = true;
+    skipOutlineShadow(o);
   });
+}
+
+/**
+ * アウトライン（MToon が、同じ形を少しふくらませてもう 1 回描く分）は、影を作る絵には描かない。
+ * 体と同じ形なので影は変わらず、影を作るときに描く三角形が半分になる。
+ * three.js は影を作る絵をマテリアルの組（group）ごとに描くので、アウトラインの組のときだけ、描く範囲を空にする
+ */
+function skipOutlineShadow(o: THREE.Object3D) {
+  const mesh = o as THREE.Mesh;
+  if (!mesh.isMesh || !Array.isArray(mesh.material)) return;
+  // group は、型では THREE.Group だが、実際に渡ってくるのは geometry.groups の 1 つ（{ start, count, materialIndex }）
+  const outline = (group: unknown) => {
+    const index = (group as { materialIndex?: number } | null)?.materialIndex;
+    const material = Array.isArray(mesh.material) && index !== undefined ? mesh.material[index] : undefined;
+    return (material as { isOutline?: boolean } | undefined)?.isOutline === true;
+  };
+  let count = Infinity;
+  mesh.onBeforeShadow = (_renderer, _object, _camera, _shadowCamera, geometry, _material, group) => {
+    if (!outline(group)) return;
+    count = geometry.drawRange.count;
+    geometry.drawRange.count = -1; // 描く範囲が空になり、three.js は何も描かずに戻る
+  };
+  mesh.onAfterShadow = (_renderer, _object, _camera, _shadowCamera, geometry, _material, group) => {
+    if (outline(group)) geometry.drawRange.count = count;
+  };
 }
 
 /**

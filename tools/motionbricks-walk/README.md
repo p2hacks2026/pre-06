@@ -1,6 +1,6 @@
 # ani_ゆっくり歩く のデータを作る
 
-`app/src/characters/clips/slow-walk.json`（ani_ゆっくり歩く の 1 周の骨の角度）を、[MotionBricks](https://github.com/NVlabs/motionbricks) で作るスクリプトです。決めたことと理由は [025](../../docs/decisions/025-slow-walk-baked-motionbricks.md)。
+`app/src/characters/clips/slow-walk.json`（ani_ゆっくり歩く の 1 周の骨の角度）を、[MotionBricks](https://github.com/NVlabs/motionbricks) で作るスクリプトです。決めたことと理由は [027](../../docs/decisions/027-slow-walk-baked-motionbricks.md)。
 
 MotionBricks のコードと学習済みの重みは、このリポジトリに入れません。アプリを動かす・ビルドするだけなら、ここの手順は要りません。
 

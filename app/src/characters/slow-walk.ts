@@ -9,7 +9,7 @@ import { soleOf, type BoneName, type Pose, type Rig } from "./motion";
 // 歩き始め・止まるところ・向きを変える足踏みは gait.ts が動かし、一定の速さで歩いているあいだだけ、この形に替わる。
 // 替わるのは、片足が着いて両足が床にあるとき。データの時間は、体が進んだ距離で進める。
 // 足の場所もデータから決まるが、床についているあいだは、着いた場所に残す（体によって脚や靴の形がちがっても、すべらず、床に沈まないように）。
-// 作り方は tools/motionbricks-walk/README.md、決めた理由は docs/decisions/025-slow-walk-baked-motionbricks.md
+// 作り方は tools/motionbricks-walk/README.md、決めた理由は docs/decisions/027-slow-walk-baked-motionbricks.md
 
 interface WalkData extends ClipData {
   /** 1 周で進む距離（メートル）と、それを測った体の脚の長さ（もも＋すね。メートル） */

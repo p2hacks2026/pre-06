@@ -17,6 +17,8 @@ const TIMES: Record<IdleAct, number> = {
   doze: Infinity,
   startle: 0.9,
   swing: 6.5,
+  // characters/clips/wander-mocap.json の長さ
+  wander: 15,
 };
 /**
  * 段階が上がる待ち時間（秒）。1：あくび・のびなど、2：スマホ、3：居眠り
@@ -39,13 +41,15 @@ function choices(stage: number): [IdleAct, number][] {
     ["swing", 3],
   ];
   if (stage >= 1) {
-    list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1]);
+    list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1], ["wander", 1.2]);
   }
   if (stage >= 2) list.push(["phone", 4]);
   return list;
 }
 
 export class IdleClock {
+  constructor(private readonly random = Math.random) {}
+
   /** 何も指示がないまま待っている時間（秒） */
   idleFor = 0;
   private current: IdleMotion | null = null;
@@ -141,14 +145,14 @@ export class IdleClock {
   }
 
   private start(act: IdleAct): IdleMotion {
-    return { act, t: 0, time: TIMES[act], w: 1, side: Math.random() < 0.5 ? 1 : -1 };
+    return { act, t: 0, time: TIMES[act], w: 1, side: this.random() < 0.5 ? 1 : -1 };
   }
 
   private end() {
     this.last = this.current?.act ?? this.last;
     this.current = null;
     this.fading = false;
-    this.gap = GAP_MIN + Math.random() * (GAP_MAX - GAP_MIN);
+    this.gap = GAP_MIN + this.random() * (GAP_MAX - GAP_MIN);
   }
 
   /** 次の動きを選ぶ。居眠りの段階なら居眠り。同じ動きを続けない */
@@ -157,7 +161,7 @@ export class IdleClock {
     if (stage >= 3 && acts.includes("doze")) return "doze";
     const list = choices(stage).filter(([a, w]) => acts.includes(a) && a !== this.last && w > 0);
     const total = list.reduce((sum, [, w]) => sum + w, 0);
-    let r = Math.random() * total;
+    let r = this.random() * total;
     for (const [a, w] of list) {
       r -= w;
       if (r <= 0) return a;

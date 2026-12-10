@@ -8,5 +8,6 @@
 | troubleshooting.md | ハマったことと解決方法 |
 | decisions/ | 技術的な決定。1件1ファイル |
 | glossary.md | 用語辞書。人も AI もここにある言葉で書く |
+| evals.md | 頼んだことをやり遂げるかの eval の回し方・結果の見かた・改善ループ |
 
 AI 向けの作業ルールはリポジトリ直下の `AGENTS.md`。企画・要件・議事録はここではなく Google ドライブ（P2HACKS2026 フォルダ）に置く。

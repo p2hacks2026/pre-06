@@ -21,10 +21,12 @@ serde_json = "1"
 rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "1", features = ["net", "sync", "time"] }
-# ルーティン（#162）で、決まった時刻（使う人の PC の時計）を見る
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# ルーティン（#162）で、決まった時刻（使う人の PC の時計）を見る。箱庭（life/）は時刻をそのままファイルに残す（serde）
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 # 専用の Chrome を DevTools Protocol で動かす（#187。本物のマウスとキーボードを使わない）
 tungstenite = "0.30"
+# どのアプリを使っている途中でも、ショートカットキーでチャットを開く（#430、shortcut.rs）
+tauri-plugin-global-shortcut = "2"
 
 # 手が画面を読む（UI Automation）・マウスとキーボードを動かす（#36 の試作と同じ）
 [target.'cfg(windows)'.dependencies]
@@ -44,6 +46,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 [dev-dependencies]
 # NEMU. の Chrome 拡張の ID が manifest.json の key と合っているかをテストで確かめる（Tauri がもう使っている版）
 sha2 = "0.11"
+# eval（#359）で、AI が作った Word・PowerPoint・Excel のファイルから文字を読む
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.release]
 opt-level = "s"

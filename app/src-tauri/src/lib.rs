@@ -10,24 +10,29 @@ mod confirm;
 mod cue;
 mod cursor;
 mod demo;
+mod desk;
+#[cfg(test)]
+mod eval;
 mod extension;
 mod folder;
 mod frames;
 mod front;
-mod glass;
 mod hand;
 mod ledges;
+mod life;
 mod mcp;
 mod memory;
 mod messages;
 mod music;
 mod perform;
+mod place;
 mod pocket;
 mod policy;
 mod preview;
 mod routine;
 mod screen;
 mod settings;
+mod shortcut;
 mod shortcut_icon;
 mod stage;
 mod tab;
@@ -43,18 +48,19 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .manage(cue::Cue::default())
+        .plugin(shortcut::plugin())
         // フロントエンドから呼べるコマンド。足すときは build.rs と capabilities/default.json にも足す
         .invoke_handler(tauri::generate_handler![
             brain::body_event,
             stage::stage_info,
             frames::find_frames,
+            frames::find_grounds,
             ledges::window_ledges,
             settings::toggle_settings,
             settings::play_motion,
             settings::set_shadow,
             cue::configure_cue,
             cue::cue_status,
-            glass::glass_backdrop,
             app_icon::app_icon,
             app_icon::set_app_icon,
             chat::chat_brains,
@@ -66,6 +72,10 @@ pub fn run() {
             chat::memory_list,
             chat::memory_forget,
             memory::memory_dreaming,
+            life::life_now,
+            place::nemu_place,
+            place::set_nemu_place,
+            settings::show_effect,
             memory::set_memory_dreaming,
             routine::routine_list,
             routine::routine_save,
@@ -94,11 +104,16 @@ pub fn run() {
             // フロントエンドが読み込めなかったときも、下のアプリを操作できるようにするため
             window.set_ignore_cursor_events(true)?;
             stage::place(&window)?;
-            window.show()?;
+            // ネムは家（箱庭のウィンドウ、`place.rs`）にいるところから始まる。体は隠したまま読み込んでおく
+            if place::current() == place::Place::Desktop {
+                window.show()?;
+            }
             // タスクバーが NEMU. の上へ回ってきたら、前に戻す（タスクバーに腰かけた脚が隠れないように）
             topmost::keep(&window);
             // 使う人が曲を聞いていたら、テンポと拍を送る（#204）
             music::watch(window.clone());
+            // ウィンドウが動いた・前に出たなどを、画面の地図にしてすぐ送る（腰かけるふち・後ろに隠れる）
+            desk::watch(window.clone());
             cursor::watch(window);
             folder::init(app.handle());
             // 前の形の記憶を引っ越して、Dreaming（毎日 3 時に日記から長期記憶へ）の時計を立てる
@@ -106,9 +121,16 @@ pub fn run() {
             // ふだんの Chrome に入れた NEMU. の拡張を待つ（`extension.rs`）
             extension::start(app.handle().clone());
             tray::setup(app)?;
+            // どのアプリからでも Ctrl+Alt+N でチャットを開く（#430）
+            shortcut::register(app.handle());
             app_icon::setup(app.handle());
             tasks::start(app.handle());
             routine::start(app.handle().clone());
+            life::start(app.handle().clone());
+            // アプリの本体：家とチャットのウィンドウを開く
+            if place::current() == place::Place::Room {
+                place::to_room(app.handle());
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

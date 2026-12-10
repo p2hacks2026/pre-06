@@ -1,6 +1,7 @@
 // 体（フロントエンド）とバックエンド（Rust）のあいだのメッセージ。
 // 形を変えるときは、src-tauri/src/messages.rs と backend-mock.ts も一緒に変える。
 // 決めた理由は docs/decisions/005-body-messages.md。
+import type { EffectKind } from "./effects";
 
 import type { IdleAct } from "./character";
 
@@ -25,6 +26,11 @@ export type BodyCommand =
    * 上りきって立ったら done を返す。上れるものがなければ、すぐ done（interrupted）を返す
    */
   | { type: "climb"; id?: number }
+  /**
+   * 近くのウィンドウの横まで歩き、その後ろへ入って隠れ、端から顔を出してから出てくる（hideBehind）。
+   * 出てきたら done を返す。隠れられるウィンドウがなければ、すぐ done（interrupted）を返す
+   */
+  | { type: "hideBehind"; id?: number }
   /**
    * ジェットパックで画面の中の (x, y) へ飛んでいく（歩かずに、遠いところ・高いところへそのまま行く）。
    * y は足もとの高さ。床（タスクバーの上）より下なら床に下りる。着いて立ったら done を返す
@@ -65,12 +71,19 @@ export type BodyCommand =
    * style が "fold" なら ani_たたんでしまう（紙が手もとへ飛んできて、両手で 2 回たたんでからポーチに入れる）
    */
   | { type: "pocket"; id?: number; x?: number; y?: number; width?: number; height?: number; title?: string; style?: "pop" | "fold" }
+  /**
+   * openTab（#344。名前はまだない）：ani_ポケットにしまう の逆。腰のポーチから光る粒をつまみ出して投げ、
+   * x・y（新しいタブが出る場所の真ん中。CSS ピクセル）でぽんっとはじけて、width・height の紙のタブに広がる。
+   * 場所を省くと頭の上の少し横、大きさを省くと小さな紙。title は紙のタブに書く名前（省くと「新しいタブ」）。
+   * はじけるのは始めてから 0.95 秒（characters/open-tab-pose.ts の OPEN_POP）。紙が消えたら done を返す
+   */
+  | { type: "openTab"; id?: number; x?: number; y?: number; width?: number; height?: number; title?: string }
   /** seconds 秒（省くと 1.8 秒）、後ろを向いて、シャッターを開け閉めするように全身でスクロールする。direction は "down"（下へ）か "up"（上へ） */
   | { type: "scroll"; id?: number; direction: "up" | "down"; seconds?: number }
   /**
    * (x, y) に手を伸ばして押す。手が届かない高さならジャンプする。
    * 下ろした手より低いところは、しゃがんで押す。足もとより下は、腹ばいになって手を下へ伸ばし、
-   * それでも届かなければ、とびおりて落ちながら押す（このときは、触れたら touched を返し、release を待たずに着地して done を返す）。
+   * さらに低い場所は、腹ばいで一度押してからとびおりる（touched を返し、release を待たずに着地して done を返す）。
    * 手が届いたら { type: "touched", id } を返し、release が来るまで押したまま待つ（5 秒たったら自分で戻る）。
    * 戻って着地したら done を返す。クリックそのものはバックエンドが送る（体は押しているように見せるだけ）
    */
@@ -99,13 +112,18 @@ export type BodyCommand =
   | { type: "release"; id: number }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
   | { type: "say"; id?: number; text: string; emotion?: Emotion }
+  /** 吹き出しにセリフを 1 つずつ続けて出す（「！」にたまった知らせを全部話す、#418）。途中でほかのセリフが来たら、残りは出さない */
+  | { type: "sayLines"; lines: string[]; emotion?: Emotion }
   /**
    * いま何をしているか（#163）を、体の動きと頭の上の印で見せる。text はカーソルを重ねたときに出すひとこと（省くと state ごとの決まり文句）。
    * done と trouble は、しばらくたつと自分で idle に戻る。ほかの動き（歩く・押すなど）のあいだは、状態の動きを止めてその動きを優先する
    */
   | { type: "status"; state: AgentState; text?: string }
-  /** 頭の上に「！」を出す・消す（ルーティン #162 で、NEMU. が話したいことがあるとき）。出しているあいだは、クリックされるまで消えない */
-  | { type: "notice"; on: boolean }
+  /**
+   * 頭の上の「！」に、読んでいない知らせの数を伝える（ルーティン #162 で、NEMU. が話したいことがあるとき）。
+   * 0 なら消す。2 以上なら、右上に赤丸で件数を出す（#418）。出しているあいだは、クリックされるまで消えない
+   */
+  | { type: "notice"; count: number }
   /** 表示中のキャラのサンプルからセリフを一つ選んで出す */
   | { type: "saySample" }
   /** キャラを替える。character は app/src/characters/index.ts の一覧の id（"nemu"・"dummy"・"slime"） */
@@ -125,7 +143,11 @@ export type BodyCommand =
    */
   | { type: "sit"; on?: boolean }
   /** 終了のセリフを出してから姿を消す */
-  | { type: "quit" };
+  | { type: "quit" }
+  /** 家から出てくる（place.rs）：(x, y)（ウィンドウの左上からの CSS ピクセル）でつかまれた形で現れ、その下に下りる */
+  | { type: "appear"; x: number; y: number }
+  /** 頭の上にリアクションのエフェクト（漫符、effects.ts）を出す */
+  | { type: "effect"; kind: EffectKind };
 
 /**
  * pressAt の押し方。省くと、正面を向いて手を伸ばす（届かなければ跳ぶ）。
@@ -136,14 +158,14 @@ export type BodyCommand =
 export type PressStyle = "stretch" | "leap";
 
 /** 見本（sample）で見せる動き */
-export type SampleMotion = "hop" | "press" | "grab" | "spin" | "enter" | "exit" | "pat" | "groove" | "grooveSlow";
+export type SampleMotion = "hop" | "press" | "grab" | "headBump" | "spin" | "enter" | "exit" | "pat" | "groove" | "grooveSlow";
 
 /** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
 export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";
 
 /**
  * 低いところを押す見本（pressLowSample）。"squat" は、しゃがんで指先で押す。"prone" は、腹ばいになって手を下へ伸ばして押す。
- * "drop" は、腹ばいでは届かないので、とびおりて落ちながら押す
+ * "drop" は、腹ばいで一度押してからとびおりる
  */
 export type LowSample = "squat" | "prone" | "drop";
 
@@ -164,4 +186,6 @@ export type BodyEvent =
   /** pickPoint のあいだに、使う人が (x, y) を左クリックした */
   | { type: "picked"; x: number; y: number }
   /** pickPoint のあいだに、使う人が右クリックした（やめる） */
-  | { type: "pickCancelled" };
+  | { type: "pickCancelled" }
+  /** 使う人が NEMU. をドラッグして (x, y) で離した。家のウィンドウの上なら家に戻る（place.rs） */
+  | { type: "dropped"; x: number; y: number };

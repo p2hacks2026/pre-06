@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { scalePixels } from "./actor/timing";
+import { clipWithHoles, disjoint, inside, type Rect } from "./desk";
 
 /** 大きさ 100% のとき、1 メートルを何 CSS ピクセルで描くか */
 const BASE_PX_PER_METER = 220;
@@ -61,9 +62,16 @@ export class Stage {
    * 1 つめは足場の上の面（これより下が外）、2 つめは足場のふちの面（これより足場の側が外）
    */
   private readonly cuts = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e9), new THREE.Plane(new THREE.Vector3(1, 0, 0), 0)];
+  /** NEMU. の前にあるもの（ウィンドウの後ろに隠れているとき）。ここは描かず、クリックも下に通す（occlude） */
+  private covers: Rect[] = [];
+  private coversKey = "";
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, stencil: true });
+  /** antialias はふちのギザギザを消すか。three.js では描き始めるときにしか決められない（graphics.ts） */
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    antialias = true,
+  ) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias, stencil: true });
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.localClippingEnabled = true;
     this.camera.position.z = 10;
@@ -157,10 +165,25 @@ export class Stage {
   }
 
   /**
-   * 画面の位置に何か描かれているか（透明でないか）。キャンバスの外は、いつも透明。影は描かれていないとみなす。
+   * NEMU. の前にあるもの（CSS ピクセルの四角。ウィンドウの後ろに隠れているとき、そのウィンドウと前にあるウィンドウ）を置く。
+   * その形で NEMU. の絵（影もふくむ）を切り抜く。空なら全部描く。毎フレーム呼んでよい（変わったときだけ書きかえる）
+   */
+  occlude(covers: readonly Rect[]) {
+    const holes = disjoint(covers);
+    const key = holes.map((r) => `${r.left},${r.top},${r.right},${r.bottom}`).join(";");
+    if (key === this.coversKey) return;
+    this.coversKey = key;
+    this.covers = holes;
+    const viewport = this.canvas.parentElement;
+    if (viewport) viewport.style.clipPath = clipWithHoles(this.width, this.height, holes);
+  }
+
+  /**
+   * 画面の位置に何か描かれているか（透明でないか）。キャンバスの外と、前にあるウィンドウに隠れたところは、いつも透明。影は描かれていないとみなす。
    * 描いた絵はフレームが終わると消えるので、render() の直後に呼ぶ。
    */
   isOpaqueAt(x: number, y: number): boolean {
+    if (inside(this.covers, x, y)) return false; // 前にあるウィンドウに隠れている
     const gl = this.renderer.getContext();
     const ratio = this.renderer.getPixelRatio();
     const px = Math.floor((x - this.view.left) * ratio);

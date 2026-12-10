@@ -6,7 +6,6 @@ import { clamp, PX_PER_METER, SIZE } from "./stage";
 import {
   CROUCH_DOWN,
   CROUCH_HOLD,
-  CROUCH_TURN_TIME,
   CROUCH_UP,
   DRAG_START,
   EDGE_LIP,
@@ -63,10 +62,12 @@ import {
 } from "./actor/timing";
 import { castShadow, easeClick, smooth } from "./actor/curves";
 import { POCKET_FOLD_TIME, FOLD_FLY } from "./characters/pocket-fold-pose";
+import { OPEN_TIME, openTabTimeline, type OpenTabPop } from "./characters/open-tab-pose";
 import { POCKET_TIME, popTimeline, type PocketPop } from "./characters/pocket-pose";
 import { FollowActor } from "./actor/follow";
 import { CursorWatch } from "./actor/watch";
 import { GrooveClock } from "./actor/groove";
+import { HideBehind } from "./actor/hide";
 import type { Music } from "./backend";
 import type { PatEvent } from "./actor/pat";
 import { AIR_LEDGE, FLOOR_LEDGE, type Ledge } from "./actor/sit";
@@ -85,6 +86,8 @@ const LOW_NAMES: Record<Low["kind"], string> = {
   edge: "ani_腹ばいで押す",
   drop: "ani_飛び降りて押す",
 };
+/** ポーチの動き。openTab（#344）は名前がまだないので、コードでの名前（docs/motions.md の「名前のない動き」） */
+const POCKET_NAMES = { pop: "ani_ポケットにしまう", fold: "ani_たたんでしまう", out: "openTab" } as const;
 const IDLE_NAMES: Record<IdleAct, string> = {
   look: "ani_きょろきょろ",
   shift: "ani_体重移動",
@@ -98,6 +101,7 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   startle: "ani_はっと気づく",
   // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
   swing: "swing",
+  wander: "wander",
 };
 /** 腰かけているあいだに見せる待機の動き（上半身だけの動きと、座り専用の動き）。脚で立つ動き（体重移動・つま先トントン）は外す */
 const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
@@ -112,6 +116,8 @@ const SIT_SNAP_BELOW = 0.2;
 const SIT_MARGIN = 0.18;
 /** タスクが終わってから、もとのふちへ戻って座り直すまで（秒） */
 const RETURN_DELAY = 1.6;
+/** 頭をぶつけた反応の時間割（秒） */
+const HEAD_BUMP = { flinch: 0.06, reach: 0.32, release: 1.25, end: 2.05 };
 /** 状態ごとの体のゆれ。できたは ani_はねる で見せるので、ここには入れない */
 const STATE_NAMES: Partial<Record<AgentState, string>> = {
   thinking: "ani_考え中",
@@ -126,6 +132,20 @@ export class Actor extends FollowActor {
   private readonly watch = new CursorWatch();
   /** 曲に合わせて揺れる（groove）の時間割 */
   private readonly grooveClock = new GrooveClock();
+  /** ウィンドウの後ろに隠れる（hideBehind）の段取り。後ろにいるあいだは main.ts が絵を切り抜く */
+  readonly hide = new HideBehind(this);
+  /**
+   * 地面認識モード（#332）。オンのあいだは宙に立たない：宙で離された・宙へ移動した・乗っている地面がなくなった・地面の端から外へ出たら、
+   * 真下のいちばん近い地面（ウィンドウのふち・ウィンドウの中の地面・床）へ落ちる。乗っている地面が動いたら、いっしょに動く
+   */
+  groundMode = false;
+  /**
+   * 地面認識モードで、ウィンドウの中の地面を 1 回は読み終えたか（main.ts が入れる）。
+   * 読み終える前に落とすと、途中のツールバーなどを素通りして床まで落ちるので、それまでは落とさない
+   */
+  groundReady = false;
+  /** 地面認識モードで、いま立っている地面（床・よじ上った枠の上では null） */
+  private foot: Ledge | null = null;
 
   constructor(...args: ConstructorParameters<typeof FollowActor>) {
     super(...args);
@@ -146,10 +166,18 @@ export class Actor extends FollowActor {
   private returnQuiet = 0;
   /** 腰かけきったら見せる待機の動き（座り専用の動きを、立っているときに頼まれた） */
   private idleAfterSit: IdleAct | null = null;
+  /** 歩く側を決めた wander（始まったときに 1 回だけ決める） */
+  private wanderStarted: IdleMotion | null = null;
+  private headBumpTime: number | null = null;
+  private headAtCeiling = false;
+  /** 頭頂が新しく画面上端に触れたコマで呼ぶ */
+  onHeadBump?: () => void;
 
   /** キャラの体を替える。前の体は捨てる。動きの途中でも、そのまま新しい体で続ける */
   setBody(body: CharacterBody) {
     this.transition = null;
+    this.headBumpTime = null;
+    this.headAtCeiling = false;
     this.root.remove(this.body.object);
     this.body.dispose();
     this.body = body;
@@ -184,6 +212,8 @@ export class Actor extends FollowActor {
     pop: PocketPop | null;
     /** ani_たたんでしまう：紙が手もとへ飛ぶ進み（0〜1。1 で 3D の紙に替わる）と、受け取る両手のあいだ */
     fold: { fly: number; hands: { x: number; y: number } } | null;
+    /** openTab（#344）：ポーチから出した粒が、from（投げる先）へ飛んで紙に広がる様子 */
+    out: OpenTabPop | null;
     title: string;
     from: { x: number; y: number; width: number; height: number };
     pouch: { x: number; y: number };
@@ -197,9 +227,10 @@ export class Actor extends FollowActor {
     if (p.style === "fold") {
       const hands = this.body.holdSpot?.();
       const fly = clamp((p.t - FOLD_FLY[0]) / (FOLD_FLY[1] - FOLD_FLY[0]), 0, 1);
-      return { pop: null, fold: { fly, hands: hands ? toScreen(hands) : pouch }, title: p.title, from, pouch };
+      return { pop: null, fold: { fly, hands: hands ? toScreen(hands) : pouch }, out: null, title: p.title, from, pouch };
     }
-    return { pop: popTimeline(p.t), fold: null, title: p.title, from, pouch };
+    if (p.style === "out") return { pop: null, fold: null, out: openTabTimeline(p.t), title: p.title, from, pouch };
+    return { pop: popTimeline(p.t), fold: null, out: null, title: p.title, from, pouch };
   }
 
   get fingertip(): { x: number; y: number } | null {
@@ -284,13 +315,14 @@ export class Actor extends FollowActor {
    */
   setLedges(ledges: readonly Ledge[]) {
     this.ledges = ledges;
+    this.followFoot(ledges);
     const r = this.returnSeat;
     if (r && r.ledge.id > 0) {
       const now = ledges.find((l) => l.id === r.ledge.id);
       if (now) this.returnSeat = { ledge: now, x: r.x + now.left - r.ledge.left };
     }
     const seat = this.sitClock.ledge;
-    if (!seat || seat.id <= 0 || this.drag) return;
+    if (!seat || seat.id <= 0 || this.dragging) return;
     const now = ledges.find((l) => l.id === seat.id);
     if (!now) {
       this.fallOff();
@@ -304,11 +336,98 @@ export class Actor extends FollowActor {
     if (this.x < now.left - 4 || this.x > now.right + 4) this.fallOff();
   }
 
+  /** 地面認識モードで、立っている地面が動いたら、いっしょに動く（なくなったら、次のフレームの keepGrounded が落とす） */
+  private followFoot(ledges: readonly Ledge[]) {
+    const foot = this.foot;
+    if (!foot) return;
+    const now = ledges.find((l) => l.id === foot.id);
+    this.foot = now ?? null;
+    if (!now || this.drag || this.sitClock.active || this.jumping || this.climbing || this.flying) return;
+    if (this.ground === null || Math.abs(this.ground - foot.y) > 6) return;
+    const dx = now.left - foot.left;
+    if (dx === 0 && now.y === foot.y) return;
+    this.x += dx;
+    this.ground = now.y;
+    if (this.walk) {
+      this.walk.from += dx;
+      this.walk.to += dx;
+    }
+  }
+
+  /** 地面認識モードで、いま立っている地面の id。床なら 0（FLOOR_LEDGE）、よじ上った枠の上など分からないときは null */
+  get footId(): number | null {
+    if (this.groundY >= this.stage.floorY - 1) return FLOOR_LEDGE;
+    return this.foot?.id ?? null;
+  }
+
+  /** 足もと（x, y）を支えている地面（ウィンドウのふち・ウィンドウの中の地面）。なければ null */
+  private supportAt(x: number, y: number): Ledge | null {
+    return (
+      this.ledges.find(
+        (l) => Math.abs(l.y - y) <= 6 && (l.open ?? [[l.left, l.right]]).some(([a, b]) => x >= a - 2 && x <= b + 2),
+      ) ?? null
+    );
+  }
+
+  /**
+   * 地面認識モード：宙に立っていたら、真下のいちばん近い地面へ落ちる。毎フレーム呼ぶ。
+   * つかまれている・跳んでいる・よじ上っている・飛んでいる・押している・腰かけているあいだは見ない（その動きが終わってから見る）
+   */
+  private keepGrounded() {
+    if (!this.groundMode) {
+      this.foot = null;
+      return;
+    }
+    if (!this.groundReady) return;
+    if (this.drag || this.spinDrag || this.jumping || this.climbing || this.flying || this.press || this.sitClock.active) return;
+    const y = this.groundY;
+    if (y >= this.stage.floorY - 1) {
+      this.foot = null;
+      return;
+    }
+    const on = this.supportAt(this.x, y);
+    if (on) {
+      this.foot = on;
+      return;
+    }
+    // よじ上った枠（アイコン・ボタンなど）の上は、その枠の中なら立っていてよい
+    const s = this.standOn;
+    if (s && this.x >= s.left - 2 && this.x <= s.right + 2) return;
+    this.dropToGround();
+  }
+
+  /** 真下のいちばん近い地面へ落ちる（着地して、ひざで受けとめる）。なければ床へ */
+  private dropToGround() {
+    const from = this.groundY;
+    const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
+    let below: Ledge | null = null;
+    for (const l of this.ledges) {
+      if (l.y <= from + 2 || l.y >= this.stage.floorY - 4 || l.y - headroom < 0) continue;
+      if (!(l.open ?? [[l.left, l.right]]).some(([a, b]) => this.x >= a && this.x <= b)) continue;
+      if (!below || l.y < below.y) below = l;
+    }
+    const to = below ? below.y : this.stage.floorY;
+    const notify = this.interruptMotion(true);
+    this.standOn = null;
+    this.foot = below;
+    const air = JUMP_AIR + 0.2 * Math.sqrt(Math.max(0, to - from) / PX_PER_METER);
+    this.jumping = { t: JUMP_CROUCH, fromY: from, toY: to, air };
+    notify();
+  }
+
   /** 腰かけているふちがなくなった：床へ落ちる（着地して、ひざで受けとめる） */
   private fallOff() {
     this.sitClock.stop();
     this.returnSeat = null;
     const notify = this.interruptMotion(true);
+    if (this.groundMode) {
+      // 地面認識モードでは、真下のいちばん近い地面へ落とす（keepGrounded が、地面を読み直してから落とす）。
+      // ここで床へ落とすと、途中にあるステータスバーなどを素通りする
+      this.standOn = null;
+      this.foot = null;
+      notify();
+      return;
+    }
     const from = this.groundY;
     const to = this.stage.floorY;
     if (to - from > 4) {
@@ -402,6 +521,8 @@ export class Actor extends FollowActor {
     const p = this.press;
     const low = p?.low;
     if (!p || !low) return null;
+    // 空中に置いた見本の足場は、ウィンドウのように体を隠すものではない
+    if (low.kind === "drop" && !this.standOn) return null;
     const step = low.steps[low.at]?.[0];
     if (step === "air" || step === "land") return null;
     if (low.kind === "squat" && p.y <= this.groundY) return { floor: this.groundY };
@@ -532,7 +653,17 @@ export class Actor extends FollowActor {
     };
     if (y > this.groundY && y < this.stage.floorY && this.stage.floorY - this.groundY >= 4) {
       const landing = Math.min(this.stage.floorY, y + this.body.height * PX_PER_METER * 0.45);
-      this.moveTo(x, landing, (interrupted) => interrupted ? onDone(true) : press());
+      // 下りたところから、もう一度歩き直さないように、押すときに立つ場所の上から跳び下りる
+      const fromLanding = (landing - y) / PX_PER_METER;
+      // press() と同じ選び方を、下りたあとの高さで先に決める
+      const tap = fromLanding < (this.body.low?.hand ?? 0) ? null : this.body.pointTapOffset?.(fromLanding);
+      const rise = this.leapNeed(y) + (landing - this.groundY) / PX_PER_METER;
+      const style = rise <= this.body.height / 2 ? "stretch" : "leap";
+      const jump = tap == null && !!this.body.pointTapOffset && fromLanding > this.body.height / 2;
+      const standX = tap != null
+        ? x - (x < this.x ? -1 : 1) * tap * PX_PER_METER
+        : this.pressStandX(x, jump || rise >= LEAP_MIN ? style : undefined);
+      this.moveTo(standX, landing, (interrupted) => interrupted ? onDone(true) : press());
     } else {
       press();
     }
@@ -612,7 +743,7 @@ export class Actor extends FollowActor {
     from: { x: number; y: number; width: number; height: number } | null,
     title = "",
     onDone?: (interrupted: boolean) => void,
-    style: "pop" | "fold" = "pop",
+    style: "pop" | "fold" | "out" = "pop",
   ) {
     this.startMotion(onDone, () => {
       this.pocketing = { style, t: 0, from, title, onDone };
@@ -646,9 +777,10 @@ export class Actor extends FollowActor {
    * その場でジャンプする（かがむ → 跳ぶ → 着地してひざを曲げる → 立つ）。立ったら onDone(false) を呼ぶ。
    * 終わる前に次の jump が来たら、前のジャンプは onDone(true) で終わる
    */
-  jump(onDone?: (interrupted: boolean) => void) {
+  jump(onDone?: (interrupted: boolean) => void, style: "normal" | "opening" = "normal") {
     this.startMotion(onDone, () => {
-      this.jumping = { t: 0, air: JUMP_AIR, onDone };
+      const mocap = style === "normal" ? this.body.mocapJump : undefined;
+      this.jumping = { t: 0, air: mocap?.air ?? JUMP_AIR, opening: style === "opening", mocap, onDone };
     });
   }
 
@@ -657,8 +789,9 @@ export class Actor extends FollowActor {
    * y は足もとの高さ（ウィンドウの上からの CSS ピクセル）。床より下なら床に下りる。着いて立ったら onDone(false)。
    * 着く前に次の moveTo・walkTo・jump が来たら、onDone(true)
    * headroom は、着いたところで頭が画面の上に出ないかを見る背の高さ（メートル。省くと背の高さ）
+   * finishOnLanding は、次の動きでひざを曲げる場合に、足が着いた時点で移動を終える
    */
-  moveTo(x: number, y: number, onDone?: (interrupted: boolean) => void, headroom = this.body.height) {
+  moveTo(x: number, y: number, onDone?: (interrupted: boolean) => void, headroom = this.body.height, finishOnLanding = false) {
     const leap = () => {
       this.standOn = null;
       const from = this.groundY;
@@ -669,9 +802,16 @@ export class Actor extends FollowActor {
         return;
       }
       const meters = Math.abs(to - from) / PX_PER_METER;
-      this.jumping = { t: 0, fromY: from, toY: to, air: JUMP_AIR + 0.2 * Math.sqrt(meters), onDone };
+      this.jumping = { t: 0, fromY: from, toY: to, air: JUMP_AIR + 0.2 * Math.sqrt(meters), finishOnLanding, onDone };
     };
-    this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : leap()));
+    if (finishOnLanding && this.clampX(x) === this.x) {
+      this.startMotion(onDone, () => {
+        this.atHome = false;
+        leap();
+      });
+    } else {
+      this.walkTo(x, (interrupted) => (interrupted ? onDone?.(true) : leap()));
+    }
   }
 
   /**
@@ -709,9 +849,31 @@ export class Actor extends FollowActor {
     });
   }
 
+  /** 体の背の高さ（メートル） */
+  get height(): number {
+    return this.body.height;
+  }
+
   /** 床（タスクバーの上の端）の高さ（ウィンドウの上からの CSS ピクセル） */
   get floorY(): number {
     return this.stage.floorY;
+  }
+
+  /**
+   * 待機の動き wander で歩く側（1 = 画面の右、-1 = 左）。prefer の側に歩く場所があればそちら、なければ反対側。
+   * どちらの側も、画面の端や乗っている枠の端までに場所がなければ 0
+   */
+  private wanderSide(prefer: 1 | -1): 1 | -1 | 0 {
+    // 体はどの向きを向いていてもよいので、動きのあいだに画面の左右へ出る両方の端を見る
+    const room = (side: 1 | -1) => {
+      const span = this.body.wanderSpan?.(side);
+      return !!span && [span.left, span.right].every((reach) => {
+        const to = this.x + reach * PX_PER_METER;
+        return Math.abs(this.clampX(to) - to) < 1 && this.onSameSurface(to);
+      });
+    };
+    const other = prefer === 1 ? -1 : 1;
+    return room(prefer) ? prefer : room(other) ? other : 0;
   }
 
   /** x へ、いまの高さのまま歩いて行けるか（床にいる、またはよじ上った枠の上で、x がその枠の中） */
@@ -763,15 +925,33 @@ export class Actor extends FollowActor {
   grab(x: number, y: number) {
     if (this.drag) return;
     this.idleClock.wake(true);
-    const originalGround = this.ground;
+    // 後ろに隠れていたら、そこでやめる（つかんだら前に出てくる）
+    this.hide.stop(true);
+    // 腰かけているときは、押しただけでは立たない（タップしても腰かけたまま）。動かしはじめたら、立ってつかまれる
+    if (this.sitClock.active && !this.sitClock.rising) {
+      this.drag = { offX: x - this.x, offY: y - this.groundY, moved: 0, originalGround: this.ground, wantY: this.groundY,
+        seatedPress: { x, y } };
+      return;
+    }
+    this.drag = { offX: x - this.x, offY: y - this.groundY, moved: 0, originalGround: this.ground, wantY: this.groundY };
+    this.takeHold();
+  }
+
+  /** つかまれる：腰かけていたらやめ、していた動きを止める */
+  private takeHold() {
+    const d = this.drag;
+    if (!d) return;
     // 腰かけていたら、お尻の高さのままつかむ（脚はふちの下にぶらさがっていたので、足もとをそこまで下げる）
     const seat = this.sitClock.active ? this.seatHeight * (this.sitAmount) * PX_PER_METER : 0;
+    const pointerY = d.seatedPress?.y ?? d.offY + this.groundY;
     this.ground = this.groundY - Math.max(0, this.lift) * PX_PER_METER + seat;
+    d.offY = pointerY - this.groundY;
+    d.seatedPress = undefined;
+    d.wantY = this.groundY;
     this.sitClock.stop();
     this.returnSeat = null;
     const notify = this.interruptMotion(true);
     this.atHome = false;
-    this.drag = { offX: x - this.x, offY: y - this.groundY, moved: 0, originalGround, wantY: this.groundY };
     notify();
   }
 
@@ -779,10 +959,15 @@ export class Actor extends FollowActor {
   dragTo(x: number, y: number): number {
     const d = this.drag;
     if (!d) return 0;
+    if (d.seatedPress) {
+      if (Math.hypot(x - d.seatedPress.x, y - d.seatedPress.y) < DRAG_START) return 0;
+      this.takeHold();
+    }
     const nx = this.clampX(x - d.offX);
     // 床（タスクバーの上の端）より下へは動かさない。どこまで下へ押しこんだか（wantY）は、腰かけるかどうかに使う
-    d.wantY = Math.max(y - d.offY, this.body.height * PX_PER_METER);
-    const ny = Math.min(d.wantY, this.stage.floorY);
+    d.wantY = y - d.offY;
+    const crown = this.body.crownHeight ?? this.body.height;
+    const ny = clamp(d.wantY, crown * PX_PER_METER, this.stage.floorY);
     d.moved += Math.hypot(nx - this.x, ny - this.groundY);
     this.x = nx;
     this.ground = ny;
@@ -794,6 +979,8 @@ export class Actor extends FollowActor {
     const d = this.drag;
     if (!d) return false;
     this.drag = null;
+    // 腰かけたまま押して離した（タップ）：腰かけたまま
+    if (d.seatedPress) return false;
     // つかまれていた度合い（held）は、すぐ 0 にせず、ゆっくり下げて腕を下ろす（updateFollow が下げる）
     if (d.moved < DRAG_START) {
       this.ground = d.originalGround;
@@ -825,7 +1012,7 @@ export class Actor extends FollowActor {
   crouch(seconds = CROUCH_HOLD, onDone?: (interrupted: boolean) => void) {
     const c = this.crouching;
     // しゃがんでいる途中なら、下がる動きをやり直さない
-    const t = c ? Math.min(c.t, CROUCH_TURN_TIME + CROUCH_DOWN) : 0;
+    const t = c ? Math.min(c.t, CROUCH_DOWN) : 0;
     this.startMotion(onDone, () => {
       this.crouching = { t, hold: Math.max(0, seconds), onDone };
     });
@@ -876,6 +1063,12 @@ export class Actor extends FollowActor {
     };
   }
 
+  /** 頭頂の画面上の高さ。アホ毛などモデルのいちばん上とは別に、衝突の見本で使う */
+  get crownY(): number {
+    const crown = this.body.crownHeight ?? this.body.height;
+    return this.groundY - (crown + this.lift - this.body.drop) * PX_PER_METER;
+  }
+
   /** いまの待機の動き（居眠りの「Zzz」を出すのに使う） */
   get idleMotion(): IdleMotion | null {
     return this.idle;
@@ -888,7 +1081,7 @@ export class Actor extends FollowActor {
   get motionNames(): string[] {
     const names = new Set<string>();
     const p = this.press;
-    if (this.drag) names.add("ani_つかまれる");
+    if (this.dragging) names.add("ani_つかまれる");
     if (this.spinDrag || this.spinBack) names.add("ani_回される");
     if (this.follow === "become") names.add("ani_カーソルになる");
     // マウスを追いかける・よけるは、ani_歩く で書く
@@ -898,13 +1091,14 @@ export class Actor extends FollowActor {
     if (this.jumping) names.add("ani_ジャンプ");
     if (this.climbing) names.add("ani_よじ上る");
     if (this.flying) names.add("ani_ジェットパックで飛ぶ");
+    if (this.headBumpTime !== null) names.add("ani_画面上端に頭をぶつける");
     if (this.crouching) names.add("ani_しゃがむ");
     if (this.hopT >= 0) names.add("ani_はねる");
     // 透明なパネルを押すのは、ani_クリック のくり返し
     if (this.tapping || this.panelOn) names.add("ani_クリック");
     if (p) names.add(p.low ? LOW_NAMES[p.low.kind] : p.style ? PRESS_NAMES[p.style] : "ani_立って押す");
     if (this.typing) names.add("ani_タイピング");
-    if (this.pocketing) names.add(this.pocketing.style === "fold" ? "ani_たたんでしまう" : "ani_ポケットにしまう");
+    if (this.pocketing) names.add(POCKET_NAMES[this.pocketing.style]);
     if (this.scrolling) names.add("ani_スクロール");
     if (this.idle) names.add(IDLE_NAMES[this.idle.act]);
     // 腰かける・立ち上がる（名前がまだないので、コードでの名前）
@@ -913,12 +1107,14 @@ export class Actor extends FollowActor {
     // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
     if (this.patClock.motion) names.add("pat");
     if (this.grooveClock.moving) names.add("groove");
+    if (this.hide.active) names.add("hideBehind");
     // 考え中は、体のゆれではなく考えるポーズ（thinkClock）で見せる
     const state = STATE_NAMES[this.state];
     const shown = this.state === "thinking" ? this.thinkClock.amount : this.stateAmount;
     if (state && shown > 0.05) names.add(state);
     // 何もしないで立っているときの小さい体重移動
-    if (this.rest > 0) names.add("ani_体重移動");
+    // ふらふら眺める（wander）は全身を撮った動きに置きかえるので、体重移動は見えない
+    if (this.rest > 0 && this.idle?.act !== "wander") names.add("ani_体重移動");
     return [...names];
   }
 
@@ -968,6 +1164,8 @@ export class Actor extends FollowActor {
 
   update(dt: number, cue: CuePose | null = null) {
     this.time += dt;
+    this.hide.update(dt);
+    this.keepGrounded();
     const before = this.x;
     // 頭の場所は、前のコマで描いた高さで測る
     const headSpot = this.headSpot;
@@ -976,9 +1174,14 @@ export class Actor extends FollowActor {
     if (this.walk) {
       const w = this.walk;
       w.t += dt;
-      const k = clamp(w.t / w.time, 0, 1);
-      this.x = w.from + (w.to - w.from) * (k * k * (3 - 2 * k)); // 動き始めと止まる前をゆっくりに
-      if (k >= 1) {
+      // だんだん速くなって歩き、だんだん遅くなって止まる
+      this.x = w.t >= w.time ? w.to : w.from + Math.sign(w.to - w.from) * w.plan.at(w.t);
+      if (w.near && w.time - w.t <= w.near.lead) {
+        const near = w.near;
+        w.near = undefined;
+        near.start();
+      }
+      if (w.t >= w.time) {
         this.walk = null;
         w.onArrive?.(false);
       }
@@ -991,6 +1194,7 @@ export class Actor extends FollowActor {
 
     // ---- いま何をしているかを決めて、キャラの体に見せ方を任せる ----
     const moved = this.x - before;
+    this.walkV = this.walk && dt > 0 ? moved / dt : 0;
     this.lift = 0;
     // カーソルになって浮く
     this.lift += this.floatLift;
@@ -1013,12 +1217,12 @@ export class Actor extends FollowActor {
       hop = Math.max(0, Math.sin((this.hopT / HOP_TIME) * Math.PI)) * HOP_HEIGHT;
       if (this.hopT > HOP_TIME) this.hopT = -1;
     }
-    const activeCue = this.drag || this.held > 0.15 || this.floating > 0.15 ||
+    const activeCue = this.headBumpTime !== null || this.dragging || this.held > 0.15 || this.floating > 0.15 ||
       jump || climb || fly || press || low || leap || tap || poke || typing || pocket || scroll ? null : cue;
     // 頭を撫でられる。ほかの動きをしているあいだは始めない（つかむ・回す・押すなどが先）
     const c = this.cursor;
     const patOk =
-      !activeCue && !this.busy && !this.dodge && !this.outsideDrag && !this.spinDrag &&
+      this.headBumpTime === null && !activeCue && !this.busy && !this.dodge && !this.outsideDrag && !this.spinDrag &&
       this.chase.phase === "idle" && this.floating <= 0.01 && this.held <= 0.01;
     if (!patOk) this.patClock.stop();
     // 腰かける・立ち上がる途中は、撫でられない（腰かけきったら、座ったまま撫でられる）
@@ -1031,7 +1235,7 @@ export class Actor extends FollowActor {
     // 考え中（状態が thinking のあいだ）。ほかの動きをしているあいだは、考えるポーズから抜けて、そちらをする。
     // 腰かけているあいだは、手をふちについているので、考えるポーズはしない
     const thinkOk =
-      patOk && pat === null && !this.tapping && !this.typing && !this.scrolling && !this.drag && this.hopT < 0 &&
+      patOk && pat === null && !this.tapping && !this.typing && !this.scrolling && !this.dragging && this.hopT < 0 &&
       this.crouchAmount <= 0.01 && !this.jumping && !this.sitClock.active;
     const think = this.thinkClock.update(dt, this.state === "thinking", thinkOk);
     this.overHead = patOk && c !== null && Math.hypot(c.x - headSpot.x, c.y - headSpot.y) <= headSpot.r;
@@ -1047,6 +1251,7 @@ export class Actor extends FollowActor {
     const idleBusy =
       activeCue !== null ||
       this.busy ||
+      this.headBumpTime !== null ||
       pat !== null ||
       // 揺れているあいだと、揺れ始めるのを待っているあいだは、待機の動きを始めない
       this.grooveClock.moving ||
@@ -1063,12 +1268,17 @@ export class Actor extends FollowActor {
     if (attending) this.idleClock.drop("look");
     // 腰かけているあいだは、座ってできる動きだけ。立っているあいだは、座り専用の動きを選ばない
     const seatedIdle = this.sitClock.active;
+    // ふらふら歩く動き（wander）は、歩く先に場所があるときだけ
     const idleActs = this.body.idleActs.filter((act) =>
-      (seatedIdle ? SEATED_IDLE.has(act) : !SIT_ONLY_IDLE.has(act)) && !(attending && act === "look"));
+      (seatedIdle ? SEATED_IDLE.has(act) : !SIT_ONLY_IDLE.has(act)) && !(attending && act === "look") &&
+      !(act === "wander" && this.wanderSide(1) === 0));
     // 考え中・作業中は、待機の動き（あくび・スマホなど）をしない。立って待つ体重の乗せかえだけは続ける
     const quiet = this.state === "thinking" || this.state === "working" || think !== null;
     const idlePose = this.idleClock.update(dt, idleBusy, idleActs, quiet);
-    this.idle = this.commandActive || this.drag || activeCue ? null : idlePose;
+    // wander を始めるときに、歩く側を、場所があるほうにする（画面の外や、乗っている枠の外へ歩いて出ないように）
+    if (idlePose?.act === "wander" && idlePose !== this.wanderStarted) idlePose.side = this.wanderSide(idlePose.side < 0 ? -1 : 1) || idlePose.side;
+    this.wanderStarted = idlePose?.act === "wander" ? idlePose : null;
+    this.idle = this.commandActive || this.dragging || activeCue ? null : idlePose;
     // 立って待っている度合い。止まって少ししてからゆっくり上がり、何か始まったらすぐ下がる
     // 腰かけているあいだは、足に体重を乗せかえない
     if (idleBusy || seatedIdle) this.rest = Math.max(0, this.rest - dt / REST_OUT);
@@ -1094,15 +1304,15 @@ export class Actor extends FollowActor {
       dt,
       time: this.time,
       // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
-      stride: this.floating > 0.3 || this.drag || low?.drop || fly ? 0 : moved,
+      stride: this.floating > 0.3 || this.dragging || low?.drop || fly ? 0 : moved,
       moved,
+      walk: this.walk ? { left: this.walk.to - this.x, eta: Math.max(0, this.walk.time - this.walk.t) } : null,
       lift: this.lift,
       hop,
       floating: this.floating,
       floatLift: this.floatLift,
       held: this.held,
       crouch: this.crouchAmount,
-      crouchTurn: this.crouchTurn,
       jump,
       climb,
       fly,
@@ -1116,7 +1326,7 @@ export class Actor extends FollowActor {
       scroll,
       cue: activeCue,
       look:
-        c && !this.drag && !this.commandActive &&
+        c && !this.dragging && !this.commandActive &&
           // 撫でる手が離れたあとは、手を目で追う
           (this.follow === "chase" || (this.dodge && this.dodge.phase !== "rest") || (pat && pat.after > 0.05))
           ? { x: c.x, y: c.y, feetX: this.x, groundY: this.groundY }
@@ -1128,18 +1338,19 @@ export class Actor extends FollowActor {
       emotion: this.emotion,
       idle,
       pat,
+      headBump: null,
       groove,
       sit,
       think,
       rest: this.rest,
       spin: this.spin,
+      talking: this.talking,
     };
     const busy =
-      !!(activeCue || this.walk || jump || climb || fly || press || leap || low || tap || typing || pocket || scroll || hop || pat) ||
+      !!(activeCue || this.walk || jump || climb || fly || press || leap || low || tap || typing || pocket || scroll || hop || pat || (this.press?.settle ?? 0) > 0) ||
       this.held > 0.01 ||
       this.floating > 0.01 ||
-      this.crouchAmount > 0.01 ||
-      this.crouchTurn > 0.01;
+      this.crouchAmount > 0.01;
     const stateBob = this.updateState(dt, busy) * (this.sitClock.active ? 0 : 1);
     this.root.rotation.y = this.spin + cueFacing(activeCue);
     const body = this.body;
@@ -1168,6 +1379,38 @@ export class Actor extends FollowActor {
       }
       if (heightK === 1 && k === 1) this.transition = null;
     }
+    // いま描くポーズの頭頂で判定する。
+    const approachesCeiling = !!(this.dragging || jump || climb || fly || hop);
+    if (approachesCeiling || this.headAtCeiling) {
+      const crown = body.crownHeight ?? body.height;
+      // ドラッグでは上端で止める前の希望位置を使い、前のコマの反応で頭が下がっても衝突を繰り返さない。
+      const wantedY = Math.min(this.drag?.wantY ?? this.groundY, this.stage.floorY);
+      const gap = wantedY - (offsetY + crown) * PX_PER_METER;
+      if (gap > 12 * SIZE) this.headAtCeiling = false;
+      if (approachesCeiling && gap <= 0) {
+        if (!this.headAtCeiling) {
+          this.headBumpTime = 0;
+          this.onHeadBump?.();
+        }
+        this.headAtCeiling = true;
+        offsetY = this.groundY / PX_PER_METER - crown;
+      } else if (this.dragging) {
+        offsetY += (this.groundY - wantedY) / PX_PER_METER;
+      }
+    }
+    const t = this.headBumpTime;
+    if (t !== null) {
+      // 押す・文字を打つなどの指示が来たら、手が目標からずれないようにそちらへ譲る。
+      if (press || leap || low || tap || poke || typing || pocket || scroll || this.follow === "become") {
+        this.headBumpTime = null;
+      } else {
+        const recovery = 1 - smooth((t - HEAD_BUMP.release) / (HEAD_BUMP.end - HEAD_BUMP.release));
+        const recoil = 1 - smooth((t - HEAD_BUMP.flinch) / 0.22);
+        const hold = smooth((t - HEAD_BUMP.flinch) / (HEAD_BUMP.reach - HEAD_BUMP.flinch)) * recovery;
+        m.headBump = { flinch: 0.8 * recoil + 0.2 * hold, hold, pain: recovery };
+        this.headBumpTime = t + dt < HEAD_BUMP.end ? t + dt : null;
+      }
+    }
     this.lift = offsetY + body.drop;
     this.root.position.set(feet.x, feet.y + offsetY, 0);
     body.settle(m, this.root.position.x - lastX, this.root.position.y - lastY, offsetY);
@@ -1186,48 +1429,41 @@ export class Actor extends FollowActor {
   }
 
   /**
-   * しゃがむ動き：足踏みして向きを変える → しゃがむ → しゃがんだまま待つ → 立ち上がる → 足踏みして向き直る。
-   * しゃがんでいる度合い（crouchAmount）と、向きを変える度合い（crouchTurn）を進める
+   * しゃがむ動き：しゃがむ → しゃがんだまま待つ → 立ち上がる。そのときの向きのまましゃがむ（向きは変えない）。
+   * しゃがんでいる度合い（crouchAmount）を進める
    */
   private updateCrouch(dt: number) {
     const c = this.crouching;
     if (!c) return;
     c.t += dt;
-    const smooth = (x: number) => x * x * (3 - 2 * x);
-    const down = c.t - CROUCH_TURN_TIME; // しゃがみ始めてからの時間
-    const up = down - CROUCH_DOWN - c.hold; // 立ち上がり始めてからの時間
-    const back = up - CROUCH_UP; // 向き直り始めてからの時間
+    const up = c.t - CROUCH_DOWN - c.hold; // 立ち上がり始めてからの時間
     let amount: number;
-    let turn: number;
     if (up < 0) {
-      amount = clamp(down / CROUCH_DOWN, 0, 1);
-      turn = Math.min(1, c.t / CROUCH_TURN_TIME);
-    } else if (back < 0) {
+      amount = clamp(c.t / CROUCH_DOWN, 0, 1);
+    } else if (up < CROUCH_UP) {
       amount = 1 - up / CROUCH_UP;
-      turn = 1;
     } else {
       amount = 0;
-      turn = Math.max(0, 1 - back / CROUCH_TURN_TIME);
-      if (back >= CROUCH_TURN_TIME) {
-        this.crouching = null;
-        c.onDone?.(false);
-      }
+      this.crouching = null;
+      c.onDone?.(false);
     }
     // 下がる・立ち上がるときの速さは、0 からだんだん速くなり、途中でいちばん速く、また 0 へ落ちる（なめらかに止まる）
     const inOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - 4 * (1 - x) ** 3);
     this.crouchAmount = inOut(amount);
-    this.crouchTurn = smooth(turn);
   }
 
   /** ジャンプ：かがむ → 跳ぶ → 着地してひざで受けとめる → 立つ。跳んでいる高さと、別の高さへ跳び移るときの足もとを進める */
   private updateJump(dt: number): Motion["jump"] {
     const j = this.jumping;
     if (!j) return null;
+    const crouch = j.mocap?.crouch ?? JUMP_CROUCH;
+    const land = j.mocap?.land ?? JUMP_LAND;
+    const style = { opening: j.opening, mocap: !!j.mocap };
     j.t += dt;
-    if (j.t < JUMP_CROUCH) return { phase: "crouch", k: j.t / JUMP_CROUCH };
-    if (j.t < JUMP_CROUCH + j.air) {
+    if (j.t < crouch) return { phase: "crouch", ...style, k: j.t / crouch };
+    if (j.t < crouch + j.air) {
       // 跳ぶ。放物線で上がって下りる。別の高さへ跳び移るときは、足もとの高さも移していく
-      const k = (j.t - JUMP_CROUCH) / j.air;
+      const k = (j.t - crouch) / j.air;
       if (j.fromY !== undefined && j.toY !== undefined) {
         const e = k * k * (3 - 2 * k);
         this.ground = j.fromY + (j.toY - j.fromY) * e;
@@ -1235,20 +1471,20 @@ export class Actor extends FollowActor {
       } else {
         this.lift += 4 * JUMP_HEIGHT * k * (1 - k);
       }
-      return { phase: "air", k };
+      return { phase: "air", ...style, k };
     }
     // 着地して、ひざで受けとめてから立つ
     if (j.toY !== undefined) {
       this.ground = j.toY >= this.stage.floorY - 1 ? null : j.toY;
       j.fromY = j.toY = undefined;
     }
-    const k = Math.min(1, (j.t - JUMP_CROUCH - j.air) / JUMP_LAND);
-    if (k >= 1) {
+    const k = Math.min(1, (j.t - crouch - j.air) / land);
+    if (j.finishOnLanding || k >= 1) {
       this.jumping = null;
       j.onDone?.(false);
       return null;
     }
-    return { phase: "land", k };
+    return { phase: "land", ...style, k };
   }
 
   /**
@@ -1414,9 +1650,9 @@ export class Actor extends FollowActor {
       this.pokePush = -cock * smooth(u);
       this.pokeAimAt(smooth(u) * 0.8);
     } else if ((t -= T.cock) < T.strike) {
-      // 突く：だんだん速く（届く直前がいちばん速い）
+      // 突く：ゆっくり出て、だんだん速く。届くときも速さを少し残す（u²(2−u)。届くときの速さは u² の半分）
       const u = t / T.strike;
-      this.pokePush = -cock + (1 + cock) * u * u;
+      this.pokePush = -cock + (1 + cock) * u * u * (2 - u);
       this.pokeAimAt(0.8 + 0.2 * u);
     } else if ((t -= T.strike) < T.contact) {
       // 触れて止まる。指先が少したわむ
@@ -1428,10 +1664,10 @@ export class Actor extends FollowActor {
         p.onTouch?.();
       }
     } else if ((t -= T.contact) < T.recoil) {
-      // はね返る：構えより少し手前まで、すっと戻る（だんだん遅く）
+      // 戻る：構えより少し手前まで、なめらかに戻る（ゆっくり離れて、途中が速く、着く前にゆっくり）
       const u = t / T.recoil;
       this.pokeBend = 0;
-      this.pokePush = 1 - (1 + POKE_OVERSHOOT) * (1 - (1 - u) ** 2);
+      this.pokePush = 1 - (1 + POKE_OVERSHOOT) * smooth(u);
     } else if ((t -= T.recoil) < T.settle) {
       this.pokePush = -POKE_OVERSHOOT * (1 - smooth(t / T.settle));
     } else {
@@ -1451,9 +1687,9 @@ export class Actor extends FollowActor {
     const spread = this.pokeQuick ? 0.25 : 1;
     const base = this.pokeQuick ? this.pokeAim : { x: 0, y: 0, z: 0 };
     this.pokeTo = {
-      x: base.x * (1 - spread) + (Math.random() - 0.5) * 0.03 * spread,
-      y: base.y * (1 - spread) + (Math.random() - 0.5) * 0.15 * spread,
-      z: base.z * (1 - spread) + (Math.random() - 0.5) * 0.1 * spread,
+      x: base.x * (1 - spread) + (this.random() - 0.5) * 0.03 * spread,
+      y: base.y * (1 - spread) + (this.random() - 0.5) * 0.15 * spread,
+      z: base.z * (1 - spread) + (this.random() - 0.5) * 0.1 * spread,
     };
   }
 
@@ -1500,7 +1736,7 @@ export class Actor extends FollowActor {
    * つつくのは、体の横を人差し指でつつく ani_クリック（tapInFront）と同じ動き
    */
   private updatePanel(dt: number) {
-    const want = this.panelOn && !this.walk && !this.press && !this.drag && !this.scrolling ? 1 : 0;
+    const want = this.panelOn && !this.walk && !this.press && !this.dragging && !this.scrolling ? 1 : 0;
     this.panelShown += (want - this.panelShown) * Math.min(1, dt * 6);
     // 撫でられているあいだと、考え中（手をあごから下ろしきるまで）は、手を止める
     if (!this.panelOn || want === 0 || this.tapping || this.typing || this.patClock.active) return;
@@ -1510,7 +1746,7 @@ export class Actor extends FollowActor {
     }
     this.panelNext -= dt;
     if (this.panelNext > 0) return;
-    this.panelNext = Math.random() < 0.35 ? 0.04 : 0.35 + Math.random() * 0.8;
+    this.panelNext = this.random() < 0.35 ? 0.04 : 0.35 + this.random() * 0.8;
     this.tapInFront(() => this.onPanelPoke?.());
   }
 
@@ -1524,7 +1760,7 @@ export class Actor extends FollowActor {
       p.shown++;
       p.hand = 1 - p.hand;
       p.lastKey = p.t;
-      p.next = p.t + KEY_INTERVAL * (0.7 + Math.random() * 0.6);
+      p.next = p.t + KEY_INTERVAL * (0.7 + this.random() * 0.6);
       p.onKey?.(chars.slice(0, p.shown).join(""));
     }
     // 打ち終わったら（最後の文字から1文字分たったら）、手を戻す
@@ -1543,7 +1779,7 @@ export class Actor extends FollowActor {
     const p = this.pocketing;
     if (!p) return null;
     p.t += dt;
-    if (p.t >= (p.style === "fold" ? POCKET_FOLD_TIME : POCKET_TIME)) {
+    if (p.t >= (p.style === "fold" ? POCKET_FOLD_TIME : p.style === "out" ? OPEN_TIME : POCKET_TIME)) {
       this.pocketing = null;
       p.onDone?.(false);
       return null;

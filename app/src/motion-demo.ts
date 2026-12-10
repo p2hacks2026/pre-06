@@ -74,6 +74,7 @@ export function setupMotionDemo(
     },
     { key: "j", label: "ジャンプ", command: () => ({ type: "jump" }) },
     { key: "b", label: "よじ上る", command: () => ({ type: "climb" }) },
+    { key: "]", label: "ウィンドウの後ろに隠れる", command: () => ({ type: "hideBehind" }) },
     { key: "c", label: "しゃがむ", command: () => ({ type: "crouch" }) },
     { key: "p", label: "クリック", command: () => ({ type: "tap" }) },
     // 裏操作モードのパネル（#187）。もう一度押すとしまう
@@ -138,6 +139,11 @@ export function setupMotionDemo(
     button.addEventListener("click", () => send(m.command()));
     el.append(button);
   }
+  const headBump = document.createElement("button");
+  headBump.textContent = "画面上端に頭をぶつける";
+  headBump.addEventListener("click", () => send({ type: "sample", motion: "headBump" }));
+  el.append(headBump);
+
   // ani_ポケットにしまう：仮のウィンドウを出し、その × を押すと、NEMU. がしまう（Tauri のアプリでは、ふだんの Chrome を閉じると出る）
   const pocket = document.createElement("button");
   pocket.textContent = "ポケットにしまう（.）";
@@ -147,6 +153,14 @@ export function setupMotionDemo(
   fold.textContent = "たたんでしまう（;）";
   fold.addEventListener("click", () => openFakeTab(send, nemuX, stage, "fold"));
   el.append(fold);
+  // openTab（#344。名前はまだない）：NEMU. のいないほうの上に、新しいタブを投げて開く（Tauri のアプリでは、AI がタブを開くときに出る）
+  const openTab = document.createElement("button");
+  openTab.textContent = "openTab（タブを開く）";
+  openTab.addEventListener("click", () => {
+    document.querySelector(".fake-tab")?.remove();
+    send({ type: "openTab", ...fakeTabSpot(nemuX, stage), title: FAKE_TITLES[fakeTitle++ % FAKE_TITLES.length] });
+  });
+  el.append(openTab);
   // ダミーのウィンドウ（腰かけるふちを確かめる）。体への指示ではないので、ここで出し入れする
   const dummy = document.createElement("button");
   dummy.textContent = "ダミーのウィンドウ（/）";
@@ -172,6 +186,15 @@ export function setupMotionDemo(
 const FAKE_TITLES = ["明日の天気", "おいしいプリン 近く", "NEMU. のヘルプ"];
 let fakeTitle = 0;
 
+/** 仮のウィンドウを出す場所（真ん中）と大きさ。NEMU. のいないほうの上 */
+function fakeTabSpot(nemuX: () => number, stage: Stage) {
+  const width = Math.min(460, stage.width * 0.4);
+  const height = width * 0.65;
+  const x = nemuX() > stage.width / 2 ? nemuX() - width * 1.1 : nemuX() + width * 1.1;
+  const y = Math.max(height / 2 + 20, stage.floorY - height * 1.4);
+  return { x, y, width, height };
+}
+
 /**
  * ani_ポケットにしまう（style が pop）・ani_たたんでしまう（fold）を試す仮のウィンドウを、NEMU. のいないほうの上に出す。
  * × を押すと閉じて、NEMU. がしまう
@@ -179,10 +202,7 @@ let fakeTitle = 0;
 function openFakeTab(send: (command: BodyCommand) => void, nemuX: () => number, stage: Stage, style: "pop" | "fold") {
   document.querySelector(".fake-tab")?.remove();
   const title = FAKE_TITLES[fakeTitle++ % FAKE_TITLES.length];
-  const width = Math.min(460, stage.width * 0.4);
-  const height = width * 0.65;
-  const x = nemuX() > stage.width / 2 ? nemuX() - width * 1.1 : nemuX() + width * 1.1;
-  const y = Math.max(height / 2 + 20, stage.floorY - height * 1.4);
+  const { x, y, width, height } = fakeTabSpot(nemuX, stage);
   const win = document.createElement("div");
   win.className = "fake-tab";
   win.style.left = `${x - width / 2}px`;
@@ -219,4 +239,5 @@ const IDLE_LABELS: [IdleAct, string][] = [
   ["doze", "居眠り"],
   ["startle", "はっと気づく"],
   ["swing", "足ぶらぶら（座る）"],
+  ["wander", "ふらふら眺める"],
 ];

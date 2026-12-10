@@ -5,6 +5,7 @@
 //! AI が道具を呼ぶたびに、このスレッドでウィンドウを選ぶ・画面を読む・操作する → AI が終わったら、答えを NEMU. が言う。
 //! 押す前に使う人の承認は取らない（フルアクセスモードをオフにすると、取り消せない操作の前だけ聞く。`confirm.rs`）。
 //! AI は nemu の道具のほかに、CLI の組みこみの道具（シェルなど）と使う人のコネクタも使える。画面の操作は nemu の道具でさせ、NEMU. が演じる。
+//! 操作のあとの画面にロボット確認（CAPTCHA）が出ていたら、AI に解かせずに使う人に頼む（`captcha.rs`、#371）。
 //! 止めたいときは NEMU. をクリックするか、タスクトレイの「AI を止める」、作業中の画面の「代わりにやる」。
 //! 裏操作モード（#187、はじめはオン）や NEMU. が見えないときは、本物のマウス・キーボードを使わずに裏で操作し（`screen/`）、
 //! NEMU. はその場で透明なパネルを指で押す。裏操作モードがオフなら、NEMU. が全身で動いて、本物のマウスで押す。
@@ -26,17 +27,21 @@ use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 
+pub use launch::Outcome;
 use crate::confirm;
 use crate::hand::{self, Request};
 use crate::messages::{show_state, AgentState, Emotion};
 use crate::perform::{self, Performer};
 use crate::preview;
-use crate::tasks::TaskState;
+use crate::tasks::{Delivery, TaskState};
 use crate::screen::Screen;
-use crate::cli::Brain;
+use crate::cli::{Brain, Setup};
 
 mod act;
+mod captcha;
 mod launch;
+#[cfg(test)]
+mod model_eval;
 mod look;
 
 use act::{act, behind};
@@ -48,6 +53,9 @@ pub const TASK: &str = "明日の天気を調べて、いちばん上に出た�
 /// AI がこの長さのあいだ道具を1つも呼ばなかったら、固まったとみなして止める。
 /// 全体の長さでは切らない（長い頼みごとでも、手を動かしているあいだは続ける）
 const QUIET_LIMIT: Duration = Duration::from_secs(300);
+/// AI が最後の答えを出したのに CLI が終わらないとき（確かめに開いたアプリやサーバーを残したなど）、これだけ静かなら答えを受け取って終える。
+/// うしろのサブエージェントが答えのあとに続けることがあるので、すぐには打ち切らない
+const ANSWERED_GRACE: Duration = Duration::from_secs(60);
 
 /// 任せているあいだ true
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -85,6 +93,11 @@ pub fn doing() -> String {
     DOING.lock().map(|d| d.clone()).unwrap_or_default()
 }
 
+/// 止めてと言われているか（時間のかかる道具が、待つあいだに見る）
+pub fn stopping() -> bool {
+    STOP.load(Ordering::Relaxed)
+}
+
 /// 任せているのをやめる（NEMU. のクリック、タスクトレイの「AI を止める」）
 pub fn stop() {
     if is_running() {
@@ -92,23 +105,41 @@ pub fn stop() {
     }
 }
 
-/// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。
-/// `notify` が true なら（チャットの頭脳が `use_pc` で任せたとき。`memory/`）、結果は「！」で知らせる。false なら（タスクトレイから）すぐ吹き出しで言う
-pub fn start(app: &AppHandle, brain: Brain, task: &str, notify: bool) -> bool {
-    start_as(app, brain, task, task, notify)
+/// 任せた作業が終わったとき、結果をどこへ届けるか
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Report {
+    /// その場で吹き出しで言い、チャットの記録に足す（タスクトレイから頼んだとき）
+    Bubble,
+    /// 「！」で知らせる（作業の一覧の「AI に戻す」「続ける」）
+    Notice,
+    /// チャットの頭脳に返して、使う人への報告と頼みの続きを考えてもらう（`use_pc`、#373）。
+    /// `Origin` は頼んだ会話と部屋（#435）。チャットの記録を消して会話が替わっていたら、頭脳には返さない
+    Chat(crate::chat::Origin),
+    /// 作業の一覧の作業（`start_task`）。結果は頼んだ部屋のチャットに出す
+    Session(crate::chat::Origin),
+}
+
+/// AI に `task` を任せる。ほかの操作を演じている途中なら何もせず false を返す。結果の届け先は `report`
+pub fn start(app: &AppHandle, brain: Brain, task: &str, report: Report) -> bool {
+    start_as(app, brain, brain.default_setup(), task, task, report)
 }
 
 /// `start` と同じ。作業の一覧（`tasks.rs`）には、AI に渡す `task` ではなく `title`（使う人が頼んだこと）を残す（続きを頼むとき）
-pub fn start_as(app: &AppHandle, brain: Brain, task: &str, title: &str, notify: bool) -> bool {
+pub fn start_as(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title: &str, report: Report) -> bool {
+    start_work(app, brain, setup, task, title, report, None).is_some()
+}
+
+pub fn start_work(app: &AppHandle, brain: Brain, setup: Setup, task: &str, title: &str, report: Report, session: Option<crate::tasks::Session>) -> Option<u64> {
     let Some(performer) = Performer::begin(app) else {
         perform::say(app, "いま操作しているところだよ", Emotion::Relaxed);
-        return false;
+        return None;
     };
     RUNNING.store(true, Ordering::Relaxed);
     STOP.store(false, Ordering::Relaxed);
     // AI を起動するまでは、NEMU. が支度をしているので「作業中」
     ACTING.store(true, Ordering::Relaxed);
-    let task = task.to_string();
+    let mut seen = session.as_ref().map(|s| s.updates.len());
+    let task = session.as_ref().map_or_else(|| task.to_string(), |s| s.prompt(task, s.updates.len()));
     let app = app.clone();
     let doing = format!("AI に任せた作業：{title}");
     if let Ok(mut d) = DOING.lock() {
@@ -116,47 +147,94 @@ pub fn start_as(app: &AppHandle, brain: Brain, task: &str, title: &str, notify: 
     }
     show_state(&app, AgentState::Working, Some(&doing));
     // 頼みごとを残す（NEMU. が途中で終わっても、次の起動で続けられるように。`tasks.rs`）
-    let id = crate::tasks::begin(&app, title, brain);
+    let id = crate::tasks::begin(&app, title, brain, setup.clone(), session);
     std::thread::spawn(move || {
-        let result = run(&performer, brain, &task);
+        // AI の答えの最後の「結果：できた／できなかった」を読む（#373。答えが返ってきても、頼みができたとはかぎらない）
+        let mut prompt = task.clone();
+        let result = loop {
+            let pass = run(&performer, brain, &setup, &prompt, id, &mut seen);
+            let delivery = if pass.is_err() || STOP.load(Ordering::Relaxed) { Delivery::Aborted } else { Delivery::Finishing };
+            let pending = seen.as_mut().and_then(|n| crate::tasks::take_updates(id, n, delivery));
+            match (pass, pending) {
+                (Ok(previous), Some(_)) if !STOP.load(Ordering::Relaxed) => {
+                    // CLI が返答を作る間に届いた指示も、同じ作業として処理する。
+                    let Some(saved) = crate::tasks::get(id) else { break Err("作業の記録が見つからない".into()) };
+                    prompt = format!("{}\n直前の実行結果：{previous}\n済んだ操作は繰り返さず、現状を確かめて追加指示を反映する。", saved.session_prompt(seen.unwrap_or_default()));
+                }
+                (Err(error), Some(update)) => break Err(format!("{error}\n反映できなかった追加指示：{update}")),
+                (result, _) => break result.map(|answer| launch::outcome(&answer)),
+            }
+        };
         hand::disconnect();
         RUNNING.store(false, Ordering::Relaxed);
         let stopped = STOP.load(Ordering::Relaxed);
-        let state = match &result {
+        let outcome = match &result {
+            Ok((outcome, _)) => *outcome,
+            Err(_) => Outcome::NotDone,
+        };
+        let state = match outcome {
             _ if stopped && preview::taken_over() => TaskState::TakenOver,
             _ if stopped => TaskState::Stopped,
-            Ok(_) => TaskState::Done,
-            Err(_) => TaskState::Trouble,
+            Outcome::Done => TaskState::Done,
+            Outcome::NotDone => TaskState::Trouble,
+            Outcome::Unknown => TaskState::Unconfirmed,
+            Outcome::Ask => TaskState::NeedsAnswer,
         };
         let said = match &result {
-            Ok(answer) => answer.as_str(),
+            Ok((_, answer)) => answer.as_str(),
             Err(e) => e.as_str(),
         };
         let forgotten = crate::tasks::finish(&app, id, state, said);
-        match &result {
+        match outcome {
             _ if stopped => show_state(&app, AgentState::Idle, None),
-            Ok(_) => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
-            Err(e) => show_state(&app, AgentState::Trouble, Some(e)),
+            Outcome::Done => show_state(&app, AgentState::Done, Some("任された作業ができたよ")),
+            Outcome::NotDone => show_state(&app, AgentState::Trouble, Some("任された作業がうまくいかなかった")),
+            Outcome::Unknown => show_state(&app, AgentState::Trouble, Some("任された作業ができたか、確かめられなかった")),
+            Outcome::Ask => show_state(&app, AgentState::Done, Some("任された作業で、確かめたいことがあるよ")),
         }
-        let (line, emotion) = match result {
-            Ok(answer) => (answer, Emotion::Happy),
-            Err(e) => (format!("うまくいかなかった…（{e}）"), Emotion::Sad),
+        let emotion = match outcome {
+            Outcome::Done => Emotion::Happy,
+            Outcome::Ask => Emotion::Relaxed,
+            _ => Emotion::Sad,
+        };
+        let line = match result {
+            Ok((_, answer)) => answer,
+            Err(e) => format!("うまくいかなかった…（{e}）"),
         };
         if forgotten {
             // 操作している途中に「忘れて」と言われた作業は、答えも「！」やチャットの記録に残さない
-        } else if notify && !STOP.load(Ordering::Relaxed) {
-            // 使う人はほかのことをしているかもしれないので、「！」で知らせて、クリックされたら話す
-            drop(performer);
-            crate::tasks::notify(&app, &line);
-        } else {
-            performer.say(&crate::chat::bubble_text(&line), emotion);
-            crate::chat::add_to_history(&app, &line);
+            return;
+        }
+        // 使う人が止めた・引き取った作業は、その場で言うだけ（使う人がそばにいる）
+        let report = if stopped && !matches!(report, Report::Session(_)) { Report::Bubble } else { report };
+        match report {
+            Report::Chat(origin) => {
+                // チャットの頭脳が任せた作業：結果を頭脳に渡し、使う人への報告と頼みの続きを考えてもらう（#373）
+                drop(performer);
+                crate::chat::follow_up(&app, origin, brain, setup, &task, outcome, &line);
+            }
+            Report::Session(origin) => {
+                let label = match state {
+                    TaskState::Done => "完了",
+                    TaskState::Trouble => "未完了",
+                    TaskState::NeedsAnswer => "確認待ち",
+                    TaskState::Stopped | TaskState::TakenOver => "停止",
+                    _ => "完了を確認できず",
+                };
+                let line = format!("作業 #{id}（{label}）\n{line}");
+                crate::chat::report_session(&app, origin, &line);
+            }
+            Report::Notice => crate::tasks::notify(&app, &line),
+            Report::Bubble => {
+                performer.say(&crate::chat::bubble_text(&line), emotion);
+                crate::chat::add_to_history(&app, &line);
+            }
         }
     });
-    true
+    Some(id)
 }
 
-fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String> {
+fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, seen: &mut Option<usize>) -> Result<String, String> {
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -179,7 +257,7 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
     // CLI の出力と設定ファイルを置くフォルダ（作業するのは `folder::work`）
     let work = crate::folder::logs()?.join(format!("nemu-ai-{stamp}"));
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
-    let mut child = launch(brain, &url, task, &work, confirm::full_access(performer.app()))?;
+    let mut child = launch(brain, setup, &url, &launch::prompt(task), &work, confirm::full_access(performer.app()))?;
     log.write("ai_started", "");
     performer.say("考えるね…", Emotion::Relaxed);
     // ここからは、道具を行っているあいだだけ「作業中」。AI が次の手を考えているあいだは「考え中」
@@ -207,6 +285,13 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
             }
             return Ok("止めたよ".into());
         }
+        // 答えはもう出ているのに CLI が終わらない（確かめに起動したアプリを残したなど）。答えを受け取り、残ったものは片づける
+        if heard.elapsed() > ANSWERED_GRACE && launch::answered(brain, &work) {
+            kill_tree(&mut child);
+            log.write("ai_answered", &format!("CLI が終わらないので片づけた {} s", since.elapsed().as_secs()));
+            log.append_file("ai_stderr", &work.join("stderr.txt"));
+            return answer(brain, task, &work, true);
+        }
         if heard.elapsed() > QUIET_LIMIT {
             kill_tree(&mut child);
             log.write("timeout", "");
@@ -215,9 +300,35 @@ fn run(performer: &Performer, brain: Brain, task: &str) -> Result<String, String
         }
         match inbox.recv_timeout(Duration::from_millis(200)) {
             Ok((job, reply)) => {
+                // 承認の返事には CLI 専用の形式がある。画面操作は新しい指示を読んでから出し直してもらう。
+                if !matches!(job, hand::Job::Approve { .. }) {
+                    let previous = *seen;
+                    let updates = seen.as_mut().and_then(|n| crate::tasks::take_updates(id, n, Delivery::Checkpoint));
+                    if let hand::Job::Checkpoint { progress } = &job {
+                        crate::tasks::progress(performer.app(), progress);
+                        let message = updates.map_or_else(|| "追加指示なし".into(), |u| format!("使う人からの追加指示：{u}"));
+                        if reply.send(Ok(message)).is_err() { *seen = previous; }
+                        heard = Instant::now();
+                        continue;
+                    }
+                    if let Some(update) = updates {
+                        let message = format!("この操作は未実行。使う人からの追加指示を反映して続ける：{update}");
+                        if reply.send(Err(message)).is_err() { *seen = previous; }
+                        heard = Instant::now();
+                        continue;
+                    }
+                }
                 set_phase(performer.app(), true);
                 let started = Instant::now();
                 let (name, result) = act(performer, &mut screen, job);
+                // ロボット確認（CAPTCHA）が出ていたら、AI に解かせずに使う人に頼む（#371）
+                let result = match result {
+                    Ok(text) if captcha::found(&hand::without_image(&text)) => {
+                        log.write("captcha", "使う人に頼む");
+                        captcha::ask_user(performer, &mut screen)
+                    }
+                    other => other,
+                };
                 log.write(
                     name,
                     &format!(

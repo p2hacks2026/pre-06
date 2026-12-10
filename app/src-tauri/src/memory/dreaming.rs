@@ -60,16 +60,14 @@ impl Default for State {
     }
 }
 
-fn state_path(store: &Store) -> std::path::PathBuf {
-    store.dreams_state_dir().join("state.json")
-}
+const STATE_FILE: &str = "state.json";
 
 pub fn load_state(store: &Store) -> State {
-    serde_json::from_str(&files::read(&state_path(store)).unwrap_or_default()).unwrap_or_default()
+    store.load_dream_state(STATE_FILE)
 }
 
 pub fn save_state(store: &Store, state: &State) -> Result<(), String> {
-    files::write(&state_path(store), &serde_json::to_string_pretty(state).map_err(|e| e.to_string())?)
+    store.save_dream_state(STATE_FILE, state)
 }
 
 /// いま Dreaming をする時か：オンで、3 時を過ぎていて、今日まだしていない
@@ -221,13 +219,13 @@ pub fn append_diary(store: &Store, text: &str) -> Result<(), String> {
 }
 
 /// 夢日記を頼む文。書くことがなければ None
-pub fn diary_prompt(report: &Report) -> Option<String> {
+pub fn diary_prompt(report: &Report, who: &str) -> Option<String> {
     if report.light.is_empty() && report.promoted.is_empty() && report.themes.is_empty() {
         return None;
     }
-    let mut text = String::from(
-        "あなたは NEMU.（ねむ）。使う人のデスクトップに住む小さなキャラクター。いま夜で、眠りながら今日のことを整理した。\n\
-         下のかけらから、NEMU. の夢日記を 2〜4 文で書いて。やわらかい話し言葉、敬語なし。かけらにないことは作らない。日記の本文だけを出す。\n\n",
+    let mut text = format!(
+        "{who}いま夜で、眠りながら今日のことを整理した。\n\
+         下のかけらから、自分の夢日記を 2〜4 文で書いて。やわらかい話し言葉、敬語なし。かけらにないことは作らない。日記の本文だけを出す。\n\n"
     );
     for s in &report.light {
         text.push_str(&format!("- 今日のこと：{s}\n"));
@@ -248,6 +246,22 @@ mod tests {
 
     fn at(day: &str, hm: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(&format!("{day} {hm}"), "%Y-%m-%d %H:%M").unwrap()
+    }
+
+    #[test]
+    fn reads_existing_state_and_defaults_only_the_unreadable_record() {
+        let store = files::temp_store("dream-state-files");
+        let dir = store.root().join("memory").join(".dreams");
+        assert!(load_state(&store).enabled);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("state.json"), r#"{"enabled":false,"lastDay":"2026-12-09"}"#).unwrap();
+        std::fs::write(dir.join("short-term-recall.json"), "{").unwrap();
+        std::fs::write(dir.join("phase-signals.json"), r#"{"entries":{"k":{"lightHits":3}}}"#).unwrap();
+        let state = load_state(&store);
+        assert!(!state.enabled);
+        assert_eq!(state.last_day.as_deref(), Some("2026-12-09"));
+        assert!(recall::load(&store).entries.is_empty());
+        assert_eq!(recall::load_phase(&store).entries["k"].light_hits, 3);
     }
 
     #[test]
@@ -293,7 +307,7 @@ mod tests {
         }
         let report = sweep(&store, at("2026-12-09", "03:00")).unwrap();
         assert_eq!(report.promoted.len(), 1, "{report:?}");
-        assert!(diary_prompt(&report).unwrap().contains("毎朝 Rust の勉強をしている"));
+        assert!(diary_prompt(&report, "あなたは NEMU.（ねむ）。").unwrap().contains("毎朝 Rust の勉強をしている"));
         append_diary(&store, "Rust の夢を見たよ。").unwrap();
         let long = store.read_rel("MEMORY.md").unwrap();
         assert!(long.contains("- 毎朝 Rust の勉強をしている [score="), "{long}");

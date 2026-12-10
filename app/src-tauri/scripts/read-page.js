@@ -1,9 +1,15 @@
-// ふだんの Chrome のタブ（`tab.rs`）で、ページの中の押せるもの・入れられるものを読む。DevTools Protocol の Runtime.evaluate で動かす。
+// ふだんの Chrome のタブ（`tab.rs`）で、ページの中の押せるもの・入れられるものと、文（設問・課題文・説明など）を読む。
+// DevTools Protocol の Runtime.evaluate で動かす。
 // 見えているもの（ページの表示の範囲に入っていて、手前のものに隠れていないもの）だけを、ページの上から順に返す。
+// 文は種類 text で、押せるものの名前に入っている文（リンク・ボタン・ラベル）はくり返さない。
 // 読んだものは window.__nemuItems に残し、押す・入れるときに番号で使う（`tab.rs` の PRESS など）。
 // 同じオリジンの iframe と、開いた Shadow DOM の中も読む。
 (() => {
   const MAX = 150;
+  // 文の数と、1 つの文の長さの上限
+  const MAX_TEXTS = 80;
+  const TEXT_LIMIT = 300;
+  const SKIP_TEXT = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "OPTION", "SVG"]);
   const SELECTOR = [
     "a[href]", "button", "input:not([type=hidden])", "textarea", "select", "summary",
     "[role=button]", "[role=link]", "[role=tab]", "[role=menuitem]", "[role=menuitemcheckbox]", "[role=menuitemradio]",
@@ -136,6 +142,59 @@
     if (!n && !v && k !== "textbox") continue;
     items.push({ el, kind: k, name: n, value: v, x, y });
   }
+  // 文：見えている文字を、いちばん近いブロック（段落・見出し・表のマスなど）ごとにまとめる
+  const blocks = new Map();
+  // aria-labelledby で押せるものの名前になっている文（Moodle の選択肢など）も、くり返さない
+  const labels = [];
+  for (const el of items) {
+    for (const id of (el.el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)) {
+      const label = el.el.ownerDocument.getElementById(id);
+      if (label) labels.push(label);
+    }
+  }
+  function collectText(root) {
+    const doc = root.ownerDocument || root;
+    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node && blocks.size < MAX_TEXTS; node = walker.nextNode()) {
+      if (!clean(node.data)) continue;
+      const parent = node.parentElement;
+      if (!parent || SKIP_TEXT.has(parent.tagName.toUpperCase())) continue;
+      // 押せるもの・ラベルの中の文は、その名前に出ている
+      if (parent.closest(SELECTOR) || parent.closest("label") || labels.some((l) => l.contains(parent))) continue;
+      const range = doc.createRange();
+      range.selectNodeContents(node);
+      const r = range.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) continue;
+      const [ox, oy] = offset(doc);
+      const y = oy + r.top + r.height / 2;
+      const x = ox + r.left + Math.min(r.width, 40) / 2;
+      if (y < 0 || y > view.h || x > view.w || ox + r.right < 0) continue;
+      const style = doc.defaultView.getComputedStyle(parent);
+      if (style.visibility === "hidden" || style.display === "none" || style.opacity === "0") continue;
+      let block = parent;
+      while (block.parentElement && doc.defaultView.getComputedStyle(block).display.startsWith("inline")) block = block.parentElement;
+      if (!blocks.has(block)) blocks.set(block, { x, y });
+    }
+  }
+  // ページが移る途中は、body も html もないことがある
+  const start = document.body || document.documentElement;
+  if (start) collectText(start);
+  for (const frame of document.querySelectorAll("iframe")) {
+    try {
+      if (frame.contentDocument && frame.contentDocument.body) collectText(frame.contentDocument.body);
+    } catch {
+      // ちがうオリジンの iframe は読めない
+    }
+  }
+  for (const [block, { x, y }] of blocks) {
+    // ブロックの中の押せるもの・ラベルの文は除く（名前に出ている）
+    const copy = block.cloneNode(true);
+    for (const inner of copy.querySelectorAll(SELECTOR + ",label,script,style")) inner.remove();
+    const text = clean(copy.innerText || copy.textContent);
+    if (text) items.push({ el: block, kind: "text", name: text.slice(0, TEXT_LIMIT), value: null, x, y });
+  }
+  // ページの上から順に（同じ高さなら左から）
+  items.sort((a, b) => (Math.abs(a.y - b.y) > 4 ? a.y - b.y : a.x - b.x));
   window.__nemuItems = items.map((i) => i.el);
   return {
     title: document.title,

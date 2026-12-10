@@ -2,40 +2,129 @@ import "./fonts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { setupCueSettings } from "./cue-settings";
-import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
+import { ANTIALIAS_KEY, readAntialias } from "./graphics";
 import { setupMemoryView } from "./memory-view";
-import { setupGlass } from "./glass";
+import { setupHouse } from "./house";
+import { EFFECT_KINDS, EFFECT_LABELS } from "./effects";
 import MOTION_LIST from "./motions.json";
 import { setupRoutines } from "./routine";
+import { hydrateIcons, icon, type IconName } from "./icons";
+import { readTheme, setTheme, setupTheme, type ThemeChoice } from "./theme";
+import { setupSliders, setupToast, syncSlider } from "./ui";
 import UI_LIST from "./ui.json";
 
-// ---- チャットの画面と設定の画面とデバッグ用の画面の切り替え。右上の設定マークで設定へ、左上の「‹」で1つ戻る ----
-const chatView = document.querySelector<HTMLElement>("#chat")!;
+setupTheme();
+hydrateIcons();
+
+// ---- チャットの画面と設定の画面の切り替え。チャットの上のバーの設定のボタンで設定へ、設定の左上の「←」で戻る ----
+// チャットの画面は、家（箱庭）と並べて #home に入れてある（#383）
+const homeView = document.querySelector<HTMLElement>("#home")!;
 const settingsView = document.querySelector<HTMLElement>("#settings")!;
-const debugView = document.querySelector<HTMLElement>("#debug")!;
+/** デバッグ用の欄を入れるタブ */
+const debugPanel = document.querySelector<HTMLElement>("#debug")!;
 void setupCueSettings(isTauri());
-function showView(view: "chat" | "settings" | "debug") {
-  chatView.hidden = view !== "chat";
+function showView(view: "chat" | "settings") {
+  homeView.hidden = view !== "chat";
   settingsView.hidden = view !== "settings";
-  debugView.hidden = view !== "debug";
   if (view === "chat") document.querySelector<HTMLTextAreaElement>("#input")!.focus();
 }
 document.querySelector("#open-settings")!.addEventListener("click", () => showView("settings"));
 document.querySelector("#back-to-chat")!.addEventListener("click", () => showView("chat"));
-document.querySelector("#open-debug")!.addEventListener("click", () => showView("debug"));
-document.querySelector("#back-from-debug")!.addEventListener("click", () => showView("settings"));
 
-// ---- 欄を、UI の一覧（ui.json）の種別で、使う人向けの設定とデバッグ用の画面に分ける ----
-// 使う人向け（user）は設定の画面、デバッグ用（debug）はデバッグ用の画面。一覧にない欄は、使う人に見せないようにデバッグ用に置く。
+// ---- 設定のタブ。settings.html の .tab-panel ごとに 1 つ作る（名前とアイコンは data-tab-label・data-tab-icon） ----
+const TAB_KEY = "nemu.settings-tab";
+const tabList = document.querySelector<HTMLElement>("#settings-tabs")!;
+const panels = [...document.querySelectorAll<HTMLElement>(".tab-panel")];
+const tabs = panels.map((panel) => {
+  const tab = document.createElement("button");
+  tab.type = "button";
+  tab.className = "tab";
+  tab.id = `tab-button-${panel.id}`;
+  tab.setAttribute("role", "tab");
+  tab.setAttribute("aria-controls", panel.id);
+  tab.classList.toggle("is-debug", panel === debugPanel);
+  tab.append(icon(panel.dataset.tabIcon as IconName), panel.dataset.tabLabel ?? "");
+  tab.addEventListener("click", () => showTab(panel.id));
+  panel.setAttribute("aria-labelledby", tab.id);
+  tabList.append(tab);
+  return tab;
+});
+function showTab(id: string, focus = false) {
+  const index = Math.max(0, panels.findIndex((panel) => panel.id === id));
+  panels.forEach((panel, i) => {
+    panel.classList.toggle("is-open", i === index);
+    tabs[i].setAttribute("aria-selected", String(i === index));
+    tabs[i].tabIndex = i === index ? 0 : -1;
+  });
+  sessionStorage.setItem(TAB_KEY, panels[index].id);
+  document.querySelector(".settings-content")!.scrollTop = 0;
+  // せまいときは横に並ぶので、選んだタブが見えるところまで動かす
+  tabs[index].scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (focus) tabs[index].focus();
+}
+// 矢印のキーでとなりのタブへ
+tabList.addEventListener("keydown", (event) => {
+  const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  const now = tabs.findIndex((tab) => tab.getAttribute("aria-selected") === "true");
+  showTab(panels[(now + step + panels.length) % panels.length].id, true);
+});
+// タスクトレイの「デバッグ」からは #debug で開く
+if (location.hash === "#debug") {
+  showTab("debug");
+  showView("settings");
+} else {
+  showTab(sessionStorage.getItem(TAB_KEY) ?? panels[0].id);
+}
+
+// ---- 家（箱庭、#383）。幅が広いときは左にチャット・右に家、せまいときは左上の ⌂ と「チャット」で切り替える（settings.css の .home） ----
+function showNarrow(which: "house" | "chat") {
+  homeView.dataset.narrow = which;
+  if (which === "chat") document.querySelector<HTMLTextAreaElement>("#input")!.focus();
+}
+// 2 列から 1 列に戻るたびに、設定を開けるホームを先に表示する。
+matchMedia("(max-width: 600px)").addEventListener("change", ({ matches }) => {
+  if (matches) homeView.dataset.narrow = "chat";
+});
+document.querySelector("#show-house")!.addEventListener("click", () => showNarrow("house"));
+document.querySelector("#show-chat")!.addEventListener("click", () => showNarrow("chat"));
+// ネムを押すと、ネムに話しかける（チャットの入力欄へ）
+const house = setupHouse(document.querySelector<HTMLElement>("#house")!, { onNemuClick: () => showNarrow("chat") });
+house.catch(console.error);
+// ショートカットキー（Ctrl+Alt+N、#430。src-tauri/src/shortcut.rs）で開いたら、設定や家を見ていてもチャットの入力欄へ
+if (isTauri()) {
+  void listen("show-chat", () => {
+    showView("chat");
+    showNarrow("chat");
+  });
+}
+
+// ---- リアクションのエフェクト（デバッグ用）：家のネムとデスクトップの NEMU. の両方に出す ----
+for (const kind of EFFECT_KINDS) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "action";
+  button.textContent = EFFECT_LABELS[kind];
+  button.addEventListener("click", () => {
+    void house.then((h) => h.play("nemu", kind));
+    if (isTauri()) void invoke("show_effect", { kind }).catch(console.error);
+  });
+  document.querySelector("#effects")!.append(button);
+}
+
+// ---- 欄を、UI の一覧（ui.json）の種別で、使う人向けのタブとデバッグのタブに分ける ----
+// 使う人向け（user）は settings.html に書いたタブ、デバッグ用（debug）は「デバッグ」のタブ。一覧にない欄は、使う人に見せないようにデバッグに置く。
 // 欄を足すときは、<section> に data-ui="<id>" を付けて、ui.json の settings に種別と一緒に足す（docs/ui.md）。
 // 足し忘れると、Rust のテスト（src-tauri/src/ui.rs）で CI が落ちる
 const SETTINGS_KIND = new Map(UI_LIST.settings.map((e) => [e.id, e.kind]));
 for (const section of document.querySelectorAll<HTMLElement>("section[data-ui]")) {
   const kind = SETTINGS_KIND.get(section.dataset.ui ?? "");
   if (!kind) console.error(`設定画面の欄 ${section.dataset.ui} が app/src/ui.json にない`);
-  const view = kind === "user" ? settingsView : debugView;
-  if (section.parentElement !== view) view.insertBefore(section, view.querySelector(".settings-footer"));
+  const inDebug = debugPanel.contains(section);
+  if (kind === "user" && inDebug) panels[0].append(section);
+  if (kind !== "user" && !inDebug) debugPanel.append(section);
 }
 document.querySelector("#clear-chat")!.addEventListener("click", async () => {
   try {
@@ -62,7 +151,15 @@ const status = document.querySelector<HTMLElement>("#motion-status")!;
 /** デバッグ用の画面の知らせ */
 const debugStatus = document.querySelector<HTMLElement>("#debug-status")!;
 const desktop = isTauri();
-setupGlass(desktop && /Windows/.test(navigator.userAgent));
+setupToast(status);
+setupToast(debugStatus);
+
+// ---- 色のテーマ（theme.ts）。ほかのウィンドウで変えたときも合わせる ----
+const themeChoices = [...document.querySelectorAll<HTMLInputElement>("#theme input")];
+const showThemeChoice = () => themeChoices.forEach((radio) => (radio.checked = radio.value === readTheme()));
+showThemeChoice();
+window.addEventListener("storage", showThemeChoice);
+for (const radio of themeChoices) radio.addEventListener("change", () => setTheme(radio.value as ThemeChoice));
 
 function showActions(container: HTMLElement, actions: Motion[]) {
   // 知らせは、ボタンがある画面の下に出す
@@ -125,6 +222,7 @@ function showSize() {
   const saved = Number(localStorage.getItem(SIZE_KEY));
   if (saved) sizeSlider.value = String(saved);
   sizeValue.textContent = `${sizeSlider.value}%`;
+  syncSlider(sizeSlider);
 }
 showSize();
 window.addEventListener("storage", (event) => {
@@ -134,6 +232,15 @@ sizeSlider.addEventListener("input", () => {
   sizeValue.textContent = `${sizeSlider.value}%`;
   localStorage.setItem(SIZE_KEY, sizeSlider.value);
 });
+
+// ---- グラフィック（#346）：アンチエイリアス。NEMU. のウィンドウと同じ localStorage を書きかえ、NEMU. は次に起動したときに読む（graphics.ts） ----
+const antialiasSwitch = document.querySelector<HTMLInputElement>("#antialias")!;
+const showAntialias = () => (antialiasSwitch.checked = readAntialias());
+showAntialias();
+window.addEventListener("storage", (event) => {
+  if (event.key === ANTIALIAS_KEY || event.key === null) showAntialias();
+});
+antialiasSwitch.addEventListener("change", () => localStorage.setItem(ANTIALIAS_KEY, antialiasSwitch.checked ? "on" : "off"));
 
 // ---- 動きの名前の札（#241）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる ----
 const MOTION_LABEL_KEY = "nemu.motionLabel";
@@ -148,6 +255,30 @@ motionLabelSwitch.addEventListener("change", () => {
   const on = motionLabelSwitch.checked;
   localStorage.setItem(MOTION_LABEL_KEY, on ? "on" : "off");
   debugStatus.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
+});
+
+// ---- 地面認識モード（#332）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる（main.ts の GROUND_MODE_KEY） ----
+const GROUND_MODE_KEY = "nemu.groundMode";
+const GROUND_VIEW_KEY = "nemu.groundView";
+const groundModeSwitch = document.querySelector<HTMLInputElement>("#ground-mode")!;
+const groundViewSwitch = document.querySelector<HTMLInputElement>("#ground-view")!;
+const showGround = () => {
+  groundModeSwitch.checked = localStorage.getItem(GROUND_MODE_KEY) === "on";
+  groundViewSwitch.checked = localStorage.getItem(GROUND_VIEW_KEY) === "on";
+  // 地面の表示は、地面認識モードの中の設定
+  groundViewSwitch.disabled = !groundModeSwitch.checked;
+};
+showGround();
+window.addEventListener("storage", (event) => {
+  if (event.key === GROUND_MODE_KEY || event.key === GROUND_VIEW_KEY) showGround();
+});
+window.addEventListener("focus", showGround);
+groundModeSwitch.addEventListener("change", () => {
+  localStorage.setItem(GROUND_MODE_KEY, groundModeSwitch.checked ? "on" : "off");
+  showGround();
+});
+groundViewSwitch.addEventListener("change", () => {
+  localStorage.setItem(GROUND_VIEW_KEY, groundViewSwitch.checked ? "on" : "off");
 });
 
 // ---- AI に任せる（#164）：フルアクセスモード。オンなら、取り消せない操作の前にも聞かない ----
@@ -239,7 +370,7 @@ async function showAppIcons() {
   const current = desktop ? await invoke<string>("app_icon").catch(() => "a") : "a";
   for (const icon of appIcons) {
     const label = document.createElement("label");
-    label.className = "app-icon";
+    label.className = "choice";
     const radio = document.createElement("input");
     radio.type = "radio";
     radio.name = "app-icon";
@@ -288,38 +419,4 @@ for (const [selector, command, done] of [
 for (const [selector, group] of MOTION_PANELS) {
   showActions(document.querySelector<HTMLElement>(selector)!, MOTIONS.filter((m) => m.group === group));
 }
-if (desktop) {
-  const grip = document.querySelector<HTMLElement>("#resize-grip")!;
-  const settingsWindow = getCurrentWindow();
-  let drag: { id: number; x: number; y: number; width: number; height: number } | undefined;
-  let frame = 0;
-  grip.hidden = false;
-  grip.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    grip.setPointerCapture(event.pointerId);
-    drag = {
-      id: event.pointerId,
-      x: event.screenX,
-      y: event.screenY,
-      width: window.innerWidth,
-      height: window.innerHeight,
-    };
-  });
-  function resizeFromPointer(event: PointerEvent) {
-    if (drag?.id !== event.pointerId) return;
-    const width = Math.max(340, drag.width + event.screenX - drag.x);
-    const height = Math.max(300, drag.height + event.screenY - drag.y);
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      void settingsWindow.setSize(new LogicalSize(width, height)).catch(console.error);
-    });
-  }
-  grip.addEventListener("pointermove", resizeFromPointer);
-  grip.addEventListener("pointerup", resizeFromPointer);
-  grip.addEventListener("lostpointercapture", () => {
-    drag = undefined;
-  });
-} else {
-  debugStatus.textContent = "動きを試すには NEMU. のデスクトップ版を開いてください。";
-}
+setupSliders();

@@ -3,8 +3,8 @@ import type { CharacterBody, ClimbStyle, IdleMotion } from "../character";
 import { IdleClock } from "../idle";
 import type { AgentState, Emotion, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, Stage } from "../stage";
-import { EDGE, GRAVITY, TRANSITION_RISE, TRANSITION_TIME, WALK_SPEED } from "./timing";
-import { type LowPress, castShadow } from "./curves";
+import { EDGE, GRAVITY, TRANSITION_RISE, TRANSITION_TIME, WALK_ACCEL, WALK_DECEL, WALK_LEAD, WALK_SPEED } from "./timing";
+import { type LowPress, type WalkPlan, castShadow, planWalk } from "./curves";
 import { PatClock } from "./pat";
 import { type Ledge, SitClock } from "./sit";
 import { ThinkClock } from "./think";
@@ -23,10 +23,16 @@ export class ActorBase {
     to: number;
     t: number;
     time: number;
+    /** 速さの変わり方（歩き出してからの時間で、進んだ距離が決まる） */
+    plan: WalkPlan;
     onArrive?: (interrupted: boolean) => void;
     /** よけるための歩き（ほかの指示の歩きではない） */
     dodge?: boolean;
+    /** 着く lead 秒前に一度だけ呼ぶ（歩きの終わりに、次の動きを重ねて始めるため） */
+    near?: { lead: number; start: () => void };
   } | null = null;
+  /** 歩いて動いている速さ（CSS ピクセル/秒。プラスで右。歩いていなければ 0） */
+  protected walkV = 0;
   /** ほかのアプリで何かをドラッグしている（NEMU. の外で押したボタンを押したまま） */
   protected outsideDrag = false;
   /** よける動き。notice はカーソルに気づいて見ている、walk は歩いてよけている、rest はよけ終わって一息 */
@@ -39,10 +45,13 @@ export class ActorBase {
   /** ジャンプ。t はジャンプを始めてからの時間（秒） */
   protected jumping: {
     t: number;
+    finishOnLanding?: boolean;
     /** 別の高さへ跳び移るとき：跳ぶ前と着く先の、足もとの高さ（CSS ピクセル）。跳んでいる時間（秒） */
     fromY?: number;
     toY?: number;
     air: number;
+    opening?: boolean;
+    mocap?: CharacterBody["mocapJump"];
     onDone?: (interrupted: boolean) => void;
   } | null = null;
   /**
@@ -88,6 +97,11 @@ export class ActorBase {
     originalGround: number | null;
     /** 使う人が足もとを動かしたい高さ（床より下へも。CSS ピクセル）。床より下へ押しこんだら、タスクバーの上の端に腰かける */
     wantY: number;
+    /**
+     * 腰かけているところを押して、まだ動かしていないとき：押した場所（CSS ピクセル）。
+     * このあいだは腰かけたまま（タップなら立たない）。押した場所から離れたら、立ってつかまれる
+     */
+    seatedPress?: { x: number; y: number };
   } | null = null;
   /** 使う人が回した向き（ラジアン）。足もとの真ん中を通る縦の軸で、体の入れ物ごと回す */
   protected spin = 0;
@@ -136,7 +150,7 @@ export class ActorBase {
    */
   protected pocketing: {
     /** pop：ani_ポケットにしまう（ぽんっと小さくして飛ばす）。fold：ani_たたんでしまう（両手でたたんで入れる） */
-    style: "pop" | "fold";
+    style: "pop" | "fold" | "out";
     t: number;
     from: { x: number; y: number; width: number; height: number } | null;
     title: string;
@@ -181,8 +195,6 @@ export class ActorBase {
   protected floatLift = 0;
   /** しゃがんでいる度合い（0〜1）。しゃがむときにだんだん変わる */
   protected crouchAmount = 0;
-  /** しゃがむ前に体の向きを変える度合い（0〜1） */
-  protected crouchTurn = 0;
   /**
    * 押す動き。phase は rise（手を伸ばす・跳ぶ）→ hold（押したまま）→ land（戻る）。
    * style があれば、後ろを向いてジャンプで押す（phase は使わず、t の時間割で進む。updateLeap）
@@ -192,6 +204,8 @@ export class ActorBase {
     y: number;
     id?: number;
     style?: PressStyle;
+    /** 後ろを向いて跳ぶ前に、歩いてきた足をそろえて正面を向くまで待つ残りの時間（秒） */
+    settle?: number;
     phase: "rise" | "hold" | "land";
     t: number;
     released: boolean;
@@ -221,14 +235,14 @@ export class ActorBase {
     }[];
   } | null = null;
   /** 待機の動き（何も指示がないあいだ）の時間割 */
-  protected readonly idleClock = new IdleClock();
+  protected readonly idleClock: IdleClock;
   protected idle: IdleMotion | null = null;
   /** 何もしないで立っている度合い（0〜1。Motion.rest） */
   protected rest = 0;
   /** 頭を撫でられる（`pat`）の時間割 */
   protected readonly patClock = new PatClock();
   /** 考え中（ani_考え中）の時間割 */
-  protected readonly thinkClock = new ThinkClock();
+  protected readonly thinkClock: ThinkClock;
   /** カーソルが頭の上にあって、撫でられる */
   protected overHead = false;
   /** 吹き出しでしゃべっているあいだ。待機の動きをしない */
@@ -244,9 +258,12 @@ export class ActorBase {
   protected returnSeat: { ledge: Ledge; x: number } | null = null;
 
   constructor(
-    protected readonly stage: Stage,
+    protected readonly stage: Pick<Stage, "scene" | "width" | "height" | "floorY" | "toWorld" | "clipInside">,
     protected body: CharacterBody,
+    protected readonly random = Math.random,
   ) {
+    this.idleClock = new IdleClock(random);
+    this.thinkClock = new ThinkClock(random);
     stage.scene.add(this.root);
     this.root.add(body.object);
     castShadow(body.object);
@@ -301,7 +318,7 @@ export class ActorBase {
     this.gaze = null;
     this.chase = { phase: "idle", v: 0, t: 0 };
     this.hopT = -1;
-    this.crouchAmount = this.crouchTurn = this.floatLift = this.floating = 0;
+    this.crouchAmount = this.floatLift = this.floating = 0;
     this.rest = 0;
     // 腰かけていて、立ち上がるのを待っていた指示も、ここで止められたことにする
     const pending = this.pendingDone;
@@ -321,7 +338,7 @@ export class ActorBase {
     start: () => void,
     seated = false,
   ) {
-    if (this.drag) {
+    if (this.dragging) {
       onDone?.(true);
       return;
     }
@@ -346,10 +363,14 @@ export class ActorBase {
   protected startWalk(x: number, onArrive?: (interrupted: boolean) => void) {
     this.atHome = false;
     const to = this.clampX(x);
-    const time = Math.max(0.25, Math.abs(to - this.x) / WALK_SPEED);
+    // 同じ向きへ歩いている途中なら、いまの速さのまま続ける（いったん止まらない）
+    const going = Math.sign(this.walkV) === Math.sign(to - this.x) ? Math.abs(this.walkV) : 0;
+    const plan = planWalk(Math.abs(to - this.x), WALK_SPEED, going, WALK_ACCEL, WALK_DECEL);
     // しゃがんだところから歩き出すときは、立ち上がってから歩く（立ちながら足がすべらないように）
     const rise = this.transition ? Math.max(0, this.transition.heightTime - TRANSITION_TIME) : 0;
-    this.walk = { from: this.x, to, t: -rise, time, onArrive };
+    // 立っているところから歩き出すときは、先に行き先を見て、体を向けはじめる
+    const lead = going > 0 ? 0 : WALK_LEAD;
+    this.walk = { from: this.x, to, t: -rise - lead, time: plan.time, plan, onArrive };
   }
 
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。床より下にはならない */
@@ -357,9 +378,14 @@ export class ActorBase {
     return Math.min(this.ground ?? this.stage.floorY, this.stage.floorY);
   }
 
+  /** つかまれて動かされているか（腰かけたまま押しているだけのあいだは入れない） */
+  protected get dragging(): boolean {
+    return this.drag !== null && !this.drag.seatedPress;
+  }
+
   /** ほかの指示の動きをしているか。このあいだは、よけない */
   protected get busy(): boolean {
-    return this.drag !== null || this.follow === "become" || this.walk !== null || this.commandActive;
+    return this.dragging || this.follow === "become" || this.walk !== null || this.commandActive;
   }
 
   protected get commandActive(): boolean {

@@ -6,7 +6,7 @@
 //!
 //! 画面の中身が入る記録はここにしか残さないので、消したいときはこのフォルダを消せばよい。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use tauri::{AppHandle, Manager};
@@ -19,9 +19,24 @@ pub fn init(app: &AppHandle) {
     let _ = ROOT.set(docs.join("NEMU"));
 }
 
+/// eval（#359）：ケースごとの一時フォルダを NEMU. 専用フォルダにする（使う人の記憶・作業フォルダを使わない）
+#[cfg(test)]
+pub fn set_root_for_eval(path: PathBuf) {
+    let _ = ROOT.set(path);
+}
+
 /// NEMU. 専用フォルダ（ドキュメント\NEMU）
 pub fn root() -> PathBuf {
     ROOT.get().cloned().unwrap_or_else(|| std::env::temp_dir().join("NEMU"))
+}
+
+/// 同じフォルダの一時ファイルに書き終えてから置き換える。同じパスへの書き込みは呼び出し側で直列化する。
+pub(crate) fn write_atomic(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    let mut temp = path.as_os_str().to_owned();
+    temp.push(".tmp");
+    let temp = PathBuf::from(temp);
+    std::fs::write(&temp, contents)?;
+    std::fs::rename(temp, path)
 }
 
 fn dir(name: &str) -> Result<PathBuf, String> {

@@ -12,6 +12,8 @@
 //! ルーティンの一覧は、アプリのデータのフォルダの `routines.json` に残す（設定画面で足す・消す・オンオフする）。
 //! 形を変えるときは、設定画面（`app/src/routine.ts`）とブラウザ用のダミーも合わせる。
 
+mod schedule;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -32,10 +34,8 @@ const CHECK_EVERY: Duration = Duration::from_secs(15);
 const NOTHING: &str = "NONE";
 /// 「◯分ごとに見る」ルーティンで、前に知らせたことをいくつまで頭脳に渡すか
 const TOLD_KEEP: usize = 10;
-/// 毎日の時刻を過ぎてから、これより遅れたら出さない（朝 9 時の分を、昼に起動したときに出さない）
-const DAILY_LATE: Duration = Duration::from_secs(30 * 60);
-/// 毎日のルーティンを出せなかったとき（チャットの返事を考えていた・頭脳が答えなかった）、これだけ待ってやり直す
-const DAILY_RETRY: Duration = Duration::from_secs(2 * 60);
+/// ルーティンのひとことに添える、最近の作業の数
+const TASKS_SHOWN: usize = 5;
 
 /// ルーティン1つ
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,14 +105,30 @@ fn defaults() -> Vec<Routine> {
 
 struct State {
     routines: Vec<Routine>,
-    /// 毎日のルーティンが最後に出た日（id ごと）
+    /// 毎日のルーティンが最後に出た日（id ごと）。起動し直しても同じ日に 2 回出さないよう、ファイルにも残す（#392）
     fired: HashMap<String, NaiveDate>,
+    /// `fired` を残すファイル
+    fired_file: Option<PathBuf>,
     /// 使う人と最後に話したとき（話していないときのルーティンを数える起点）
     last_talk: Instant,
     /// 「◯分ごとに見る」ルーティンを最後に見たとき・毎日のルーティンを出せなかったとき（id ごと）
     checked: HashMap<String, Instant>,
     /// 「◯分ごとに見る」ルーティンが前に知らせたこと（id ごと、新しいものが後ろ）
     told: HashMap<String, Vec<String>>,
+}
+
+impl State {
+    fn save_fired(&self) {
+        let Some(path) = &self.fired_file else { return };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(text) = serde_json::to_string(&self.fired) {
+            if let Err(e) = std::fs::write(path, text) {
+                eprintln!("ルーティンを出した日を残せなかった: {e}");
+            }
+        }
+    }
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -128,10 +144,17 @@ pub fn start(app: AppHandle) {
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_else(defaults);
+    let fired_file = fired_file(&app).ok();
+    let fired = fired_file
+        .as_ref()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
     if let Ok(mut state) = STATE.lock() {
         *state = Some(State {
             routines,
-            fired: HashMap::new(),
+            fired,
+            fired_file,
             last_talk: Instant::now(),
             checked: HashMap::new(),
             told: HashMap::new(),
@@ -177,41 +200,7 @@ fn due() -> Option<Routine> {
     if crate::tasks::unread() >= crate::tasks::NOTICE_LIMIT {
         return None;
     }
-    let now = Local::now().naive_local();
-    let today = now.date();
-    for routine in state.routines.iter().filter(|r| r.on && !r.ask.trim().is_empty()) {
-        match &routine.when {
-            When::Daily { time } => {
-                let Ok(at) = NaiveTime::parse_from_str(time, "%H:%M") else { continue };
-                let late = now.time().signed_duration_since(at);
-                let in_window = late >= chrono::TimeDelta::zero()
-                    && late.to_std().is_ok_and(|d| d < DAILY_LATE);
-                // 出せなかったときは、少し待ってからやり直す（`retry_later`）
-                let waited = state.checked.get(&routine.id).is_none_or(|at| at.elapsed() >= DAILY_RETRY);
-                if in_window && waited && state.fired.get(&routine.id) != Some(&today) {
-                    state.fired.insert(routine.id.clone(), today);
-                    return Some(routine.clone());
-                }
-            }
-            When::Quiet { minutes } => {
-                let wait = Duration::from_secs(u64::from((*minutes).max(1)) * 60);
-                if state.last_talk.elapsed() >= wait {
-                    // 次は、また minutes 分たってから
-                    state.last_talk = Instant::now();
-                    return Some(routine.clone());
-                }
-            }
-            When::Every { minutes } => {
-                let wait = Duration::from_secs(u64::from((*minutes).max(1)) * 60);
-                // 起動して最初の1回は、すぐ見る
-                if state.checked.get(&routine.id).is_none_or(|at| at.elapsed() >= wait) {
-                    state.checked.insert(routine.id.clone(), Instant::now());
-                    return Some(routine.clone());
-                }
-            }
-        }
-    }
-    None
+    state.next_due(Local::now().naive_local(), Instant::now())
 }
 
 /// 毎日のルーティンを出せなかったら、今日はまだ出していないことに戻す（監査⑫：出す前に「出した」と書いていた）。
@@ -222,8 +211,7 @@ fn retry_later(routine: &Routine) {
     }
     if let Ok(mut guard) = STATE.lock() {
         if let Some(state) = guard.as_mut() {
-            state.fired.remove(&routine.id);
-            state.checked.insert(routine.id.clone(), Instant::now());
+            state.retry_daily(&routine.id, Instant::now());
         }
     }
 }
@@ -239,7 +227,7 @@ fn run(app: &AppHandle, routine: &Routine, brain: Option<Brain>) -> Result<Optio
         let checking = matches!(routine.when, When::Every { .. });
         let doing = if checking { "見回っているよ" } else { "話しかけることを考えているよ" };
         show_state(app, AgentState::Thinking, Some(doing));
-        let line = chat::ask_quietly(app, brain, &prompt(routine, &told(&routine.id)));
+        let line = chat::ask_quietly(app, brain, &prompt(routine, &told(&routine.id), &crate::tasks::recent_states(TASKS_SHOWN)));
         show_state(app, AgentState::Idle, None);
         let line = line?;
         if checking && is_nothing(&line) {
@@ -300,7 +288,7 @@ fn remember_told(id: &str, line: &str) {
 
 /// 頭脳に渡す頼み。使う人のことばではないことと、いまの時刻を伝える。
 /// 「◯分ごとに見る」ルーティンでは、コネクタで調べさせ、知らせることがなければ NONE と答えさせる
-fn prompt(routine: &Routine, told: &[String]) -> String {
+fn prompt(routine: &Routine, told: &[String], tasks: &[String]) -> String {
     const WEEK: [&str; 7] = ["月", "火", "水", "木", "金", "土", "日"];
     let now = Local::now();
     let weekday = WEEK[now.weekday().num_days_from_monday() as usize];
@@ -329,16 +317,26 @@ fn prompt(routine: &Routine, told: &[String]) -> String {
             }
         }
     }
+    // 頭脳の会話や日記には、前に任せた作業が「作業中」のまま残っていることがある（起動し直したあとなど）。いまの状態はこちらが正しい
+    if !tasks.is_empty() {
+        text.push_str("- 任せた作業のいまの状態（会話や日記と食いちがったら、こちらが正しい。作業に触れるときはこれに合わせる）：\n");
+        for line in tasks {
+            text.push_str(&format!("  - {line}\n"));
+        }
+    }
+    text.push_str("- 使う人を名前で呼ぶのは、記憶に使う人の呼び名が書いてあるときだけ（サイトやアプリの名前を呼び名にしない）。\n");
     text.push_str("- ひとことの本文だけを、ふだんの返事と同じ口調と長さで出す。");
     text
 }
 
-/// NEMU. がクリックされたとき：「！」を出していれば、いちばん古い知らせを話して true を返す。
-/// 途中で終わった作業の知らせなら、続けるかを確認カードで聞き、OK なら続きから AI に任せる（`tasks.rs`）
+/// NEMU. がクリックされたとき：「！」を出していれば、知らせを話して true を返す。
+/// ふつうの知らせは、たまっている分を全部、吹き出しで続けて話す（#418）。
+/// 途中で終わった作業の知らせは 1 件ずつ、続けるかを確認カードで聞き、OK なら続きから AI に任せる（`tasks.rs`）
 pub fn deliver(app: &AppHandle) -> bool {
-    let Some(notice) = crate::tasks::take_notice(app) else { return false };
-    let line = notice.text;
-    if let Some(id) = notice.resume {
+    let notices = crate::tasks::take_notices(app);
+    let Some(first) = notices.first() else { return false };
+    if let Some(id) = first.resume {
+        let line = first.text.clone();
         let asker = app.clone();
         let question = line.clone();
         std::thread::spawn(move || {
@@ -355,15 +353,21 @@ pub fn deliver(app: &AppHandle) -> bool {
     }
     send_to_body(
         app,
-        BodyCommand::Say {
-            id: None,
-            text: chat::bubble_text(&line),
+        BodyCommand::SayLines {
+            lines: notices.iter().map(|n| chat::bubble_text(&n.text)).collect(),
             emotion: Some(Emotion::Happy),
         },
     );
-    chat::add_to_history(app, &line);
+    for notice in notices.iter().filter(|n| !n.in_chat) {
+        chat::add_to_history(app, &notice.text);
+    }
     touch(None);
     true
+}
+
+/// 毎日のルーティンを出した日を残すファイル
+fn fired_file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("routines-fired.json"))
 }
 
 fn file(app: &AppHandle) -> Result<PathBuf, String> {
@@ -411,7 +415,7 @@ pub fn routine_save(app: AppHandle, routines: Vec<Routine>) -> Result<(), String
 /// ルーティンを、時刻を待たずに出してみる（設定画面の「試す」）。できたひとことを返す（知らせることがなければ None）
 #[tauri::command]
 pub async fn routine_try(app: AppHandle, brain: Option<Brain>, routine: Routine) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || try_now(&app, brain, &routine))
+    tauri::async_runtime::spawn_blocking(move || run(&app, &routine, brain))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -423,7 +427,7 @@ pub fn try_first(app: &AppHandle) {
     };
     let app = app.clone();
     std::thread::spawn(move || {
-        let (text, emotion) = match try_now(&app, None, &routine) {
+        let (text, emotion) = match run(&app, &routine, None) {
             Ok(Some(_)) => return,
             Ok(None) => ("いまは知らせることがなかったよ".to_string(), Emotion::Neutral),
             Err(e) => (e, Emotion::Sad),
@@ -439,6 +443,35 @@ pub fn try_first(app: &AppHandle) {
     });
 }
 
-fn try_now(app: &AppHandle, brain: Option<Brain>, routine: &Routine) -> Result<Option<String>, String> {
-    run(app, routine, brain)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_the_brain_where_the_tasks_are() {
+        let morning = defaults().remove(0);
+        let text = prompt(&morning, &[], &["#10 うまくいかなかった：Hope から資料を落とす".into()]);
+        assert!(text.contains("#10 うまくいかなかった") && text.contains("こちらが正しい"), "{text}");
+        // 作業がなければ、作業の行は出さない
+        assert!(!prompt(&morning, &[], &[]).contains("任せた作業"));
+    }
+
+    #[test]
+    fn remembers_the_day_across_restarts() {
+        let path = std::env::temp_dir().join(format!("nemu-routines-fired-{}.json", std::process::id()));
+        let today = Local::now().date_naive();
+        let state = State {
+            routines: defaults(),
+            fired: HashMap::from([("morning".to_string(), today)]),
+            fired_file: Some(path.clone()),
+            last_talk: Instant::now(),
+            checked: HashMap::new(),
+            told: HashMap::new(),
+        };
+        state.save_fired();
+        // 起動し直したときと同じ読み方で、今日はもう出したと分かる
+        let read: HashMap<String, NaiveDate> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(read.get("morning"), Some(&today));
+        let _ = std::fs::remove_file(path);
+    }
 }

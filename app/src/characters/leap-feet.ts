@@ -9,7 +9,8 @@ const CLICK_STEP_HEIGHT = 0.045;
 const AIR_BLEND = 0.15;
 const EPSILON = 0.00001;
 
-class Leg {
+/** 片脚：ももとすねの長さから、足首が target に届く形を解く（ジャンプ・方向転換・歩く足の運びで使う） */
+export class Leg {
   readonly rest: THREE.Vector3;
   readonly thigh: number;
   readonly shin: number;
@@ -68,25 +69,38 @@ class Leg {
   }
 }
 
+/** 体の両脚（左・右の順）。脚の骨がそろっていない体では、空の配列 */
+export function legsOf(rig: Rig, body: THREE.Object3D): Leg[] {
+  const legs: Leg[] = [];
+  for (const [index, side] of (["left", "right"] as const).entries()) {
+    const upper = rig.bones[`${side}UpperLeg`];
+    const lower = rig.bones[`${side}LowerLeg`];
+    const foot = rig.bones[`${side}Foot`];
+    if (upper && lower && foot && lower.parent && foot.parent) {
+      const leg = new Leg(upper, lower, foot, index, body);
+      if (leg.thigh > EPSILON && leg.shin > EPSILON) legs.push(leg);
+    }
+  }
+  return legs;
+}
+
 /** 足首の位置を決めてから、ジャンプや方向転換の脚のポーズを解く。 */
 export class LeapFeet {
-  private readonly legs: Leg[] = [];
+  private readonly legs: Leg[];
   private readonly sole: NonNullable<Rig["sole"]>;
+  /** 向きを変える前の体の向きと、向ききったときの向き（ラジアン。apply・applyClick が決める） */
+  private from = 0;
+  private to = Math.PI;
 
   constructor(rig: Rig, body: THREE.Object3D) {
     this.sole = soleOf(rig);
-    for (const [index, side] of (["left", "right"] as const).entries()) {
-      const upper = rig.bones[`${side}UpperLeg`];
-      const lower = rig.bones[`${side}LowerLeg`];
-      const foot = rig.bones[`${side}Foot`];
-      if (upper && lower && foot && lower.parent && foot.parent) {
-        const leg = new Leg(upper, lower, foot, index, body);
-        if (leg.thigh > EPSILON && leg.shin > EPSILON) this.legs.push(leg);
-      }
-    }
+    this.legs = legsOf(rig, body);
   }
 
-  apply(root: THREE.Object3D, leap: Leap, offsetY: number, pitch: number): number {
+  /** from は向きを変える前の体の向き、to は後ろを向ききったときの向き（π か -π）。終わると from へ戻る */
+  apply(root: THREE.Object3D, leap: Leap, offsetY: number, pitch: number, from = 0, to = Math.PI): number {
+    this.from = from;
+    this.to = to;
     const air = leap.phase === "air";
     // 踏み切りと着地の直前だけ、空中のポーズを床側のポーズへつなぐ。
     const weight = air
@@ -95,17 +109,22 @@ export class LeapFeet {
     if (weight === 0 || this.legs.length === 0) return 0;
     if (air) offsetY -= leap.height * 4 * leap.k * (1 - leap.k);
     const turn = THREE.MathUtils.smoothstep(leap.k, 0, 1);
-    const yaw = leap.phase === "turn" ? Math.PI * turn : leap.phase === "turnBack" ? Math.PI * (1 - turn) : Math.PI;
+    const yaw = from + (to - from) * (leap.phase === "turn" ? turn : leap.phase === "turnBack" ? 1 - turn : 1);
     return this.solve(root, yaw, offsetY, weight, (leg) => this.placeLeap(leg, leap, pitch));
   }
 
-  /** クリックの方向転換は、行きも戻りも一度に片足だけを置き直す。pitch はつま先立ちで上げたかかとの角度 */
-  applyClick(root: THREE.Object3D, side: 1 | -1, turn: number, offsetY: number, pitch = 0): number {
-    const angle = side * Math.PI / 2;
-    const leading = side === 1 ? 0 : 1;
-    return this.solve(root, angle * turn, offsetY, 1, (leg) => {
+  /**
+   * クリックの方向転換は、行きも戻りも一度に片足だけを置き直す。pitch はつま先立ちで上げたかかとの角度。
+   * angle は押す側を向いたときの体の向き（真横。from にいちばん近い値）。
+   * from は向きを変える前の体の向き（もう押す側を向いていれば、足は置き直さない）。終わると from へ戻る
+   */
+  applyClick(root: THREE.Object3D, angle: number, turn: number, offsetY: number, pitch = 0, from = 0): number {
+    // 回る側の足から置き直す
+    const leading = angle >= from ? 0 : 1;
+    const moved = Math.min(1, Math.abs(angle - from) / (Math.PI / 2));
+    return this.solve(root, from + (angle - from) * turn, offsetY, 1, (leg) => {
       const step = THREE.MathUtils.clamp(turn * 2 - (leg.index === leading ? 0 : 1), 0, 1);
-      this.place(leg, angle * THREE.MathUtils.smoothstep(step, 0, 1), CLICK_STEP_HEIGHT * Math.sin(Math.PI * step), pitch);
+      this.place(leg, from + (angle - from) * THREE.MathUtils.smoothstep(step, 0, 1), CLICK_STEP_HEIGHT * moved * Math.sin(Math.PI * step), pitch);
     });
   }
 
@@ -131,19 +150,27 @@ export class LeapFeet {
   }
 
   private placeLeap(leg: Leg, leap: Leap, pitch: number) {
-    const turning = leap.phase === "turn" || leap.phase === "turnBack";
-    let angle = Math.PI;
-    let lift = 0;
-    if (turning) {
-      // 交互に2歩ずつ置き直す。反対の足の位置と向きは、踏んでいるあいだ変えない。
-      const step = (leap.phase === "turnBack" ? 1 - leap.k : leap.k) * 4 - leg.index;
-      const first = THREE.MathUtils.clamp(step, 0, 1);
-      const second = THREE.MathUtils.clamp(step - 2, 0, 1);
-      angle = (THREE.MathUtils.smoothstep(first, 0, 1) + THREE.MathUtils.smoothstep(second, 0, 1)) * Math.PI / 2;
-      lift = STEP_HEIGHT * (Math.sin(Math.PI * first) + Math.sin(Math.PI * second));
-      pitch = 0;
+    if (leap.phase === "turn" || leap.phase === "turnBack") {
+      this.placeTurn(leg, leap.phase === "turnBack" ? 1 - leap.k : leap.k, this.from, this.to);
+    } else {
+      this.place(leg, this.to, 0, pitch);
     }
-    this.place(leg, angle, lift, pitch);
+  }
+
+  /** スクロールで後ろを向く・向き直るときの足。from は向きを変える前の体の向き、to は後ろを向ききったときの向き（π か -π） */
+  applyScroll(root: THREE.Object3D, yaw: number, offsetY: number, from = 0, to = Math.PI): number {
+    const progress = Math.abs(to - from) > 1e-4 ? THREE.MathUtils.clamp((yaw - from) / (to - from), 0, 1) : 1;
+    return this.solve(root, yaw, offsetY, 1, leg => this.placeTurn(leg, progress, from, to));
+  }
+
+  // 向き替え（from から to まで）を左右交互の4歩に分け、床にある足の位置と向きを保つ。回る角度が小さければ、足も小さく上げる
+  private placeTurn(leg: Leg, progress: number, from: number, to: number) {
+    const step = progress * 4 - leg.index;
+    const first = THREE.MathUtils.clamp(step, 0, 1);
+    const second = THREE.MathUtils.clamp(step - 2, 0, 1);
+    const angle = from + (to - from) * (THREE.MathUtils.smoothstep(first, 0, 1) + THREE.MathUtils.smoothstep(second, 0, 1)) / 2;
+    const lift = STEP_HEIGHT * Math.min(1, Math.abs(to - from) / Math.PI + 0.25) * (Math.sin(Math.PI * first) + Math.sin(Math.PI * second));
+    this.place(leg, angle, lift, 0);
   }
 
   private place(leg: Leg, angle: number, lift: number, pitch: number) {

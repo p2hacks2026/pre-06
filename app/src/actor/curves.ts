@@ -19,7 +19,7 @@ export interface LowPress {
   /** 腹ばいで、届くまでにのりだす度合い（0〜1） */
   lean: number;
   /** とびおりるとき：跳ぶ前の足もと（CSS ピクセル）と着地する場所、落ちる高さ（メートル）、宙にいる時間（秒）、床からの高さの移り変わり */
-  /** とびおりるときに決める。toX は押すときにいる場所、pass は押すまでの時間（秒） */
+  /** とびおりるときに決める。toX は押した場所の横、pass はそこを通りすぎるまでの時間（秒） */
   fall?: { fromX: number; toX: number; pass: number; height: number; air: number; lift: (t: number) => number };
 }
 export type LowStep =
@@ -30,6 +30,10 @@ export type LowStep =
   | "up"
   | "kneel"
   | "flop"
+  | "dropLower"
+  | "dropSettle"
+  | "dropTap"
+  | "dropTapBack"
   | "reach"
   | "wave"
   | "lean"
@@ -84,4 +88,57 @@ export function castShadow(object: THREE.Object3D) {
   object.traverse((o) => {
     o.castShadow = true;
   });
+}
+
+/**
+ * 歩く速さの変わり方。人が歩き出す・止まるときのように、だんだん速くなって、一定の速さで歩き、だんだん遅くなって止まる。
+ * 近い場所へは、速くなりきる前に遅くなりはじめる（短い距離ほど、ゆっくり・短い時間で着く）
+ */
+export interface WalkPlan {
+  /** 着くまでの時間（秒） */
+  time: number;
+  /** 歩き出してから t 秒で進んでいる距離 */
+  at(t: number): number;
+}
+
+/**
+ * dist だけ歩く計画を立てる。cruise は一定の速さ、v0 は歩き出すときにもう出ている速さ（同じ向きへ歩いている途中で行き先が変わったとき）。
+ * accel・decel は、止まっているところから cruise になるまで・cruise から止まるまでの時間（秒）
+ */
+export function planWalk(dist: number, cruise: number, v0: number, accel: number, decel: number): WalkPlan {
+  if (dist <= 0 || cruise <= 0) return { time: 0, at: () => 0 };
+  v0 = clamp(v0, 0, cruise);
+  // いちばん速いときの速さ：近い場所へは cruise まで上げない
+  let peak = cruise;
+  const ramps = (accel * (cruise * cruise - v0 * v0) + decel * cruise * cruise) / (2 * cruise);
+  if (dist < ramps) peak = Math.sqrt((2 * cruise * dist + accel * v0 * v0) / (accel + decel));
+  let up: number;
+  let down: number;
+  if (peak <= v0) {
+    // もう出ている速さから、そのまま止まる
+    peak = v0;
+    up = 0;
+    down = (2 * dist) / v0;
+  } else {
+    up = (accel * (peak - v0)) / cruise;
+    down = (decel * peak) / cruise;
+  }
+  const d1 = ((v0 + peak) / 2) * up;
+  const d3 = (peak / 2) * down;
+  const hold = Math.max(0, (dist - d1 - d3) / peak);
+  const time = up + hold + down;
+  return {
+    time,
+    at(t: number) {
+      if (t <= 0) return 0;
+      if (t >= time) return dist;
+      if (t < up) {
+        const u = t / up;
+        return v0 * t + (peak - v0) * up * (u * u * u - (u * u * u * u) / 2);
+      }
+      if (t < up + hold) return d1 + peak * (t - up);
+      const w = (t - up - hold) / down;
+      return dist - d3 + peak * down * (w - w * w * w + (w * w * w * w) / 2);
+    },
+  };
 }

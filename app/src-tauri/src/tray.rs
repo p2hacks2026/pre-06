@@ -553,17 +553,8 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "motion-enter" => sample(app, SampleMotion::Enter),
         "motion-exit" => sample(app, SampleMotion::Exit),
         "motion-say" => send_to_body(app, BodyCommand::SaySample),
-        // デバッグの「押す途中で相手が消える」（依頼文 A1）：press-cancel-full は最後まで押す。press-cancel-0.5 なら手が半分出たところで消える
-        id if id.starts_with("press-cancel-") => {
-            let at = match &id["press-cancel-".len()..] {
-                "full" => None,
-                n => match n.parse::<f64>() {
-                    Ok(v) if v.is_finite() => Some(v.clamp(0.0, 1.0)),
-                    _ => return false,
-                },
-            };
-            send_to_body(app, BodyCommand::PressCancelSample { at });
-        }
+        // デバッグの「押しに行く途中で、押す相手が消える」（依頼文 A1）：手が半分出たところで消える
+        "press-cancel-half" => send_to_body(app, BodyCommand::PressCancelSample { at: Some(0.5) }),
         id if id.starts_with("idle-") => {
             let act = &id["idle-".len()..];
             send_to_body(

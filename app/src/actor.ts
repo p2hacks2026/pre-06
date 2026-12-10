@@ -381,13 +381,13 @@ export class Actor extends FollowActor {
     const left = edge?.left ?? this.x;
     const right = edge?.right ?? this.x;
     const clear = JUMP_OFF_CLEAR * PX_PER_METER;
-    const sides = [left - clear, right + clear]
-      .map((x) => ({ x, clamped: this.clampX(x) }))
-      // 画面の外へ出てしまう側は使わない
-      .filter((s) => Math.abs(s.clamped - s.x) < 1)
-      .sort((a, b) => Math.abs(a.x - this.x) - Math.abs(b.x - this.x));
-    // 両側とも画面の外なら、近いほうの画面の端へ（ウィンドウの上に着いたら、keepGrounded がもう一度落とす）
-    const toX = sides[0]?.x ?? this.clampX(this.x < (left + right) / 2 ? left - clear : right + clear);
+    // 近いほうの横へ跳ぶ。画面の端にかかるときは、画面の中に収めた位置へ（ウィンドウの外に出られれば、近いほうのまま）。
+    // ウィンドウの外に出られない側は使わない（遠いほうへウィンドウを横切って跳ぶのは、出られる場所がないときだけ）
+    const near = this.x < (left + right) / 2 ? [left - clear, right + clear] : [right + clear, left - clear];
+    const out = (x: number) => x < left - 2 || x > right + 2;
+    const sides = near.map((x) => this.clampX(x));
+    // 両側とも出られなければ、近いほうの画面の端へ（ウィンドウの上に着いたら、keepGrounded がもう一度落とす）
+    const toX = sides.find(out) ?? sides[0];
     const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
     let below: Ledge | null = null;
     for (const l of ledges) {

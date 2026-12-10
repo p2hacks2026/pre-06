@@ -10,7 +10,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { mockBrains, mockModels, mockReply, mockStop } from "./chat-mock";
-import { icon } from "./icons";
+import { icon, type IconName } from "./icons";
 import { renderMarkdown } from "./markdown";
 import { setupTasks } from "./tasks";
 
@@ -32,10 +32,29 @@ export type Room = "nemu" | "nelka" | "group";
 type Speaker = "nemu" | "nelka";
 /** LINE のように、発言に付いた絵文字のリアクション（だれが, 絵文字） */
 type Reaction = { from: Speaker; emoji: string };
-/** photo は写真（写真のフォルダのファイル名。ブラウザのダミーでは data: の URL）。写真の発言は text が空（#505） */
-type Turn = { from: "user" | Speaker; text: string; failed?: boolean; stopped?: boolean; reactions?: Reaction[]; photo?: string };
+/** at は送った・届いた時刻（ミリ秒）。scene は、兄妹が家で顔を合わせて話した会話の 1 行目に付く、何があったか（#501）。
+ * photo は写真（写真のフォルダのファイル名。ブラウザのダミーでは data: の URL）。写真の発言は text が空（#505） */
+type Turn = {
+  from: "user" | Speaker;
+  text: string;
+  failed?: boolean;
+  stopped?: boolean;
+  reactions?: Reaction[];
+  at?: number;
+  scene?: string;
+  photo?: string;
+};
 /** chat/ の Answer と同じ。reaction は、その部屋でこの子でない人の最後の発言に付ける（本文が空ならリアクションだけ） */
-type Answer = { text: string; stopped: boolean; failed: boolean; room: Room; speaker: Speaker; reaction?: string | null; photo?: string | null };
+type Answer = {
+  text: string;
+  stopped: boolean;
+  failed: boolean;
+  room: Room;
+  speaker: Speaker;
+  reaction?: string | null;
+  scene?: string | null;
+  photo?: string | null;
+};
 /** chat/ の ChatStatus と同じ */
 type ChatStatus = { busy: boolean; room: Room | null; speaker: Speaker | null; partial: string; done: Answer[]; forgot: string[] };
 
@@ -139,7 +158,7 @@ function react(r: Room, from: Speaker, emoji: string) {
 }
 
 function push(r: Room, turn: Turn) {
-  turns(r).push(turn);
+  turns(r).push({ ...turn, at: turn.at ?? Date.now() });
   if (r !== room && turn.from !== "user") unread.add(r);
 }
 
@@ -258,6 +277,49 @@ function bubble(turn: Turn, prev?: Turn): HTMLLIElement {
     text.append(reactions);
   }
   item.append(text);
+  // LINE のように、発言の横に時刻をうっすら出す（前からの記録には時刻がない）
+  if (turn.at) {
+    const time = document.createElement("time");
+    time.className = "message-time";
+    time.dateTime = new Date(turn.at).toISOString();
+    time.textContent = clock(turn.at);
+    item.append(time);
+  }
+  return item;
+}
+
+/** 時刻（20:15 の形） */
+function clock(at: number): string {
+  const d = new Date(at);
+  return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** その日の 0 時（日付の区切りを出すかどうかに使う） */
+function dayOf(at: number): number {
+  const d = new Date(at);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+/** 日付の区切りの文字：今日・昨日・12月9日（火） */
+function dayLabel(at: number): string {
+  const day = dayOf(at);
+  const today = dayOf(Date.now());
+  if (day === today) return "今日";
+  if (day === dayOf(today - 12 * 60 * 60 * 1000)) return "昨日";
+  const d = new Date(at);
+  const week = "日月火水木金土"[d.getDay()];
+  const year = d.getFullYear() === new Date().getFullYear() ? "" : `${d.getFullYear()}年`;
+  return `${year}${d.getMonth() + 1}月${d.getDate()}日（${week}）`;
+}
+
+/** 発言のあいだに出すお知らせ（日付の区切り・兄妹が家で話した場面） */
+function notice(className: string, text: string, iconName?: IconName): HTMLLIElement {
+  const item = document.createElement("li");
+  item.className = className;
+  if (iconName) item.append(icon(iconName));
+  const label = document.createElement("span");
+  label.textContent = text;
+  item.append(label);
   return item;
 }
 
@@ -411,7 +473,22 @@ function render() {
       list.append(bubble({ from: room, text: GREETINGS[room] }));
     }
   }
-  history.forEach((turn, i) => list.append(bubble(turn, history[i - 1])));
+  let lastDay: number | null = null;
+  history.forEach((turn, i) => {
+    let prev: Turn | undefined = history[i - 1];
+    // 日がかわったら、LINE のように日付の区切りを出す
+    if (turn.at && dayOf(turn.at) !== lastDay) {
+      lastDay = dayOf(turn.at);
+      list.append(notice("day-divider", dayLabel(turn.at)));
+      prev = undefined;
+    }
+    // 兄妹が家で顔を合わせて話した会話は、何があったかを先に出す（LINE ではなく、部屋での会話だと分かるように）
+    if (turn.scene) {
+      list.append(notice("scene-note", turn.scene, "home"));
+      prev = undefined;
+    }
+    list.append(bubble(turn, prev));
+  });
   // 返事の途中は、返事を作っている部屋にだけ出す
   if (waiting && busyRoom === room) {
     const who = busySpeaker ?? (room === "group" ? "nemu" : room);
@@ -726,7 +803,14 @@ async function collect() {
     if (answer.reaction) react(to, from, answer.reaction);
     // リアクションだけの返事は、発言を足さない
     if (answer.text || answer.failed || answer.stopped || !answer.reaction) {
-      push(to, { from, text: answer.text, stopped: answer.stopped, failed: answer.failed, photo: answer.photo ?? undefined });
+      push(to, {
+        from,
+        text: answer.text,
+        stopped: answer.stopped,
+        failed: answer.failed,
+        scene: answer.scene ?? undefined,
+        photo: answer.photo ?? undefined,
+      });
     }
   }
   partial = status.busy ? status.partial : "";

@@ -91,6 +91,11 @@ typography:
     fontSize: 12px
     fontWeight: 700
     lineHeight: 1.3
+  caption:
+    fontFamily: LINE Seed JP
+    fontSize: 12px
+    fontWeight: 400
+    lineHeight: 1.3
   bubble:
     fontFamily: LINE Seed JP
     fontSize: 21px
@@ -314,6 +319,7 @@ NEMU. は、デスクトップに住むネムと、ネムの家（箱庭）を 1
 - **body-md（14px）：** ふつうの文章。
 - **body-sm（13px）：** 補足。色は on-surface-variant。
 - **label-md・label-sm（13px・12px、700）：** ボタン・タブ・チップ。
+- **caption（12px・400）：** チャットの発言の時刻と日付の区切り。色は on-surface-variant。うっすら見えればよいもの。
 - **bubble（21px・700）：** デスクトップの上の吹き出し。
 
 いちばん小さい文字は 12px です。1 行は全角 40 文字くらいまでに収めます（設定の中身は幅 720px まで）。数字がそろう必要があるところは `font-variant-numeric: tabular-nums` を付けます。
@@ -381,7 +387,7 @@ NEMU. は、デスクトップに住むネムと、ネムの家（箱庭）を 1
 - **タブ（`.tabs`・`.tab`）：** アイコンと名前。選ばれたタブは primary-container の丸い印。
 - **チップ（`.chip`）：** 家の上の札、状態の印。押せません。
 - **メニュー（`.menu`）：** surface-container-high、角は md、影は `--shadow-float`。
-- **発言（`.message`）：** ネムとネルカは左で surface-container（横に丸いアイコン）、使う人は右で primary-container。幅は 68 文字まで。グループでは、アイコンの右に名前（label-sm、on-surface-variant）を出します。ネムとネルカが付けた絵文字のリアクション（`.reactions`）は、発言の下のすみに surface の丸いピル（outline-variant の線）で重ねます（相手の発言は右下、使う人の発言は左下）。LINE のように絵文字だけで、同じ絵文字は 1 つにまとめて数を付けます。ピルを押すと、だれが付けたか（アイコン・名前・絵文字）の一覧をメニュー（`.menu`）の形で出します。写真の発言（`.photo`）は、吹き出しを付けずに写真だけを角丸 lg で出します（幅 240px・高さ 320px まで、押すと大きく開く）。添付する前の写真は、入力欄の中の上に小さく（幅 120px・高さ 96px まで、角丸 md）出し、右上の丸い × で外せます。
+- **発言（`.message`）：** ネムとネルカは左で surface-container（横に丸いアイコン）、使う人は右で primary-container。幅は 68 文字まで。グループでは、アイコンの右に名前（label-sm、on-surface-variant）を出します。ネムとネルカが付けた絵文字のリアクション（`.reactions`）は、発言の下のすみに surface の丸いピル（outline-variant の線）で重ねます（相手の発言は右下、使う人の発言は左下）。LINE のように絵文字だけで、同じ絵文字は 1 つにまとめて数を付けます。ピルを押すと、だれが付けたか（アイコン・名前・絵文字）の一覧をメニュー（`.menu`）の形で出します。発言の横の下には、LINE のように時刻（`.message-time`、caption・on-surface-variant）を出します（相手の発言は右、使う人の発言は左）。日がかわるところには日付の区切り（`.day-divider`：今日・昨日・12月9日（火））、兄妹が家で顔を合わせて話した会話の前には何があったか（`.scene-note`、家のアイコンつき）を、まん中に surface-container の丸い札で出します。写真の発言（`.photo`）は、吹き出しを付けずに写真だけを角丸 lg で出します（幅 240px・高さ 320px まで、押すと大きく開く）。添付する前の写真は、入力欄の中の上に小さく（幅 120px・高さ 96px まで、角丸 md）出し、右上の丸い × で外せます。
 - **話す相手のタブ（`.room-tabs`）：** チャットの上の `.tabs`。ネム・ネルカ・グループの 3 つで幅を分け、名前の左に丸いアイコン（グループは 2 人を重ねる）。返事が来てまだ開いていない部屋には、右上に primary の小さな丸（8px）を出します（attention の黄色は使いません）。
 - **吹き出し（`.speech-bubble`）：** デスクトップの上。白、角は lg、しっぽ付き。
 

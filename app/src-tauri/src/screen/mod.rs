@@ -115,6 +115,8 @@ pub enum Wheel {
 
 mod files;
 mod keys;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod patch;
 
 pub use files::{find_files, media_files};
 pub use keys::{parse_key, BaseKey, KeySpec};

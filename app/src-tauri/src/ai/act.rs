@@ -160,6 +160,8 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
                     performer.press(at, true, || {
                         // 歩いているあいだに止められたら、押さない
                         not_stopped()?;
+                        // 画像の座標しか分からないので、見たときと画面が変わっていたら、押さない
+                        screen.check_shot(x, y)?;
                         match screen.click_with_mouse_as(at, kind) {
                             Ok(()) => Ok(()),
                             // 本物のマウスで押せなければ、裏で押す。裏でも届かなければ、押せなかったと返す

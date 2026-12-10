@@ -248,6 +248,9 @@ pub enum BodyCommand {
     Quit,
     /// ボフッとけむりを出して、すぐ姿を消す（家のウィンドウの × で終了するとき、`tray::quit_from_window`）
     Vanish,
+    /// ボフッとけむりの中に消える（家に戻るとき、`place::to_room`）。消え終わったら `BodyEvent::Left` を返す。
+    /// 次に `Appear` か `Sample`（`Enter`）が来たら、また見えるようにする
+    Leave,
     /// 家から出てくる（`place.rs`）：(x, y)（ウィンドウの左上からの CSS ピクセル）でつかまれた形で現れ、その下に下りる
     Appear { x: f64, y: f64 },
     /// 頭の上にリアクションのエフェクト（漫符、`app/src/effects.ts` の `EffectKind`）を出す
@@ -448,6 +451,8 @@ pub enum BodyEvent {
     PickCancelled,
     /// 使う人が NEMU. をドラッグして (x, y)（NEMU. のウィンドウの左上からの CSS ピクセル）で離した。家のウィンドウの上なら家に戻る（`place.rs`）
     Dropped { x: f64, y: f64 },
+    /// `Leave` のけむりが晴れた（家に戻るので、体のウィンドウを隠してよい）
+    Left,
 }
 
 /// 体に指示を送る

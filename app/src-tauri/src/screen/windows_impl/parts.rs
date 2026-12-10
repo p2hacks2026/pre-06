@@ -329,7 +329,7 @@ mod tests {
         let back = rect(100, 100, 500, 400);
         assert!(!covered(back, &[]));
         assert!(covered(back, &[rect(0, 0, 1920, 1080)]));
-        // 2 つの窓で、ちょうど左右を分けて隠す
+        // 2 つのウィンドウで、ちょうど左右を分けて隠す
         assert!(covered(back, &[rect(0, 0, 300, 1080), rect(300, 0, 1920, 1080)]));
         // 1 ピクセルでも見えていれば読む
         assert!(!covered(back, &[rect(0, 0, 300, 1080), rect(301, 0, 1920, 1080)]));

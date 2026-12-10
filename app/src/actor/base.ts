@@ -143,6 +143,8 @@ export class ActorBase {
     touched: boolean;
     onTouch?: () => void;
     onDone?: (interrupted: boolean) => void;
+    /** 押す途中でやめた（cancelPress）。止めた時刻（t）と、引き方（actor/press-cancel.ts） */
+    cancel?: { at: number; plan: import("./press-cancel").CancelPlan; turn: number };
   } | null = null;
   /** 見本の ani_クリック で、次に押す側（交互に替える） */
   protected tapSide: 1 | -1 = 1;

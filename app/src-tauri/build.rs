@@ -5,6 +5,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "body_event",
             "stage_info",
+            "stage_follow_cursor",
             "find_frames",
             "find_grounds",
             "window_ledges",
@@ -26,6 +27,9 @@ fn main() {
             "memory_dreaming",
             "set_memory_dreaming",
             "life_now",
+            "chat_photo",
+            "chat_open_photo",
+            "chat_attach",
             "nemu_place",
             "set_nemu_place",
             "show_effect",

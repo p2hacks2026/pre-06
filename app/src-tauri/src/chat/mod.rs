@@ -113,11 +113,13 @@ const ROOMS: &str = "
 ## チャットの部屋
 使う人とは、あなたとの個チャ（2 人だけ）と、使う人・ネム・ネルカのグループチャットの 2 つで話す。どちらでも同じあなたで、同じことを覚えている。
 - 部屋が替わると「（ここからグループチャット…）」「（ここから使う人との個チャ…）」と知らせが来る。
-- グループでは、だれが何を言ったかが「名前: 文」で届く。あなたの返事は、あなたの名前を付けずに本文だけ出す。兄妹のことばに乗ったりツッコんだりしていいが、長い掛け合いにしない。
+- グループでは、だれが何を言ったかが「名前: 文」で届く。あなたの返事は、あなたの名前を付けずに本文だけ出す。兄妹のことばに乗ったりツッコんだりしていい。掛け合いは話の流れで必要なだけにして、話が一区切りついたら終える。
 - 個チャで聞いたことを、グループで言うかは使う人の気持ちを考えて決める。内緒と言われたことは言わない。
 - 使う人のことを「使う人」と呼ばない。名前を知っていれば名前で呼び、知らなければ呼びかけずに話す。
 - LINE のリアクションのように、相手の発言（個チャでは使う人、グループでは直前に話した人）に絵文字を 1 つ付けられる。付けるときは、返事の頭に［👍］のように角かっこで書く（画面では、相手の発言の下に出る）。付けるのはときどき（5 回に 1 回くらい）、気持ちが動いたときだけ。例：👀 👍 😇 💞 😂 🙏 😭 🔥
-- 返事の本文には、絵文字をあまり混ぜない（気持ちはリアクションで出す）。";
+- 返事の本文には、絵文字をあまり混ぜない（気持ちはリアクションで出す）。
+- LINE のように、短いことばを続けて 2〜3 回に分けて送りたいときは、空行で区切る（1 つは 1 行の短い文。画面では別々の発言になる）。ときどきでいい。
+- 写真は「［写真：名前］」の印と一緒に画像で届く（使う人が送った写真や、兄妹がグループに送った写真）。写っているものを見て、ふつうに話す。印の名前は返事に書かない。";
 
 /// 返事を作っているあいだ true（同時に2つ頼まない。部屋がちがっても、返事は 1 つずつ）
 static BUSY: AtomicBool = AtomicBool::new(false);
@@ -217,13 +219,15 @@ pub struct Answer {
     speaker: &'static str,
     /// 相手の発言（その部屋で、この子でない人の最後の発言）に付けるリアクション。本文が空ならリアクションだけ
     reaction: Option<String>,
+    /// 写真（ドキュメント\NEMU\photos のファイル名）。画面は `chat_photo` で読んで、LINE の写真のように出す（#505）
+    photo: Option<String>,
     /// 兄妹が家で顔を合わせて話した会話の 1 行目に付ける、何があったか（画面は LINE のお知らせのように、発言の上に出す）
     scene: Option<String>,
 }
 
 impl Answer {
     fn new(room: Room, owner: Owner, text: String, stopped: bool, failed: bool) -> Answer {
-        Answer { text, stopped, failed, room, speaker: speaker_id(owner), reaction: None, scene: None }
+        Answer { text, stopped, failed, room, speaker: speaker_id(owner), reaction: None, photo: None, scene: None }
     }
 }
 
@@ -307,8 +311,16 @@ pub async fn chat_send(
     model: Option<String>,
     effort: Option<String>,
     text: String,
+    photo: Option<String>,
 ) -> Result<(), String> {
-    let text = text.trim().to_string();
+    let mut text = text.trim().to_string();
+    // 添付した写真は、ことばの最後に印（［写真：名前］）で付ける。頭脳には印のところの画像も渡る（#505）
+    if let Some(name) = photo.filter(|n| !n.is_empty()) {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&crate::photo::mark(&name));
+    }
     if text.is_empty() {
         return Err("ことばが空っぽだよ".into());
     }
@@ -492,6 +504,8 @@ fn answer(
         return Ok(None);
     }
     if !QUIET.load(Ordering::SeqCst) {
+        // LINE のように続けて送る残りの発言（`room::split_burst`、#508）
+        let mut burst: Vec<String> = Vec::new();
         if room == Room::Group && !reply.text.trim().is_empty() {
             GROUP.lock().unwrap_or_else(|e| e.into_inner()).push((Some(owner), reply.text.clone()));
         }
@@ -499,14 +513,30 @@ fn answer(
             inbox.partial.clear();
             // 何も言わないうちに止めたときは、記録に残さない
             if !(reply.stopped && reply.text.is_empty()) {
-                let answer = Answer::new(room, owner, reply.text.clone(), reply.stopped, false);
+                let parts = if reply.stopped { vec![reply.text.as_str()] } else { room::split_burst(&reply.text) };
+                let (first, rest) = parts.split_first().map_or(("", &[][..]), |(f, r)| (*f, r));
+                let answer = Answer::new(room, owner, first.to_string(), reply.stopped, false);
                 inbox.done.push(Answer { reaction: reply.reaction.clone(), ..answer });
+                burst = rest.iter().map(|p| p.to_string()).collect();
             }
         }
         // グループは、1 人ずつ画面に出す（次の子が考えているあいだも、前の子の返事が読める）
         let _ = app.emit_to("settings", "chat-done", ());
+        // 続けて送る発言は、打っているくらいの間をあけて 1 つずつ出す
+        for part in burst {
+            std::thread::sleep(burst_pause(&part));
+            if let Ok(mut inbox) = INBOX.lock() {
+                inbox.done.push(Answer::new(room, owner, part, false, false));
+            }
+            let _ = app.emit_to("settings", "chat-done", ());
+        }
     }
     Ok(Some(reply))
+}
+
+/// 続けて送る発言のあいだの間（文字数に合わせて 0.6〜1.8 秒）
+fn burst_pause(text: &str) -> std::time::Duration {
+    std::time::Duration::from_millis((600 + 40 * text.chars().count() as u64).min(1800))
 }
 
 /// `owner` の頭脳を、話しかけられる状態にする。
@@ -775,6 +805,29 @@ fn post(app: &AppHandle, scene: Option<String>, lines: Vec<(Owner, String)>) {
             ..Answer::new(Room::Group, owner, text, false, false)
         }));
     }
+    let _ = app.emit_to("settings", "chat-done", ());
+}
+
+/// 箱庭で撮った写真（`photo::Shot`）を、グループチャットに LINE の写真として出す。添えるひとことと、続く発言もそのあとに出す（#505）。
+/// 頭脳には、何の写真かを文で渡す
+pub fn post_photo(app: &AppHandle, shot: &crate::photo::Shot, name: String, caption: Option<String>) {
+    let owner = shot.owner;
+    let what = match shot.kind {
+        crate::photo::Kind::Selfie => "自撮り",
+        crate::photo::Kind::Thing => "写真",
+    };
+    // 頭脳には、何の写真かの文と、写真そのもの（印）を渡す
+    let said = format!("（{what}を送った：{}）{}", shot.what, crate::photo::mark(&name));
+    GROUP.lock().unwrap_or_else(|e| e.into_inner()).push((Some(owner), said));
+    if let Ok(mut inbox) = INBOX.lock() {
+        inbox.done.push(Answer { photo: Some(name), ..Answer::new(Room::Group, owner, String::new(), false, false) });
+    }
+    let mut lines = Vec::new();
+    if let Some(caption) = caption {
+        lines.push((owner, caption));
+    }
+    lines.extend(shot.then.iter().cloned());
+    post_to_group(app, lines);
     let _ = app.emit_to("settings", "chat-done", ());
 }
 

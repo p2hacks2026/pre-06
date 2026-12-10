@@ -40,7 +40,10 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "deepBreath",
   "heelTap",
   "cough",
+  "earScratch",
+  "eyeRub",
   "nodOff",
+  "sitSwingBack",
 ];
 
 /** 居眠り：こっくりこっくりする時間、しゃがみこむ時間（秒）。そのあとは、しゃがんだまま寝る */
@@ -111,6 +114,13 @@ const BELLY = {
 };
 /** 胸を開く伸び：わきを閉じてひじを曲げ、後ろへ引く（x をプラス）。前腕は外へひらく（twist をマイナス） */
 const OPEN = { in: -0.08, back: 0.5, elbow: 1.5, twist: -0.35 };
+/**
+ * 反対側の手で耳をかく（I5）：手は、あくびで口をおさえる形（YAWN_ARM）で体の前を通ってから、頬の外側を回って反対の耳へ行く。
+ * 耳の形は、口の形から、さらに内へ寄せ（z）、高く上げ（x）、ひじを曲げた目安。モーション検証で見て直す
+ */
+const EAR_ARM: ArmShape = [-1.2, 0.2, 1.95, 0.3, 0.75, -0.2, 0.42, 0.22];
+/** 目元をかく（I6）：指先を同じ側の目尻へ。口をおさえる形（YAWN_ARM）とおでこにかざす形（SHADE_ARM）のあいだの目安 */
+const EYE_AT = 0.45;
 /** かかとトントン：かかとを上げる角度（ラジアン）と、トントンする回数 */
 const HEEL = { lift: 0.22, taps: 4 };
 /** 咳：出る時刻（秒）と強さ。2 回目は side が 1 のときだけ出る（強さと間隔を変える） */
@@ -815,7 +825,8 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       break;
     }
     case "swing":
-      // 足ぶらぶらは、腰かけた脚で見せる（sit-pose.ts）
+    case "sitSwingBack":
+      // 足ぶらぶら・後ろに手をついてぶらぶらは、腰かけた脚と上半身で見せる（sit-pose.ts）
       break;
     case "wander":
       // 全身を、撮った動きに置きかえる（wander-pose.ts。humanoid.ts で、ここで作った形のあとに重ねる）
@@ -976,6 +987,34 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       settle(hand);
       break;
     }
+    case "earScratch": {
+      // 反対側の手で耳をかく（I5）：顔を少し向けて指を迎える → 腕は体の前から頬の外側を通って反対の耳へ（顔を横切って埋まらないよう、
+      // 口の前を通ってから外へ回す）→ 指先だけで短くかく → 一度耳から離してから、腕を下ろす
+      const reach = keys(k, [[0.04, 0], [0.3, 1], [0.7, 1], [0.78, 0.82], [0.96, 0]]) * a;
+      const meet = keys(k, [[0, 0], [0.18, 1], [0.74, 1], [0.9, 0]]) * a;
+      const rub = Math.sin(i.t * 18) * 0.06 * keys(k, [[0.3, 0], [0.35, 1], [0.66, 1], [0.7, 0]]) * a;
+      armAlong(R, [YAWN_ARM, EAR_ARM], reach);
+      arm(R, 0, 0, rub);
+      around(R, reach);
+      // 耳を手のほうへ差し出す（頭を手の側へ向け、かく耳を少し下げる）
+      addRotation(pose, "head", 0.04 * meet, -0.1 * s * meet, 0.1 * s * meet);
+      settle(reach);
+      break;
+    }
+    case "eyeRub": {
+      // 目元をかく（I6）：あごを少し引き、目を細める → 指先を目尻へそっと運ぶ → 小さく 2 回触れて離れる →
+      // 手を下ろしてから視線を戻す。耳をかくより腕の移動が短く、触れ方が軽い
+      const reach = keys(k, [[0.06, 0], [0.32, 1], [0.62, 1], [0.84, 0]]) * a;
+      const touch = Math.max(0, Math.sin(i.t * 12)) * 0.04 * keys(k, [[0.32, 0], [0.36, 1], [0.56, 1], [0.6, 0]]) * a;
+      const tuck = keys(k, [[0, 0], [0.2, 1], [0.84, 1], [0.98, 0]]) * a;
+      armTo(R, mixArm(YAWN_ARM, SHADE_ARM, EYE_AT), reach);
+      arm(R, 0, 0, touch);
+      around(R, reach, ARM_AROUND * 0.5);
+      relaxFingers(R, 0.3 * reach);
+      addRotation(pose, "head", 0.07 * tuck, 0, -0.05 * s * tuck);
+      settle(reach);
+      break;
+    }
     case "nodOff": {
       // 座って居眠りし、倒れかけてはっと起きる（要望39・40。腰かけているときだけ）。手はふちについたまま（sit-pose.ts）。
       // まぶたが重くなる（顔）→ 視線が止まる → 顎が落ちる → 少し遅れて、上体が前と横へ支えから外れかけ、傾く側の手がふちから前へずれる →
@@ -1072,6 +1111,9 @@ export function idleFace(m: Motion): { expression: string | null; closed: number
       return k > 0.5 && k < 0.7 ? { expression: null, closed: 0.6 } : none;
     case "cough":
       return coughHit(i) > 0.35 ? { expression: "squeeze", closed: 1 } : none;
+    case "eyeRub":
+      // 目尻に触れているあいだ、目を細める
+      return k > 0.18 && k < 0.66 ? { expression: null, closed: 0.6 } : none;
     case "nodOff": {
       if (!m.sit) return none;
       // まぶたが重くなって閉じる → 寝ている → はっと目を開ける → 思い出すあいだは、ふだんの顔

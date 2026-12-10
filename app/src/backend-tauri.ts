@@ -12,6 +12,10 @@ export function connect(): Backend {
   return {
     name: "tauri",
     stageInfo: () => invoke<StageInfo>("stage_info"),
+    followCursor: () => invoke<{ x: number; y: number } | null>("stage_follow_cursor").catch(() => null),
+    async onStageMoved(handler) {
+      await listen("stage-moved", () => handler());
+    },
     // バックエンドがまだ知らない（古い版）・調べられないときは、ふちなし（タスクバーにだけ腰かける）
     ledges: () => invoke<Ledge[]>("window_ledges").catch(() => []),
     async onDesk(handler) {

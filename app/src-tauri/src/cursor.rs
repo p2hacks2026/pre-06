@@ -6,9 +6,18 @@
 //! フロントエンド（`app/src/click-through.ts`）は、その位置のピクセルが NEMU. かどうかで切り替える。
 //! いっしょにマウスのボタンを押しているかも送る（何かをドラッグしているあいだ、NEMU. がよけるため）。
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::{Emitter, WebviewWindow};
+
+/// ウィンドウを別のモニターへ移したなど、場所が変わったので、すぐ聞き直してほしい
+static REFRESH: AtomicBool = AtomicBool::new(false);
+
+/// 次の見張りで、ウィンドウの場所と拡大率を聞き直させる（stage.rs がウィンドウを動かしたあとに呼ぶ）
+pub fn refresh() {
+    REFRESH.store(true, Ordering::Relaxed);
+}
 
 /// マウスの位置を見る間隔
 const INTERVAL: Duration = Duration::from_millis(16);
@@ -58,7 +67,7 @@ pub fn watch(window: WebviewWindow) {
             std::thread::sleep(INTERVAL);
             // ウィンドウに何かを聞くたびにメインのスレッドを起こすので、毎回聞くのはマウスの位置だけにする。
             // ウィンドウの場所はめったに変わらないので、ときどき聞き直す
-            if tick.is_multiple_of(FRAME_EVERY) {
+            if tick.is_multiple_of(FRAME_EVERY) || REFRESH.swap(false, Ordering::Relaxed) {
                 frame = Frame::of(&window);
             }
             tick = tick.wrapping_add(1);

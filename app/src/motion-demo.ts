@@ -224,4 +224,5 @@ const IDLE_LABELS: [IdleAct, string][] = [
   ["doze", "居眠り"],
   ["startle", "はっと気づく"],
   ["swing", "足ぶらぶら（座る）"],
+  ["wander", "ふらふら眺める"],
 ];

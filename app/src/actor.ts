@@ -98,6 +98,7 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   startle: "ani_はっと気づく",
   // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
   swing: "swing",
+  wander: "wander",
 };
 /** 腰かけているあいだに見せる待機の動き（上半身だけの動きと、座り専用の動き）。脚で立つ動き（体重移動・つま先トントン）は外す */
 const SEATED_IDLE: ReadonlySet<IdleAct> = new Set<IdleAct>([
@@ -945,7 +946,8 @@ export class Actor extends FollowActor {
     const shown = this.state === "thinking" ? this.thinkClock.amount : this.stateAmount;
     if (state && shown > 0.05) names.add(state);
     // 何もしないで立っているときの小さい体重移動
-    if (this.rest > 0) names.add("ani_体重移動");
+    // ふらふら眺める（wander）は全身を撮った動きに置きかえるので、体重移動は見えない
+    if (this.rest > 0 && this.idle?.act !== "wander") names.add("ani_体重移動");
     return [...names];
   }
 

@@ -1,4 +1,5 @@
 import { poseMocapJump } from "./mocap-jump";
+import { poseWander } from "./wander-pose";
 import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
 import type { CharacterBody, ClimbStyle, IdleAct, Low, LowReach, Motion } from "../character";
@@ -664,6 +665,19 @@ export class HumanoidBody implements CharacterBody {
     this.posePoke(m);
     // 待機の動き（ほかの動きをしていないときだけ来る）
     const idle = poseIdle(pose, this.rig, m, ARM_DOWN, { half: this.hipHalf, front: this.hipFront, down: this.hipDown });
+    // ふらふら眺める（wander）：全身を撮った動きに置きかえ、腰の位置も動きのとおりに動かす（足は動きのデータの中で床に固定してある）
+    const wander = poseWander(pose, m, this.hipsY);
+    if (wander.w > 0) {
+      const keep = 1 - wander.w;
+      this.drop *= keep;
+      this.rise *= keep;
+      idle.drop = idle.drop * keep - Math.min(0, wander.up);
+      idle.rise = idle.rise * keep + Math.max(0, wander.up);
+      idle.slide = idle.slide * keep + wander.slide;
+      idle.shift = idle.shift * keep + wander.shift;
+      idle.yaw *= keep;
+      idle.plant *= keep;
+    }
     this.slide += idle.slide;
     this.drop += idle.drop;
     this.rise += idle.rise;
@@ -748,7 +762,14 @@ export class HumanoidBody implements CharacterBody {
       this.eyeX = p.side * 0.7 * p.ready;
       this.eyeY = -0.35 * p.ready;
     } else if (!m.cue) {
+      // ふらふら眺めているあいだは、カーソルを見ない（撮った動きの首の向きのまま）
+      const head = pose.head?.clone();
       this.lookAtCursor(m, sit?.turn ?? 0);
+      if (wander.w > 0 && head) {
+        pose.head!.lerp(head, wander.w);
+        this.eyeX *= 1 - wander.w;
+        this.eyeY *= 1 - wander.w;
+      }
     }
     // 考え中は、目を上のほう・横へ泳がせる
     const e = think.eyes;

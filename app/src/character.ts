@@ -157,7 +157,8 @@ export interface Motion {
  * 待機の動きの種類。look（きょろきょろ）、shift（体重を乗せかえる）、yawn（あくび）、stretch（のび）、
  * neck（首を回す）、toeTap（つま先でトントン）、scratch（頭をかく）、phone（スマホをいじる）、
  * doze（こっくりこっくり → しゃがんで寝る。座っているときは、船をこいで → 背中を丸めて寝る。起こされるまで続く）、startle（はっと気づく）、
- * swing（座ったまま、足をぶらぶらさせる。座っているときだけ）
+ * swing（座ったまま、足をぶらぶらさせる。座っているときだけ）、
+ * wander（ふらふら歩いて振り返り、画面の奥を眺めてから、正面へ戻る。人の動きを撮った動画から作った動き。立っているときだけ）
  */
 export type IdleAct =
   | "look"
@@ -170,7 +171,8 @@ export type IdleAct =
   | "phone"
   | "doze"
   | "startle"
-  | "swing";
+  | "swing"
+  | "wander";
 
 /** 待機の動きの、いまの様子 */
 export interface IdleMotion {

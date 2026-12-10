@@ -49,6 +49,7 @@
   {"id": "idle-doze", "group": "idle", "label": "居眠り", "symbol": "z", "ani": "ani_居眠り"},
   {"id": "idle-startle", "group": "idle", "label": "はっと気づく", "symbol": "‼", "ani": "ani_はっと気づく"},
   {"id": "idle-swing", "group": "idle", "label": "足ぶらぶら（座って）", "symbol": "∿"},
+  {"id": "idle-wander", "group": "idle", "label": "ふらふら眺める", "symbol": "∽"},
   {"id": "follow-chase", "group": "pointer", "label": "マウスを追いかける", "symbol": "⇢"},
   {"id": "follow-become", "group": "pointer", "label": "カーソルになる", "symbol": "↖", "ani": "ani_カーソルになる"},
   {"id": "follow-off", "group": "pointer", "label": "マウスとあそぶのをやめる", "symbol": "■"}

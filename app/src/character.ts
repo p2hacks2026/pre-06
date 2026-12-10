@@ -165,7 +165,8 @@ export interface Motion {
  * 待機の動きの種類。look（きょろきょろ）、shift（体重を乗せかえる）、yawn（あくび）、stretch（のび）、
  * neck（首を回す）、toeTap（つま先でトントン）、scratch（頭をかく）、phone（スマホをいじる）、
  * doze（こっくりこっくり → しゃがんで寝る。座っているときは、船をこいで → 背中を丸めて寝る。起こされるまで続く）、startle（はっと気づく）、
- * swing（座ったまま、足をぶらぶらさせる。座っているときだけ）
+ * swing（座ったまま、足をぶらぶらさせる。座っているときだけ）、
+ * wander（ふらふら歩いて振り返り、画面の奥を眺めてから、正面へ戻る。人の動きを撮った動画から作った動き。立っていて、横に歩く場所があるときだけ）
  */
 export type IdleAct =
   | "look"
@@ -178,7 +179,8 @@ export type IdleAct =
   | "phone"
   | "doze"
   | "startle"
-  | "swing";
+  | "swing"
+  | "wander";
 
 /** 待機の動きの、いまの様子 */
 export interface IdleMotion {
@@ -391,6 +393,11 @@ export interface CharacterBody {
   readonly mocapJump?: { crouch: number; air: number; land: number };
   /** ani_ゆっくり歩く の速さと形。その動きがない体は省く（ani_歩く で歩く） */
   readonly slowWalk?: SlowGait;
+  /**
+   * 待機の動き wander を side の側（1 か -1）でするとき、体が画面の左右へどこまで出るか（メートル。left は 0 以下、right は 0 以上）。
+   * 体がいま向いている向きで変わる。wander をしない体にはない
+   */
+  wanderSpan?(side: 1 | -1): { left: number; right: number };
   /** 立つ向き（ラジアン。0 が正面、プラスで画面の右、π で真後ろ）を置き直す。向きを持たない体は、なくてよい */
   setFacing?(yaw: number): void;
   /** 立ったまま手で押すとき、対象からどれだけ横に離れて立てるか（メートル）。 */

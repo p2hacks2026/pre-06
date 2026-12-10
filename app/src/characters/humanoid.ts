@@ -16,7 +16,7 @@ import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, swingBody } from "./sit-pose";
 import { poseMocapSwing } from "./swing-mocap";
 import { poseThink } from "./think-pose";
 import { Phone } from "./phone";
-import { PocketCardProp } from "./pocket-card";
+import { CARD_H, CARD_W, PocketCardProp } from "./pocket-card";
 import { posePocketFold, type PocketCard } from "./pocket-fold-pose";
 import { poseOpenTab } from "./open-tab-pose";
 import { posePocket } from "./pocket-pose";
@@ -210,6 +210,8 @@ const POUCH_AT = new THREE.Vector3(-0.07, 0.02, 0.1);
 /** ani_たたんでしまう：紙を持つ場所を、両手首の真ん中から上・前へずらす長さ（メートル） */
 const CARD_UP = 0.03;
 const CARD_FRONT = 0.06;
+/** 片手で読む紙の大きさ（たたむ紙の何倍か） */
+const PAGE_SCALE = 0.8;
 const PHONE_TILT = 0.7;
 const PHONE_UP = 0.0783;
 const PHONE_FRONT = 0.0495;
@@ -413,6 +415,10 @@ export class HumanoidBody implements CharacterBody {
   private readonly card = new PocketCardProp();
   private cardState: PocketCard | null = null;
   private cardTitle = "";
+  /** 片手に持って読む紙（Motion.reading）と、その場所（足もとの真ん中が原点） */
+  private readonly page = new PocketCardProp(true);
+  private pageUp = 0;
+  private pageSpot: { at: THREE.Vector3; face: THREE.Vector3 } | null = null;
   /** 飛ぶときに背負うジェットパック。胸の骨について動く（placeJetpack） */
   private readonly jetpack: {
     group: THREE.Group;
@@ -466,6 +472,7 @@ export class HumanoidBody implements CharacterBody {
     this.leapOffset = this.leapTip.x;
     this.leapReach = this.leapTip.y;
     this.object.add(this.phone.object);
+    this.object.add(this.page.object);
     this.object.add(this.card.object);
     this.jetpack = this.makeJetpack();
     this.hipsY = this.rig.bones.hips?.getWorldPosition(new THREE.Vector3()).y ?? model.height * 0.5;
@@ -915,7 +922,7 @@ export class HumanoidBody implements CharacterBody {
     if (tap) {
       const want = Math.atan2(tap.dx, -0.16) - this.yaw - m.spin;
       const yaw = Math.atan2(Math.sin(want), Math.cos(want));
-      const look = Math.max(Math.min(1, tap.turn * 1.25), tap.weight);
+      const look = Math.max(Math.min(1, tap.turn * 1.25), tap.weight) * (1 - (m.reading?.eyes ?? 0));
       addRotation(pose, "head", -clamp(Math.atan2(tap.above - this.height + 0.12, GAZE_DEPTH), -0.55, 0.55) * look,
         clamp(yaw, -0.65, 0.65) * look, 0);
     } else if (m.poke) {
@@ -939,6 +946,7 @@ export class HumanoidBody implements CharacterBody {
         this.eyeY *= 1 - wander.w;
       }
     }
+    this.lookAtPage(m);
     // 考え中は、目を上のほう・横へ泳がせる
     const e = think.eyes;
     this.eyeX += (e.x - this.eyeX) * e.w;
@@ -976,6 +984,7 @@ export class HumanoidBody implements CharacterBody {
     this.reachDoze(m);
     this.reachLie(m);
     this.reachPalm(m);
+    this.reachPage(m);
     this.reachTap(m);
     this.reachPoke(m);
     if (m.cue) this.poseCue(m.cue, m.lift + this.rise + m.hop - this.drop);
@@ -1000,6 +1009,7 @@ export class HumanoidBody implements CharacterBody {
     this.placePhone();
     this.cardTitle = m.pocket?.title ?? "";
     this.placeCard();
+    this.placePage(m);
     this.model.eyes?.(this.eyeX, this.eyeY);
     this.placeJetpack(m);
     this.model.settle?.(m, dx, dy, -offsetY);
@@ -1304,6 +1314,7 @@ export class HumanoidBody implements CharacterBody {
   dispose() {
     this.phone.dispose();
     this.card.dispose();
+    this.page.dispose();
     const { parts, flames } = this.jetpack;
     for (const mesh of [...parts, ...flames]) {
       mesh.geometry.dispose();
@@ -2007,6 +2018,86 @@ export class HumanoidBody implements CharacterBody {
     hand.quaternion.slerp(parent.invert().multiply(world), w * 0.85);
   }
 
+  /** 読んでいる紙のほうへ顔と目を向ける。行が下にあるほど深くうつむく */
+  private lookAtPage(m: Motion) {
+    const r = m.reading;
+    if (!r) return;
+    const w = r.eyes * r.k;
+    const side = r.hand * (2 * r.pass - 1);
+    addRotation(this.pose_, "head", (0.3 + 0.16 * r.line) * w, (0.1 * side + 0.05 * r.sweep) * w, 0);
+    this.eyeX += (0.25 * side + 0.45 * r.sweep - this.eyeX) * w;
+    this.eyeY += (-0.35 - 0.5 * r.line - this.eyeY) * w;
+  }
+
+  /**
+   * 片手で紙を持つ：胸より少し下、持つ手の側に紙を出し、紙の外側の下の角を手で支える。
+   * 持ち替えるあいだは、受け取る手が触れてから、渡す手が離れる。骨にポーズを当てたあとに呼ぶ（押す腕は reachTap が上書きする）
+   */
+  private reachPage(m: Motion) {
+    this.pageSpot = null;
+    const r = m.reading;
+    if (!r || r.k <= 0) return;
+    const finder = this.boneFinder(m);
+    const ls = finder.at("leftUpperArm");
+    const rs = finder.at("rightUpperArm");
+    const head = finder.at("head");
+    if (!ls || !rs || !head) return;
+    const L = this.armLength;
+    const front = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    const left = new THREE.Vector3(front.z, 0, -front.x); // 体の左手のほう
+    const u = THREE.MathUtils.smoothstep(r.pass, 0.15, 0.85);
+    const side = r.hand * (2 * u - 1);
+    const mid = ls.add(rs).multiplyScalar(0.5);
+    const at = mid.clone().addScaledVector(front, 0.46 * L).addScaledVector(left, side * 0.2 * L);
+    // 目を離しているあいだは、紙を持つ腕が少し下がる（押す腕と重ならない）
+    at.y -= (0.36 + 0.2 * (1 - r.eyes)) * L;
+    // ポケットから出てくる
+    const pocket = mid.clone().addScaledVector(front, 0.12 * L).addScaledVector(left, side * 0.36 * L);
+    pocket.y -= 0.95 * L;
+    at.lerpVectors(pocket, at.clone(), r.k);
+    const face = head.clone().sub(at).normalize().addScaledVector(front, -0.75).normalize();
+    this.pageSpot = { at: at.clone(), face };
+    this.pageUp = finder.up;
+    for (const arm of ["left", "right"] as const) {
+      const sign = arm === "left" ? 1 : -1;
+      const w = sign === r.hand ? THREE.MathUtils.smoothstep(r.pass, 0, 0.35) : 1 - THREE.MathUtils.smoothstep(r.pass, 0.65, 1);
+      if (w <= 0) continue;
+      const wrist = this.rig.bones[`${arm}Hand`];
+      const out = left.clone().multiplyScalar(sign);
+      const half = (CARD_W / 2) * PAGE_SCALE * (1 - 0.5 * r.fold);
+      const grip = at.clone().addScaledVector(out, half + 0.035).addScaledVector(front, 0.012);
+      grip.y -= (CARD_H / 2) * PAGE_SCALE * 0.5 + 0.02;
+      const pole = out.clone().multiplyScalar(0.8).add(new THREE.Vector3(0, -1, 0)).addScaledVector(front, -0.3);
+      const k = w * Math.min(1, r.k * 1.6);
+      this.reachArm(arm, grip, pole, k, finder.up, wrist);
+      if (wrist) {
+        // 指は紙の裏を内側の上へ、手の甲は外（紙と反対）へ
+        const direction = out.clone().multiplyScalar(-0.75).add(new THREE.Vector3(0, 0.65, 0)).normalize();
+        this.orientHand(arm, wrist, new THREE.Vector3(sign, 0, 0), direction, front.clone().multiplyScalar(0.9).addScaledVector(out, 0.3), k);
+      }
+    }
+  }
+
+  /** 読む紙を置く。紙の表を顔のほうへ向ける */
+  private placePage(m: Motion) {
+    const r = m.reading;
+    const spot = this.pageSpot;
+    const parent = this.object.parent;
+    if (!r || !spot || !parent) {
+      this.page.hide();
+      return;
+    }
+    // 紙は体の入れ物の子なので、足もとの真ん中の座標から移し替える
+    this.object.updateWorldMatrix(true, false);
+    const world = parent.localToWorld(spot.at.clone().setY(spot.at.y - this.pageUp));
+    const at = this.object.worldToLocal(world);
+    const turn = this.object.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(parent.getWorldQuaternion(new THREE.Quaternion()));
+    const z = spot.face.clone().applyQuaternion(turn).normalize();
+    const x = new THREE.Vector3(0, 1, 0).cross(z).normalize();
+    const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, z.clone().cross(x), z));
+    this.page.hold(r.title, at, q, PAGE_SCALE, r.fold, r.show * THREE.MathUtils.smoothstep(r.k, 0.05, 0.25));
+  }
+
   /** 柵をまたぐ（要望38）。足の場所は、体の真ん中から見た前後・上下で決め、ひざはそこから解く */
   private poseOver(m: Motion) {
     const o = m.over;
@@ -2445,6 +2536,11 @@ export class HumanoidBody implements CharacterBody {
     const target = press.clone().addScaledVector(pressDir, -pull).addScaledVector(out, POINT_READY.out * L);
     // extend は、伸ばす前に少しマイナスになる（押す前に手を引く）
     target.lerp(press, point.extend);
+    if (point.tuck) {
+      const chest = at.clone().addScaledVector(front, 0.42 * L);
+      chest.y -= 0.38 * L;
+      target.lerp(chest, point.tuck);
+    }
     const pole = new THREE.Vector3(-point.side * 0.35, -1, -0.10);
     pole.addScaledVector(out, POINT_ELBOW.out * point.elbow).addScaledVector(front, -POINT_ELBOW.back * point.elbow);
     const roll = POINT_ROLL.ready + (POINT_ROLL.press - POINT_ROLL.ready) * point.roll;

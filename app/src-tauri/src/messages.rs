@@ -189,6 +189,12 @@ pub enum BodyCommand {
     },
     /// デバッグ：待たずに今すぐ散歩して、気になるもの（画面に見えている枠のあるもの）を眺める（指示書 D）
     StrollNow,
+    /// 見本（デバッグ）：片手で紙を読む → 押しに行く → 手の出具合が `at` で相手が消える（省くと押し終える）→ 続きを読む。`lose` なら紙もなくなる
+    ReadScene {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        at: Option<f64>,
+        lose: bool,
+    },
     /// 吹き出しにセリフを出し、そのあいだ表情を変える
     Say {
         #[serde(skip_serializing_if = "Option::is_none")]

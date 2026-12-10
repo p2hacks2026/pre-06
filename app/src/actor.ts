@@ -68,7 +68,8 @@ import { POCKET_TIME, POCKET_JOIN_UNTIL, POCKET_STORED, popTimeline, type Pocket
 import { FollowActor } from "./actor/follow";
 import type { WalkPace } from "./actor/base";
 import { CursorWatch } from "./actor/watch";
-import { cancelPlan, cancelState } from "./actor/press-cancel";
+import { type Errand, ReadingClock } from "./actor/reading";
+import { cancelPlan, cancelState, NOT_RAISED } from "./actor/press-cancel";
 import { GrooveClock } from "./actor/groove";
 import { HideBehind } from "./actor/hide";
 import type { Music } from "./backend";
@@ -161,6 +162,9 @@ const JUMP_OFF_CLEAR = 0.35;
 const windowOf = (l: Ledge): number => l.window ?? l.id;
 /** タスクが終わってから、もとのふちへ戻って座り直すまで（秒） */
 const RETURN_DELAY = 1.6;
+/** 待ち始めてから、しまった紙を読み返すことがあるまで（秒）と、1 秒あたりの読み返しやすさ */
+const REREAD_AFTER = 30;
+const REREAD_CHANCE = 0.04;
 /** 頭をぶつけた反応の時間割（秒） */
 const HEAD_BUMP = { flinch: 0.06, reach: 0.32, release: 1.25, end: 2.05 };
 /** 状態ごとの体のゆれ。できたは ani_はねる で見せるので、ここには入れない */
@@ -175,6 +179,12 @@ export class Actor extends FollowActor {
   private readonly cueBoard = new CueBoard();
   /** 近くのカーソルを見る度合い */
   private readonly watch = new CursorWatch();
+  /** 片手に紙を持って読む（reading.ts）の時間割 */
+  private readonly reading = new ReadingClock();
+  /** しまった紙（新しいものが後ろ）。取り出して読み返す（依頼文 B16） */
+  private readonly kept: string[] = [];
+  /** 読んでいる場面の見本（デバッグ）：t 秒たったら押しに行き、手の出具合が at になったら相手が消える */
+  private readScene: { t: number; at: number | null; lose: boolean; id: number | null } | null = null;
   /** 曲に合わせて揺れる（groove）の時間割 */
   private readonly grooveClock = new GrooveClock();
   /** ウィンドウの後ろに隠れる（hideBehind）の段取り。後ろにいるあいだは main.ts が絵を切り抜く */
@@ -749,6 +759,8 @@ export class Actor extends FollowActor {
         const side = Math.abs(this.clampX(desired) - desired) < 4 ? preferred : preferred === 1 ? -1 : 1;
         const to = x - side * offset * PX_PER_METER;
         this.startMotion(onDone, () => {
+          // 紙を持っている手と押す手が同じなら、歩くあいだ・向き直るあいだに反対の手へ持ち替える（A5）
+          this.reading.passTo(side === 1 ? -1 : 1);
           const start = () => {
             this.tapping = { t: 0, target: { x, y, side }, action: { id, released: false }, touched: false, onTouch, onDone };
           };
@@ -818,9 +830,72 @@ export class Actor extends FollowActor {
     return clamp((p.t - POINT_REACH) / (POINT_CONTACT - POINT_REACH), 0, 1);
   }
 
+  /** 紙を片手に持って読む。持つ手は、画面の広いほうと反対（広いほうを空いた手で押せるように） */
+  read(title = "読みかけ", seconds?: number) {
+    this.reading.open(title, this.x > this.stage.width / 2 ? 1 : -1, seconds);
+  }
+
+  /** 読んでいる紙がなくなった（元のウィンドウが消えたなど） */
+  loseReading() {
+    this.reading.lose();
+  }
+
+  /** いまの押す用事（読んでいる紙から目を離すか・戻すか） */
+  private get errand(): Errand {
+    const p = this.tapping;
+    if (!p?.target) return this.walk ? "out" : "no";
+    if (p.cancel) return p.cancel.plan.progress < NOT_RAISED ? "early" : "gone";
+    return p.action?.released ? "no" : "out";
+  }
+
+  /**
+   * 見本（デバッグ）：紙を読む → 横のボタンを押しに行く → 手の出具合が at で相手が消える（null なら最後まで押す）→ 続きを読む。
+   * lose なら、相手と一緒に紙もなくなる。ふだんの read・pressForAction・cancelPress を通る。本当にはクリックしない
+   */
+  playReadScene(at: number | null, lose = false) {
+    this.reading.close(true);
+    this.read("NEMU. の手引き");
+    this.readScene = { t: 0, at, lose, id: null };
+  }
+
+  private static sceneId = 800000;
+  private updateReadScene(dt: number) {
+    const s = this.readScene;
+    if (!s) return;
+    s.t += dt;
+    if (s.id === null) {
+      if (s.t < 0.3 && !this.reading.active) this.read("NEMU. の手引き");
+      if (s.t < 4.2) return;
+      const id = ++Actor.sceneId;
+      s.id = id;
+      const side = this.x > this.stage.width / 2 ? -1 : 1;
+      this.pressForAction(
+        this.x + side * 90 * SIZE,
+        this.groundY - (this.groundY - this.headY) * 0.82,
+        () => this.release(id),
+        () => { if (this.readScene === s) { this.readScene = null; this.reading.until(6); } },
+        id,
+      );
+      return;
+    }
+    if (s.at === null) return;
+    const progress = this.pressProgress(s.id);
+    if (progress === null || progress < s.at) return;
+    this.cancelPress(s.id);
+    if (s.lose) this.loseReading();
+    s.at = null;
+  }
+
+  /** しまった紙があって、しばらく何もしていなければ、ときどき取り出して読み返す（B16）。紙がなければしない */
+  private maybeReread(dt: number, busy: boolean) {
+    if (busy || this.idle || this.reading.active || !this.kept.length || this.idleClock.idleFor < REREAD_AFTER) return;
+    if (this.random() > dt * REREAD_CHANCE) return;
+    this.read(this.kept.pop()!, 14);
+  }
+
   /** 散歩（stroll.ts）を始めてよいか：何もしていない・座っていない・つかまれていない・作業中でない・マウスとあそんでいない */
   get canStroll(): boolean {
-    return !this.busy && !this.sitClock.active && this.held <= 0.01 && this.state === "idle" && !this.follow && !this.patted;
+    return !this.reading.active && !this.busy && !this.sitClock.active && this.held <= 0.01 && this.state === "idle" && !this.follow && !this.patted;
   }
 
   /** 何も指示がないまま待っている時間（秒） */
@@ -1216,6 +1291,8 @@ export class Actor extends FollowActor {
     d.wantY = this.groundY;
     this.sitClock.stop();
     this.returnSeat = null;
+    this.readScene = null;
+    this.reading.close(true);
     const notify = this.interruptMotion(true);
     this.atHome = false;
     notify();
@@ -1495,6 +1572,11 @@ export class Actor extends FollowActor {
     const poke = this.updatePoke(dt);
     const typing = this.updateTyping(dt);
     const pocket = this.updatePocket(dt);
+    // 両手を使う動きが来たら、紙をしまう。歩く・横を向いて押すあいだは、片手に持ったまま
+    if (jump || climb || fly || over || leap || low || press || scroll || poke || typing || pocket || this.drag || cue || this.follow || this.sitClock.active) {
+      this.readScene = null;
+      this.reading.close(true);
+    }
     let hop = 0;
     if (this.hopT >= 0) {
       this.hopT += dt;
@@ -1506,7 +1588,7 @@ export class Actor extends FollowActor {
     // 頭を撫でられる。ほかの動きをしているあいだは始めない（つかむ・回す・押すなどが先）
     const c = this.cursor;
     const patOk =
-      this.headBumpTime === null && !activeCue && !this.busy && !this.dodge && !this.outsideDrag && !this.spinDrag &&
+      !this.reading.active && this.headBumpTime === null && !activeCue && !this.busy && !this.dodge && !this.outsideDrag && !this.spinDrag &&
       this.chase.phase === "idle" && this.floating <= 0.01 && this.held <= 0.01;
     if (!patOk) this.patClock.stop();
     // 腰かける・立ち上がる途中は、撫でられない（腰かけきったら、座ったまま撫でられる）
@@ -1537,6 +1619,7 @@ export class Actor extends FollowActor {
     // ほかの動きをしていなければ、待機の動きをする。何か始まったら、すぐやめる（重ねない。#146）
     const idleBusy =
       activeCue !== null ||
+      this.reading.active ||
       this.busy ||
       this.headBumpTime !== null ||
       pat !== null ||
@@ -1580,7 +1663,7 @@ export class Actor extends FollowActor {
     // 撫でられているあいだは、撫でられる動きを先にする。手が離れたあとは、また見る（撫でる前は、近づく手を見上げる）
     const calm = !idle || idle.act === "shift" || idle.act === "toeTap" || (idle.act === "look" && attending);
     const watchOk =
-      calm && !think && !this.busy && !this.dodge && !this.spinDrag && !this.follow && !this.gaze &&
+      calm && !this.reading.active && !think && !this.busy && !this.dodge && !this.spinDrag && !this.follow && !this.gaze &&
       (!pat || pat.after > 0.05) &&
       this.floating <= 0.01 && this.held <= 0.01 && this.crouchAmount <= 0.01;
     const bodyHeight = this.body.height * PX_PER_METER;
@@ -1592,7 +1675,11 @@ export class Actor extends FollowActor {
       bodyHeight,
       watchOk,
     );
+    this.updateReadScene(dt);
+    this.maybeReread(dt, idleBusy || quiet || seatedIdle);
+    const reading = this.reading.update(dt, this.errand);
     const m: Motion = {
+      reading,
       dt,
       time: this.time,
       // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
@@ -1645,7 +1732,7 @@ export class Actor extends FollowActor {
       this.floating > 0.01 ||
       this.crouchAmount > 0.01;
     // 呼吸と体重移動くらいしか動いていない（描く回数を減らしてよい。要望35）
-    this.still = !busy && !this.transition && !this.drag && !this.spinDrag && !this.talking && !groove && !think && !pat &&
+    this.still = !busy && !reading && !this.transition && !this.drag && !this.spinDrag && !this.talking && !groove && !think && !pat &&
       !sitMoving && !poke && this.headBumpTime === null && !this.gaze && (this.state === "idle" || this.state === "done") &&
       (!idle || idle.act === "shift" || idle.act === "doze");
     const stateBob = this.updateState(dt, busy) * (this.sitClock.active ? 0 : 1);
@@ -1912,9 +1999,12 @@ export class Actor extends FollowActor {
       }
       const S = POINT_STAGES;
       const stage = ([from, to]: readonly [number, number]) => easeClick((c.plan.progress - from) / (to - from));
+      // 先に手を胸の前へ引き寄せ、それから腕を下ろす（腕を伸ばしたまま振り下ろさない）
+      const back = 1 - s.arm;
       return {
-        k: stage(S.raise) * s.arm,
+        k: stage(S.raise) * (1 - easeClick((back - 0.5) / 0.5)),
         point: {
+          tuck: easeClick(back / 0.6),
           dx: (p.target.x - this.x) / PX_PER_METER,
           above: (this.groundY - p.target.y) / PX_PER_METER,
           side: p.target.side,
@@ -1925,7 +2015,7 @@ export class Actor extends FollowActor {
           elbow: stage(S.raise) * s.arm,
           indexBend: 0,
           roll: stage(S.roll) * s.arm,
-          extend: Math.max(0, easeClick(clamp((c.plan.progress - S.extend[0]) / (S.extend[1] - S.extend[0]), 0, 1))) * s.arm * s.arm,
+          extend: Math.max(0, easeClick(clamp((c.plan.progress - S.extend[0]) / (S.extend[1] - S.extend[0]), 0, 1))),
         },
       };
     }
@@ -2134,6 +2224,10 @@ export class Actor extends FollowActor {
     } else p.t += dt;
     if (p.t >= (p.style === "fold" ? POCKET_FOLD_TIME : p.style === "out" ? OPEN_TIME : POCKET_TIME)) {
       this.pocketing = null;
+      if (p.style === "fold") {
+        this.kept.push(p.title);
+        if (this.kept.length > 5) this.kept.shift();
+      }
       p.onDone?.(false);
       // しまっているあいだに閉じた分を、まとめてもう 1 回だけしまう（立ち姿に戻ったところから始めるので、姿勢は飛ばない）
       const later = p.later;

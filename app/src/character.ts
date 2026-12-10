@@ -99,6 +99,8 @@ export interface Motion {
       indexBend: number;
       roll: number;
       extend: number;
+      /** 途中でやめて、手を胸の前へ引き寄せている度合い（0〜1。省くと 0） */
+      tuck?: number;
     };
   } | null;
   /**
@@ -150,6 +152,8 @@ export interface Motion {
     tuck?: number;
   } | null;
   emotion: Emotion;
+  /** 片手に紙を持って読んでいる（actor/reading.ts）。押す動き・歩く動きと重なる。持っていなければ null か省く */
+  reading?: Reading | null;
   /** 柵をまたぐ（stepOver。characters/over-pose.ts） */
   over?: Over | null;
   /** 待機の動き（何も指示がないあいだ）。ほかの動きをしているあいだは null（重ねない。#146） */
@@ -289,6 +293,24 @@ export interface Pat {
   after: number;
   /** 手（カーソル）の場所：足もとの真ん中から画面の右へ dx、上へ above（メートル）。髪を手でよけるのに使う。手が頭になければ null */
   hand: { dx: number; above: number } | null;
+}
+
+/** 片手に紙を持って読んでいる様子。いつ・どこを読むかはアプリ（actor/reading.ts）が決める */
+export interface Reading {
+  /** 紙を胸の前に出している度合い（0 = ポケット、1 = 読む場所） */
+  k: number;
+  /** 折ってある度合い（1 = 小さく折った形、0 = 開いた形）と、紙が見えている度合い */
+  fold: number;
+  show: number;
+  /** 目と顔を紙に向けている度合い（0〜1） */
+  eyes: number;
+  /** 読んでいるところ：紙の上から下（0〜1）と、行の左から右（-1〜1） */
+  line: number;
+  sweep: number;
+  /** 紙を持つ手（1 = 体の左手、-1 = 右手）と、反対の手から持ち替えた進み（0〜1。1 で持ち替え終わり） */
+  hand: 1 | -1;
+  pass: number;
+  title: string;
 }
 
 /** 考え中の様子（ani_考え中）。いつ・どのくらいかはアプリ（actor/think.ts）が決め、度合いで渡す */

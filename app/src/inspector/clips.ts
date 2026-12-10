@@ -32,6 +32,11 @@ const samples: Record<string, Clip> = {
   "motion-panel": clip(4, a => a.panel(true)),
   "motion-pocket": clip(4, a => a.pocket(null, "NEMU.")),
   "motion-fold": clip(5, a => a.pocket(null, "NEMU.", undefined, "fold")),
+  "motion-read": clip(14, a => a.playReadScene(0.5)),
+  "read-scene-full": clip(14, a => a.playReadScene(null)),
+  "read-scene-early": clip(14, a => a.playReadScene(0)),
+  "read-scene-near": clip(14, a => a.playReadScene(0.9)),
+  "read-scene-lost": clip(14, a => a.playReadScene(0.5, true)),
   "motion-sit": clip(4, a => a.sit(true)),
 };
 for (const style of ["stretch", "leap"] as const) {

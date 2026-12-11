@@ -556,13 +556,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   }
 
   // ---- 表示範囲：ウィンドウの大きさで見える範囲が変わる。倍率は最初の表示とホイール操作で決める ----
-  const cam = { x: W / 2, y: H / 2, scale: 0, focus: 0 };
+  let cameraScale = 0;
   let targetScale = 0;
-  let zoom: "auto" | "whole" | "near" = "auto";
-  let splitView = false;
-  let fullPaneWidth = 0;
-  let stopShift: number | undefined;
-  let houseOffsetX = 0;
   const wholeScale = (width: number, height: number) => Math.min(width / W, height / H) / 1.02;
   canvas.addEventListener(
     "wheel",
@@ -572,16 +567,9 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       const width = container.clientWidth;
       const height = container.clientHeight;
       if (!width || !height) return;
-      if (event.deltaY < 0) {
-        zoom = "near";
-        targetScale = Math.max(targetScale, Math.min(width / 560, height / 420));
-      } else {
-        zoom = "whole";
-        targetScale = wholeScale(width, height);
-        fullPaneWidth = splitView ? width : 0;
-        stopShift = undefined;
-        houseOffsetX = 0;
-      }
+      targetScale = event.deltaY < 0
+        ? Math.max(targetScale, Math.min(width / 560, height / 420))
+        : wholeScale(width, height);
     },
     { passive: false },
   );
@@ -590,17 +578,12 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   let scale = 1;
   let offX = 0;
   let offY = 0;
-  function frame(dt: number, snap: boolean) {
-    const following = nemu.visible && (zoom === "near" || (zoom === "auto" && !splitView));
-    const [cx, cy] = following ? [nemu.x, nemu.y - 60] : [W / 2, H / 2];
-    const k = snap ? 1 : Math.min(1, dt * 3);
-    cam.x += (cx - cam.x) * k;
-    cam.y += (cy - cam.y) * k;
-    cam.scale += (targetScale - cam.scale) * k;
-    scale = cam.scale * devicePixelRatio;
-    cam.focus += ((following ? 1 : 0) - cam.focus) * k;
-    offX = canvas.width / 2 + houseOffsetX * (1 - cam.focus) * devicePixelRatio - cam.x * scale;
-    offY = canvas.height / 2 - cam.y * scale;
+  function frame(dt: number) {
+    cameraScale += (targetScale - cameraScale) * Math.min(1, dt * 3);
+    scale = cameraScale * devicePixelRatio;
+    // 箱庭の左端はチャット欄の右端、右端はウィンドウの右端。
+    offX = (canvas.width - W * scale) / 2;
+    offY = (canvas.height - H * scale) / 2;
   }
 
   function resize() {
@@ -609,32 +592,11 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     if (!cw || !ch) return;
     canvas.width = Math.round(cw * devicePixelRatio);
     canvas.height = Math.round(ch * devicePixelRatio);
-    // 大きさを入れ直すと canvas の絵が消えるので、次のフレームで必ず描く
+    // 大きさを入れ直すと canvas の絵が消えるので、次のフレームで必ず描く。
     drawnKey = "";
     // 最初から細い箱庭が開いても、細い表示範囲に家全体を詰め込まない。
-    if (!targetScale) targetScale = wholeScale(Math.max(cw, 640), ch);
-
-    const paneLeft = container.getBoundingClientRect().left;
-    splitView = paneLeft > 0;
-    houseOffsetX = 0;
-    if (splitView) {
-      if (cw >= fullPaneWidth) {
-        fullPaneWidth = cw;
-        stopShift = undefined;
-      }
-      const narrowedBy = fullPaneWidth - cw;
-      if (narrowedBy > 0) {
-        const fullWindowCenter = (window.innerWidth + narrowedBy) / 2;
-        const nemuFromHouseCenter = nemu.visible ? (nemu.x - W / 2) * (cam.scale || targetScale) : 0;
-        const fullNemuX = paneLeft + fullPaneWidth / 2 + nemuFromHouseCenter;
-        // 右端と一緒に家は 1px ずつ、ウィンドウ中央は 0.5px ずつ左に動く。
-        // ネムが中央に来た時点の移動量を記憶し、そこからは家を動かさない。
-        const shiftAtCenter = stopShift ?? Math.max(0, 2 * (fullNemuX - fullWindowCenter));
-        if (narrowedBy >= shiftAtCenter) stopShift = shiftAtCenter;
-        houseOffsetX = narrowedBy / 2 - Math.min(narrowedBy, shiftAtCenter);
-      }
-    }
-    frame(0, cam.scale === 0);
+    if (!targetScale) cameraScale = targetScale = wholeScale(Math.max(cw, 640), ch);
+    frame(0);
   }
   new ResizeObserver(resize).observe(container);
 
@@ -1125,7 +1087,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     stepFx(nelka, dt);
     for (const p of puffs) p.fx.update(dt);
     for (let i = puffs.length - 1; i >= 0; i--) if (!puffs[i].fx.active) puffs.splice(i, 1);
-    frame(dt, false);
+    frame(dt);
     const key = pictureKey();
     const fxActive = nemu.fx.active || nelka.fx.active || puffs.length > 0;
     if (key !== drawnKey || ((fxActive || fxDrawn) && now - drawnAt >= FX_FRAME)) {

@@ -1079,6 +1079,10 @@ export async function setupChat() {
     );
     await listen("chat-done", () => void collect());
     await listen("ai-confirm", () => void showConfirm());
+    // デスクトップ通知を押した（#621、src-tauri/src/notify.rs）：その部屋を開く
+    await listen<Room>("chat-open-room", (event) => {
+      if (ROOMS.includes(event.payload)) openRoom(event.payload);
+    });
     // ほかの PC の発言が同期で届いた
     await listen("chat-history", () => {
       if (fileReady) void saveToFile();

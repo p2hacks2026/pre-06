@@ -72,7 +72,7 @@ AI に任せた作業は `tasks.json` に残る（`src-tauri/src/tasks.rs`）。
 
 ## クラウドで同期する（ほかの PC とそろえる）
 
-ふだんの NEMU. はこの PC の中だけで動く。同期サーバー（[`server/`](../server/README.md)）を立てた人と、その人に招待コードをもらった人だけが、設定の「クラウドにつなぐ」でつなぐ（`src-tauri/src/sync/`、決めた理由は [`docs/decisions/034-cloud-sync.md`](../docs/decisions/034-cloud-sync.md)）。
+ふだんの NEMU. はこの PC の中だけで動く。同期サーバー（[`server/`](../server/README.md)）を立てた人と、その人に招待コードをもらった人だけが、設定の「クラウドにつなぐ」でつなぐ（`src-tauri/src/sync/`、決めた理由は [`docs/decisions/036-cloud-sync.md`](../docs/decisions/036-cloud-sync.md)）。
 
 - そろえるもの：`MEMORY.md`・`memory/`・`DREAMS.md`（ネルカの `nelka/` も）、`life/log/`・`life/state.json`、`photos/`、ルーティンの一覧。つないでいるあいだ 1 分ごと
 - 2 台で同じ日記や長期記憶を書いたら、行ごとに混ぜる。片方で消した（忘れた）行は、もう片方でも消える
@@ -330,6 +330,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/lib.rs` | Rust の入口 |
 | `src-tauri/src/stage.rs` | ウィンドウの置き方、床の高さ |
 | `src-tauri/src/cursor.rs` | マウスの位置をフロントエンドに送る |
+| `src-tauri/src/voice.rs`・`src-tauri/voice/`・`src/voice.ts` | NEMU. の声（#343）。吹き出しのセリフとチャットの返事を、この PC の Irodori-TTS で読み上げる。[`docs/voice.md`](../docs/voice.md) |
 | `src-tauri/src/music/` | 使う人が曲を聞いているか（SMTC と音量メーター）と、テンポ・拍の位置をフロントエンドに送る（#204）。`beat.rs` にテンポと拍の推定、`windows.rs` に Windows の中身 |
 | `src-tauri/src/messages.rs` | メッセージの形（`src/messages.ts` と同じ） |
 | `src-tauri/src/brain.rs` | 頭。体で起きたことを受け取り、次の指示を決める |

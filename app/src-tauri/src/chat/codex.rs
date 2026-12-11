@@ -8,7 +8,7 @@ use tauri::AppHandle;
 
 use crate::cli::Brain;
 use crate::messages::AgentState;
-use super::{choose_option, clip, elicitation_question, emit_delta, explain, instructions, Agent, Reply, QUIET_LIMIT, START_LIMIT, STOP};
+use super::{choose_option, clip, elicitation_question, emit_delta, emit_speech_delta, explain, instructions, Agent, Reply, QUIET_LIMIT, START_LIMIT, STOP};
 
 impl Agent {
     // ---- Codex（app-server） ----
@@ -167,6 +167,8 @@ impl Agent {
         let mut sent_interrupt = false;
         let mut streamed = String::new();
         let mut answer: Option<String> = None;
+        // 最終の返事の item（声は、途中の作業の報告を読まない）
+        let mut final_item: Option<String> = None;
         loop {
             if !sent_interrupt && (STOP.load(Ordering::SeqCst) || heard.elapsed() > QUIET_LIMIT) {
                 if let Some(turn) = &turn_id {
@@ -197,10 +199,17 @@ impl Agent {
             let p = &j["params"];
             match j["method"].as_str().unwrap_or("") {
                 "turn/started" => turn_id = p["turn"]["id"].as_str().map(str::to_string),
+                "item/started" if p["item"]["type"] == "agentMessage" => {
+                    let last = p["item"]["phase"] == "final_answer" || p["item"]["phase"] == "finalAnswer";
+                    final_item = p["item"]["id"].as_str().filter(|_| last).map(str::to_string);
+                }
                 "item/agentMessage/delta" => {
                     if let Some(delta) = p["delta"].as_str() {
                         streamed.push_str(delta);
                         emit_delta(app, delta);
+                        if final_item.is_some() && final_item.as_deref() == p["itemId"].as_str() {
+                            emit_speech_delta(app, delta);
+                        }
                     }
                 }
                 "item/completed" if p["item"]["type"] == "agentMessage" => {

@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use crate::cli::Brain;
-use super::{emit_delta, explain, tool_allowed, Agent, Reply, QUIET_LIMIT, START_LIMIT, STOP};
+use super::{emit_delta, emit_speech_delta, explain, tool_allowed, Agent, Reply, QUIET_LIMIT, START_LIMIT, STOP};
 
 impl Agent {
     // ---- Claude Code ----
@@ -95,12 +95,14 @@ impl Agent {
                         if let Some(delta) = event["delta"]["text"].as_str() {
                             streamed.push_str(delta);
                             emit_delta(app, delta);
+                            emit_speech_delta(app, delta);
                         }
                     }
                     // 道具を呼んだあと、次の文が来たら区切る
                     if event["type"] == "message_start" && !streamed.is_empty() && !streamed.ends_with('\n') {
                         streamed.push('\n');
                         emit_delta(app, "\n");
+                        emit_speech_delta(app, "\n");
                     }
                 }
                 // 会話の長さ（日記に残す頼みを出すかを決める。`chat::flush_if_long`）

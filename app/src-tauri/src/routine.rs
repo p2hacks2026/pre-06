@@ -377,6 +377,8 @@ pub fn deliver(app: &AppHandle) -> bool {
         app,
         BodyCommand::SayLines {
             lines: notices.iter().map(|n| chat::bubble_text(&n.text)).collect(),
+            // チャットの記録にあるものは、届いたときに読み上げている
+            silent: notices.iter().all(|n| n.in_chat),
             emotion: Some(Emotion::Happy),
         },
     );

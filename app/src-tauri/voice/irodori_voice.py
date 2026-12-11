@@ -1,0 +1,615 @@
+"""Speech worker. The app sends one JSON message per line on stdin.
+
+With an ElevenLabs key it reads with ElevenLabs Flash (#591) and falls back to the offline Irodori engine."""
+
+from collections import OrderedDict, deque
+from array import array
+import base64
+from contextlib import redirect_stdout
+import ctypes
+from dataclasses import dataclass
+import gc
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+from threading import Condition, Thread
+import time
+import urllib.error
+import urllib.request
+import wave as wav
+
+MODEL = "Aratako/Irodori-TTS-v5-Small"
+# The distilled model is made for 4 steps. The normal one sounds robotic with so few, so it gets more on a GPU.
+FAST_MODEL = MODEL + "-MF"
+STEPS = {"fast": 4, "cuda": 20, "cpu": 4}
+THREADS = 6
+# Below this much VRAM the codec runs on the CPU, to leave room for NEMU. and other apps.
+SMALL_VRAM = 6 * 1024 ** 3
+
+
+def roomy_gpu():
+    if os.environ.get("NEMU_VOICE_DEVICE") == "cpu" or not shutil.which("nvidia-smi"):
+        return False
+    try:
+        answer = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        return int(answer.stdout.split()[0]) * 1024 ** 2 >= SMALL_VRAM
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return False
+
+
+# A sentence takes 2-5 s on a GPU but loading takes 40-130 s: load at startup and keep it longer,
+# unless that would fill the GPU (a 4 GB one has only 190 MiB left).
+GPU = False
+IDLE_SECONDS = 180
+CACHE_BYTES = 8 * 1024 * 1024
+STYLES = {
+    "neutral": ("gentle", "友だちに話しかける。自然でやわらかく、少しだけ気だるそう。"),
+    "sleepy": ("very sleepy, mumbling", "眠りに落ちる寸前。こもった小さな声で、文の終わりへ向けてどんどんゆっくり小さくなる。"),
+    "happy": ("bright and excited", "うれしさが弾けて大はしゃぎ。明るく高めの声で、元気いっぱいに。"),
+    "awkward": ("embarrassed", "少し間をおいて、照れを隠すように小さく。"),
+}
+TIMING = os.environ.get("NEMU_VOICE_TIMING") == "1"
+TIMING_OUTPUT = sys.stdout
+
+
+# ElevenLabs (#591). Flash starts speaking in about 0.1 s plus the network.
+CLOUD_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=pcm_24000"
+CLOUD_MODEL = "eleven_flash_v2_5"
+CLOUD_RATE = 24000
+CLOUD_TIMEOUT = 8
+# How long to use Irodori after a failure: a network error, too many requests or no credits left.
+CLOUD_PAUSE = {"network": 30, "busy": 60, "credits": 1800}
+CLOUD_STYLES = {
+    "neutral": {"stability": 0.5, "speed": 1.0},
+    "sleepy": {"stability": 0.7, "speed": 0.85},
+    "happy": {"stability": 0.35, "speed": 1.08},
+    "awkward": {"stability": 0.55, "speed": 0.95},
+}
+
+
+class CloudError(Exception):
+    """kind is "key" (the key or voice is wrong; stop until it changes) or a CLOUD_PAUSE key."""
+
+    def __init__(self, kind, status=None):
+        super().__init__(f"ElevenLabs {kind} {status or ''}".strip())
+        self.kind = kind
+
+
+class Cloud:
+    def __init__(self, key, voice, opener=urllib.request.urlopen):
+        self.key, self.voice, self.opener = key, voice, opener
+
+    def render(self, text, style):
+        body = json.dumps({
+            "text": text, "model_id": CLOUD_MODEL, "language_code": "ja",
+            "voice_settings": {"similarity_boost": 0.75, **CLOUD_STYLES[style]},
+        }, ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request(
+            CLOUD_URL.format(voice=self.voice), data=body, method="POST",
+            headers={"xi-api-key": self.key, "Content-Type": "application/json", "Accept": "audio/pcm"},
+        )
+        try:
+            with self.opener(request, timeout=CLOUD_TIMEOUT) as response:
+                pcm = response.read()
+        except urllib.error.HTTPError as error:
+            detail = error.read(2000).decode("utf-8", "replace")
+            if error.code in (401, 403, 404, 422) and "quota" not in detail:
+                raise CloudError("key", error.code) from None
+            if error.code == 429 and "quota" not in detail:
+                raise CloudError("busy", error.code) from None
+            raise CloudError("credits" if "quota" in detail or error.code == 402 else "busy", error.code) from None
+        except (OSError, ValueError):
+            raise CloudError("network") from None
+        if len(pcm) < 2:
+            raise CloudError("network")
+        wave = io.BytesIO()
+        with wav.open(wave, "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(CLOUD_RATE)
+            out.writeframes(pcm[:len(pcm) // 2 * 2])
+        return wave.getvalue()
+
+
+def stage(name):
+    """Tell the app which stage the voice is in, for the debug display (#595). Other stdout lines go to the log."""
+    print(json.dumps({"stage": name}, ensure_ascii=False), flush=True)
+
+
+def timing(event, **fields):
+    if TIMING:
+        print(json.dumps(dict(event=event, at=time.time(), **fields)), file=TIMING_OUTPUT, flush=True)
+
+
+def speech_parts(text, finished):
+    """Keep the words and remove Markdown decorations. Leave unfinished sentences buffered."""
+    text = re.sub(r"^\s*\x60{3,}[^\n]*|^\s*~{3,}[^\n]*", "", text, flags=re.M)
+    text = re.sub(r"!?\[([^\[\]\n]+)\]\([^\n)]*\)", r"\1", text)
+    text = re.sub(r"^\s{0,3}(?:#{1,6}|[-*+]|>)\s+", "", text, flags=re.M)
+    text = re.sub(r"(\*{1,3}|_{1,3})(?=\S)([^\n]+?)(?<=\S)\1", r"\2", text)
+    text = re.sub(r"[\x00-\x08\x0b-\x1f\x60]", "", text)
+    spans = re.split(r"(?<=[。！？!?])(?=[^。！？!?」』）])|(?<=[。！？!?][」』）])|\n", text)
+    if not finished and spans and not spans[-1].rstrip().endswith(tuple("。！？!?")) and not text.endswith("\n"):
+        spans.pop()
+    for span in spans:
+        span = span.strip()
+        while len(span) > 88:
+            cut = max(span.rfind(mark, 20, 88) for mark in "、，, ") + 1 or 88
+            yield span[:cut].strip()
+            span = span[cut:].strip()
+        if any(char.isalnum() for char in span):
+            yield span
+
+
+@dataclass(frozen=True)
+class Job:
+    turn: int
+    key: tuple[str, str]
+    queued: float
+    expiry: float | None = None
+    # A filler such as "んー" is not one of the answer's sentences, so it does not count as read.
+    counted: bool = True
+
+
+class WaveFormat(ctypes.Structure):
+    _fields_ = [("format", ctypes.c_ushort), ("channels", ctypes.c_ushort),
+                ("rate", ctypes.c_uint), ("bytes_per_sec", ctypes.c_uint),
+                ("align", ctypes.c_ushort), ("bits", ctypes.c_ushort), ("extra", ctypes.c_ushort)]
+
+
+class WaveHeader(ctypes.Structure):
+    _fields_ = [("data", ctypes.c_void_p), ("size", ctypes.c_uint),
+                ("recorded", ctypes.c_uint), ("user", ctypes.c_size_t),
+                ("flags", ctypes.c_uint), ("loops", ctypes.c_uint),
+                ("next", ctypes.c_void_p), ("reserved", ctypes.c_size_t)]
+
+
+class WavePosition(ctypes.Structure):
+    _fields_ = [("unit", ctypes.c_uint), ("offset", ctypes.c_uint), ("padding", ctypes.c_uint)]
+
+
+class WindowsOutput:
+    """Keep PCM in memory and cancel the actual Windows buffer on stop."""
+
+    def __init__(self, data):
+        self.driver = ctypes.windll.winmm
+        with wav.open(io.BytesIO(data), "rb") as wave:
+            channels, width, rate = wave.getnchannels(), wave.getsampwidth(), wave.getframerate()
+            pcm = wave.readframes(wave.getnframes())
+        self.align = channels * width
+        self.handle = ctypes.c_void_p()
+        self.buffer = ctypes.create_string_buffer(pcm)
+        self.header = WaveHeader(ctypes.cast(self.buffer, ctypes.c_void_p), len(pcm))
+        self.threshold = 0
+        if TIMING and width == 2:
+            self.threshold = next((i * 2 for i, sample in enumerate(array("h", pcm)) if abs(sample) >= 128), len(pcm))
+        fmt = WaveFormat(1, channels, rate, rate * self.align, self.align, width * 8, 0)
+        self.check(self.driver.waveOutOpen(ctypes.byref(self.handle), ctypes.c_uint(-1),
+                                          ctypes.byref(fmt), ctypes.c_size_t(0), ctypes.c_size_t(0), 0))
+        try:
+            self.check(self.driver.waveOutPrepareHeader(self.handle, ctypes.byref(self.header), ctypes.sizeof(self.header)))
+        except OSError:
+            self.driver.waveOutClose(self.handle)
+            raise
+
+    @staticmethod
+    def check(status):
+        if status:
+            raise OSError(f"Windows wave output error {status}")
+
+    def start(self):
+        self.check(self.driver.waveOutWrite(self.handle, ctypes.byref(self.header), ctypes.sizeof(self.header)))
+
+    def stop(self):
+        self.driver.waveOutReset(self.handle)
+
+    def close(self):
+        self.stop()
+        self.driver.waveOutUnprepareHeader(self.handle, ctypes.byref(self.header), ctypes.sizeof(self.header))
+        self.driver.waveOutClose(self.handle)
+
+    def at_sound(self):
+        position = WavePosition(4)  # TIME_BYTES
+        if self.driver.waveOutGetPosition(self.handle, ctypes.byref(position), ctypes.sizeof(position)):
+            return False
+        size = position.offset if position.unit == 4 else position.offset * self.align if position.unit == 2 else 0
+        return size > self.threshold
+
+
+class Reader:
+    def __init__(self, assets, reference):
+        self.reference = reference
+        self.presets = {
+            entry["text"]: (assets / entry["file"]).read_bytes()
+            for entry in json.loads((assets / "presets.json").read_text(encoding="utf-8"))
+        }
+        self.changed = Condition()
+        self.jobs = deque()
+        self.clips = deque()
+        self.cache = OrderedDict()
+        self.cache_bytes = 0
+        self.turn = 0
+        self.chat = False
+        self.preload = False
+        self.partial = ""
+        self.submitted = []
+        self.base = 0  # submitted[:base] belongs to earlier answers of the same chat
+        self.played = 0
+        self.finishing = False
+        self.output = None
+        self.rendering = None
+        self.cloud = None
+        self.cloud_paused_until = 0.0
+
+    def reset(self, forget=False):
+        self.turn += 1
+        self.jobs.clear()
+        self.clips.clear()
+        self.chat = self.finishing = self.preload = False
+        self.partial = ""
+        self.submitted = []
+        self.base = 0
+        self.played = 0
+        if forget:
+            self.cache.clear()
+            self.cache_bytes = 0
+        if self.output:
+            self.output.stop()
+
+    def add(self, parts, style, expiry=None, direct=False):
+        for text in parts:
+            job = Job(self.turn, (text, style), time.monotonic(), expiry)
+            busy = self.rendering and self.rendering.turn == self.turn
+            data = self.get_clip(job.key) if direct and not self.jobs and not busy else None
+            if data is not None:
+                self.clips.append((job, *data))
+            else:
+                self.jobs.append(job)
+
+    def handle(self, message):
+        with self.changed:
+            kind = message["type"]
+            if kind == "bubble" and not self.chat:
+                self.reset()
+                text = message["text"].strip()
+                style = message["style"]
+                parts = [text] if text in self.presets else speech_parts(text, True)
+                # A newer utterance supersedes the next bubble. The deadline also drops cold results.
+                self.add(parts, style, time.monotonic() + 15, direct=True)
+            elif kind == "warm":
+                self.preload = self.preload or GPU
+            elif kind == "chatStart":
+                self.reset()
+                self.chat = self.preload = True
+            elif kind == "chatNext":
+                # Another answer in the same chat waits for the previous one to finish playing.
+                if not self.chat:
+                    self.reset()
+                self.chat = self.preload = True
+                self.finishing = False
+                self.partial = ""
+                self.base = len(self.submitted)
+            elif kind == "chatDelta" and self.chat and not self.finishing:
+                self.partial += message["text"]
+                if any(mark in message["text"] for mark in "。！？!?\n"):
+                    self.update_chat(self.submitted[:self.base] + list(speech_parts(self.partial, False)))
+            elif kind == "chatFinish" and self.chat and not self.finishing:
+                parts = self.submitted[:self.base] + list(speech_parts(message["text"], True))
+                if parts[:len(self.submitted)] != self.submitted:
+                    # A CLI can revise its streamed answer. Keep only the matching spoken prefix.
+                    heard = 0
+                    for final, spoken in zip(parts, self.submitted[:self.played]):
+                        if final != spoken:
+                            break
+                        heard += 1
+                    self.reset()
+                    self.chat = True
+                    self.submitted = parts[:heard]
+                    self.played = heard
+                self.update_chat(parts)
+                self.partial = ""
+                self.finishing = True
+                self.maybe_end()
+            elif kind == "ack" and self.chat and not self.submitted and message["text"] in self.presets:
+                # Fill the wait for the answer with a recorded filler, before any of the answer.
+                key = (message["text"], "neutral")
+                job = Job(self.turn, key, time.monotonic(), counted=False)
+                self.clips.appendleft((job, self.presets[key[0]], "recorded"))
+            elif kind == "cloud":
+                key, voice = message.get("key", ""), message.get("voice", "")
+                self.cloud = Cloud(key, voice) if key and voice else None
+                self.cloud_paused_until = 0.0
+                # Clips made with the other voice would mix two voices.
+                self.cache.clear()
+                self.cache_bytes = 0
+            elif kind in ("stop", "forget") or (kind == "chatStop" and self.chat):
+                self.reset(forget=kind == "forget")
+            self.changed.notify_all()
+
+    def update_chat(self, parts):
+        if parts[:len(self.submitted)] == self.submitted:
+            self.add(parts[len(self.submitted):], "neutral", direct=True)
+            self.submitted = parts
+
+    def maybe_end(self):
+        if self.finishing and self.played >= len(self.submitted) and not self.output:
+            self.chat = self.finishing = False
+            self.submitted = []
+            self.base = self.played = 0
+
+    def get_clip(self, key):
+        if key[0] in self.presets:
+            return self.presets[key[0]], "recorded"
+        if key in self.cache:
+            self.cache.move_to_end(key)
+            return self.cache[key], "memory"
+        return None
+
+    def cloud_ready(self):
+        return self.cloud is not None and time.monotonic() >= self.cloud_paused_until
+
+    def render_cloud(self, key):
+        """Read with ElevenLabs. On failure, pause it and return None so that Irodori reads instead."""
+        with self.changed:
+            cloud = self.cloud if self.cloud_ready() else None
+        if cloud is None:
+            return None
+        started = time.monotonic()
+        try:
+            wave = cloud.render(*key)
+        except CloudError as error:
+            print(error, file=sys.stderr, flush=True)
+            timing("cloud_failed", kind=error.kind)
+            with self.changed:
+                if self.cloud is cloud:
+                    if error.kind == "key":
+                        self.cloud = None
+                    else:
+                        self.cloud_paused_until = time.monotonic() + CLOUD_PAUSE[error.kind]
+            return None
+        timing("rendered", source="cloud", seconds=round(time.monotonic() - started, 3))
+        return wave
+
+    def remember(self, key, wave):
+        if len(wave) > CACHE_BYTES:
+            return
+        while self.cache_bytes + len(wave) > CACHE_BYTES:
+            self.cache_bytes -= len(self.cache.popitem(last=False)[1])
+        self.cache[key] = wave
+        self.cache_bytes += len(wave)
+
+    def render_loop(self, root):
+        engine = None
+        while True:
+            with self.changed:
+                # While a clip plays, allow one more to be generated and buffered.
+                available = self.changed.wait_for(
+                    lambda: self.preload or (self.jobs and not self.clips), IDLE_SECONDS if engine else None
+                )
+                if not available:
+                    engine.close()
+                    engine = None
+                    gc.collect()
+                    timing("unloaded")
+                    continue
+                # With ElevenLabs, load Irodori only when it is needed as the fallback.
+                preload, self.preload = self.preload and not self.cloud_ready(), False
+                job = self.jobs.popleft() if self.jobs and not self.clips else None
+                self.rendering = job
+                clip = self.get_clip(job.key) if job else None
+            if job and not clip and job.turn == self.turn:
+                if self.output is None:  # while a clip plays, the next one is made ahead
+                    stage("声を作っている")
+                wave = self.render_cloud(job.key)
+                clip = (wave, "cloud") if wave else None
+            if preload or (job and not clip):
+                try:
+                    if not engine and job:
+                        stage("声のモデルを読み込み中")
+                    engine = engine or SynthesisProcess(root, self.reference)
+                    if job and not clip:
+                        if self.output is None:  # while a clip plays, the next one is made ahead
+                            stage("声を作っている")
+                    if job and not clip:
+                        with self.changed:
+                            if job.turn != self.turn:
+                                self.rendering = None
+                                continue
+                        clip = engine.render(*job.key), "live"
+                except Exception as error:
+                    print(f"Irodori error: {type(error).__name__}", file=sys.stderr, flush=True)
+                    if engine:
+                        engine.close()
+                        engine = None
+            if job:
+                with self.changed:
+                    self.rendering = None
+                    if job.turn != self.turn:
+                        continue
+                    if clip:
+                        if clip[1] in ("live", "cloud"):
+                            self.remember(job.key, clip[0])
+                        self.clips.append((job, *clip))
+                    else:
+                        self.played += 1
+                        self.maybe_end()
+                    self.changed.notify_all()
+
+    def play_loop(self):
+        while True:
+            with self.changed:
+                self.changed.wait_for(lambda: self.clips)
+                job, wave, source = self.clips.popleft()
+                self.changed.notify_all()
+                if job.turn != self.turn:
+                    continue
+                if job.expiry and time.monotonic() > job.expiry:
+                    timing("expired", source=source)
+                    continue
+            output = None
+            try:
+                output = WindowsOutput(wave)
+                with self.changed:
+                    if job.turn != self.turn:
+                        continue
+                    output.start()
+                    stage("読み上げ中")
+                    self.output = output
+                    self.played += job.counted
+                    timing("play_start", source=source, queued=round(time.monotonic() - job.queued, 3), size=len(wave))
+                    audible = False
+                    while job.turn == self.turn and not (output.header.flags & 1):  # WHDR_DONE
+                        if TIMING and not audible and output.at_sound():
+                            audible = True
+                            timing("audible", source=source)
+                        self.changed.wait(0.01 if TIMING else 0.04)
+            except (OSError, ValueError) as error:
+                print(error, file=sys.stderr, flush=True)
+                with self.changed:
+                    if job.turn == self.turn and self.output is None:
+                        self.played += job.counted
+            finally:
+                timing("play_end", source=source)
+                with self.changed:
+                    self.output = None
+                    if output:
+                        output.close()
+                    self.maybe_end()
+                    if not self.clips and not self.jobs and not self.rendering:
+                        stage("終わり")
+                    self.changed.notify_all()
+
+
+class Engine:
+    def __init__(self, root, reference):
+        started = time.monotonic()
+        timing("loading")
+        sys.path.insert(0, str(root / "src"))
+        import torch
+        import soundfile
+        from irodori_tts.inference_runtime import InferenceRuntime, RuntimeKey, SamplingRequest, download_hf_checkpoint
+        self.sf, self.torch, self.request = soundfile, torch, SamplingRequest
+        codec_ref = root / "hf-cache/hub/models--Aratako--Semantic-DACVAE-Japanese-32dim/refs/main"
+        try:
+            compatible = codec_ref.read_text(encoding="ascii").strip() == "47376ee24834d7a05a48ebabfe3cde29b3c5e214"
+        except OSError:
+            compatible = False
+        self.reference = {"ref_latent": str(reference)} if compatible else {
+            "ref_wav": str(reference.with_name("sample.wav"))
+        }
+        torch.set_num_threads(THREADS)
+        device = os.environ.get("NEMU_VOICE_DEVICE") or ("cuda" if torch.cuda.is_available() else "cpu")
+        precision = "bf16" if device.startswith("cuda") else "fp32"
+        codec = "cpu" if device.startswith("cuda") and torch.cuda.get_device_properties(device).total_memory < SMALL_VRAM else device
+        fast = (root / "hf-cache/hub/models--Aratako--Irodori-TTS-v5-Small-MF").is_dir()
+        self.steps = STEPS["fast" if fast else "cuda" if device.startswith("cuda") else "cpu"]
+        self.runtime = InferenceRuntime.from_key(RuntimeKey(
+            checkpoint=download_hf_checkpoint(FAST_MODEL if fast else MODEL), model_device=device, model_precision=precision,
+            codec_device=codec,
+        ))
+        timing("loaded", device=device, seconds=round(time.monotonic() - started, 3))
+
+    def render(self, text, style):
+        tag, caption = STYLES[style]
+        started = time.monotonic()
+        result = self.runtime.synthesize(self.request(
+            text=f"[{tag}]{text}", style_caption=caption, **self.reference,
+            num_steps=self.steps, cfg_guidance_mode="alternating",
+        ), log_fn=self.trace)
+        wave = io.BytesIO()
+        samples = result.audio.detach().to("cpu", self.torch.float32).mean(dim=0).numpy()
+        self.sf.write(wave, samples, result.sample_rate, format="WAV", subtype="PCM_16")
+        timing("rendered", seconds=round(time.monotonic() - started, 3), duration=len(samples) / result.sample_rate)
+        return wave.getvalue()
+
+    @staticmethod
+    def trace(line):
+        if match := re.search(r"\[runtime\] (prepare_reference|sample_rf|decode_latent[^:]*): ([\d.]+) ms", line):
+            timing("stage", name=match[1], ms=float(match[2]))
+
+
+class SynthesisProcess:
+    """Initialize the native model libraries in a process without playback or pipe threads."""
+
+    def __init__(self, root, reference):
+        self.child = subprocess.Popen(
+            [sys.executable, "-I", "-X", "utf8", "-B", "-u", __file__, "--synth", str(root), str(reference)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8",
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+
+    def render(self, text, style):
+        self.child.stdin.write(json.dumps({"text": text, "style": style}, ensure_ascii=False) + "\n")
+        self.child.stdin.flush()
+        for line in self.child.stdout:
+            response = json.loads(line)
+            if "wav" in response:
+                return base64.b64decode(response["wav"])
+            if "error" in response:
+                raise RuntimeError(response["error"])
+            print(line, end="", flush=True)
+        raise RuntimeError("Irodori process stopped")
+
+    def close(self):
+        self.child.stdin.close()
+        self.child.stdout.close()
+        try:
+            self.child.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            self.child.kill()
+            self.child.wait()
+
+
+def synth_main():
+    # Use stdout only for the protocol. Model dependencies also write diagnostics.
+    protocol = sys.stdout
+    with redirect_stdout(sys.stderr):
+        root, reference = map(Path, sys.argv[2:4])
+        # Load before handling requests, to overlap with the AI preparing its answer.
+        engine = Engine(root, reference)
+        for line in sys.stdin:
+            request = json.loads(line)
+            try:
+                wave = engine.render(request["text"], request["style"])
+                response = {"wav": base64.b64encode(wave).decode("ascii")}
+            except Exception as error:
+                response = {"error": type(error).__name__}
+            print(json.dumps(response), file=protocol, flush=True)
+
+
+def main():
+    global GPU, IDLE_SECONDS
+    GPU = roomy_gpu()
+    if GPU:
+        IDLE_SECONDS = 900
+    root, assets = map(Path, sys.argv[1:3])
+    reader = Reader(assets, assets / "reference.pt")
+
+    def listen():
+        try:
+            for line in sys.stdin:
+                reader.handle(json.loads(line))
+        finally:
+            reader.handle({"type": "forget"})
+            # App exit must also stop inference that is already inside PyTorch.
+            os._exit(0)
+
+    Thread(target=reader.play_loop, daemon=True).start()
+    timing("ready")
+    Thread(target=listen, daemon=True).start()
+    reader.render_loop(root)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--synth":
+        synth_main()
+    else:
+        main()

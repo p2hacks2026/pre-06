@@ -99,7 +99,7 @@ def error_name(detail):
     return name if isinstance(name, str) and len(name) <= 60 and name.replace("_", "").isalnum() and name.isascii() else ""
 
 
-CLOUD_FAILURES = {"key": "キーか声の ID", "busy": "混んでいる", "credits": "使える量の超過", "network": "つながらない"}
+CLOUD_FAILURES = {"key": "キー・声の ID・モデルの設定", "busy": "混んでいる", "credits": "使える量の超過", "network": "つながらない"}
 
 
 class Cloud:
@@ -126,7 +126,7 @@ class Cloud:
         except urllib.error.HTTPError as error:
             detail = error.read(2000).decode("utf-8", "replace")
             reason = error_name(detail)
-            if error.code in (401, 403, 404, 422) and "quota" not in detail:
+            if error.code in (400, 401, 403, 404, 422) and "quota" not in detail:
                 raise CloudError("key", error.code, reason) from None
             if error.code == 429 and "quota" not in detail:
                 raise CloudError("busy", error.code, reason) from None

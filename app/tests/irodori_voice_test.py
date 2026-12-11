@@ -156,6 +156,7 @@ class CloudTests(unittest.TestCase):
     def test_failures_fall_back_to_irodori(self):
         cases = [
             (fail(401, '{"detail":{"status":"invalid_api_key"}}'), None),
+            (fail(400, '{"detail":{"status":"invalid_request"}}'), None),
             (fail(401, '{"detail":{"status":"quota_exceeded"}}'), "credits"),
             (fail(429, '{"detail":{"status":"too_many_concurrent_requests"}}'), "busy"),
             (fail(500), "busy"),

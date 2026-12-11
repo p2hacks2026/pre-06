@@ -170,6 +170,11 @@ fn now() -> NaiveDateTime {
     Local::now().naive_local()
 }
 
+/// 記憶のファイルの鍵。クラウドの同期（`sync/`）が、記憶のファイルを書きかえるあいだにかける
+pub fn file_lock() -> std::sync::MutexGuard<'static, ()> {
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// 鍵をかけて、いまのキャラ（設定画面で見ているキャラ）の記憶で `work` をする
 fn locked<T>(work: impl FnOnce(&Store) -> T) -> T {
     locked_as(active(), work)
@@ -755,6 +760,10 @@ fn start_dreaming() {
         std::thread::sleep(Duration::from_secs(60));
         if crate::tray::is_quitting() {
             break;
+        }
+        // クラウドにつないだ PC どうしでは、箱庭を進める PC だけが Dreaming する（2 台で同じ行を長期記憶へ移さない）
+        if !crate::sync::runs_life() {
+            continue;
         }
         let now = now();
         for owner in Owner::ALL {

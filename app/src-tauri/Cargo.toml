@@ -31,6 +31,12 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 tungstenite = "0.30"
 # どのアプリを使っている途中でも、ショートカットキーでチャットを開く（#430、shortcut.rs）
 tauri-plugin-global-shortcut = "2"
+# クラウドの同期サーバー（`sync/`、server/）と話す。同期のスレッドから呼ぶので、待つ（blocking）形の HTTP にした
+ureq = "3"
+# 同期するファイルが変わったかを hash で見る（サーバーと同じ sha256）
+sha2 = "0.11"
+# 2 台で同じ Markdown（日記・長期記憶）を書いたとき、行ごとに混ぜる（3-way merge）
+diffy = "0.5"
 
 # 手が画面を読む（UI Automation）・マウスとキーボードを動かす（#36 の試作と同じ）
 [target.'cfg(windows)'.dependencies]
@@ -53,8 +59,6 @@ windows058 = { package = "windows", version = "0.58", features = ["Win32_Foundat
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 [dev-dependencies]
-# NEMU. の Chrome 拡張の ID が manifest.json の key と合っているかをテストで確かめる（Tauri がもう使っている版）
-sha2 = "0.11"
 # eval（#359）で、AI が作った Word・PowerPoint・Excel のファイルから文字を読む
 zip = { version = "2", default-features = false, features = ["deflate"] }
 

@@ -38,6 +38,7 @@ mod settings;
 mod shortcut;
 mod shortcut_icon;
 mod stage;
+mod sync;
 mod tab;
 mod tasks;
 mod topmost;
@@ -108,6 +109,12 @@ pub fn run() {
             tasks::task_mine,
             tasks::task_close,
             tasks::task_stop,
+            sync::sync_status,
+            sync::sync_connect,
+            sync::sync_disconnect,
+            sync::sync_now,
+            sync::sync_pair,
+            sync::sync_set_main,
             voice::voice_available,
             voice::voice_request,
             voice::voice_cloud_get,
@@ -145,6 +152,8 @@ pub fn run() {
             app_icon::setup(app.handle());
             tasks::start(app.handle());
             routine::start(app.handle().clone());
+            // クラウドにつないでいれば同期を始める。箱庭を進める PC かどうかを、箱庭より前に決める
+            sync::init(app.handle());
             life::start(app.handle().clone());
             // アプリの本体：家とチャットのウィンドウを開く
             if place::current() == place::Place::Room {

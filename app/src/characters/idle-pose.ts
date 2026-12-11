@@ -126,11 +126,6 @@ const ARM_REST: ArmShape = [0, 0, 0, 0, 0, 0, 0, 0];
 /** 正面へ腕を伸ばす：最初に胸の前で両手を合わせる形（スマホを持つ形と同じ、両手が胸の前でそろう）と、押し出した形 */
 const CLASP_ARM = PHONE_ARM;
 const REACH = { fwd: 1.45, in: 0.3, elbow: 0.08 };
-/** 腕を組む：先に置く腕（下）と、その上に重ねる腕。上の腕は前・上に少しずらして、前腕どうしが重ならないようにする */
-const CROSS = {
-  under: { fwd: 0.35, in: 0, elbow: 1.37, twist: 1.2 },
-  over: { fwd: 0.45, in: -0.04, elbow: 1.37, twist: 1.28 },
-};
 // ここから CROSS_LOOK まで：撮った動画（大本.MOV。2026年12月10日の撮影）から測った、その場で眺める動きの数（角度はラジアン、時刻は動きを始めてからの秒）。
 // 骨の動きをそのまま流さず、MediaPipe で取った角度の山・谷とその時刻だけを使う。測った値の元は、動画の先頭からの秒で書く
 /**
@@ -161,13 +156,13 @@ const BEHIND: { under: readonly ArmShape[]; over: readonly ArmShape[]; in: numbe
   curl: 0.5,
 };
 /**
- * 腕を組む（crossLookUp）：下ろした形から、体の前の外を回して、胸の前で組むまでに通る形。under は先に置く腕（右）、over はその上に重ねる腕（左）。
- * 両ひじをほぼ直角（下の腕 81°・上の腕 95°）に曲げ、前腕を横にして、左の前腕を右の前腕の上に重ねる
- * （タコ山田さんの「肘をもっと直角に曲げていい」「腕組は左右どちらかの腕を上側にするといいかも」、2026年12月11日）。
+ * 腕を胸の前で組む（crossLookUp・armsCrossed・wallLean・wallDoze）：下ろした形から、体の前の外を回して、胸の前で組むまでに通る形。
+ * under は先に置く腕、over はその上に重ねる腕。両ひじをほぼ直角（下の腕 81°・上の腕 95°）に曲げ、前腕を横にして、上の前腕を下の前腕の上に重ねる
+ * （タコ山田さんの「肘をもっと直角に曲げていい」「腕組は左右どちらかの腕を上側にするといいかも」「腕を前に組む系も全部この修正を適用」、2026年12月11日）。
  * 手首を置く場所（腰の骨から見て、下の腕は体のまん中から 1 cm・上 15 cm・前 11 cm、上の腕は 2.5 cm・上 20 cm・前 13 cm。高さの差 5.5 cm）と
  * ひじの場所から角度を解いた。上の手は反対の前腕に乗せ、下の手は上の腕のそでの下へ入れる。
  * 正面から光線を飛ばして、腕より先に体・コートに当たらないことを確かめた（下の手の指先だけは、上の腕のそでに隠れる）。
- * CROSS（armsCrossed）は、左右の前腕が同じ高さ・同じ奥行きで重なり、手が体の横へ突き出るので使わない。形は、手首が進む長さ（39 cm・40 cm）が同じになるように並べてある
+ * 形は、手首が進む長さ（39 cm・40 cm）が同じになるように並べてある（途中で手が急に速くならない）
  */
 const CROSS_PATH: { under: readonly ArmShape[]; over: readonly ArmShape[] } = {
   under: [
@@ -824,7 +819,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
   };
   /** 腕を下ろした形から、腕を真下に向ける z の量 */
   const plumb = Math.PI / 2 - armDown;
-  /** 腕の形を、真下に下ろした形からの角度（上の CROSS などの並び）で作る */
+  /** 腕の形を、真下に下ろした形からの角度（上の REACH などの並び）で作る */
   const shapeOf = (p: { fwd: number; in: number; elbow: number; twist?: number }): ArmShape =>
     [-p.fwd, plumb + p.in, p.elbow, 0, p.twist ?? 0, 0, 0, 0];
   /** 2 つの腕の形のあいだ（u が 0 で p、1 で q） */
@@ -880,6 +875,19 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
     around("right", over / 0.5, 0);
     relaxFingers("left", BEHIND.curl * under);
     relaxFingers("right", BEHIND.curl * over);
+  };
+  /**
+   * 腕を胸の前で組む（CROSS_PATH）。under は先に置く腕で、反対の腕をその上に重ねる。first・second は、それぞれの腕を進める度合い（0 で下ろした形、1 で組んだ形）。
+   * 道すじが体の前の外を回るので、ひじを外へ張る分（around の amount）は足さない
+   */
+  const cross = (under: "right" | "left", first: number, second: number) => {
+    const over = under === "right" ? "left" : "right";
+    armAlong(under, CROSS_PATH.under, first);
+    around(under, first / 0.5, 0);
+    armAlong(over, CROSS_PATH.over, second);
+    around(over, second / 0.5, 0);
+    relaxFingers(under, 0.25 * first);
+    relaxFingers(over, 0.5 * second);
   };
 
   switch (i.act) {
@@ -1225,10 +1233,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       const r = restState(m);
       const d = wallDoze(m);
       const wallSide = m.wall?.side ?? 1;
-      armTo(R, shapeOf(CROSS.under), r.settle * (1 - d.brace));
-      armTo(L, shapeOf(CROSS.over), r.late * (1 - d.brace));
-      around(R, r.settle * (1 - d.brace));
-      around(L, r.late * (1 - d.brace));
+      cross(R, r.settle * (1 - d.brace), r.late * (1 - d.brace));
       addRotation(pose, "head", 0.5 * d.chin, 0.25 * -wallSide * d.recall, -0.12 * wallSide * d.chin);
       addRotation(pose, "spine", 0.2 * d.slip, 0, -0.04 * wallSide * d.slip);
       addRotation(pose, "chest", 0.08 * d.chin, 0, 0);
@@ -1238,12 +1243,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       // 壁に寄りかかる（J1）：体を倒すのは humanoid.ts（肩が画面の端に触れる角度）。触れてから腕を軽く組み、部屋のほうを見る
       const r = restState(m);
       const arms = r.settle;
-      armTo(R, shapeOf(CROSS.under), arms);
-      around(R, arms);
-      armTo(L, shapeOf(CROSS.over), r.late);
-      around(L, r.late);
-      relaxFingers(R, arms);
-      relaxFingers(L, r.late);
+      cross(R, arms, r.late);
       const side = m.wall?.side ?? 1;
       const look = keys(k, [[0.4, 0], [0.48, 1], [0.64, 1], [0.72, 0]]) * a;
       addRotation(pose, "head", 0.05 * r.body, -side * (0.12 * r.body + 0.28 * look), side * 0.07 * r.body);
@@ -1322,12 +1322,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       const t = i.t;
       const first = keys(t, [[0.2, 0], [1.3, 1], [8.5, 1], [9.6, 0]]) * a;
       const second = keys(t, [[0.7, 0], [1.8, 1], [8, 1], [9.1, 0]]) * a;
-      armAlong("right", CROSS_PATH.under, first);
-      around("right", first / 0.5, 0);
-      armAlong("left", CROSS_PATH.over, second);
-      around("left", second / 0.5, 0);
-      relaxFingers("right", 0.25 * first);
-      relaxFingers("left", 0.5 * second);
+      cross("right", first, second);
       shrug(-0.03 * Math.min(first, second));
       const turn = keys(t, [[1.5, 0], [2.6, 1], [7.2, 1], [8.3, 0]]) * s * a;
       const up = keys(t, [[2, 0], [2.9, 1], [7, 1], [7.9, 0]]) * a;
@@ -1344,16 +1339,12 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
     }
     case "armsCrossed": {
       // 前で腕を組む（I2）：頭が少しかしげる → 片腕を先に胸の前へ置き、その上へもう片方を重ねる →
-      // ひじが落ち着いたところで肩が少し下がって静止 → 解くときは上の腕から離す
+      // ひじが落ち着いたところで肩が少し下がって静止 → 解くときは上の腕から離す。
+      // 組むのに 1.0 秒、解くのに 1.05 秒かける（解くほうを短くすると、手が急に下りて見える）
       const tilt = keys(k, [[0, 0], [0.14, 1], [0.82, 1], [0.96, 0]]) * a;
-      const first = keys(k, [[0.04, 0], [0.22, 1], [0.84, 1], [0.97, 0]]) * a;
-      const second = keys(k, [[0.15, 0], [0.33, 1], [0.7, 1], [0.86, 0]]) * a;
-      armTo(R, shapeOf(CROSS.under), first);
-      around(R, first);
-      armTo(L, shapeOf(CROSS.over), second);
-      around(L, second);
-      relaxFingers(R, first);
-      relaxFingers(L, second);
+      const first = keys(k, [[0.04, 0], [0.22, 1], [0.78, 1], [0.97, 0]]) * a;
+      const second = keys(k, [[0.15, 0], [0.33, 1], [0.65, 1], [0.84, 0]]) * a;
+      cross(R, first, second);
       // 組み終わると、肩の力が抜けて少し下がる
       shrug(-0.03 * Math.min(first, second));
       addRotation(pose, "head", -0.02 * tilt, 0, 0.05 * s * tilt);

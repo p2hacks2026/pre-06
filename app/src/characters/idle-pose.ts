@@ -543,7 +543,7 @@ export function gestureState(m: Motion) {
       break;
     case "sleeves":
       // 片方ずつ袖を整え、最後に手を作業の位置へ運ぶ
-      g.second = i.t > 2.3 ? 1 : 0;
+      g.second = keys(i.t, [[1.9, 0], [2.6, 1]]);
       g.other = at([0.1, 0], [0.5, 1], [end - 0.6, 1], [end, 0]);
       g.main = at([0.3, 0], [0.8, 1], [1.6, 1], [2.0, 0.3], [2.3, 0.6], [2.7, 1], [end - 0.6, 1], [end, 0]);
       g.pull = keys(i.t, [[0.9, 0], [1.4, 1], [2, 0], [2.6, 0], [3.1, 1], [3.5, 0]]);

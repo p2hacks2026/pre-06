@@ -74,6 +74,26 @@ test("crouching to press right after a slow walk: the feet stay on the floor", (
   assert.ok(floor - lowest < 0.1, `${((floor - lowest) * 100).toFixed(1)} cm`);
 });
 
+test("the end of a jump press: the arms do not snap to the standing pose", () => {
+  const { actor, body } = stand(1.2);
+  let before = null;
+  let worst = 0;
+  let pressing = false;
+  let after = 0;
+  actor.pressForAction(actor.x + 60, actor.groundY - 420, () => actor.release(1), () => {}, 1);
+  for (let i = 0; i < 12 / DT && after < 20; i++) {
+    actor.update(DT);
+    const now = ["leftHand", "rightHand"].map((name) => body.rig.bones[name].getWorldPosition(new Vector3()));
+    const leaping = actor.motionNames.includes("ani_背伸びジャンプで押す");
+    if (pressing && !leaping) after++;
+    if (after > 0) worst = Math.max(worst, ...now.map((p, j) => p.distanceTo(before[j])));
+    pressing ||= leaping;
+    before = now;
+  }
+  assert.ok(after > 0, "the press ended");
+  assert.ok(worst < 0.1, `${(worst * 100).toFixed(1)} cm in one frame`);
+});
+
 test("changing one idle motion to another does not make the hands jump", () => {
   const scene = stand();
   scene.actor.playIdle("stretch");

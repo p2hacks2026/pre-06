@@ -2411,17 +2411,27 @@ export class HumanoidBody implements CharacterBody {
     switch (i.act) {
       case "tidy":
       case "sleeves": {
-        const a: Arm = g.second ? other : main; // 直す手
-        const b: Arm = g.second ? main : other; // 直される袖
+        // a は直す手、b は直される袖。second が 0 から 1 へ変わるあいだに、手の役割をなめらかに入れかえる
+        const a: Arm = main;
+        const b: Arm = other;
+        const s = i.act === "sleeves" ? g.second : 0;
         const done = i.act === "sleeves" ? THREE.MathUtils.smoothstep(i.t, 3.4, 4) : 0;
-        const cuff = spot(b, 0.5, 0.16, -0.5);
-        const pinch = cuff.clone().addScaledVector(out(b), 0.02 + (i.act === "sleeves" ? 0.07 : -0.04) * g.pull).addScaledVector(front, 0.05);
-        pinch.y += 0.03;
-        const ka = i.act === "sleeves" ? g.main : g.main;
-        const kb = g.other;
+        const pull = 0.02 + (i.act === "sleeves" ? 0.07 : -0.04) * g.pull;
+        const spotOf = (arm: Arm) => spot(arm, 0.5, 0.16, -0.5);
+        const pinchOf = (arm: Arm) => {
+          const p = spotOf(arm).addScaledVector(out(arm), pull).addScaledVector(front, 0.05);
+          p.y += 0.03;
+          return p;
+        };
         const ready = (arm: Arm) => spot(arm, 0.62, 0.22, -0.45);
-        reach(b, cuff.lerp(ready(b), done), kb, undefined, out(b).multiplyScalar(-0.7).add(front.clone().multiplyScalar(0.6)), UP.clone());
-        reach(a, pinch.lerp(ready(a), done), ka, undefined, out(a).multiplyScalar(-0.8).add(front.clone().multiplyScalar(0.3)), UP.clone().addScaledVector(front, 0.4));
+        // 手ごとに、いまの役割のぶんだけ「直す（相手の袖をつまむ）」と「直される（自分の袖を出す）」を混ぜる
+        for (const [arm, pinching] of [[a, 1 - s], [b, s]] as [Arm, number][]) {
+          const mate = arm === a ? b : a;
+          const to = spotOf(arm).lerp(pinchOf(mate), pinching).lerp(ready(arm), done);
+          const k = g.other + (g.main - g.other) * pinching;
+          const finger = out(arm).multiplyScalar(-0.7).add(front.clone().multiplyScalar(0.6)).lerp(out(arm).multiplyScalar(-0.8).add(front.clone().multiplyScalar(0.3)), pinching);
+          reach(arm, to, k, undefined, finger, UP.clone().addScaledVector(front, 0.4 * pinching));
+        }
         break;
       }
       case "hairSweep": {

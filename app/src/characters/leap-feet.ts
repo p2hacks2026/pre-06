@@ -42,8 +42,11 @@ export class Leg {
     const distance = THREE.MathUtils.clamp(axis.length(), Math.abs(this.thigh - this.shin) + EPSILON, this.thigh + this.shin - EPSILON);
     axis.normalize();
     const along = (this.thigh ** 2 - this.shin ** 2 + distance ** 2) / (2 * distance);
+    // 元のポーズの脚（つけ根から足首）から見たひざの出っぱりを、脚といっしょに target のほうへ回す
+    // （target から見て測ると、まっすぐな脚でも、足を振り出しただけでひざが横へ曲がって見える）
+    const before = this.foot.getWorldPosition(new THREE.Vector3()).sub(hip).normalize();
     const bend = knee.clone().sub(hip);
-    bend.addScaledVector(axis, -bend.dot(axis));
+    bend.addScaledVector(before, -bend.dot(before)).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(before, axis));
     // ひざがつま先と反対（後ろ）へ向いていたら（歩いている途中の形から解き始めたときなど）、前へ折り返す。ひざは前にしか曲がらない
     const toe = new THREE.Vector3(0, 0, 1).applyQuaternion(facing);
     const front = toe.addScaledVector(axis, -toe.dot(axis));

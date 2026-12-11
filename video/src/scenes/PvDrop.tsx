@@ -42,7 +42,7 @@ const F = {
 export const PvDrop: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const baked = useBaked("pv-drop", PREROLL + DURATION, cues, START_X);
+  const baked = useBaked("pv-drop", PREROLL + DURATION, cues, { startX: START_X });
   if (!baked) return null;
   const pre = Math.round(PREROLL * fps);
   const head = baked.heads[Math.min(frame + pre, baked.frames - 1)];

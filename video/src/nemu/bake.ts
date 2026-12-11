@@ -13,12 +13,24 @@ export const STAGE = { width: 1280, height: 720, floorY: 672 };
 /** at 秒（焼き出しの頭から）に Actor へ送る指示 */
 export type Cue = { at: number; run: (actor: Actor) => void };
 export type Head = { x: number; y: number; r: number; crown: number };
+/** 焼き出しのあいだに体から届いたこと（撫でた手の往復・頭をぶつけた）。ハートなどを出すのに使う */
+export type BakeEvent = { frame: number; kind: "pat-start" | "pat-stroke" | "pat-end" | "head-bump"; x?: number; y?: number };
+export type BakeOptions = {
+  startX?: number;
+  /** 毎コマ、指示の前に呼ぶ（カーソルを動かす・つかんで動かすなど）。t は焼き出しの頭からの秒 */
+  tick?: (actor: Actor, t: number) => void;
+  /** 始める前に一度だけ呼ぶ（足場のウィンドウを置くなど） */
+  setup?: (actor: Actor) => void;
+};
 export type Baked = {
   scene: THREE.Scene;
   /** f コマ目のポーズにする */
   pose: (frame: number) => void;
   /** f コマ目の頭（CSS ピクセル） */
   heads: Head[];
+  /** f コマ目の体の x（CSS ピクセル）と、つかまれているか */
+  xs: number[];
+  events: BakeEvent[];
   frames: number;
 };
 
@@ -30,7 +42,8 @@ export function seeded(seed = 365) {
   };
 }
 
-export async function bake(seconds: number, cues: Cue[], startX = STAGE.width / 2): Promise<Baked> {
+export async function bake(seconds: number, cues: Cue[], options: BakeOptions = {}): Promise<Baked> {
+  const startX = options.startX ?? STAGE.width / 2;
   const { body, vrm } = await loadVrmCharacter(vrmUrl, seeded());
   const scene = new THREE.Scene();
   // 明かりはアプリの舞台（stage.ts）と同じ
@@ -45,17 +58,32 @@ export async function bake(seconds: number, cues: Cue[], startX = STAGE.width / 
     clipInside() {},
   }, body, seeded(7));
   actor.placeAt(startX);
+  // 起動したばかりの体は「定位置（画面の右）」にいる扱いで、毎コマ右へ戻される。置いた場所に立たせる
+  (actor as unknown as { atHome: boolean }).atHome = false;
+  options.setup?.(actor);
   actor.update(0);
+  const events: BakeEvent[] = [];
+  let now = 0;
+  actor.onPat = (e) => {
+    if (e.type === "start") events.push({ frame: now, kind: "pat-start" });
+    if (e.type === "stroke") events.push({ frame: now, kind: "pat-stroke", x: e.x, y: e.y });
+    if (e.type === "end") events.push({ frame: now, kind: "pat-end" });
+  };
+  actor.onHeadBump = () => events.push({ frame: now, kind: "head-bump" });
   const byFrame = new Map<number, Cue[]>();
   for (const cue of cues) {
     const f = Math.round(cue.at * FPS);
     byFrame.set(f, [...(byFrame.get(f) ?? []), cue]);
   }
   const heads: Head[] = [];
+  const xs: number[] = [];
   const pose = await record(actor, body.object.parent!, vrm, seconds, (frame) => {
+    now = frame;
     const h = actor.headSpot;
     heads[frame] = { x: h.x, y: h.y, r: h.r, crown: actor.crownY };
+    xs[frame] = h.x;
+    options.tick?.(actor, frame / FPS);
     for (const cue of byFrame.get(frame) ?? []) cue.run(actor);
   });
-  return { scene, pose, heads, frames: heads.length };
+  return { scene, pose, heads, xs, events, frames: heads.length };
 }

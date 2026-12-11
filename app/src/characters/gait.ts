@@ -623,7 +623,7 @@ export class Gait {
       const fk = root.worldToLocal(leg.foot.getWorldPosition(new THREE.Vector3()));
       const turn = at.yaw - yaw;
       const dev = dev_.set(fk.x - home.x - carry.x, 0, fk.z - home.z - carry.z).applyAxisAngle(UP, turn).multiplyScalar(1 - hold);
-      const target = new THREE.Vector3(at.x + dev.x, fk.y + (leg.rest.y - fk.y) * hold + at.up, at.z + dev.z);
+      const target = new THREE.Vector3(at.x + dev.x, fk.y + clamp(leg.rest.y - fk.y, -HOLD_UP, HOLD_UP) * hold + at.up, at.z + dev.z);
       // 足を傾けるとき：かかとを上げるならつま先を、つま先を上げるならかかとを、床の同じ場所に残す
       const { toe, heel, ankle } = this.sole;
       const p = at.pitch;
@@ -650,6 +650,13 @@ export class Gait {
       needSoft = Math.max(needSoft, down - Math.sqrt(Math.max(0, soft * soft - flat)));
       this.stretch[index] = down - Math.sqrt(Math.max(0, hard * hard - flat));
       needHard = Math.max(needHard, this.stretch[index]);
+      // 止まる場所へ置く大きな 1 歩は、着く前から腰を下げはじめる（着いた瞬間に、足が届くように腰ががくんと下がらないように）
+      const sw = this.feet[index].swing;
+      if (sw?.final && this.speed >= V_MIN) {
+        const run = this.speed * sw.left;
+        const far = (hip.x + this.dirX * run - sw.toX) ** 2 + (hip.z + this.dirZ * run - sw.toZ) ** 2;
+        needSoft = Math.max(needSoft, (hip.y - leg.rest.y - Math.sqrt(Math.max(0, hard * hard - far))) * smooth(sw.k / 0.7));
+      }
       // ひざは、体の向きと足の向きのあいだへ曲げる
       const mid = yaw + turn / 2;
       const forward = new THREE.Vector3(Math.sin(mid), 0, Math.cos(mid)).applyQuaternion(rootFacing);
@@ -667,6 +674,8 @@ export class Gait {
   }
 }
 
+/** 腰の傾きや揺れで動いた足首の高さを、床の高さへ戻す量の上限（メートル）。しゃがんで大きく上がった足首まで戻すと、足が床の下へもぐる */
+const HOLD_UP = 0.05;
 const ZERO = { x: 0, z: 0 };
 const tmp_ = { x: 0, z: 0 };
 const tmp2_ = { x: 0, z: 0 };

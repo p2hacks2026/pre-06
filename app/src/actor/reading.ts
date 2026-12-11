@@ -10,6 +10,8 @@ import { smooth } from "./curves";
 const OPEN = 1.1;
 const CLOSE = 0.9;
 const CLOSE_FAST = 0.28;
+/** つかまれたときに紙をしまう秒。腕が上がりながら紙をはなすので、急に引っこめず、ゆっくり */
+export const CLOSE_GRAB = 0.42;
 /** 反対の手へ持ち替える長さ */
 const PASS = 0.75;
 /** 1 行を読む長さ */
@@ -87,9 +89,9 @@ export class ReadingClock {
   }
 
   /** 紙をしまう。fast なら、すぐ引っこめる（つかまれた・両手を使う動きが来た） */
-  close(fast = false) {
+  close(fast = false, seconds = fast ? CLOSE_FAST : CLOSE) {
     if (this.state === "off") return;
-    if (this.state === "on" || fast) this.closeTime = fast ? CLOSE_FAST : CLOSE;
+    if (this.state === "on" || fast) this.closeTime = seconds;
     this.state = "closing";
   }
 

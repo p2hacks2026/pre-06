@@ -1,4 +1,5 @@
 import type { IdleAct, IdleMotion } from "./character";
+import { smooth } from "./actor/curves";
 
 export const DYNAMIC_IDLE_KEY = "nemu.dynamicIdle";
 
@@ -115,6 +116,8 @@ export class IdleClock {
   }
   /** ほかの動きが来て、消している途中 */
   private fading = false;
+  /** 消え残り（1 → 0）。重み w は、これを始まりと終わりでゆっくりにしたもの（消え始め・消え終わりで手が急に動かないように） */
+  private left = 1;
   private gap = GAP_MIN;
   private last: IdleAct | null = null;
   /** 眠る前にスマホを読んでいた */
@@ -198,10 +201,12 @@ export class IdleClock {
       this.gap = Math.max(this.gap, GAP_MIN);
     }
     const c = this.current;
+    if (!this.fading) this.left = 1;
     if (c && this.fading) {
       // 寝っ転がった体を一瞬で立たせない
-      c.w -= dt / (c.act === "lieDown" ? LIE_FADE_OUT : FADE_OUT);
-      if (c.w <= 0) this.end();
+      this.left -= dt / (c.act === "lieDown" ? LIE_FADE_OUT : FADE_OUT);
+      c.w = smooth(this.left);
+      if (this.left <= 0) this.end();
       return this.current;
     }
     if (busy) return null;

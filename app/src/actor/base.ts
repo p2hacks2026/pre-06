@@ -286,12 +286,22 @@ export class ActorBase {
   protected lift = 0; // 床からの高さ（メートル）
   protected emotion: Emotion = "neutral";
   protected time = 0;
+  /** 頭を抱える動き（ani_画面上端に頭をぶつける）の、いまの度合い。つなぎは、抱えた形も含めて覚える */
+  protected bumpNow: { flinch: number; hold: number } | null = null;
   protected transition: {
+    /** 始めたときの、頭を抱える度合い（覚えたポーズに、もう入っている分） */
+    bump: { flinch: number; hold: number } | null;
     elapsed: number;
     /** 歩いている途中で切り替えた。歩く腕と足の組が崩れないよう、関節ごとに時間を変えず、勢いも残さない */
     walking: boolean;
     offsetY: number;
     heightTime: number;
+    /** 切り替える前の足首の位置（床の真ん中の足もと（ワールド座標）から見て。左・右の順） */
+    feet: THREE.Vector3[] | null;
+    /** 足を踏みかえる秒（0 なら踏みかえない）。最初のフレームで、足がどれだけ離れているかから決める */
+    stepTime?: number;
+    /** 歩き出すとき、先に下ろす足が切り替え前から浮いていた度合い */
+    raised?: number;
     /** ポーズを切り替える秒。次のポーズが分かった最初のフレームで、向きの変わり方から決める */
     time?: number;
     pose: {
@@ -301,6 +311,8 @@ export class ActorBase {
       scale: THREE.Vector3;
       /** 切り替える前の回る速さ（ラジアン/秒、回る軸の向き）。切り替えても、腕などの勢いが急に止まらないように */
       spin: THREE.Vector3;
+      /** ひとつ前のコマの、次のポーズの向き */
+      goal?: THREE.Quaternion;
       /** この関節を切り替える秒。次のポーズが分かった最初のフレームで、変わる角度から決める */
       time?: number;
     }[];
@@ -359,6 +371,8 @@ export class ActorBase {
       // 高いところで止めたときは、ポーズを切り替えながら元の高さへゆっくり下りる。
       // しゃがんだところから立つ（いまより上へ戻る）ときも、一瞬で伸び上がらないよう、高さに合わせてゆっくり
       heightTime: Math.max(TRANSITION_TIME, Math.sqrt((2 * Math.max(0, offsetY)) / GRAVITY), Math.max(0, -offsetY) / TRANSITION_RISE),
+      feet: this.body.feet?.() ?? null,
+      bump: this.bumpNow ? { ...this.bumpNow } : null,
       pose: (this.body.poseObjects ?? [this.body.object]).map((object) => ({
         object,
         position: object.position.clone(),

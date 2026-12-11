@@ -14,6 +14,15 @@ Irodori の環境がない PC では、声は出ません（吹き出しとチ�
 - 吹き出しの声は、15 秒以内に鳴らせなければあきらめる（遅れて鳴ると、場面と合わないため）。
 - 作った音声は、ワーカーのメモリに 8 MiB まで覚える。チャットの記録を消すと、これも消える。ファイルには残さない。
 
+## ElevenLabs ですぐ話す（#591）
+
+設定の「声」のタブの「ElevenLabs ですぐ話す」に、ElevenLabs の API キーと声の ID（Voice ID）を入れると、録音にない文を ElevenLabs の Flash v2.5 で読む。失敗したときは、その文から Irodori で読む。くわしくは [034](decisions/034-elevenlabs-voice.md)。
+
+- API キーは、ElevenLabs のサイトの「Developers」→「API Keys」で作る。声の ID は「Voices」で声を選ぶと出る
+- キーと声の ID は Windows の資格情報（資格情報マネージャーの「NEMU./ElevenLabs」）に置く。リポジトリ・ログ・ビルドには入れない
+- 声のワーカーは Irodori の環境がある PC でしか動かない（Irodori のない PC では ElevenLabs も使えない）
+- `NEMU_VOICE_TIMING=1` を付けて起動すると、`voice.log` に `"source": "cloud"` の秒数が出る
+
 ## Irodori の環境を入れる
 
 環境変数 `NEMU_IRODORI_HOME` のフォルダか、`%APPDATA%\dev.oyasumidopatec.nemu\irodori` に、次のものを置く。

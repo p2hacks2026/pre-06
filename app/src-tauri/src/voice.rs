@@ -40,6 +40,8 @@ pub enum VoiceRequest {
     Stop,
     /// 記録を消す。読み上げの待ちと、覚えている音声も捨てる
     Forget,
+    /// ElevenLabs のキーと声（#591）。バックエンドだけが送る（フロントエンドからは受けない）。キーが空なら使わない
+    Cloud { key: String, voice: String },
 }
 
 /// Irodori の環境の Python（仮想環境のフォルダの名前は env か venv）
@@ -127,15 +129,116 @@ impl Voice {
         }
         if worker.is_none() && matches!(request, VoiceRequest::Warm | VoiceRequest::Bubble { .. } | VoiceRequest::ChatStart | VoiceRequest::ChatNext) {
             if let Some(root) = runtime_root(app) {
-                *worker = Some(start_worker(app, &root).map_err(|error| error.to_string())?);
+                let mut child = start_worker(app, &root).map_err(|error| error.to_string())?;
+                // 起動したワーカーには、まず ElevenLabs のキーと声を渡す
+                let (key, voice) = cloud::load().unwrap_or_default();
+                if let Some(stdin) = child.stdin.as_mut() {
+                    write_line(stdin, &VoiceRequest::Cloud { key, voice })?;
+                }
+                *worker = Some(child);
             }
         }
         if let Some(stdin) = worker.as_mut().and_then(|child| child.stdin.as_mut()) {
-            let mut message = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-            message.push(b'\n');
-            stdin.write_all(&message).map_err(|error| error.to_string())?;
+            write_line(stdin, &request)?;
         }
         Ok(())
+    }
+}
+
+fn write_line(stdin: &mut std::process::ChildStdin, request: &VoiceRequest) -> Result<(), String> {
+    let mut message = serde_json::to_vec(request).map_err(|error| error.to_string())?;
+    message.push(b'\n');
+    stdin.write_all(&message).map_err(|error| error.to_string())
+}
+
+/// 設定の画面に返す ElevenLabs の状態。キーそのものは返さない
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudVoice {
+    has_key: bool,
+    voice: String,
+}
+
+#[tauri::command]
+pub fn voice_cloud_get() -> CloudVoice {
+    let (key, voice) = cloud::load().unwrap_or_default();
+    CloudVoice { has_key: !key.is_empty(), voice }
+}
+
+/// 設定の画面から：ElevenLabs のキー（None なら今のまま、空なら消す）と声を保存し、動いているワーカーに渡す
+#[tauri::command]
+pub fn voice_cloud_set(voice_state: State<'_, Voice>, key: Option<String>, voice: String) -> Result<CloudVoice, String> {
+    let voice = voice.trim().to_string();
+    if voice.len() > 64 || !voice.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("声の ID は英数字だけで入れてください".into());
+    }
+    let key = match key {
+        Some(key) => key.trim().to_string(),
+        None => cloud::load().unwrap_or_default().0,
+    };
+    if key.len() > 256 || !key.chars().all(|c| c.is_ascii_graphic()) {
+        return Err("API キーの形が正しくありません".into());
+    }
+    cloud::save(&key, &voice)?;
+    let mut state = voice_state.0.lock().map_err(|error| error.to_string())?;
+    if let Some(stdin) = state.worker.as_mut().and_then(|child| child.stdin.as_mut()) {
+        // ワーカーが止まっていても、次に起動したときに読み直すので、ここの失敗は無視する
+        let _ = write_line(stdin, &VoiceRequest::Cloud { key: key.clone(), voice: voice.clone() });
+    }
+    Ok(CloudVoice { has_key: !key.is_empty(), voice })
+}
+
+/// ElevenLabs のキーと声を、Windows の資格情報（この PC のこのユーザーだけが読める）に置く。ファイルやログには書かない
+#[cfg(windows)]
+mod cloud {
+    use windows::{
+        core::{HSTRING, PWSTR},
+        Win32::Security::Credentials::{CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC},
+    };
+
+    const TARGET: &str = "NEMU./ElevenLabs";
+
+    pub fn load() -> Option<(String, String)> {
+        let mut found: *mut CREDENTIALW = std::ptr::null_mut();
+        unsafe { CredReadW(&HSTRING::from(TARGET), CRED_TYPE_GENERIC, None, &mut found) }.ok()?;
+        let blob = unsafe {
+            let credential = &*found;
+            std::slice::from_raw_parts(credential.CredentialBlob, credential.CredentialBlobSize as usize).to_vec()
+        };
+        unsafe { CredFree(found as *const _) };
+        let saved: serde_json::Value = serde_json::from_slice(&blob).ok()?;
+        let field = |name: &str| saved.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string();
+        Some((field("key"), field("voice")))
+    }
+
+    pub fn save(key: &str, voice: &str) -> Result<(), String> {
+        let target = HSTRING::from(TARGET);
+        if key.is_empty() && voice.is_empty() {
+            let _ = unsafe { CredDeleteW(&target, CRED_TYPE_GENERIC, None) };
+            return Ok(());
+        }
+        let mut blob = serde_json::to_vec(&serde_json::json!({ "key": key, "voice": voice })).map_err(|error| error.to_string())?;
+        let mut name: Vec<u16> = TARGET.encode_utf16().chain([0]).collect();
+        let credential = CREDENTIALW {
+            Type: CRED_TYPE_GENERIC,
+            TargetName: PWSTR(name.as_mut_ptr()),
+            CredentialBlobSize: blob.len() as u32,
+            CredentialBlob: blob.as_mut_ptr(),
+            Persist: CRED_PERSIST_LOCAL_MACHINE,
+            ..Default::default()
+        };
+        unsafe { CredWriteW(&credential, 0) }.map_err(|error| format!("キーを保存できませんでした（{}）", error.code()))
+    }
+}
+
+#[cfg(not(windows))]
+mod cloud {
+    pub fn load() -> Option<(String, String)> {
+        None
+    }
+
+    pub fn save(_key: &str, _voice: &str) -> Result<(), String> {
+        Err("この OS では保存できません".into())
     }
 }
 

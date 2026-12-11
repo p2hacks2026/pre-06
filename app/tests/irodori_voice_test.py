@@ -1,5 +1,8 @@
 """Run with Python 3.12. Unit tests do not load the model or play sound."""
+from contextlib import redirect_stderr
 import importlib.util
+import io
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -87,6 +90,83 @@ class SpeechTests(unittest.TestCase):
         self.assertEqual(self.reader.cache_bytes, 0)
         self.assertFalse(self.reader.cache)
         self.assertEqual(self.reader.get_clip(("いたっ！", "happy")), (b"sample", "recorded"))
+
+
+class FakeResponse:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self):
+        return self.body
+
+
+def fail(code, detail=""):
+    def opener(request, timeout):
+        raise voice.urllib.error.HTTPError(request.full_url, code, "error", {}, io.BytesIO(detail.encode()))
+    return opener
+
+
+class CloudTests(unittest.TestCase):
+    setUp = SpeechTests.setUp
+    send = SpeechTests.send
+
+    def test_cloud_reads_pcm_as_wave_and_never_logs_the_key(self):
+        sent = []
+
+        def opener(request, timeout):
+            sent.append(request)
+            return FakeResponse(b"\x01\x00" * 240)
+
+        self.reader.cloud = voice.Cloud("secret", "voice1", opener)
+        wave = self.reader.render_cloud(("ここだよ。", "sleepy"))
+        with voice.wav.open(io.BytesIO(wave)) as clip:
+            self.assertEqual((clip.getframerate(), clip.getnframes()), (24000, 240))
+        self.assertIn("/voice1?output_format=pcm_24000", sent[0].full_url)
+        body = json.loads(sent[0].data)
+        self.assertEqual((body["model_id"], body["voice_settings"]["speed"]), ("eleven_flash_v2_5", 0.85))
+        self.assertEqual(sent[0].get_header("Xi-api-key"), "secret")
+
+    def test_failures_fall_back_to_irodori(self):
+        cases = [
+            (fail(401, '{"detail":{"status":"invalid_api_key"}}'), None),
+            (fail(401, '{"detail":{"status":"quota_exceeded"}}'), "credits"),
+            (fail(429, '{"detail":{"status":"too_many_concurrent_requests"}}'), "busy"),
+            (fail(500), "busy"),
+        ]
+        for opener, pause in cases:
+            cloud = voice.Cloud("secret", "voice1", opener)
+            self.reader.cloud, self.reader.cloud_paused_until = cloud, 0.0
+            with redirect_stderr(io.StringIO()) as log:
+                self.assertIsNone(self.reader.render_cloud(("ここだよ。", "neutral")))
+            self.assertNotIn("secret", log.getvalue())
+            if pause is None:
+                self.assertIsNone(self.reader.cloud)
+            else:
+                self.assertIs(self.reader.cloud, cloud)
+                self.assertFalse(self.reader.cloud_ready())
+
+    def test_network_error_pauses_the_cloud(self):
+        def opener(request, timeout):
+            raise voice.urllib.error.URLError("offline")
+
+        self.reader.cloud = voice.Cloud("secret", "voice1", opener)
+        with redirect_stderr(io.StringIO()):
+            self.assertIsNone(self.reader.render_cloud(("ここだよ。", "neutral")))
+        self.assertFalse(self.reader.cloud_ready())
+
+    def test_cloud_message_sets_the_voice_and_clears_the_cache(self):
+        self.reader.remember(("ここだよ。", "neutral"), b"cache")
+        self.send("cloud", key="secret", voice="voice1")
+        self.assertTrue(self.reader.cloud_ready())
+        self.assertFalse(self.reader.cache)
+        self.send("cloud", key="", voice="")
+        self.assertIsNone(self.reader.cloud)
 
 
 if __name__ == "__main__":

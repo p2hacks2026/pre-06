@@ -18,6 +18,7 @@
     {"id": "graphics", "kind": "user", "label": "グラフィック"},
     {"id": "stroll", "kind": "user", "label": "散歩"},
     {"id": "voice", "kind": "user", "label": "NEMU. の声"},
+    {"id": "voice-cloud", "kind": "user", "label": "ElevenLabs ですぐ話す"},
     {"id": "play", "kind": "user", "label": "気になったアプリ"},
     {"id": "ground", "kind": "user", "label": "地面認識モード"},
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},

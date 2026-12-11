@@ -107,7 +107,9 @@ pub fn run() {
             tasks::task_close,
             tasks::task_stop,
             voice::voice_available,
-            voice::voice_request
+            voice::voice_request,
+            voice::voice_cloud_get,
+            voice::voice_cloud_set
         ])
         .setup(|app| {
             let window = app

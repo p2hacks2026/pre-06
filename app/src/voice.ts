@@ -56,5 +56,50 @@ export async function setupVoiceSettings() {
   const available = isTauri() && (await invoke<boolean>("voice_available").catch(() => false));
   on.disabled = !available;
   tryButton.disabled = !available || !on.checked;
+  setupCloudSettings(available);
   if (!available) document.querySelector("#voice-note")!.textContent = "この PC には、声を作るための Irodori-TTS が入っていません（入れ方は docs/voice.md）。";
+}
+
+type CloudVoice = { hasKey: boolean; voice: string };
+
+/** 設定の画面の「ElevenLabs ですぐ話す」の欄（#591）。キーはバックエンドが Windows の資格情報に置き、画面には戻さない */
+function setupCloudSettings(available: boolean) {
+  const form = document.querySelector<HTMLFormElement>("#voice-cloud-form")!;
+  const key = document.querySelector<HTMLInputElement>("#voice-cloud-key")!;
+  const voice = document.querySelector<HTMLInputElement>("#voice-cloud-voice")!;
+  const clear = document.querySelector<HTMLButtonElement>("#voice-cloud-clear")!;
+  const status = document.querySelector<HTMLElement>("#voice-cloud-status")!;
+  const show = (state: CloudVoice) => {
+    key.value = "";
+    key.placeholder = state.hasKey ? "保存済み（変えるときだけ入れる）" : "";
+    voice.value = state.voice;
+    clear.disabled = !state.hasKey;
+  };
+  for (const element of [key, voice, clear, form.querySelector("button[type=submit]")!] as HTMLInputElement[]) {
+    element.disabled = !available;
+  }
+  if (!available) return;
+  void invoke<CloudVoice>("voice_cloud_get").then(show).catch(console.error);
+  const save = async (newKey: string | null, newVoice: string, done: string) => {
+    try {
+      show(await invoke<CloudVoice>("voice_cloud_set", { key: newKey, voice: newVoice }));
+      status.textContent = done;
+    } catch (error) {
+      status.textContent = String(error);
+    }
+  };
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const typed = key.value.trim();
+    if (!typed && !key.placeholder) {
+      status.textContent = "API キーを入れてください。";
+      return;
+    }
+    if (!voice.value.trim()) {
+      status.textContent = "声の ID を入れてください。";
+      return;
+    }
+    void save(typed || null, voice.value, "保存しました。次の返事から ElevenLabs で話します。");
+  });
+  clear.addEventListener("click", () => void save("", "", "キーを消しました。この PC の声で話します。"));
 }

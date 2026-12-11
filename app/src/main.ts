@@ -37,6 +37,7 @@ import { GroundView } from "./ground-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 import { configureVoice, speakText, VOICE_ON_KEY, voiceOn } from "./voice";
+import { placeVoiceLabel, setupVoiceLabel } from "./voice-label";
 import { readStrollLevel, STROLL_KEY, StrollDirector } from "./stroll";
 import { PLAY_KEY, PlayClock, readPlayLevel } from "./play";
 import { answersNow, ScenePlayer } from "./scenes";
@@ -1123,6 +1124,7 @@ function renderStatus(now: number) {
 // オン・オフは localStorage に残す。設定の画面は同じ localStorage を書きかえるので、storage のイベントで合わせる
 const MOTION_LABEL_KEY = "nemu.motionLabel";
 const motionLabel = document.querySelector<HTMLDivElement>("#motion-label")!;
+setupVoiceLabel();
 let motionLabelOn = localStorage.getItem(MOTION_LABEL_KEY) === "on";
 function useMotionLabel(on: boolean) {
   motionLabelOn = on;
@@ -1651,6 +1653,7 @@ function frame(now: number) {
   placeZzz();
   drawEffects(dt);
   placeMotionLabel();
+  placeVoiceLabel(nemu.x, motionLabel.hidden ? nemu.feetY + 4 : motionLabel.offsetTop + motionLabel.offsetHeight + 2);
   showHandCursor();
   const cueHeadY = bubble.shown ? Math.min(headY, bubbleElement.getBoundingClientRect().top + 6) : headY;
   cue.place(nemu.x + (bothShown ? 30 : 0), cueHeadY, nemu.cueBounds, cuePose);

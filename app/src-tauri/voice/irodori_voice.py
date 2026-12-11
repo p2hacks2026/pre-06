@@ -119,6 +119,11 @@ class Cloud:
         return wave.getvalue()
 
 
+def stage(name):
+    """Tell the app which stage the voice is in, for the debug display (#595). Other stdout lines go to the log."""
+    print(json.dumps({"stage": name}, ensure_ascii=False), flush=True)
+
+
 def timing(event, **fields):
     if TIMING:
         print(json.dumps(dict(event=event, at=time.time(), **fields)), file=TIMING_OUTPUT, flush=True)
@@ -401,11 +406,18 @@ class Reader:
                 self.rendering = job
                 clip = self.get_clip(job.key) if job else None
             if job and not clip and job.turn == self.turn:
+                if self.output is None:  # while a clip plays, the next one is made ahead
+                    stage("声を作っている")
                 wave = self.render_cloud(job.key)
                 clip = (wave, "cloud") if wave else None
             if preload or (job and not clip):
                 try:
+                    if not engine and job:
+                        stage("声のモデルを読み込み中")
                     engine = engine or SynthesisProcess(root, self.reference)
+                    if job and not clip:
+                        if self.output is None:  # while a clip plays, the next one is made ahead
+                            stage("声を作っている")
                     if job and not clip:
                         with self.changed:
                             if job.turn != self.turn:
@@ -449,6 +461,7 @@ class Reader:
                     if job.turn != self.turn:
                         continue
                     output.start()
+                    stage("読み上げ中")
                     self.output = output
                     self.played += job.counted
                     timing("play_start", source=source, queued=round(time.monotonic() - job.queued, 3), size=len(wave))
@@ -470,6 +483,8 @@ class Reader:
                     if output:
                         output.close()
                     self.maybe_end()
+                    if not self.clips and not self.jobs and not self.rendering:
+                        stage("終わり")
                     self.changed.notify_all()
 
 

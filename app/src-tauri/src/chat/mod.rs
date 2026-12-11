@@ -365,6 +365,7 @@ pub async fn chat_send(
             voice::send(&app, VoiceRequest::Ack { text: VOICE_ACK.into() });
         }
     }
+    voice::stage(&app, "返事を考え中");
     show_state(&app, AgentState::Thinking, Some("チャットの返事を考えているよ"));
     crate::routine::touch(brain);
     if let Ok(mut inbox) = INBOX.lock() {
@@ -385,6 +386,10 @@ pub async fn chat_send(
     })
     .await
     .unwrap_or_else(|e| Err((Owner::Nemu, e.to_string())));
+    // 声を出さないときは、ここで終わり（声を出すときは、声のワーカーが「読み上げ中」「終わり」を送る）
+    if !voice::enabled(&app) {
+        voice::stage(&app, "終わり");
+    }
 
     if let Err((owner, e)) = &result {
         if let Ok(mut inbox) = INBOX.lock() {

@@ -125,6 +125,9 @@ pub fn ask(app: &AppHandle, question: &str, after: AgentState, stopped: impl Fn(
     }
     show_state(app, AgentState::Waiting, Some(question));
     crate::perform::say(app, &format!("{question} チャットで教えてね"), Emotion::Surprised);
+    // ほかのアプリを使っていて気づかないかもしれないので、通知でも聞く（チャットを見ていれば出さない）
+    let room = crate::chat::Room::with(crate::memory::active());
+    crate::notify::important(app, room, None, "確認してほしいこと", true, true, question);
     // チャットのウィンドウを開いて、OK／やめる のカードを出す
     let opener = app.clone();
     tauri::async_runtime::spawn(async move {

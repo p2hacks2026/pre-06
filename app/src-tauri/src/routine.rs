@@ -264,6 +264,7 @@ fn run(app: &AppHandle, routine: &Routine, brain: Option<Brain>) -> Result<Optio
             return Ok(Some(line));
         }
         crate::tasks::notify(app, &line);
+        crate::notify::important(app, chat::Room::with(crate::memory::active()), None, "", false, false, &line);
         Ok(Some(line))
     })();
     RUNNING.store(false, Ordering::SeqCst);

@@ -41,6 +41,7 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 デスクトップ上の NEMU. を右クリックすると、家とチャットのウィンドウが最小化と表示で切り替わる（クリックでも、見えていれば最小化する）。家のウィンドウはアプリの本体なので、右上の × で閉じるとアプリも終わる（デスクトップに出ている NEMU. は、けむりでボフッと消える。`tray::quit_from_window` と体の `vanish`）。話しかけると、NEMU. の返事がチャットの画面と NEMU. の吹き出しに出る。Enter で送り、Shift＋Enter で改行。
 返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex・Antigravity）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが四角の印のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory/`。下の「NEMU. の記憶」）。どれを使うかは、チャットの右上の設定のボタン →「頭脳」のタブで選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
 チャットと PC 操作の既定は、Codex が GPT-6.2 Sol、Claude Code が Opus、Antigravity が Gemini 4 Hydrogen で、エフォートは high。チャット右下でモデルやエフォートを選ぶと、その会話から任せた PC 操作にも引き継ぐ。「自動」を選ぶとエフォートは CLI に任せる。
+声でも話しかけられる（#569）。どのアプリを使っている途中でも、**Ctrl+Alt+M** を押しているあいだマイクで聞き、離すとこの PC の中で文字にして、チャットで打ったのと同じように送る（`src-tauri/src/hear.rs`）。聞いた言葉はチャットの画面に自分の発言として出る。文字起こしは sherpa-onnx と ReazonSpeech で、モデル（約 150 MB）は初めて使うときにダウンロードする。決めた理由は [`docs/decisions/033-voice-input.md`](../docs/decisions/033-voice-input.md)。
 `npm run dev`（ブラウザ）で http://localhost:1420/settings.html を開くと、ダミーの返事（`src/chat-mock.ts`）で画面を試せる。「エラー」を含めて送ると、失敗したときの見え方になる。
 
 ## NEMU. 専用フォルダ（ドキュメント\NEMU）
@@ -161,6 +162,7 @@ NEMU. の Chrome 拡張（`app/chrome-extension/`）を、いつも使ってい�
 つながると、Chrome のツールバーの NEMU. の拡張のアイコンに「ON」が出る（NEMU. が起動していないあいだは消える。起動すると 30 秒以内につながる）。
 
 - つながっているあいだ、`list_windows` には Chrome のウィンドウの代わりに、ふだんの Chrome のタブ（タイトルと URL）と「新しいタブを開く」が出る。新しいタブは、NEMU. 用のウィンドウ（フォーカスを取らない）に「NEMU.」のタブグループで開く。
+- タブを閉じるのは `close_tab`（拡張の `chrome.tabs.remove`）。ふだんの Chrome のタブで押した Ctrl+T・Ctrl+W は、ページに送っても Chrome のショートカットにならないので、「新しいタブを開く」を選ぶ・`close_tab` に読みかえる（#573）。
 - 拡張の `chrome.debugger`（DevTools Protocol）で操作するので、タブが後ろにあっても、ほかのウィンドウに隠れていても、読んで押せる。操作しているあいだ、Chrome の上に「NEMU. がこのブラウザのデバッグを開始しました」の帯が出る（AI の作業が終わると消える）。
 - 画面はページのスクリプト（`src-tauri/scripts/read-page.js`）で読む。1 番はいつも「アドレスバー」で、`type_text` で URL か言葉を入れて `submit` にすると開く・検索する。
 - 拡張は `127.0.0.1:47615` に WebSocket でつなぐ。NEMU. は Origin が NEMU. の拡張のものだけ受け付ける（拡張の ID は `manifest.json` の `key` で決まる。変えたら `extension.rs` の `EXTENSION_ID` も変える。`cargo test extension` で合っているか確かめられる）。
@@ -230,7 +232,8 @@ PC の操作がいる頼みごとは、チャットで頼めばよい（チャ�
 4. フルアクセスモード（はじめはオン）なら、押す前に使う人には聞かない。オフなら、取り消せない操作の前に確認カードで聞く（下の「確認」）
 5. 終わったら、チャットから任せたときは頭に「！」を出し、クリックされたら結果を言う（タスクトレイからのときは、すぐ吹き出しで言う）
 
-止めたいときは、NEMU. をクリックして「作業を止める？」と聞かれたら 5 秒のうちにもう一回クリックするか、メニューの「AI を止める」。作業中でも「！」が出ていれば、クリックするとその話をするだけで、止めない。止めたあとは、準備中の 1 手も押さない。長い頼みごとでも続けるが、AI が 5 分のあいだ道具も呼ばず、CLI の出力も増えなければ（固まったとみなして）止める。
+任せているあいだは、NEMU. のそばに「いまやっていること」のひとことと「止める」の札が出る（#434、`src/task-chip.ts`）。ひとことは、AI が操作と `read_screen` の `doing` に書いたもので、作業が進むと変わる（書くまでは頼まれた作業）。札は頭のすぐ上に出し、吹き出し・状態の印・「！」はその上に積む。全身で動いて押しに行く場所や裏操作モードのパネルに重なるとき・画面の上に入らないときだけ、体の横（広いほう → 反対 → 1 段上・下）→ 足もとの順によける。ブラウザ（`npm run dev`）では「作業の札」のボタンか [ のキーで試せる。
+止めたいときは、札の「止める」を押す（1 回で止まる）か、NEMU. をクリックして「作業を止める？」と聞かれたら 5 秒のうちにもう一回クリックするか、メニューの「AI を止める」。どれも同じ止まり方。作業中でも「！」が出ていれば、クリックするとその話をするだけで、止めない。止めたあとは、準備中の 1 手も押さない。長い頼みごとでも続けるが、AI が 5 分のあいだ道具も呼ばず、CLI の出力も増えなければ（固まったとみなして）止める。
 触らせないアプリ（設定画面の「AI に任せる」）は、一覧に出さず、開く前にも止める（`blocked.rs`）。
 道具の呼び出しとかかった時間、AI に返した画面の一覧は NEMU. 専用フォルダの `logs\nemu-ai-<時刻>.log` に残る（画像は書かない。AI の CLI のエラーも、終わったあとにここに足す）。NEMU.の手のパーツのつくりは [`docs/decisions/011-ai-hand-mcp.md`](../docs/decisions/011-ai-hand-mcp.md)。
 
@@ -288,6 +291,8 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src/characters/index.ts` | キャラの一覧 |
 | `src/characters/humanoid.ts` | 人型のキャラの体。`Motion` を骨の角度にする |
 | `src/characters/motion.ts` | 人型の動きの部品（骨の名前と決まり、ひざを曲げる、足を床に置く、歩く）。作り方は [`docs/decisions/008-motion-by-code.md`](../docs/decisions/008-motion-by-code.md) |
+| `src/actor/links.ts` | 中間アニメーションのルール（指示のないあいだに、何を気にして次に何をするか）。つなぎ方は `src/behavior-record/`（行動記録ファイル）から選ぶ。測り方は [`scripts/links/README.md`](scripts/links/README.md) |
+| `src/characters/gaze.ts` | 人型の顔の向き。首が回る範囲におさめ、ばねで追いかける |
 | `src/actor/watch.ts` | 近くのマウスカーソルを見る（いつ・どれだけ見るか） |
 | `src/idle.ts` | 待機の動きの時間割。何も指示がないあいだ、どの動きをいつするかを決める |
 | `src/characters/idle-pose.ts` | 人型の待機の動き（体重の乗せかえ、きょろきょろ、あくび、のび、スマホ、居眠りなど）の骨の角度と顔 |
@@ -300,6 +305,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src/motion-demo.ts` | 動きを1つずつ出すデモのボタンとキー（ブラウザのとき） |
 | `src/shadow.ts` | 影。キャラの形の影を、うしろのデスクトップに落とす（オンオフはタスクトレイと設定画面） |
 | `src/agent-state.ts` | 頭の上の、いま何をしているかの印（#163） |
+| `src/task-chip.ts` | AI に任せた作業のあいだ、NEMU. のそばに出す「いまやっていること」と「止める」の札（#434） |
 | `src/bubble.ts` | 吹き出しと、頭の上の「！」 |
 | `settings.html`・`src/settings.ts` | 家とチャットのウィンドウ。チャットの画面と、タブで分けた設定の画面 |
 | `../DESIGN.md`・`scripts/design-tokens.mjs`・`src/tokens.css` | 見た目の決まり（色・文字・角丸・余白・動き）。`npm run design` で DESIGN.md の YAML から `tokens.css`（CSS 変数）を作る。ずれていると `npm run build` が落ちる |
@@ -334,6 +340,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |
 | `src-tauri/src/chat/` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる。`mod.rs` に画面から呼ぶコマンドと記録、`agent.rs` に CLI の起動とやりとり、`claude.rs`・`codex.rs` にそれぞれとの 1 回の返事、`models.rs` にモデルの候補（偽の CLI のテストもここ） |
+| `src-tauri/src/hear.rs` | 声で話しかける（#569）。Ctrl+Alt+M を押しているあいだマイクの音を取り、文字にしてチャットに送る。sherpa-onnx の DLL は `build.rs` が `sherpa-dlls/` にダウンロードし、インストーラーに入れる |
 | `src-tauri/src/cli.rs` | AI の CLI（Claude Code・Codex・Antigravity）の名前と探し方。チャットと「AI に任せる」で同じものを使う |
 | `src-tauri/src/mcp.rs` | `hand.rs` と `memory/` の MCP サーバーを立てる共通の部分（rmcp＋axum、`127.0.0.1` と毎回ちがう URL） |
 | `src-tauri/src/memory/` | NEMU. の記憶（OpenClaw と同じ形）。MCP サーバー（`memory_search`・`memory_get`・`memory_write`・`memory_edit`・`forget`・`use_pc`）、ファイル（`files.rs`）、検索（`search.rs`）、思い出した記録（`recall.rs`）、Dreaming（`dreaming.rs`） |

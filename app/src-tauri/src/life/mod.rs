@@ -101,7 +101,8 @@ fn skip_long_gap(state: &mut State, now: NaiveDateTime) {
 
 /// `step` で起きたこと
 struct Stepped {
-    /// いまの行動が替わった
+    /// フロントエンドに渡す「いま何してる」（ネムの行動・ネルカのいるところ・Uber）が替わった。
+    /// ネムの行動が同じでも、ネルカが寝たら知らせる（知らせないと、箱庭のネルカが机で勉強したままになる）
     changed: bool,
     /// 兄妹が LINE でやりとりした分の、グループチャットに流すことば（だれが, 文）
     chats: Vec<(Owner, String)>,
@@ -113,7 +114,7 @@ struct Stepped {
 
 /// 進めて、出来事を日記と記録に書く
 fn step(rt: &mut Runtime, now: NaiveDateTime) -> Stepped {
-    let before = rt.saved.state.act;
+    let before = rt.saved.state.view();
     skip_long_gap(&mut rt.saved.state, now);
     let happened = rt.saved.state.advance(now);
     let awake = rt.saved.state.act != sim::Act::Sleep;
@@ -133,7 +134,7 @@ fn step(rt: &mut Runtime, now: NaiveDateTime) -> Stepped {
     rt.saved.log.extend(happened);
     let over = rt.saved.log.len().saturating_sub(LOG_KEEP);
     rt.saved.log.drain(..over);
-    Stepped { changed: rt.saved.state.act != before, chats, shots, scenes }
+    Stepped { changed: rt.saved.state.view() != before, chats, shots, scenes }
 }
 
 /// ネムの返事を、LINE が来てからこの長さのうちならグループに出す（閉じていたあいだの分は、寝ていたか分からないので出さない）
@@ -667,5 +668,25 @@ mod tests {
         // 時計が戻ったら、そこから
         skip_long_gap(&mut s, at(5, 0));
         assert_eq!(s.clock, at(5, 0));
+    }
+
+    /// ネムの行動が同じまま、ネルカだけが寝たときも、フロントエンドに知らせる（おやすみを言ったのに、机で勉強したままにならない）
+    #[test]
+    fn nelka_going_to_bed_is_told() {
+        let mut told = 0;
+        for seed in 1..=8 {
+            let mut s = State::new(at(1, 0), seed);
+            let mut before = s.view();
+            for minute in 1..=3 * 24 * 60 {
+                s.advance(at(1, 0) + Span::minutes(minute));
+                let now = s.view();
+                if before.act == now.act && before.nelka != "寝てる" && now.nelka == "寝てる" {
+                    assert_ne!(before, now);
+                    told += 1;
+                }
+                before = now;
+            }
+        }
+        assert!(told > 0, "ネムが起きたまま、ネルカが先に寝る夜がない");
     }
 }

@@ -747,10 +747,15 @@ pub fn download(url: Option<&str>, tab: Option<i64>) -> Result<String, String> {
     }
 }
 
-/// 拡張が古くてダウンロードを知らないときは、更新のしかたを言う
+/// ふだんの Chrome のタブ `id` を閉じる（#573。拡張の chrome.tabs.remove。debugger は拡張が先に外す）
+pub fn close(id: i64) -> Result<(), String> {
+    crate::extension::call("close_tab", json!({ "tabId": id })).map(|_| ()).map_err(old_extension)
+}
+
+/// 拡張が古くて頼み（ダウンロード・タブを閉じるなど）を知らないときは、更新のしかたを言う
 fn old_extension(error: String) -> String {
     if error.contains("知らない頼み") {
-        "NEMU. の拡張が古くて、ダウンロードできない。使う人に、chrome://extensions の NEMU. のカードの ↻ を押してもらう".into()
+        "NEMU. の拡張が古くて、これができない。使う人に、chrome://extensions の NEMU. のカードの ↻ を押してもらう".into()
     } else {
         error
     }

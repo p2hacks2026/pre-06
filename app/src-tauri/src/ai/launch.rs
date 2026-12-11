@@ -30,10 +30,12 @@ pub(super) fn prompt(task: &str) -> String {
          - 曲・アルバム・アーティストの指定があって、画面（一覧と see の画像）で選べないときは、find_files でそのフォルダかファイルを探し、open_files でプレーヤーに渡す。見つからなければ、play_pause で続きを流し、選べなかったことを答えに書く。\n\
          - 音を出すアプリは、画面の一覧の最後に「音：」の行が出る。音楽をかけたら、音が出ているかを確かめてから終わる。出ていなければ play_pause を1回押して、もう一度確かめる（押しすぎると止まるので、何度も押さない）。\n\
          - 探しているものが一覧にないときは、スクロールする前に read_screen で1回だけ読み直す（読み込みが遅れて、一覧にまだ出ていないことがある）。\n\
+         - ふだんの Chrome のタブを閉じるときは close_tab を使う（タブの並びは画面に写らないので、× を探さない）。新しいタブは、一覧の「新しいタブを開く」を read_screen で選ぶ。\n\
          - ふだんの Chrome でファイル（講義資料の PDF など）を手に入れるときは、download で落とす（リンクを押したり Ctrl+S を押したりしない。後ろのタブでは保存の画面が出ない）。ファイルのリンク（PDF・zip・jar など）にだけ使い、ページへのリンクには使わない。答えの保存した場所を使って続ける。\n\
          - 確かめるために起動したアプリ・画面・サーバー（java の画面など）は、答える前に閉じる（開いたままだと作業が終わらない）。\n\
          - Chrome で検索するときや URL を開くときは、アドレスバー（textbox）に type_text で言葉か URL を入れて submit を true にする。\n\
          - 操作の say に、いまやることを短く（20 文字くらいで）入れると、NEMU. が使う人に言う。\n\
+         - 操作と read_screen の doing に、いまやっていることを使う人に見せるひとことで（30 文字くらいで。例：「天気のサイトで、明日の天気を探してる」）入れる。NEMU. のそばに出るので、やることの区切りが変わったら書きかえる。\n\
          - 操作の purpose に、何のための操作か（送る・保存するなど仕上げは finish、調べもの・探しものは search、読み込みや再生を待つときは wait）を入れると、NEMU. が結果に合わせて動く。分からなければ入れない。\n\
          - ロボット確認（CAPTCHA。「私はロボットではありません」のチェックボックスや、画像を選ぶ問題）は、自分で押したり解いたりしない。NEMU. が見つけて使う人に頼み、その結果を返すので、それに従う。\n\
          - 送る・買う・注文する・消す・投稿する・払うなど、取り消せない操作をするときは、click・click_at・type_text・type_here の irreversible を true にする（設定によっては、NEMU. が使う人の OK をもらってから行う。OK が出なかったら、その操作はしない）。\n\
@@ -111,7 +113,7 @@ pub(super) fn launch(brain: Brain, setup: &Setup, url: &str, input: &str, work: 
                 command.args(["--permission-prompt-tool", "mcp__nemu__approve"]);
                 command.args([
                     "--allowedTools",
-                    "mcp__nemu__task_checkpoint,mcp__nemu__list_windows,mcp__nemu__click_start,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll,mcp__nemu__find_files,mcp__nemu__open_files,mcp__nemu__download,mcp__nemu__see,mcp__nemu__click_at,mcp__nemu__type_here,Read,Glob,Grep,WebSearch,WebFetch",
+                    "mcp__nemu__task_checkpoint,mcp__nemu__list_windows,mcp__nemu__click_start,mcp__nemu__open_app,mcp__nemu__read_screen,mcp__nemu__click,mcp__nemu__type_text,mcp__nemu__press_key,mcp__nemu__scroll,mcp__nemu__find_files,mcp__nemu__open_files,mcp__nemu__download,mcp__nemu__close_tab,mcp__nemu__see,mcp__nemu__click_at,mcp__nemu__type_here,Read,Glob,Grep,WebSearch,WebFetch",
                 ]);
             }
             command

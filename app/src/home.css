@@ -152,12 +152,12 @@
   flex: none;
   margin: 0 var(--space-md) var(--space-md);
   padding: var(--space-md) var(--space-sm) var(--space-sm) var(--space-lg);
-  border: 2px solid transparent;
+  border: 1.5px solid #141414;
   border-radius: var(--radius-xl);
   background: var(--color-surface-container);
-  transition: border-color var(--motion-state-change);
+  transition: background-color var(--motion-state-change);
 }
-.composer:focus-within { border-color: var(--color-primary); }
+.composer:focus-within { background-color: var(--color-surface-container-high); }
 .composer textarea {
   display: block;
   width: 100%;
@@ -332,10 +332,7 @@
 
 @media (max-width: 600px) {
   .home { grid-template-columns: minmax(0, 1fr); }
-  .home > .chat {
-    margin: var(--space-sm);
-    margin-right: calc(var(--space-control) + 2 * var(--space-sm));
-  }
+  .home > .chat { margin: var(--space-sm); }
   .home[data-narrow="chat"] > .house,
   .home[data-narrow="house"] > .chat { display: none; }
   .home[data-narrow="chat"] > #show-house,

@@ -60,6 +60,10 @@ export function connect(): Backend {
       if (event.type === "touched") {
         toBody({ type: "release", id: event.id });
       }
+      // そばの札の「止める」（#434）：止まったので札を消す（src-tauri/src/ai/mod.rs の show_task と同じ）
+      if (event.type === "stopTask") {
+        toBody({ type: "task", doing: null });
+      }
       if (event.type === "picked") {
         picking = 9000;
         toBody({ type: "pressAt", id: picking, x: event.x, y: event.y, adaptive: true });

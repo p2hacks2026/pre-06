@@ -40,6 +40,8 @@ pub enum VoiceRequest {
     Stop,
     /// 記録を消す。読み上げの待ちと、覚えている音声も捨てる
     Forget,
+    /// 返事を待つあいだの相づち（#595。録音したセリフだけ）。バックエンドだけが送る
+    Ack { text: String },
     /// ElevenLabs のキーと声（#591）。バックエンドだけが送る（フロントエンドからは受けない）。キーが空なら使わない
     Cloud { key: String, voice: String },
 }
@@ -68,6 +70,40 @@ fn runtime_root(app: &AppHandle) -> Option<PathBuf> {
     runtime_present(&root).then_some(root)
 }
 
+/// デバッグ用の声の段階の表示（#595）。段階が変わるたびに、前の段階にかかった秒数と一緒に NEMU. のウィンドウへ送る。
+/// 段階：聞いている → 文字にしている → 返事を考え中 → 声を作っている → 読み上げ中 → 終わり
+static STAGE: Mutex<Option<(String, std::time::Instant)>> = Mutex::new(None);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StageEvent {
+    stage: String,
+    /// 前の段階と、それにかかった秒数
+    previous: Option<String>,
+    seconds: Option<f32>,
+}
+
+pub fn stage(app: &AppHandle, name: &str) {
+    use tauri::Emitter;
+    let mut current = STAGE.lock().unwrap_or_else(|e| e.into_inner());
+    if current.as_ref().is_some_and(|(stage, _)| stage == name) {
+        return;
+    }
+    let previous = current.take();
+    *current = Some((name.to_string(), std::time::Instant::now()));
+    let event = StageEvent {
+        stage: name.into(),
+        seconds: previous.as_ref().map(|(_, since)| since.elapsed().as_secs_f32()),
+        previous: previous.map(|(stage, _)| stage),
+    };
+    let _ = app.emit_to("main", "voice-stage", event);
+}
+
+/// 声を出す設定がオンで、声を作れるか
+pub fn enabled(app: &AppHandle) -> bool {
+    app.state::<Voice>().0.lock().is_ok_and(|state| state.enabled) && runtime_root(app).is_some()
+}
+
 #[tauri::command]
 pub fn voice_available(app: AppHandle) -> bool {
     runtime_root(&app).is_some()
@@ -93,14 +129,31 @@ fn start_worker(app: &AppHandle, root: &Path) -> std::io::Result<Child> {
         .env("TRANSFORMERS_OFFLINE", "1")
         .env("OPENBLAS_NUM_THREADS", "1")
         .stdin(Stdio::piped())
-        .stdout(log.try_clone()?)
-        .stderr(log);
+        .stdout(Stdio::piped())
+        .stderr(log.try_clone()?);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    command.spawn()
+    let mut child = command.spawn()?;
+    // ワーカーは段階（{"stage": …}）を 1 行ずつ書く。ほかの行はログへ
+    if let Some(out) = child.stdout.take() {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            let mut log = log;
+            for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                match serde_json::from_str::<serde_json::Value>(&line).ok().and_then(|v| v.get("stage")?.as_str().map(String::from)) {
+                    Some(name) => stage(&app, &name),
+                    None => {
+                        let _ = writeln!(log, "{line}");
+                    }
+                }
+            }
+        });
+    }
+    Ok(child)
 }
 
 impl Voice {

@@ -57,6 +57,7 @@ export function createSlimeBody(): CharacterBody {
 }
 
 class SlimeBody implements CharacterBody {
+  readonly width = 2 * RADIUS;
   readonly object = new THREE.Group();
   readonly height = HEIGHT;
   /** 手がないので、跳ばずに押せる高さは 0：押す場所まで跳び乗る */
@@ -320,7 +321,7 @@ class SlimeBody implements CharacterBody {
     this.front += (front - this.front) * Math.min(1, dt * 8);
     this.facingScreen += ((s ? s.k : 0) - this.facingScreen) * Math.min(1, dt * 6);
     const still = 1 - w;
-    const turn = p ? 0 : this.walkDir * WALK_TURN * w + (FRONT_TURN * this.front + Math.PI * this.facingScreen) * still;
+    const turn = j?.side ? j.side * FRONT_TURN : p ? 0 : this.walkDir * WALK_TURN * w + (FRONT_TURN * this.front + Math.PI * this.facingScreen) * still;
     this.yaw = t?.point
       ? t.point.side * Math.PI / 2 * t.point.turn
       : this.yaw + (turn - this.yaw) * Math.min(1, dt * 10);

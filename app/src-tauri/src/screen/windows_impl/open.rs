@@ -304,6 +304,51 @@ impl Screen {
         self.tab_choices.iter().any(|(i, tab)| *i == id && tab.is_none())
     }
 
+    /// `windows` の一覧の「ふだんの Chrome に新しいタブを開く」の番号（一覧をまだ読んでいない・拡張とつながっていなければ None）
+    pub fn new_tab_choice(&self) -> Option<usize> {
+        self.tab_choices.iter().find(|(_, tab)| tab.is_none()).map(|(i, _)| *i)
+    }
+
+    /// いま、ふだんの Chrome のタブを操作しているか
+    pub fn on_browser_tab(&self) -> bool {
+        self.tab.is_some()
+    }
+
+    /// ふだんの Chrome のタブを閉じる（#573）。`id` は `windows` の一覧の番号。省くと、いま操作しているタブ。
+    /// 閉じたタブの名前を返す。いま操作しているタブを閉じたら、もう何も選んでいない
+    pub fn close_tab(&mut self, id: Option<usize>, blocked: &[String]) -> Result<String, String> {
+        if is_blocked("chrome.exe", blocked) {
+            return Err("そのアプリは、使う人が「触らせない」にしている".into());
+        }
+        let tab = match id {
+            Some(id) => self
+                .tab_choices
+                .iter()
+                .find(|(i, _)| *i == id)
+                .and_then(|(_, tab)| *tab)
+                .ok_or("その番号は、ふだんの Chrome の開いているタブではない。list_windows で一覧を読み直して")?,
+            None => self
+                .tab
+                .as_ref()
+                .map(Tab::id)
+                .ok_or("いまはふだんの Chrome のタブを操作していない。list_windows で閉じるタブの番号を見て、window に入れる")?,
+        };
+        let title = crate::extension::call("tab", serde_json::json!({ "tabId": tab }))
+            .ok()
+            .and_then(|t| t["title"].as_str().map(str::to_string))
+            .unwrap_or_default();
+        if self.tab.as_ref().is_some_and(|t| t.id() == tab) {
+            // 先に手放す（debugger を外してから閉じる）
+            self.tab = None;
+            self.chosen = false;
+            self.last.clear();
+            self.shot_frame = None;
+        }
+        crate::tab::close(tab)?;
+        self.tab_choices.retain(|(_, t)| *t != Some(tab));
+        Ok(title)
+    }
+
     /// `switch` で新しいタブが出る、ふだんの Chrome の NEMU. 用のウィンドウの「新しいタブ」ボタンの場所（画面の物理ピクセル。#344）。
     /// `scale` は拡張が返す場所（CSS ピクセル）を物理ピクセルにする倍率。ウィンドウがまだない・最小化している・見つからないときは None、
     /// ボタンが読めなければウィンドウの上のほうの真ん中

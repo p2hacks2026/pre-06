@@ -119,6 +119,11 @@ class Cloud:
         return wave.getvalue()
 
 
+def stage(name):
+    """Tell the app which stage the voice is in, for the debug display (#595). Other stdout lines go to the log."""
+    print(json.dumps({"stage": name}, ensure_ascii=False), flush=True)
+
+
 def timing(event, **fields):
     if TIMING:
         print(json.dumps(dict(event=event, at=time.time(), **fields)), file=TIMING_OUTPUT, flush=True)
@@ -150,6 +155,8 @@ class Job:
     key: tuple[str, str]
     queued: float
     expiry: float | None = None
+    # A filler such as "んー" is not one of the answer's sentences, so it does not count as read.
+    counted: bool = True
 
 
 class WaveFormat(ctypes.Structure):
@@ -311,6 +318,11 @@ class Reader:
                 self.partial = ""
                 self.finishing = True
                 self.maybe_end()
+            elif kind == "ack" and self.chat and not self.submitted and message["text"] in self.presets:
+                # Fill the wait for the answer with a recorded filler, before any of the answer.
+                key = (message["text"], "neutral")
+                job = Job(self.turn, key, time.monotonic(), counted=False)
+                self.clips.appendleft((job, self.presets[key[0]], "recorded"))
             elif kind == "cloud":
                 key, voice = message.get("key", ""), message.get("voice", "")
                 self.cloud = Cloud(key, voice) if key and voice else None
@@ -394,11 +406,18 @@ class Reader:
                 self.rendering = job
                 clip = self.get_clip(job.key) if job else None
             if job and not clip and job.turn == self.turn:
+                if self.output is None:  # while a clip plays, the next one is made ahead
+                    stage("声を作っている")
                 wave = self.render_cloud(job.key)
                 clip = (wave, "cloud") if wave else None
             if preload or (job and not clip):
                 try:
+                    if not engine and job:
+                        stage("声のモデルを読み込み中")
                     engine = engine or SynthesisProcess(root, self.reference)
+                    if job and not clip:
+                        if self.output is None:  # while a clip plays, the next one is made ahead
+                            stage("声を作っている")
                     if job and not clip:
                         with self.changed:
                             if job.turn != self.turn:
@@ -442,8 +461,9 @@ class Reader:
                     if job.turn != self.turn:
                         continue
                     output.start()
+                    stage("読み上げ中")
                     self.output = output
-                    self.played += 1
+                    self.played += job.counted
                     timing("play_start", source=source, queued=round(time.monotonic() - job.queued, 3), size=len(wave))
                     audible = False
                     while job.turn == self.turn and not (output.header.flags & 1):  # WHDR_DONE
@@ -455,7 +475,7 @@ class Reader:
                 print(error, file=sys.stderr, flush=True)
                 with self.changed:
                     if job.turn == self.turn and self.output is None:
-                        self.played += 1
+                        self.played += job.counted
             finally:
                 timing("play_end", source=source)
                 with self.changed:
@@ -463,6 +483,8 @@ class Reader:
                     if output:
                         output.close()
                     self.maybe_end()
+                    if not self.clips and not self.jobs and not self.rendering:
+                        stage("終わり")
                     self.changed.notify_all()
 
 

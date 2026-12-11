@@ -18,6 +18,7 @@ const { wantsClicks, staleHit } = await vite.ssrLoadModule("/src/click-rules.ts"
 const base = {
   active: true,
   cursorInside: true,
+  clicking: false,
   picking: false,
   dragging: false,
   patted: false,
@@ -54,4 +55,9 @@ test("描画が止まったら、受け取るのをやめる。つかんでい�
   assert.equal(staleHit(true, 0, 300, 250, false), true);
   assert.equal(staleHit(false, 0, 300, 250, false), false);
   assert.equal(staleHit(true, 0, 300, 250, true), false);
+});
+
+test("AI の操作で押すところでは、体の上でも、場所を選んでもらっている途中でも、下に通す", () => {
+  assert.equal(wantsClicks({ ...base, clicking: true, overBody: true, picking: true }), false);
+  assert.equal(wantsClicks({ ...base, clicking: true, dragging: true }), true);
 });

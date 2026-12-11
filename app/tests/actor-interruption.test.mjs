@@ -179,8 +179,10 @@ for (const side of [-1, 1]) {
     actor.release(239);
     advanceUntil(actor, () => notifications.length === 2, "the actor should finish after release");
     assert.equal(notifications[1], false);
-    assert.ok(Math.abs(body.yaw) < 0.05);
-    assert.ok(Math.cos(body.object.rotation.y) > 0.98);
+    // 押した側を向いたまま（元の向きへは戻らない）
+    assert.ok(Math.abs(body.yaw - side * Math.PI / 2) < 0.05);
+    advance(actor, 120);
+    assert.ok(Math.abs(body.yaw - side * Math.PI / 2) < 0.05);
     assert.ok(Math.abs(middle.rotation.z) < 0.05);
   });
 }
@@ -375,7 +377,9 @@ for (const how of ["squat", "prone", "drop"]) {
     const done = [];
     const { actor, motion } = lowPress(how, undefined, (value) => interrupted.push(value));
     actor.scroll(true, 1, (value) => done.push(value));
-    advance(actor, 1);
+    // とびおりている途中なら、足が着いてから次の動きを始める
+    if (how === "drop") advanceUntil(actor, () => motion().scroll, "the scroll should start after landing");
+    else advance(actor, 1);
     assert.equal(motion().low, null);
     assert.ok(motion().scroll);
     advance(actor, 100);
@@ -396,6 +400,40 @@ test("an identified low press responds only to its own release", () => {
   actor.release(42);
   advance(actor, 100);
   assert.deepEqual(done, [false]);
+});
+
+test("turning off dynamic idle stops an autonomous walk and still allows commanded walks", () => {
+  const actor = makeActor(createPlaceholderBody());
+  const target = actor.x - 350;
+  const interrupted = [];
+  actor.walkTo(target, (result) => interrupted.push(result), "free");
+  advance(actor, 30);
+  const stoppedAt = actor.x;
+  actor.setDynamicIdle(false);
+  advance(actor, 120);
+  assert.deepEqual(interrupted, [true]);
+  assert.equal(actor.x, stoppedAt);
+  assert.equal(actor.canStroll, false);
+
+  actor.walkTo(target);
+  advanceUntil(actor, () => actor.x === target, "an explicit walk should still reach its destination");
+  actor.setDynamicIdle(true);
+  advance(actor, 60);
+  assert.equal(actor.canStroll, true);
+});
+
+test("turning off dynamic idle cuts wander and keeps stationary idle poses available", () => {
+  const actor = makeActor(createPlaceholderBody());
+  actor.playIdle("wander");
+  advance(actor, 50);
+  assert.equal(actor.idleMotion?.act, "wander");
+
+  actor.setDynamicIdle(false);
+  advance(actor, 30);
+  assert.notEqual(actor.idleMotion?.act, "wander");
+  actor.playIdle("yawn");
+  advance(actor, 30);
+  assert.equal(actor.idleMotion?.act, "yawn");
 });
 
 test("an explicit motion replaces the idle pose on its first frame", () => {

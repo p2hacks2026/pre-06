@@ -135,6 +135,12 @@ static NEXT_CONVERSATION: AtomicU64 = AtomicU64::new(1);
 static LIVE: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// ルーティン（#162）のひとことや、日記に残す頼み（`FLUSH_PROMPT`）を作っているあいだ true。途中の文字をチャットの画面に流さない
 static QUIET: AtomicBool = AtomicBool::new(false);
+/// いまの話しかけは声で来た（#595）。相づちを鳴らし、頭脳には短く答えるよう添える
+static VOICE_TURN: AtomicBool = AtomicBool::new(false);
+/// 声で話しかけられて、返事を待つあいだに鳴らす相づち（録音してある。src-tauri/voice/presets.json）
+const VOICE_ACK: &str = "んー……ちょっと考えてる。";
+/// 声で話しかけられたときに、頭脳への頼みに添える（チャットの記録には残さない）
+const VOICE_HINT: &str = "（声で話しかけられた。返事は声で読み上げるので、話し言葉で短く答えて。最初の一文はとくに短く。表・コード・箇条書きは使わない）";
 
 /// 任せた作業の結果を頭脳に渡す前に、チャットの返事が終わるのを待つ長さ（`follow_up`）
 const FOLLOW_UP_WAIT: Duration = Duration::from_secs(600);
@@ -158,6 +164,7 @@ static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
     partial: String::new(),
     done: Vec::new(),
     forgot: Vec::new(),
+    heard: Vec::new(),
 });
 
 struct Inbox {
@@ -167,7 +174,19 @@ struct Inbox {
     done: Vec<Answer>,
     /// 忘れたが、まだチャットの画面の記録から消していないことば（画面を閉じていても、開いたときに消す）
     forgot: Vec<String>,
+    /// 声で話しかけられたが、まだチャットの画面に出していないことば（#569）
+    heard: Vec<Heard>,
 }
+
+/// 声で話しかけられたことば。チャットの画面は、使う人の発言として出す（#569）
+#[derive(Debug, Clone, Serialize)]
+pub struct Heard {
+    room: Room,
+    text: String,
+}
+
+/// チャットの画面で最後に選ばれていた頭脳と設定。声で話しかけたときも、同じ頭脳で答える（#569）
+static LAST_CHOICE: Mutex<Option<(Option<Brain>, Setup)>> = Mutex::new(None);
 
 /// 頭脳のモデルの候補（`chat_models` の答え）。頭脳ごとに、初めて聞かれたときに CLI から取っておく
 static MODELS: Mutex<Vec<(Brain, Vec<ModelInfo>)>> = Mutex::new(Vec::new());
@@ -246,6 +265,8 @@ pub struct ChatStatus {
     done: Vec<Answer>,
     /// 忘れたことば。チャットの画面は、これをふくむやりとりを記録から消す（渡したら消す）
     forgot: Vec<String>,
+    /// 声で話しかけられたことば（渡したら消す。#569）
+    heard: Vec<Heard>,
 }
 
 /// 返事の途中（チャットの画面の `chat-delta` イベント）。`all` はそこまでの全部
@@ -337,9 +358,14 @@ pub async fn chat_send(
         return Err("いま考えているところだよ。ちょっと待ってね".into());
     }
     STOP.store(false, Ordering::SeqCst);
+    *LAST_CHOICE.lock().unwrap_or_else(|e| e.into_inner()) = Some((brain, Setup { model: model.clone(), effort: effort.clone() }));
     if room.partner() != Some(Owner::Nelka) {
         voice::send(&app, VoiceRequest::ChatStart);
+        if VOICE_TURN.load(Ordering::SeqCst) {
+            voice::send(&app, VoiceRequest::Ack { text: VOICE_ACK.into() });
+        }
     }
+    voice::stage(&app, "返事を考え中");
     show_state(&app, AgentState::Thinking, Some("チャットの返事を考えているよ"));
     crate::routine::touch(brain);
     if let Ok(mut inbox) = INBOX.lock() {
@@ -360,6 +386,10 @@ pub async fn chat_send(
     })
     .await
     .unwrap_or_else(|e| Err((Owner::Nemu, e.to_string())));
+    // 声を出さないときは、ここで終わり（声を出すときは、声のワーカーが「読み上げ中」「終わり」を送る）
+    if !voice::enabled(&app) {
+        voice::stage(&app, "終わり");
+    }
 
     if let Err((owner, e)) = &result {
         if let Ok(mut inbox) = INBOX.lock() {
@@ -478,7 +508,10 @@ fn answer(
     prepare(slot, owner, brain, exe, setup, light, crate::confirm::full_access(app))?;
     let agent = slot.as_mut().expect("直前に起動した");
     let (prompt, said, request) = match ask {
-        Ask::Direct { text, request } => (text.to_string(), text.to_string(), request),
+        Ask::Direct { text, request } => {
+            let prompt = if request.is_some() && VOICE_TURN.swap(false, Ordering::SeqCst) { format!("{text}\n\n{VOICE_HINT}") } else { text.to_string() };
+            (prompt, text.to_string(), request)
+        }
         Ask::Group { turn, request } => {
             let log = GROUP.lock().unwrap_or_else(|e| e.into_inner());
             let heard: Vec<(Speaker, String)> =
@@ -607,6 +640,25 @@ fn choose_option(labels: &[&str], ok: bool) -> Option<String> {
 /// チャットの返事か、ルーティンのひとことを考えているあいだ true
 pub fn is_busy() -> bool {
     BUSY.load(Ordering::SeqCst)
+}
+
+/// 声で話しかけられたことばを、チャットで打ったのと同じように送る（#569）。
+/// 部屋は、いまデスクトップにいる子との個チャ。頭脳は、チャットの画面で最後に使ったもの（まだなら入っているものの最初）
+pub async fn send_heard(app: AppHandle, text: String) -> Result<(), String> {
+    if is_busy() {
+        return Err("いま考えているところだよ。ちょっと待ってね".into());
+    }
+    let room = Room::with(memory::active());
+    let (brain, setup) = LAST_CHOICE.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+    if let Ok(mut inbox) = INBOX.lock() {
+        inbox.heard.push(Heard { room, text: text.clone() });
+    }
+    // チャットの画面が開いていれば、すぐ使う人の発言として出してもらう
+    let _ = app.emit_to("settings", "chat-done", ());
+    VOICE_TURN.store(true, Ordering::SeqCst);
+    let result = chat_send(app, Some(room), brain, setup.model, setup.effort, text, None).await;
+    VOICE_TURN.store(false, Ordering::SeqCst);
+    result
 }
 
 /// ルーティン（#162）から：使う人に見せずに、いまのキャラ（デスクトップにいる子）のルーティン用の軽い頭脳に話しかけ、返事の本文を返す。
@@ -888,6 +940,7 @@ pub fn chat_status() -> ChatStatus {
             partial: String::new(),
             done: Vec::new(),
             forgot: Vec::new(),
+            heard: Vec::new(),
         };
     };
     // 頭のリアクションは外し、PASS になるかもしれないあいだは、途中の文字を見せない
@@ -900,6 +953,7 @@ pub fn chat_status() -> ChatStatus {
         partial: shown.unwrap_or_default().to_string(),
         done: std::mem::take(&mut inbox.done),
         forgot: std::mem::take(&mut inbox.forgot),
+        heard: std::mem::take(&mut inbox.heard),
     }
 }
 

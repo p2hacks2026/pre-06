@@ -92,6 +92,26 @@ class SpeechTests(unittest.TestCase):
         self.assertEqual(self.reader.get_clip(("いたっ！", "happy")), (b"sample", "recorded"))
 
 
+class AckTests(unittest.TestCase):
+    setUp = SpeechTests.setUp
+    send = SpeechTests.send
+
+    def test_ack_plays_first_and_does_not_count_as_read(self):
+        self.send("chatStart")
+        self.send("ack", text="いたっ！")
+        self.assertEqual(self.reader.clips[0][1:], (b"sample", "recorded"))
+        self.assertFalse(self.reader.clips[0][0].counted)
+        self.send("chatFinish", text="開けたよ。")
+        self.assertEqual([job.key[0] for job in self.reader.jobs], ["開けたよ。"])
+
+    def test_ack_needs_a_chat_and_a_recording(self):
+        self.send("ack", text="いたっ！")
+        self.assertFalse(self.reader.clips)
+        self.send("chatStart")
+        self.send("ack", text="うーん")
+        self.assertFalse(self.reader.clips)
+
+
 class FakeResponse:
     def __init__(self, body):
         self.body = body

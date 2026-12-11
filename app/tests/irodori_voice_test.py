@@ -234,5 +234,50 @@ class NelkaTests(unittest.TestCase):
         self.assertTrue(self.reader.cloud_ready())
 
 
+class MuffleTests(unittest.TestCase):
+    def tone(self, hz, seconds=1.0):
+        import math
+        out = io.BytesIO()
+        with voice.wav.open(out, "wb") as clip:
+            clip.setnchannels(1)
+            clip.setsampwidth(2)
+            clip.setframerate(24000)
+            clip.writeframes(voice.array("h", (int(8000 * math.sin(2 * math.pi * hz * i / 24000)) for i in range(int(24000 * seconds)))).tobytes())
+        return out.getvalue()
+
+    def test_muffle_raises_pitch_and_cuts_highs(self):
+        try:
+            import numpy as np
+            import librosa  # noqa: F401
+        except ImportError:
+            self.skipTest("librosa is not installed")
+
+        def spectrum(data):
+            with voice.wav.open(io.BytesIO(data)) as clip:
+                self.assertEqual((clip.getframerate(), clip.getnchannels()), (24000, 1))
+                sound = np.frombuffer(clip.readframes(clip.getnframes()), dtype="<i2").astype(float)
+            return np.abs(np.fft.rfft(sound)), len(sound), np.abs(sound).max()
+
+        low, frames, _ = spectrum(voice.muffle(self.tone(300)))
+        self.assertEqual(frames, 24000)  # same length: same speed
+        self.assertAlmostEqual(low.argmax() / 1.0, 300 * 2 ** (2 / 12), delta=6)
+        # A low and a high tone together: the high one gets much weaker than the low one.
+        low_tone, high_tone = self.tone(300), self.tone(6000)
+        with voice.wav.open(io.BytesIO(low_tone)) as a, voice.wav.open(io.BytesIO(high_tone)) as b:
+            both = (np.frombuffer(a.readframes(24000), "<i2").astype(int) // 2 + np.frombuffer(b.readframes(24000), "<i2") // 2)
+        mixed = io.BytesIO()
+        with voice.wav.open(mixed, "wb") as clip:
+            clip.setnchannels(1)
+            clip.setsampwidth(2)
+            clip.setframerate(24000)
+            clip.writeframes(both.astype("<i2").tobytes())
+        after, _, _ = spectrum(voice.muffle(mixed.getvalue()))
+        high = after[int(6000 * 2 ** (2 / 12)) - 50:int(6000 * 2 ** (2 / 12)) + 50].max()
+        self.assertLess(high, after.max() * 0.3)
+        _, _, peak = spectrum(voice.muffle(self.tone(300)))
+        self.assertAlmostEqual(peak, 8000, delta=200)
+        self.assertEqual(voice.muffle(b"not a wave" * 0 + self.tone(300, 0.01)), self.tone(300, 0.01))
+
+
 if __name__ == "__main__":
     unittest.main()

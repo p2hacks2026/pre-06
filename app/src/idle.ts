@@ -1,3 +1,4 @@
+import { SETTINGS } from "./behavior-record";
 import type { IdleAct, IdleMotion } from "./character";
 
 export const DYNAMIC_IDLE_KEY = "nemu.dynamicIdle";
@@ -84,17 +85,17 @@ const LIE_FADE_OUT = 0.7;
 const CLASPED: readonly IdleAct[] = ["claspBehind", "peekDown", "lookUpHigh"];
 /** 手をほどいて下ろすのにかける時間（秒）。腕の動きは characters/idle-pose.ts の BEHIND */
 export const CLASP_OUT = 1.25;
-/** 手を組んだまま次の動きへつなぐ割合と、つなぐ回数の上限（続けて 3 つまで） */
-const CLASP_LINK = 0.6;
-const CLASP_LINKS = 2;
+/** 手を組んだまま次の動きへつなぐ割合と、つなぐ回数の上限（数は行動記録ファイルの settings.idle。いまは 6 割・続けて 3 つまで） */
+const CLASP_LINK = SETTINGS.idle.claspLink;
+const CLASP_LINKS = SETTINGS.idle.claspLinks;
 /**
  * その場で眺める動き（大本.MOV から作った動き）。手を体の後ろや前で組む、上体を倒す・ひねるなど、姿勢が大きく変わる。
  * そのあいだは立つ向きを新しく変えない（characters/humanoid.ts の updateRest。動きの途中で体ごと回って足を踏みかえると、ひねりと重なって体ぜんたいがぶれて見える）。
  * ほかの動きが来たら、ほかの待機の動きより長くかけ、動き出しと止まり際をなめらかにして戻す（characters/idle-pose.ts の idleWeight）
  */
 export const GAZING: readonly IdleAct[] = [...CLASPED, "gazeUp", "crossLookUp"];
-/** ほかの動きが来たとき、眺める動きを消すまでの時間（秒）。後ろで組んだ手は、腰のうしろから体の横まで回して下ろす */
-const GAZING_FADE_OUT = 0.6;
+/** ほかの動きが来たとき、眺める動きを消すまでの時間（秒。数は行動記録ファイルの settings.idle）。後ろで組んだ手は、腰のうしろから体の横まで回して下ろす */
+const GAZING_FADE_OUT = SETTINGS.idle.gazeOut;
 /** 考え中・作業中のあいだ、待ち時間をこれより進めない（秒）。終わってから、あくびなどが出るまで 10 秒ほどあく */
 const QUIET_MAX = 10;
 /** 動きと動きのあいだに、ただ立っている時間（秒。この範囲でばらつかせる） */

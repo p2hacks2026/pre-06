@@ -563,42 +563,35 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     status.textContent = parts.join("　");
   }
 
-  // ---- 見る範囲：広いときは家全体、せまいときはネムのまわりに寄る。ホイールで寄る・引くを切り替えられる ----
-  let zoom: "auto" | "whole" | "near" = "auto";
+  // ---- 表示範囲：ウィンドウの大きさで見える範囲が変わる。倍率は最初の表示とホイール操作で決める ----
+  let cameraScale = 0;
+  let targetScale = 0;
+  const wholeScale = (width: number, height: number) => Math.min(width / W, height / H) / 1.02;
   canvas.addEventListener(
     "wheel",
     (event) => {
       event.preventDefault();
-      zoom = event.deltaY < 0 ? "near" : "whole";
+      if (event.deltaY === 0) return;
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      if (!width || !height) return;
+      targetScale = event.deltaY < 0
+        ? Math.max(targetScale, Math.min(width / 560, height / 420))
+        : wholeScale(width, height);
     },
     { passive: false },
   );
-  const cam = { x: W / 2, y: H / 2, w: W };
   /** 前に描いた絵を決めていたもの（pictureKey）。空にすると、次のフレームで必ず描く */
   let drawnKey = "";
   let scale = 1;
   let offX = 0;
   let offY = 0;
-  function frame(dt: number, snap: boolean) {
-    const cw = container.clientWidth;
-    const ch = container.clientHeight;
-    const whole = zoom === "auto" ? cw >= 640 : zoom === "whole";
-    let cx = W / 2;
-    let cy = H / 2;
-    let want = Math.max(W, H * (cw / ch)) * 1.02;
-    if (!whole) {
-      const focus = nemu.visible ? [nemu.x, nemu.y - 60] : [520, 380];
-      want = Math.max(560, 420 * (cw / ch));
-      cx = Math.min(W - want / 2, Math.max(want / 2, focus[0]));
-      cy = Math.min(H - 200, Math.max(200, focus[1]));
-    }
-    const k = snap ? 1 : Math.min(1, dt * 3);
-    cam.x += (cx - cam.x) * k;
-    cam.y += (cy - cam.y) * k;
-    cam.w += (want - cam.w) * k;
-    scale = (cw / cam.w) * devicePixelRatio;
-    offX = canvas.width / 2 - cam.x * scale;
-    offY = canvas.height / 2 - cam.y * scale;
+  function frame(dt: number) {
+    cameraScale += (targetScale - cameraScale) * Math.min(1, dt * 3);
+    scale = cameraScale * devicePixelRatio;
+    // 箱庭の左端はチャット欄の右端、右端はウィンドウの右端。
+    offX = (canvas.width - W * scale) / 2;
+    offY = (canvas.height - H * scale) / 2;
   }
 
   function resize() {
@@ -607,9 +600,11 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     if (!cw || !ch) return;
     canvas.width = Math.round(cw * devicePixelRatio);
     canvas.height = Math.round(ch * devicePixelRatio);
-    // 大きさを入れ直すと canvas の絵が消えるので、次のフレームで必ず描く
+    // 大きさを入れ直すと canvas の絵が消えるので、次のフレームで必ず描く。
     drawnKey = "";
-    frame(0, true);
+    // 最初から細い箱庭が開いても、細い表示範囲に家全体を詰め込まない。
+    if (!targetScale) cameraScale = targetScale = wholeScale(Math.max(cw, 640), ch);
+    frame(0);
   }
   new ResizeObserver(resize).observe(container);
 
@@ -1130,7 +1125,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     stepFx(nelka, dt);
     for (const p of puffs) p.fx.update(dt);
     for (let i = puffs.length - 1; i >= 0; i--) if (!puffs[i].fx.active) puffs.splice(i, 1);
-    frame(dt, false);
+    frame(dt);
     const key = pictureKey();
     const fxActive = nemu.fx.active || nelka.fx.active || puffs.length > 0;
     if (key !== drawnKey || ((fxActive || fxDrawn) && now - drawnAt >= FX_FRAME)) {

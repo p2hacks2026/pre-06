@@ -1,0 +1,193 @@
+"""Run with Python 3.12. Unit tests do not load the model or play sound."""
+from contextlib import redirect_stderr
+import importlib.util
+import io
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+
+spec = importlib.util.spec_from_file_location(
+    "irodori_voice", Path(__file__).resolve().parents[1] / "src-tauri/voice/irodori_voice.py",
+)
+voice = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = voice
+spec.loader.exec_module(voice)
+
+
+class SpeechTests(unittest.TestCase):
+    def setUp(self):
+        assets = TemporaryDirectory()
+        self.addCleanup(assets.cleanup)
+        root = Path(assets.name)
+        (root / "presets.json").write_text(
+            '[{"text":"いたっ！","style":"happy","file":"hit.wav"}]', encoding="utf-8",
+        )
+        (root / "hit.wav").write_bytes(b"sample")
+        self.reader = voice.Reader(root, root / "reference.pt")
+
+    def send(self, kind, **fields):
+        self.reader.handle({"type": kind, **fields})
+
+    def test_exact_text_and_style(self):
+        self.send("bubble", text="いたっ！", style="happy")
+        self.assertEqual(self.reader.clips[0][1:], (b"sample", "recorded"))
+        self.send("bubble", text="いたっ！", style="neutral")
+        self.assertEqual(self.reader.clips[0][1:], (b"sample", "recorded"))
+        self.send("bubble", text="いたい！", style="happy")
+        self.assertFalse(self.reader.clips)
+        self.assertEqual(self.reader.jobs[0].key, ("いたい！", "happy"))
+
+    def test_chat_stream_and_completion_share_a_queue(self):
+        self.send("chatStart")
+        self.send("chatDelta", text="ドアを")
+        self.assertFalse(self.reader.jobs)
+        self.send("chatDelta", text="開けたよ。")
+        self.assertEqual(len(self.reader.jobs), 1)
+        self.send("chatDelta", text="風が気持ちよかった。")
+        self.send("chatFinish", text="ドアを開けたよ。風が気持ちよかった。明日も晴れるといいな")
+        self.assertEqual(
+            [job.key[0] for job in self.reader.jobs],
+            ["ドアを開けたよ。", "風が気持ちよかった。", "明日も晴れるといいな"],
+        )
+
+    def test_warm_loads_only_with_a_gpu(self):
+        for gpu in (False, True):
+            voice.GPU = gpu
+            self.send("warm")
+            self.assertEqual(self.reader.preload, gpu)
+
+    def test_next_answer_waits_for_the_previous_one(self):
+        self.send("chatStart")
+        self.send("chatNext")
+        self.send("chatFinish", text="開けたよ。")
+        turn = self.reader.turn
+        self.send("chatNext")
+        self.send("chatDelta", text="涼しいね。")
+        self.send("chatFinish", text="涼しいね。")
+        self.assertEqual(self.reader.turn, turn)
+        self.assertEqual([job.key[0] for job in self.reader.jobs], ["開けたよ。", "涼しいね。"])
+
+    def test_stop_drops_pending_and_late_completion(self):
+        self.send("chatStart")
+        self.send("chatDelta", text="ドアを開けたよ。")
+        old_turn = self.reader.jobs[0].turn
+        self.send("chatStop")
+        self.send("chatFinish", text="ドアを開けたよ。")
+        self.assertGreater(self.reader.turn, old_turn)
+        self.assertFalse(self.reader.jobs)
+        self.assertFalse(self.reader.clips)
+
+    def test_cache_uses_style_and_forget_clears_it(self):
+        self.reader.remember(("ここだよ。", "neutral"), b"cache")
+        self.send("chatStart")
+        self.send("chatFinish", text="ここだよ。")
+        self.assertEqual(self.reader.clips[0][1:], (b"cache", "memory"))
+        self.send("forget")
+        self.assertFalse(self.reader.clips)
+        self.assertEqual(self.reader.cache_bytes, 0)
+        self.assertFalse(self.reader.cache)
+        self.assertEqual(self.reader.get_clip(("いたっ！", "happy")), (b"sample", "recorded"))
+
+
+class AckTests(unittest.TestCase):
+    setUp = SpeechTests.setUp
+    send = SpeechTests.send
+
+    def test_ack_plays_first_and_does_not_count_as_read(self):
+        self.send("chatStart")
+        self.send("ack", text="いたっ！")
+        self.assertEqual(self.reader.clips[0][1:], (b"sample", "recorded"))
+        self.assertFalse(self.reader.clips[0][0].counted)
+        self.send("chatFinish", text="開けたよ。")
+        self.assertEqual([job.key[0] for job in self.reader.jobs], ["開けたよ。"])
+
+    def test_ack_needs_a_chat_and_a_recording(self):
+        self.send("ack", text="いたっ！")
+        self.assertFalse(self.reader.clips)
+        self.send("chatStart")
+        self.send("ack", text="うーん")
+        self.assertFalse(self.reader.clips)
+
+
+class FakeResponse:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self):
+        return self.body
+
+
+def fail(code, detail=""):
+    def opener(request, timeout):
+        raise voice.urllib.error.HTTPError(request.full_url, code, "error", {}, io.BytesIO(detail.encode()))
+    return opener
+
+
+class CloudTests(unittest.TestCase):
+    setUp = SpeechTests.setUp
+    send = SpeechTests.send
+
+    def test_cloud_reads_pcm_as_wave_and_never_logs_the_key(self):
+        sent = []
+
+        def opener(request, timeout):
+            sent.append(request)
+            return FakeResponse(b"\x01\x00" * 240)
+
+        self.reader.cloud = voice.Cloud("secret", "voice1", opener)
+        wave = self.reader.render_cloud(("ここだよ。", "sleepy"))
+        with voice.wav.open(io.BytesIO(wave)) as clip:
+            self.assertEqual((clip.getframerate(), clip.getnframes()), (24000, 240))
+        self.assertIn("/voice1?output_format=pcm_24000", sent[0].full_url)
+        body = json.loads(sent[0].data)
+        self.assertEqual((body["model_id"], body["voice_settings"]["speed"]), ("eleven_flash_v2_5", 0.85))
+        self.assertEqual(sent[0].get_header("Xi-api-key"), "secret")
+
+    def test_failures_fall_back_to_irodori(self):
+        cases = [
+            (fail(401, '{"detail":{"status":"invalid_api_key"}}'), None),
+            (fail(401, '{"detail":{"status":"quota_exceeded"}}'), "credits"),
+            (fail(429, '{"detail":{"status":"too_many_concurrent_requests"}}'), "busy"),
+            (fail(500), "busy"),
+        ]
+        for opener, pause in cases:
+            cloud = voice.Cloud("secret", "voice1", opener)
+            self.reader.cloud, self.reader.cloud_paused_until = cloud, 0.0
+            with redirect_stderr(io.StringIO()) as log:
+                self.assertIsNone(self.reader.render_cloud(("ここだよ。", "neutral")))
+            self.assertNotIn("secret", log.getvalue())
+            if pause is None:
+                self.assertIsNone(self.reader.cloud)
+            else:
+                self.assertIs(self.reader.cloud, cloud)
+                self.assertFalse(self.reader.cloud_ready())
+
+    def test_network_error_pauses_the_cloud(self):
+        def opener(request, timeout):
+            raise voice.urllib.error.URLError("offline")
+
+        self.reader.cloud = voice.Cloud("secret", "voice1", opener)
+        with redirect_stderr(io.StringIO()):
+            self.assertIsNone(self.reader.render_cloud(("ここだよ。", "neutral")))
+        self.assertFalse(self.reader.cloud_ready())
+
+    def test_cloud_message_sets_the_voice_and_clears_the_cache(self):
+        self.reader.remember(("ここだよ。", "neutral"), b"cache")
+        self.send("cloud", key="secret", voice="voice1")
+        self.assertTrue(self.reader.cloud_ready())
+        self.assertFalse(self.reader.cache)
+        self.send("cloud", key="", voice="")
+        self.assertIsNone(self.reader.cloud)
+
+
+if __name__ == "__main__":
+    unittest.main()

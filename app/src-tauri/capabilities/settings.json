@@ -54,6 +54,10 @@
     "allow-sync-now",
     "allow-sync-pair",
     "allow-sync-set-main",
+    "allow-voice-available",
+    "allow-voice-request",
+    "allow-voice-cloud-get",
+    "allow-voice-cloud-set",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-set-theme"

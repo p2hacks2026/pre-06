@@ -69,6 +69,9 @@ fn main() {
             "voice_request",
             "voice_cloud_get",
             "voice_cloud_set",
+            "hear_settings",
+            "hear_always_set",
+            "hear_key_set",
         ]),
     ))
     .expect("tauri-build に失敗した");

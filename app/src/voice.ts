@@ -57,6 +57,7 @@ export async function setupVoiceSettings() {
   on.disabled = !available;
   tryButton.disabled = !available || !on.checked;
   setupCloudSettings(available);
+  setupHearSettings();
   if (!available) document.querySelector("#voice-note")!.textContent = "この PC には、声を作るための Irodori-TTS が入っていません（入れ方は docs/voice.md）。";
 }
 
@@ -102,4 +103,59 @@ function setupCloudSettings(available: boolean) {
     void save(typed || null, voice.value, "保存しました。次の返事から ElevenLabs で話します。");
   });
   clear.addEventListener("click", () => void save("", "", "キーを消しました。この PC の声で話します。"));
+}
+
+type HearSettings = { always: boolean; key: string; label: string; fallback: string };
+
+/** 押したキーを、ショートカットキーの書き方（例：Ctrl+Shift+M）にする。Ctrl・Alt・Shift・Win だけなら null */
+export function shortcutText(event: Pick<KeyboardEvent, "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "code">): string | null {
+  if (/^(Control|Alt|Shift|Meta|OS)(Left|Right)?$/.test(event.code)) return null;
+  const key = event.code.replace(/^Key/, "").replace(/^Digit/, "");
+  const mods = [event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", event.metaKey && "Super"].filter(Boolean);
+  return [...mods, key].join("+");
+}
+
+/** 設定の画面の「声で話しかける」の欄（#624）：待ち受けのオン・オフと、話しかけるキー */
+function setupHearSettings() {
+  const always = document.querySelector<HTMLInputElement>("#hear-always")!;
+  const label = document.querySelector<HTMLElement>("#hear-key-label")!;
+  const note = document.querySelector<HTMLElement>("#hear-key-note")!;
+  const change = document.querySelector<HTMLButtonElement>("#hear-key-change")!;
+  const copilot = document.querySelector<HTMLButtonElement>("#hear-key-copilot")!;
+  const firstNote = note.textContent ?? "";
+  if (!isTauri()) {
+    for (const element of [always, change, copilot]) element.disabled = true;
+    return;
+  }
+  const show = (state: HearSettings) => {
+    always.checked = state.always;
+    label.textContent = state.label;
+    copilot.hidden = state.key === "Copilot";
+    note.textContent = firstNote + (state.key === "Copilot" ? `Copilot キーがない PC では「キーを変える」で ${state.fallback} などにしてください。` : "");
+  };
+  void invoke<HearSettings>("hear_settings").then(show).catch(console.error);
+  always.addEventListener("change", () => {
+    void invoke<HearSettings>("hear_always_set", { on: always.checked }).then(show).catch((error) => {
+      always.checked = !always.checked;
+      note.textContent = String(error);
+    });
+  });
+  const setKey = (key: string) => invoke<HearSettings>("hear_key_set", { key }).then(show).catch((error) => (note.textContent = String(error)));
+  copilot.addEventListener("click", () => void setKey("Copilot"));
+  change.addEventListener("click", () => {
+    note.textContent = "使いたいキーを、Ctrl や Alt と一緒に押してください（Esc でやめる）。";
+    const capture = (event: KeyboardEvent) => {
+      event.preventDefault();
+      if (event.code === "Escape") {
+        window.removeEventListener("keydown", capture, true);
+        void invoke<HearSettings>("hear_settings").then(show);
+        return;
+      }
+      const text = shortcutText(event);
+      if (!text) return;
+      window.removeEventListener("keydown", capture, true);
+      void setKey(text);
+    };
+    window.addEventListener("keydown", capture, true);
+  });
 }

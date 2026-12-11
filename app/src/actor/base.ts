@@ -299,6 +299,8 @@ export class ActorBase {
       scale: THREE.Vector3;
       /** 切り替える前の回る速さ（ラジアン/秒、回る軸の向き）。切り替えても、腕などの勢いが急に止まらないように */
       spin: THREE.Vector3;
+      /** ひとつ前のコマの、次のポーズの向き */
+      goal?: THREE.Quaternion;
       /** この関節を切り替える秒。次のポーズが分かった最初のフレームで、変わる角度から決める */
       time?: number;
     }[];

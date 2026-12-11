@@ -212,6 +212,14 @@ const STATE_NAMES: Partial<Record<AgentState, string>> = {
   trouble: "ani_困った",
 };
 
+/** q を to のほうへ t だけ回す（slerp と違い、近い回り道を選び直さない） */
+function turnToward(q: THREE.Quaternion, to: THREE.Quaternion, t: number) {
+  const angle = Math.acos(Math.max(-1, Math.min(1, q.dot(to))));
+  const sin = Math.sin(angle);
+  const [a, b] = sin < 0.01 ? [1 - t, t] : [Math.sin((1 - t) * angle) / sin, Math.sin(t * angle) / sin];
+  q.set(q.x * a + to.x * b, q.y * a + to.y * b, q.z * a + to.z * b, q.w * a + to.w * b).normalize();
+}
+
 const NO_LEGS: ReadonlySet<THREE.Object3D> = new Set();
 
 export class Actor extends FollowActor {
@@ -1579,6 +1587,8 @@ export class Actor extends FollowActor {
       });
       return;
     }
+    // ふらふら歩いている途中なら、その場所のまま次の動きへ（元の場所へ滑って戻らないように）
+    if (act) this.cutIdle();
     this.idleClock.play(act);
   }
 
@@ -1595,6 +1605,7 @@ export class Actor extends FollowActor {
     const act = REACTION_ACTS[kind];
     if (!this.body.idleActs.includes(act) || (this.sitClock.active && !SEATED_IDLE.has(act))) return;
     this.reaction = act;
+    this.cutIdle();
     this.idleClock.play(act);
   }
 
@@ -2130,7 +2141,11 @@ export class Actor extends FollowActor {
           ? new THREE.Quaternion().setFromAxisAngle(spin.clone().divideScalar(speed), speed * coast).multiply(p.rotation)
           : p.rotation;
         object.position.lerp(position, 1 - own);
-        object.quaternion.slerp(rotation, 1 - own);
+        // 次のポーズが動いて、近い回り道が反対側に変わっても、始めた側から回りつづける（途中で腕が反対へ飛ばないように）
+        if (p.goal && p.goal.dot(object.quaternion) < 0) object.quaternion.set(-object.quaternion.x, -object.quaternion.y, -object.quaternion.z, -object.quaternion.w);
+        else if (!p.goal && rotation.dot(object.quaternion) < 0) object.quaternion.set(-object.quaternion.x, -object.quaternion.y, -object.quaternion.z, -object.quaternion.w);
+        p.goal = (p.goal ?? new THREE.Quaternion()).copy(object.quaternion);
+        turnToward(object.quaternion, rotation, 1 - own);
         object.scale.lerp(scale, 1 - own);
       });
       if (done) this.transition = null;
@@ -2145,7 +2160,8 @@ export class Actor extends FollowActor {
       if (gap > 12 * SIZE) this.headAtCeiling = false;
       if (approachesCeiling && gap <= 0) {
         if (!this.headAtCeiling) {
-          this.headBumpTime = 0;
+          // まだ頭を抱えているあいだにもう一度ぶつけたら、抱えたところから（手を一瞬で下ろさない）
+          this.headBumpTime = this.headBumpTime === null ? 0 : Math.min(this.headBumpTime, HEAD_BUMP.reach);
           this.onHeadBump?.();
         }
         this.headAtCeiling = true;
@@ -2699,6 +2715,6 @@ export class Actor extends FollowActor {
     const u = (Math.max(0, s.t - SCROLL_TURN_TIME) % SCROLL_STROKE) / SCROLL_STROKE;
     const move = u < 0.6 ? smooth(u / 0.6) : 1 - smooth((u - 0.6) / 0.4);
     // 手の高さ（0 = ひざの前、1 = 頭の上）。下へは高いところから、上へは低いところから動かす
-    return { k, high: s.down ? 1 - move : move };
+    return { k: smooth(k), high: s.down ? 1 - move : move };
   }
 }

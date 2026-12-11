@@ -623,7 +623,7 @@ export class Gait {
       const fk = root.worldToLocal(leg.foot.getWorldPosition(new THREE.Vector3()));
       const turn = at.yaw - yaw;
       const dev = dev_.set(fk.x - home.x - carry.x, 0, fk.z - home.z - carry.z).applyAxisAngle(UP, turn).multiplyScalar(1 - hold);
-      const target = new THREE.Vector3(at.x + dev.x, fk.y + (leg.rest.y - fk.y) * hold + at.up, at.z + dev.z);
+      const target = new THREE.Vector3(at.x + dev.x, fk.y + clamp(leg.rest.y - fk.y, -HOLD_UP, HOLD_UP) * hold + at.up, at.z + dev.z);
       // 足を傾けるとき：かかとを上げるならつま先を、つま先を上げるならかかとを、床の同じ場所に残す
       const { toe, heel, ankle } = this.sole;
       const p = at.pitch;
@@ -667,6 +667,8 @@ export class Gait {
   }
 }
 
+/** 腰の傾きや揺れで動いた足首の高さを、床の高さへ戻す量の上限（メートル）。しゃがんで大きく上がった足首まで戻すと、足が床の下へもぐる */
+const HOLD_UP = 0.05;
 const ZERO = { x: 0, z: 0 };
 const tmp_ = { x: 0, z: 0 };
 const tmp2_ = { x: 0, z: 0 };

@@ -13,10 +13,13 @@ import { clamp } from "../stage";
 // - 拍に合わせられないとき（テンポが分からない・拍がはっきりしない）は、うなずきとひざを控えめにして、体を横にゆったり揺らす
 // 時間の単位は、書いていなければ秒。拍は、体を揺らすテンポでの拍の数
 
-/** 体を揺らすテンポの範囲（BPM）。速い曲は半分の速さ、遅い曲は倍の速さで揺れる（人もそうする） */
-const TEMPO_MAX = 135;
+/**
+ * 体を揺らすテンポの範囲（BPM）。速い曲は半分の速さ、遅い曲は倍の速さで揺れる（人もそうする）。
+ * 150 くらいの曲（future bass など）は、半分にせず毎拍ちゃんとノる
+ */
+const TEMPO_MAX = 165;
 const TEMPO_MIN = 56;
-/** これより遅い曲（体を揺らすテンポで）は、ゆっくりの曲とみなす */
+/** これより遅い曲は、ゆっくりの曲とみなす（曲そのもののテンポで。半分の速さで揺れる速い曲は、ゆっくりではない） */
 const SLOW_BPM = 96;
 /** テンポが分からないときのテンポ */
 const FREE_BPM = 92;
@@ -120,6 +123,12 @@ export class GrooveClock {
     return Math.max(this.nod, this.bounce, this.sway, this.drift) > 0.02 || this.noticeT >= 0;
   }
 
+  /** ゆっくりの曲か。テンポが分からないあいだは、体を揺らすテンポで見る */
+  private get slow(): boolean {
+    const m = this.music;
+    return (m && m.bpm > 0 ? m.bpm : this.tempo) < SLOW_BPM;
+  }
+
   /** 体を揺らすテンポ（BPM） */
   get bpm(): number {
     return this.tempo;
@@ -189,7 +198,7 @@ export class GrooveClock {
       case "rest":
         this.left -= dt;
         if (this.energy > HYPE && Math.random() < dt * HYPE_CHANCE) this.left = 0;
-        if (this.left <= 0) this.begin("groove", pick(this.tempo < SLOW_BPM), between(GROOVE_BEATS));
+        if (this.left <= 0) this.begin("groove", pick(this.slow), between(GROOVE_BEATS));
         break;
       case "off":
         break;
@@ -198,7 +207,7 @@ export class GrooveClock {
     if (this.waitBeat && crossed(-0.35)) this.waitBeat = false;
 
     // 鳴り始めの乗り方は、テンポが分かってから決める（分かるまでは、横にゆったり揺れる）
-    if (this.phase === "intro") this.style = locked && this.tempo >= SLOW_BPM ? INTRO : INTRO_SLOW;
+    if (this.phase === "intro") this.style = locked && !this.slow ? INTRO : INTRO_SLOW;
     const on = this.phase !== "off" && this.phase !== "notice" && !this.waitBeat && allowed;
     const s = on ? this.style : STILL;
     // 拍に合わせられないときは、うなずきとひざを控えめに

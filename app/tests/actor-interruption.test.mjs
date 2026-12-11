@@ -402,6 +402,40 @@ test("an identified low press responds only to its own release", () => {
   assert.deepEqual(done, [false]);
 });
 
+test("turning off dynamic idle stops an autonomous walk and still allows commanded walks", () => {
+  const actor = makeActor(createPlaceholderBody());
+  const target = actor.x - 350;
+  const interrupted = [];
+  actor.walkTo(target, (result) => interrupted.push(result), "free");
+  advance(actor, 30);
+  const stoppedAt = actor.x;
+  actor.setDynamicIdle(false);
+  advance(actor, 120);
+  assert.deepEqual(interrupted, [true]);
+  assert.equal(actor.x, stoppedAt);
+  assert.equal(actor.canStroll, false);
+
+  actor.walkTo(target);
+  advanceUntil(actor, () => actor.x === target, "an explicit walk should still reach its destination");
+  actor.setDynamicIdle(true);
+  advance(actor, 60);
+  assert.equal(actor.canStroll, true);
+});
+
+test("turning off dynamic idle cuts wander and keeps stationary idle poses available", () => {
+  const actor = makeActor(createPlaceholderBody());
+  actor.playIdle("wander");
+  advance(actor, 50);
+  assert.equal(actor.idleMotion?.act, "wander");
+
+  actor.setDynamicIdle(false);
+  advance(actor, 30);
+  assert.notEqual(actor.idleMotion?.act, "wander");
+  actor.playIdle("yawn");
+  advance(actor, 30);
+  assert.equal(actor.idleMotion?.act, "yawn");
+});
+
 test("an explicit motion replaces the idle pose on its first frame", () => {
   const actor = makeActor(createPlaceholderBody());
   actor.playIdle("phone");

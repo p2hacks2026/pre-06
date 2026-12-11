@@ -121,6 +121,43 @@ test("下にほかのウィンドウがあれば、そこに着地する", () =>
   assert.equal(actor.groundY, other.y);
 });
 
+for (const moved of [true, false]) {
+  test(moved ? "飛び降りは移動先の真下で、元のウィンドウを飛び越える" : "足場が消えたら現在地の真下へ落ち、同じウィンドウの別の足場にも乗る", () => {
+    const { actor, ledge } = setup(600);
+    actor.letGo();
+    advance(actor, 120);
+    actor.groundReady = true;
+    const x = actor.x;
+    // 遠い順に並べる。元のウィンドウの足場は、どちらの位置からも届く。
+    const far = { ...ledge, id: 2, y: 720 };
+    const atDestination = { ...ledge, id: 3, y: 660, left: x + 1 };
+    const sameWindow = { ...ledge, id: 4, window: ledge.id, y: 620 };
+    const atOrigin = { ...ledge, id: 5, y: 640, open: [[x - 1, x + 1]] };
+    const hidden = { ...ledge, id: 6, y: 540, open: [] };
+    const candidates = [far, atDestination, atOrigin, sameWindow, hidden];
+    if (moved) {
+      // 現在地だけに見える足場も、移動先からは選べない。
+      actor.setLedges([{ ...ledge, left: ledge.left + 10, right: ledge.right + 10 }, ...candidates]);
+    } else {
+      actor.setLedges(candidates);
+    }
+    advance(actor, 100);
+    const expected = moved ? atDestination : sameWindow;
+    assert.equal(actor.groundY, expected.y);
+    assert.equal(actor.footId, expected.id);
+  });
+}
+
+test("足場が消え、真下に見える足場がなければ床に落ちる", () => {
+  const { actor, ledge } = setup(600);
+  actor.letGo();
+  advance(actor, 120);
+  actor.groundReady = true;
+  actor.setLedges([{ ...ledge, id: 2, y: 650, open: [[actor.x + 1, ledge.right]] }]);
+  advance(actor, 100);
+  assert.equal(actor.groundY, FLOOR);
+});
+
 for (const side of [-1, 1]) {
   test(`${side < 0 ? "左" : "右"}を向いて座ると、座っても、立っても、その側を向いたまま（決定 027）`, () => {
     // 画面の真ん中が、向いている側の反対にある場所。待機の動き・自由な動きが混ざらないようにする

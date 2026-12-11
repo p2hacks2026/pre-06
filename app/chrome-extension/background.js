@@ -1,7 +1,7 @@
 // NEMU. の Chrome 拡張：ふだんの Chrome（使う人がログインしている Chrome）に入れておくと、
 // デスクトップの NEMU.（アプリ）と WebSocket（127.0.0.1 だけ）でつながり、NEMU. に頼まれたタブを
 // chrome.debugger（Chrome DevTools Protocol）で読む・押す・打つ。ログインしたままのサイトを、そのまま操作できる。
-// タブやウィンドウを閉じたときは、その名前と場所を NEMU. に知らせる（NEMU. がポケットにしまう動きをする）。
+// タブやウィンドウを閉じたときは、その名前と場所を NEMU. に知らせる（AI に任せた作業のあいだなら、NEMU. がポケットにしまう動きをする）。
 // 閉じたタブが戻ったときも知らせる（しまいかけていたら、NEMU. がしまうのをやめる）。
 //
 // つなぐ先は NEMU. の `app/src-tauri/src/extension.rs`（ポートは同じ番号にする）。
@@ -100,6 +100,11 @@ async function run(m) {
     }
     case "release":
       await release(m.tabId);
+      return null;
+    case "close_tab":
+      // AI がタブを閉じる（#573）。閉じたことは onRemoved から "closed" として知らせる（AI の作業中なら ani_ポケットにしまう が出る）
+      await release(m.tabId);
+      await chrome.tabs.remove(m.tabId);
       return null;
     case "navigate":
       // アドレスバーに入れたのと同じに、ブラウザのほうで開く（描かれていないタブでも、DevTools の Page.navigate より確か）

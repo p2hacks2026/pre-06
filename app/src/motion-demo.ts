@@ -165,7 +165,7 @@ export function setupMotionDemo(
   headBump.addEventListener("click", () => send({ type: "sample", motion: "headBump" }));
   el.append(headBump);
 
-  // ani_ポケットにしまう：仮のウィンドウを出し、その × を押すと、NEMU. がしまう（Tauri のアプリでは、ふだんの Chrome を閉じると出る）
+  // ani_ポケットにしまう：仮のウィンドウを出し、その × を押すと、NEMU. がしまう（Tauri のアプリでは、AI に任せた作業のあいだにふだんの Chrome を閉じると出る）
   const pocket = document.createElement("button");
   pocket.textContent = "ポケットにしまう（.）";
   pocket.addEventListener("click", () => openFakeTab(send, nemuX, stage, "pop"));

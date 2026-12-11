@@ -1,4 +1,5 @@
 //! ani_ポケットにしまう（#123）：ふだんの Chrome でタブやウィンドウを閉じたら、NEMU. がそれをぽんっと小さくして、腰のポーチにしまう。
+//! 演じるのは、AI に任せた作業のあいだに閉じたときだけ（#369。使う人が自分で閉じたときは演じない）。
 //! 閉じたこと・戻したことは NEMU. の Chrome 拡張が知らせてくる（`extension.rs`、`app/chrome-extension/background.js`）。
 //!
 //! 出来事は 4 つに分けて扱う（#51）。
@@ -19,7 +20,7 @@ use tauri::{AppHandle, Manager};
 use crate::messages::{send_to_body, BodyCommand};
 
 /// 前の知らせからこの長さのうちに届いた「閉じた」は、同じ束として数える（ani_ポケットにしまう の長さ。`pocket-pose.ts` の POCKET_TIME）
-const GAP: Duration = Duration::from_millis(2200);
+const GAP: Duration = Duration::from_millis(1950);
 /// 最後に閉じてからこの長さのうちに戻った（復元した）ときだけ、体に知らせる。
 /// ani_たたんでしまう の長さ（`pocket-fold-pose.ts` の POCKET_FOLD_TIME、3.6 秒）より少し長く。それより後は、しまい終えている
 const RESTORE_WINDOW: Duration = Duration::from_millis(4000);
@@ -66,14 +67,20 @@ fn title_of(notice: &Value) -> String {
     notice["title"].as_str().unwrap_or("").chars().take(TITLE_MAX).collect()
 }
 
-/// 拡張から「閉じた」が届いた。AI に任せて操作しているあいだは、押す動きを止めないよう、しまわない。
-/// 体には、知らせごとにすぐ送る（使う人の操作を待たない。まとめて 1 回の演技にするのは体）
+/// 拡張から「閉じた」が届いた。演じるのは、AI に任せた作業のあいだだけ（#369）。
+/// 使う人が自分で閉じたときと、裏で操作しているとき（裏操作モード・NEMU. を隠している・全画面のアプリが前にある）は演じない。
+/// AI の作業中に使う人が閉じたタブは、AI が閉じたものと見分けられないので、演じる（見積もり）。
+/// 体には、知らせごとにすぐ送る（まとめて 1 回の演技にするのは体）。押した手が戻りきる前に届いたら、体はそこでしまう動きに切りかえる
 pub fn closed(app: &AppHandle, notice: &Value) {
     let tabs = tabs_of(notice);
     let title = title_of(notice);
     let window = if notice["window"].as_bool() == Some(true) { "、ウィンドウごと" } else { "" };
-    if crate::ai::is_running() {
-        eprintln!("[pocket] 閉じた「{title}」（{tabs} 枚{window}）：AI に任せて操作しているので演じない");
+    if !crate::ai::is_running() {
+        eprintln!("[pocket] 閉じた「{title}」（{tabs} 枚{window}）：AI に任せた作業のあいだではないので演じない");
+        return;
+    }
+    if crate::ai::backstage(app) {
+        eprintln!("[pocket] 閉じた「{title}」（{tabs} 枚{window}）：裏で操作しているので演じない");
         return;
     }
     let batch = BATCH
@@ -112,7 +119,7 @@ pub fn closed(app: &AppHandle, notice: &Value) {
 pub fn restored(app: &AppHandle, notice: &Value) {
     let title = title_of(notice);
     let last = BATCH.lock().ok().and_then(|b| b.map(|b| b.last));
-    if crate::ai::is_running() || !restore_matters(last, Instant::now()) {
+    if !restore_matters(last, Instant::now()) {
         eprintln!("[pocket] 戻った「{title}」：しまい終えているので、何もしない");
         return;
     }
@@ -152,10 +159,10 @@ mod tests {
         let second = add_to_batch(Some(first), t0 + Duration::from_millis(300), 1);
         assert_eq!((second.number, second.notices, second.tabs), (1, 2, 2));
         // 前の知らせから数えるので、続くかぎり束はのびる
-        let third = add_to_batch(Some(second), t0 + Duration::from_millis(2300), 4);
+        let third = add_to_batch(Some(second), t0 + Duration::from_millis(2100), 4);
         assert_eq!((third.number, third.notices, third.tabs), (1, 3, 6));
         // 間があいたら、新しい束
-        let next = add_to_batch(Some(third), t0 + Duration::from_millis(2300) + GAP, 1);
+        let next = add_to_batch(Some(third), t0 + Duration::from_millis(2100) + GAP, 1);
         assert_eq!((next.number, next.notices, next.tabs), (2, 1, 1));
     }
 

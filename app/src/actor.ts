@@ -259,6 +259,21 @@ export class Actor extends FollowActor {
     this.grooveClock.onSongStart = () => this.idleClock.wake(true);
   }
 
+  private dynamicIdle = true;
+
+  setDynamicIdle(enabled: boolean) {
+    if (this.dynamicIdle === enabled) return;
+    this.dynamicIdle = enabled;
+    if (enabled) return;
+
+    if (this.idleClock.motion?.act === "wander") {
+      this.cutIdle();
+      this.idleClock.drop("wander");
+    }
+    this.idleClock.drop("scoot");
+    if (this.walk?.autonomous) this.interruptMotion()();
+  }
+
   /** 中間アニメーションのルール（links）から見た、この体 */
   private linkBody(): ConstructorParameters<typeof Links>[0] {
     const actor = this;
@@ -562,17 +577,10 @@ export class Actor extends FollowActor {
    */
   private jumpOff(win: number, ledges: readonly Ledge[]) {
     const from = this.groundY;
-    const mine = (l: Ledge) => windowOf(l) === win;
     // 向いている側（正面のときは最後に向いた側）へ、NEMU. の横幅の 80% だけ跳ぶ。画面の端では、画面の中に収める（#532）
     const side = this.facingSide ?? this.sitClock.face;
     const toX = this.clampX(this.x + side * JUMP_OFF_DISTANCE * this.body.width * PX_PER_METER);
-    const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
-    let below: Ledge | null = null;
-    for (const l of ledges) {
-      if (mine(l) || l.y <= from + 2 || l.y >= this.stage.floorY - 4 || l.y - headroom < 0) continue;
-      if (!(l.open ?? [[l.left, l.right]]).some(([a, b]) => toX >= a && toX <= b)) continue;
-      if (!below || l.y < below.y) below = l;
-    }
+    const below = this.landingLedge(ledges, toX, from, win);
     const toY = below ? below.y : this.stage.floorY;
     const notify = this.interruptMotion(true);
     const seat = this.sitMotion && this.sitMotion.k > 0 ? { ...this.sitMotion } : null;
@@ -627,16 +635,24 @@ export class Actor extends FollowActor {
     this.dropToGround();
   }
 
+  /** 指定した x の真下で着地できる、いちばん近い足場。飛び降りでは元のウィンドウを除く。 */
+  private landingLedge(ledges: readonly Ledge[], x: number, fromY: number, excludedWindow?: number): Ledge | null {
+    const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
+    let below: Ledge | null = null;
+    for (const ledge of ledges) {
+      if (excludedWindow !== undefined && windowOf(ledge) === excludedWindow) continue;
+      if (ledge.y <= fromY + 2 || ledge.y >= this.stage.floorY - 4 || ledge.y < headroom) continue;
+      const open = ledge.open ?? [[ledge.left, ledge.right]];
+      if (!open.some(([left, right]) => x >= left && x <= right)) continue;
+      if (!below || ledge.y < below.y) below = ledge;
+    }
+    return below;
+  }
+
   /** 真下のいちばん近い地面へ落ちる（着地して、ひざで受けとめる）。なければ床へ */
   private dropToGround() {
     const from = this.groundY;
-    const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
-    let below: Ledge | null = null;
-    for (const l of this.ledges) {
-      if (l.y <= from + 2 || l.y >= this.stage.floorY - 4 || l.y - headroom < 0) continue;
-      if (!(l.open ?? [[l.left, l.right]]).some(([a, b]) => this.x >= a && this.x <= b)) continue;
-      if (!below || l.y < below.y) below = l;
-    }
+    const below = this.landingLedge(this.ledges, this.x, from);
     const to = below ? below.y : this.stage.floorY;
     const notify = this.interruptMotion(true);
     this.standOn = null;
@@ -1047,7 +1063,7 @@ export class Actor extends FollowActor {
     this.beatSeconds = 60 / this.grooveClock.bpm;
     this.beatWalkIn = 20 + this.random() * 25;
     const dir = this.x > this.stage.width / 2 ? -1 : 1;
-    this.walkTo(this.x + dir * (0.7 + this.random() * 0.6) * PX_PER_METER, undefined, false, "beat");
+    this.walkTo(this.x + dir * (0.7 + this.random() * 0.6) * PX_PER_METER, undefined, "free", "beat");
   }
 
   /** 体をこの場所へ移す（となりの画面へ歩いて移ったとき） */
@@ -1090,7 +1106,7 @@ export class Actor extends FollowActor {
 
   /** 散歩（stroll.ts）を始めてよいか：何もしていない・座っていない・つかまれていない・作業中でない・マウスとあそんでいない */
   get canStroll(): boolean {
-    return !this.reading.active && !this.busy && !this.links.attending && !this.sitClock.active && this.held <= 0.01 && this.state === "idle" && !this.follow && !this.patted;
+    return this.dynamicIdle && !this.reading.active && !this.busy && !this.links.attending && !this.sitClock.active && this.held <= 0.01 && this.state === "idle" && !this.follow && !this.patted;
   }
 
   /** 何も指示がないまま待っている時間（秒） */
@@ -1645,6 +1661,10 @@ export class Actor extends FollowActor {
   }
   /** 座ったまま場所を譲る（A8）。となりにカーソルがしばらくいると、反対側へ寄る。幅が足りなければしない */
   private updateScoot(dt: number) {
+    if (!this.dynamicIdle) {
+      this.besideFor = 0;
+      return;
+    }
     const i = this.idleClock.motion;
     if (i?.act === "scoot" && this.sitClock.seated && i.t > 1 && i.t < 1.6 && i.w > 0.9) {
       this.x += Math.sign(i.side) * Math.min(this.scootRoom(Math.sign(i.side)), (SCOOT * PX_PER_METER * dt) / 0.6);
@@ -1955,7 +1975,7 @@ export class Actor extends FollowActor {
       // 気になるものを見ているあいだは、新しい待機の動きを始めない
       !this.links.attending &&
       // 向きを持つ体が wander をいつするかは、中間アニメーションのルール（links）が決める
-      !(act === "wander" && (this.body.facing !== undefined || this.wanderSide(1) === 0)));
+      !(act === "wander" && (!this.dynamicIdle || this.body.facing !== undefined || this.wanderSide(1) === 0)));
     // 考え中・作業中は、待機の動き（あくび・スマホなど）をしない。立って待つ体重の乗せかえだけは続ける
     const quiet = !reacting && (this.state === "thinking" || this.state === "working" || think !== null);
     // 指示なしで歩いているだけなら、待ち時間は数えつづける
@@ -2009,7 +2029,8 @@ export class Actor extends FollowActor {
       free: !idleBusy && calmState && canLook && !seatedIdle,
       acting: !!idle && !calm,
       canLook,
-      canMove: calmState && !seatedIdle && !this.grooveClock.moving && !this.hide.active,
+      canMove: this.dynamicIdle && calmState && !seatedIdle && !this.grooveClock.moving && !this.hide.active,
+      canTurn: this.dynamicIdle,
       talking: this.talking,
       waiting: this.state === "waiting",
       wandering: idle?.act === "wander",
@@ -2195,7 +2216,7 @@ export class Actor extends FollowActor {
     // 眠くなった：立ったままでは眠らず、まず腰を下ろす（要望40）。宙に置かれているときは支えがないので眠らない
     if (!this.idleClock.sleepy) this.wallDozed = false;
     if (this.idle?.act === "wallDoze") this.wallDozed = true;
-    if (this.idleClock.sleepy && (this.wallDozed || !this.wall) && !idleBusy && !quiet && !this.idle && !this.sitClock.active &&
+    if (this.dynamicIdle && this.idleClock.sleepy && (this.wallDozed || !this.wall) && !idleBusy && !quiet && !this.idle && !this.sitClock.active &&
       this.ledgeAt(this.x, this.groundY).id !== AIR_LEDGE && this.body.idleActs.includes("nodOff")) {
       this.sit(true);
       this.idleAfterSit = "nodOff";

@@ -20,6 +20,19 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
     // ふだんの Chrome のタブが使う人の画面に見えていない（後ろのタブ・ほかのウィンドウの後ろ）ときも、体は動かさずに裏で操作する。
     // 見えないところへ歩いていって、ほかのウィンドウの上で押すしぐさをしないように
     let behind = away || screen.out_of_sight();
+    // ふだんの Chrome のタブで押した Ctrl+T・Ctrl+W は、ページに送っても Chrome のショートカットにならない（#573）。
+    // 新しいタブを開く（一覧の「新しいタブを開く」を選んだのと同じ）・いまのタブを閉じる（close_tab と同じ）に読みかえる
+    let job = match job {
+        Job::Key { key, say } if screen.on_browser_tab() => match crate::screen::parse_key(&key).ok().and_then(|spec| tab_shortcut(&spec)) {
+            Some(TabShortcut::Close) => Job::CloseTab { window: None, say },
+            Some(TabShortcut::Open) if screen.new_tab_choice().is_some() => {
+                speak(performer, say);
+                Job::Read { window: screen.new_tab_choice() }
+            }
+            _ => Job::Key { key, say },
+        },
+        job => job,
+    };
     // ほかのアプリのウィンドウは、全身で押す・打つ前に前に出す（後ろのウィンドウへ歩いていかないように）
     if !behind && matches!(job, Job::Click { .. } | Job::ClickAt { .. } | Job::Type { .. } | Job::TypeHere { .. } | Job::Key { .. } | Job::Scroll { .. }) {
         screen.bring_up();
@@ -81,6 +94,20 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
             not_stopped().and_then(|_| {
                 speak(performer, say);
                 screen.download(url.as_deref())
+            }),
+        ),
+        // 閉じたことは拡張が知らせてくるので、AI の作業中なら体は ani_ポケットにしまう をする（`pocket.rs`）
+        Job::CloseTab { window, say } => (
+            "close_tab",
+            not_stopped().and_then(|_| {
+                speak(performer, say);
+                let title = screen.close_tab(window, &confirm::blocked_apps(performer.app()))?;
+                settle(300);
+                Ok(if screen.on_browser_tab() {
+                    format!("タブ「{title}」を閉じた。\n{}", look(screen)?)
+                } else {
+                    format!("タブ「{title}」を閉じた。いまは何も選んでいないので、続けるときは list_windows で選び直す。")
+                })
             }),
         ),
         Job::OpenFiles { paths, app, say } => (
@@ -374,9 +401,7 @@ const NO_MOUSE: &str = "本物のマウス・キーボードがないとでき�
 /// 裏で操作するあいだは、NEMU. がその場で透明なパネルを指で押し、作業中の画面を出す。
 /// そうでなければ、NEMU. が全身で動いて、本物のマウスで押す
 pub(super) fn behind(performer: &Performer) -> bool {
-    let on = confirm::background(performer.app())
-        || crate::tray::nemu_hidden()
-        || crate::screen::fullscreen_app_running();
+    let on = super::backstage(performer.app());
     performer.panel(on);
     preview::show(on);
     on
@@ -472,6 +497,26 @@ fn find_files(performer: &Performer, query: &str, folder: Option<&str>) -> Resul
     Ok(text)
 }
 
+/// ふだんの Chrome のタブで押したときに、ページに送らずに読みかえるキー（#573）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TabShortcut {
+    /// Ctrl+T：新しいタブを開く
+    Open,
+    /// Ctrl+W：いまのタブを閉じる
+    Close,
+}
+
+fn tab_shortcut(spec: &crate::screen::KeySpec) -> Option<TabShortcut> {
+    if !spec.ctrl || spec.alt || spec.shift {
+        return None;
+    }
+    match spec.key {
+        crate::screen::BaseKey::Char(c) if c.eq_ignore_ascii_case(&'t') => Some(TabShortcut::Open),
+        crate::screen::BaseKey::Char(c) if c.eq_ignore_ascii_case(&'w') => Some(TabShortcut::Close),
+        _ => None,
+    }
+}
+
 /// AI が操作といっしょに頼んだセリフを言う
 fn speak(performer: &Performer, say: Option<String>) {
     if let Some(text) = say.filter(|t| !t.trim().is_empty()) {
@@ -509,9 +554,22 @@ pub(super) fn reaction(tool: &str, purpose: Option<Purpose>, result: &Result<Str
 
 #[cfg(test)]
 mod tests {
-    use super::{reaction, NO_MOUSE};
+    use super::{reaction, tab_shortcut, TabShortcut, NO_MOUSE};
     use crate::hand::Purpose;
     use crate::messages::Reaction;
+    use crate::screen::parse_key;
+
+    #[test]
+    fn reads_ctrl_t_and_ctrl_w_as_tab_shortcuts() {
+        let of = |key: &str| tab_shortcut(&parse_key(key).unwrap());
+        assert_eq!(of("ctrl+t"), Some(TabShortcut::Open));
+        assert_eq!(of("ctrl+T"), Some(TabShortcut::Open));
+        assert_eq!(of("ctrl+w"), Some(TabShortcut::Close));
+        // ほかの組み合わせは、ページにそのまま送る
+        assert_eq!(of("ctrl+shift+t"), None);
+        assert_eq!(of("ctrl+f"), None);
+        assert_eq!(of("w"), None);
+    }
 
     #[test]
     fn picks_reaction_from_purpose_and_result() {

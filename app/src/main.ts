@@ -6,6 +6,7 @@ import { Actor } from "./actor";
 import { JUMP_AIR, JUMP_CROUCH, JUMP_LAND, SPIN_PER_PX } from "./actor/timing";
 import { connectBackend } from "./backend";
 import { readAntialias } from "./graphics";
+import { DYNAMIC_IDLE_KEY, readDynamicIdle } from "./idle";
 import { StateMark } from "./agent-state";
 import { TaskChip } from "./task-chip";
 import { Bubble, Notice, Typed } from "./bubble";
@@ -21,6 +22,7 @@ import {
 import { createPlaceholderBody } from "./characters/placeholder";
 import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
+import { interruptForCommand } from "./command-interruptions";
 import { CueView } from "./cue-view";
 import { shuffleTopics } from "./cue-topics";
 import type { BodyCommand, Emotion, SampleMotion } from "./messages";
@@ -128,6 +130,16 @@ const stroll = new StrollDirector(
     },
   },
 );
+function useDynamicIdle() {
+  const enabled = readDynamicIdle();
+  if (!enabled) stroll.cancel("動的待機アニメーションをオフにした");
+  nemu.setDynamicIdle(enabled);
+}
+useDynamicIdle();
+window.addEventListener("storage", (event) => {
+  if (event.key === DYNAMIC_IDLE_KEY || event.key === null) useDynamicIdle();
+});
+
 const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLButtonElement>("#cue-card")!);
 if (backend.name === "tauri") await cue.connect().catch(console.error);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -403,29 +415,13 @@ function speak(lines: string[], emotion: Emotion | undefined, onEnd: (interrupte
   else onEnd(false);
 }
 
+const commandActivities = { stopScript, nemu, bubble, scenes, stroll };
+
 function handle(command: BodyCommand) {
   if (quitting) return;
   // 指示が来たら、すぐ動けるように描く回数を上げる（家にいて休んでいるあいだも、ここで起きる）
   keepBusy(COMMAND_BUSY);
-  // 見本で人の手の代わりに動かしていたら、そこで終える（影を変えるのは動きの指示ではないので除く）
-  if (command.type !== "setShadow" && command.type !== "motionLabel") stopScript();
-  // 指示が来たら、待機の動きはすぐやめる（影を変える・待機を見るは、動きの指示ではないので除く）
-  // 操作のあとの動き（react、#171）は待機の動きで見せるので、待機の動きを止めない
-  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "idle" && command.type !== "react" && command.type !== "task") nemu.wake();
-  // ほかの動きの指示が来たら、ウィンドウの後ろから出てくる（後ろで待っているあいだは歩いていないので、ここで止める）
-  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "hideBehind" && command.type !== "task") nemu.hide.stop(true);
-  // 散歩・観察は、明示の指示が来たらすぐ譲る（指示書 D）
-  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "strollNow") stroll.cancel("指示が来た");
-  // 短い場面も、明示の指示が来たらやめる（場面を見せる指示そのものは除く）
-  if (command.type !== "setShadow" && command.type !== "motionLabel" && command.type !== "scene") {
-    // 話しかけられた（考え始めた）とき、自分の話の途中なら、そこで相手に譲る（依頼文 B15）
-    if (scenes.current && command.type === "status" && command.state === "thinking") {
-      bubble.hush();
-      nemu.talking = false;
-      nemu.setEmotion("neutral");
-    }
-    scenes.cancel();
-  }
+  interruptForCommand(command, commandActivities);
   const id = "id" in command ? command.id : undefined;
   const done = (interrupted: boolean) => {
     if (id != null) void backend.send({ type: "done", id, interrupted });

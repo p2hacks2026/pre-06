@@ -99,6 +99,21 @@ async function settle() {
   await new Promise((r) => setTimeout(r, 0));
 }
 
+test("行き先を検索中に散歩を止めたら、結果が届いても出発しない", async () => {
+  const body = fakeBody();
+  let found;
+  const frames = new Promise((resolve) => { found = resolve; });
+  const director = new StrollDirector(body, () => frames, () => 1920, () => 1, () => "mid", () => 0.99);
+
+  director.startNow();
+  director.cancel();
+  found([frame(1000, 300)]);
+  await settle();
+  assert.equal(director.phase, "off");
+  assert.equal(body.looks.length, 0);
+  assert.equal(body.walks.length, 0);
+});
+
 test("気づく（目が先）→ 近づく → 眺める → 離れる。つかまれたらすぐやめ、古い目的地へは戻らない", async () => {
   const body = fakeBody();
   let frames = [frame(1000, 300)];

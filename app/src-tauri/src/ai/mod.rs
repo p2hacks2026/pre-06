@@ -76,6 +76,11 @@ pub fn is_running() -> bool {
     RUNNING.load(Ordering::Relaxed)
 }
 
+/// いま操作するなら裏で操作するか（#187）：裏操作モードのとき、NEMU. を隠しているとき、全画面のアプリが前にあって NEMU. が見えないとき
+pub fn backstage(app: &AppHandle) -> bool {
+    confirm::background(app) || crate::tray::nemu_hidden() || crate::screen::fullscreen_app_running()
+}
+
 /// 任せている作業の、いまの状態：道具を行っているあいだは「作業中」、AI が次の手を考えているあいだは「考え中」
 pub fn phase() -> AgentState {
     if ACTING.load(Ordering::Relaxed) {

@@ -1,5 +1,11 @@
 import type { IdleAct, IdleMotion } from "./character";
 
+export const DYNAMIC_IDLE_KEY = "nemu.dynamicIdle";
+
+export function readDynamicIdle(): boolean {
+  return localStorage.getItem(DYNAMIC_IDLE_KEY) !== "off";
+}
+
 // 待機の動き（何も指示がないあいだ）の時間割。何をするか・いつするかだけを決め、見せ方はキャラの体に任せる。
 // 待つ時間が長くなるほど、大きな動きにしていく：小さなゆれ・きょろきょろ → あくび・のび → スマホ → 居眠り。
 // ほかの動きが来たら、すぐやめる（重ねない。#146）。

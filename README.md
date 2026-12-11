@@ -48,7 +48,8 @@ NEMU.（ネム）
 
 - **人が決めて、AI が作る**：何を作るか・要件・設計は人が決め、叩き台と実装は AI（Claude Code・Codex）が担当し、マージは人がする。AI が守るルールは [`AGENTS.md`](AGENTS.md) の 1 ファイルにまとめ、どの AI も同じルールで動く。同じ指摘を 2 回もらったら、ルールかテストに足して次から起きないようにした
 - **開発中の「！」も逃さない：NEMU.ボット**：自作の Discord ボット「NEMU.ボット」が開発を支える。Discord の感想は右クリック→「Issue にする」を押すだけで、AI が前後の会話を読んで Issue に整える。Issue・PR の動きは「領域」ごとのスレッドに 1 行で届き、PR を出すたびに CI が作った Windows のインストーラーのリンクも届く。Rust も Node.js も入れずにダブルクリックだけで試せるので、プログラミングの経験に関係なく全員が毎日触って感想を返せた。AI が人のレビューを要るときは NEMU.ボットがその人をメンションし、返事は AI が `inbox` で読みにくる。マージしたら途中の投稿を消して ✅ だけ残すので、スレッドが散らからない。ボットは MCP サーバーとして Cloudflare Workers に 1 つ置き、メンバーそれぞれの AI が同じ道具で使う
-- **Issue を AI が回せる大きさに**：Issue は「AI が 1 回で読む・作る・確かめるまで終えられる量」に切り、「体験」「領域」のラベルで分けた。全体は [Issue マップ](https://p2hacks2026.github.io/pre-06/issue-canvas/) で体験ごと・依存ごとに見える
+- **Issue を AI が回せる大きさに**：Issue は「AI が 1 回で読む・作る・確かめるまで終えられる量」に切り、「体験」「領域」のラベルで分けた
+- **いまの NEMU. を、だれでもすぐ見られる：NEMU. 図鑑**：[NEMU. 図鑑](https://p2hacks2026.github.io/pre-06/zukan/) は、main に入っている NEMU. の「できること」と動き（73 種類）、チームの進み具合を 1 ページで見せる。動きのカードを押すと、ブラウザ版の NEMU. がその場で演じるので、インストールなしで、いまどこまでできたかを確かめられる。main に入るたびに GitHub Actions が置き直す
 - **言葉と決定をそろえる**：言葉の意味は人が決めて [`docs/glossary.md`](docs/glossary.md)（定義済み 74 語）に記録し、PR・Issue の言葉は CI（`tools/glossary-check/`）が自動で見る。動きの名前（`ani_`）も辞書で決めた。技術の決定は [`docs/decisions/`](docs/decisions/) に理由と一緒に 1 件 1 ファイルで残した（41 件）
 - **見た目の決まり**：[`DESIGN.md`](DESIGN.md) とデザイントークンに色・部品をまとめ、昼と夜のテーマ、幅 380px・760px・1620px で確かめてから出す
 - **辛口の監査**：外部の AI に監査を頼み、指摘を受け入れるかを人が決めてから、小さい PR に分けて直した。課題をやり遂げるかを測る eval（[`docs/evals.md`](docs/evals.md)）も回した
@@ -78,5 +79,5 @@ NEMU.（ネム）
 - ElevenLabs（ネムの声）
 - GitHub（Issue・PR・Projects・Actions・Releases）
 - Discord（レビュー依頼の NEMU.ボット）
-- Google ドライブ（要件・議事録）、Figma・FigJam（アイデア出し・Issue マップ）
+- Google ドライブ（要件・議事録）、Figma・FigJam（アイデア出し）
 - Tripo（3D モデル）、GPT Image・Nano Banana（箱庭の絵）

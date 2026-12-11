@@ -72,7 +72,7 @@ AI に任せた作業は `tasks.json` に残る（`src-tauri/src/tasks.rs`）。
 
 ## クラウドで同期する（ほかの PC とそろえる）
 
-ふだんの NEMU. はこの PC の中だけで動く。同期サーバー（[`server/`](../server/README.md)）を立てた人と、その人に招待コードをもらった人だけが、設定の「クラウドにつなぐ」でつなぐ（`src-tauri/src/sync/`、決めた理由は [`docs/decisions/033-cloud-sync.md`](../docs/decisions/033-cloud-sync.md)）。
+ふだんの NEMU. はこの PC の中だけで動く。同期サーバー（[`server/`](../server/README.md)）を立てた人と、その人に招待コードをもらった人だけが、設定の「クラウドにつなぐ」でつなぐ（`src-tauri/src/sync/`、決めた理由は [`docs/decisions/034-cloud-sync.md`](../docs/decisions/034-cloud-sync.md)）。
 
 - そろえるもの：`MEMORY.md`・`memory/`・`DREAMS.md`（ネルカの `nelka/` も）、`life/log/`・`life/state.json`、`photos/`、ルーティンの一覧。つないでいるあいだ 1 分ごと
 - 2 台で同じ日記や長期記憶を書いたら、行ごとに混ぜる。片方で消した（忘れた）行は、もう片方でも消える

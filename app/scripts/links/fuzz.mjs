@@ -1,6 +1,7 @@
 // 動き A の途中で動き B を始めて、つなぎ目で体が飛んで見えるところを探す。すべての組み合わせを、止める時刻・体の向き・乱数を変えながら測りつづける。
 // 使い方（app/ で）：
 //   node scripts/links/fuzz.mjs --out <フォルダ> [--until 2026-12-13T23:59:00+09:00] [--threads 6] [--round 1] [--max <回数>]
+// --write を付けると、最後に、つなぎ目の点を行動記録ファイル（src/behavior-record/switches.jsonl）に書く。
 // --until を省くと 1 周だけ。1 周ごとに <フォルダ>/round-<番号>.json（その周）と total.json（これまでの合計。悪い順）を書く。
 // 測るもの（1 コマは 1/60 秒）：
 // - pop：関節の速さが、1 コマで変わった大きさ（cm。体の中心から見た位置で測る）
@@ -14,11 +15,14 @@ import { join } from "node:path";
 import { Worker, isMainThread, parentPort } from "node:worker_threads";
 import { Scene, Vector3 } from "three";
 import { BUNDLE, bundle } from "./bundle.mjs";
+import { readSwitches, writeSwitches } from "./record.mjs";
 import { seeded } from "./sim.mjs";
 
 const DT = 1 / 60;
 /** これより大きいと、飛んで見えるとみなす */
 const BAD = { pop: 5, hips: 2.5, yaw: 0.06, slide: 12, sink: 3 };
+/** AI の点を出すときに、その測り方でどれだけ飛んだら点が半分になるか */
+const PAIR_COST = { pop: 40, hips: 20, yaw: 0.6, slide: 50, sink: 20 };
 /** つなぎ目とみなす長さ（秒） */
 const JOINT = 1.2;
 
@@ -170,6 +174,20 @@ if (!isMainThread && parentPort) {
   parentPort.postMessage([]);
 }
 
+/** 行動記録ファイル（switches.jsonl）に、動き A → 動き B の点を書く。飛んで見えるところがなかった組は書かない。人の点は残す */
+function writePairs(found) {
+  const cost = {};
+  for (const [key, { worst }] of Object.entries(found)) {
+    const m = key.match(/^(\S+) \S+ (.*)$/);
+    if (m[2].includes(" → ")) cost[m[2]] = (cost[m[2]] ?? 0) + worst / PAIR_COST[m[1]];
+  }
+  const human = Object.fromEntries(readSwitches().map((x) => [`${x.from} → ${x.to}`, x.human]));
+  writeSwitches(NAMES.flatMap((from) => NAMES.map((to) => {
+    const key = `${from} → ${to}`;
+    return { from, to, ai: round2(1 / (1 + (cost[key] ?? 0))), human: human[key] ?? null };
+  })).filter((x) => x.ai < 1 || x.human !== null));
+}
+
 const round2 = (x) => +x.toFixed(2);
 
 async function main() {
@@ -223,6 +241,7 @@ async function main() {
     console.log(`${new Date().toISOString()} ${no} 周目：${jobs.length} 回、${Math.round((Date.now() - began) / 1000)} 秒、見つかった ${Object.keys(found).length}、失敗 ${Object.values(errors).reduce((s, x) => s + x.n, 0)}`);
     no += 1;
   } while (Date.now() < until);
+  if (args.includes("--write")) writePairs(total.found);
 }
 
 if (isMainThread && process.argv[1]?.replaceAll("\\", "/").endsWith("scripts/links/fuzz.mjs")) await main();

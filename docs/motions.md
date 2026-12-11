@@ -136,7 +136,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | 静的待機アニメーション | `idle.ts` の `IdleAct` のうち、足が床の同じ場所に残るもの | `wander` のほかの `IdleAct` |
 | 動的待機アニメーション | `IdleAct` のうち、足が床の別の場所へ移るもの | `wander`。途中で止めてつなぎに使える（`actor/base.ts` の `cutIdle`） |
 | 移動アニメーション | `actor.ts` の `Actor` の `x`（横の位置）を、動きが自分で変えるもの | ani_歩く、ani_ジェットパックで飛ぶ、ani_カーソルになる、ani_飛び降りて押す |
-| 中間アニメーション | `actor/links.ts` の `Links`（指示のないあいだに何をするか）と、`behavior-record.json`（行動記録ファイル）の `links` の `id`。指示のある歩きのつなぎ方は、`actor/base.ts` の `commandLink` が選ぶ | 指示あり：`turn-walk`・`side-step`・`turn-reach`。目的あり：`look`・`look-turn`・`look-turn-walk`。目的なし：`hold`・`slow-turn`・`glance`・`stroll`・`wander`・`wander-cut`・`visit` |
+| 中間アニメーション | `actor/links.ts` の `Links`（指示のないあいだに何をするか）と、`behavior-record/play.json`（行動記録ファイル）の `links` の `id`。指示のある歩きのつなぎ方は、`actor/base.ts` の `commandLink` が選ぶ | 指示あり：`turn-walk`・`side-step`・`turn-reach`。目的あり：`look`・`look-turn`・`look-turn-walk`。目的なし：`hold`・`slow-turn`・`glance`・`stroll`・`wander`・`wander-cut`・`visit` |
 
 空間の並びは、体の向き（ラジアン）では、0 がモニター側（正面）、π が GUI の側（画面の奥）、±π/2 が NEMU.スペースの横です。
 

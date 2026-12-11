@@ -1,4 +1,4 @@
-import { type BehaviorRecord, linkBetween, linkNumber, type Link, type Situation } from "../behavior-record";
+import { type BehaviorRecord, linkBetween, linkNumber, SETTINGS, type Link, type Situation } from "../behavior-record";
 import { deskWindows, type DeskWindow } from "../desk";
 import { clamp, PX_PER_METER } from "../stage";
 import { smooth } from "./curves";
@@ -11,22 +11,22 @@ import { smooth } from "./curves";
 // - 目的なし（free）：動きが終わっても、体の向きをすぐには変えない。しばらくしてから、ゆっくり足踏みして向きを変える・
 //   ふらふら歩いて眺める・少し歩く・開いているウィンドウを見に行く、のどれかを重みで選ぶ
 // どの状況でも、モニター側に人間がいることを知っている：話すとき・返事を待つときは人間のほうを見て、体も向ける。ときどき、ちらっと見る。
-// つなぎ方と重みは、行動記録ファイル（behavior-record.json）から選ぶ。
+// つなぎ方と重みは、行動記録ファイル（behavior-record/play.json）から選ぶ。
 
 /** 人間を見はじめる速さと、やめる速さ（1 秒あたりの割合） */
-const HUMAN_IN = 6;
-const HUMAN_OUT = 3;
+const HUMAN_IN = SETTINGS.links.humanIn;
+const HUMAN_OUT = SETTINGS.links.humanOut;
 /** 話しはじめてから、体も人間のほうへ向けるまで（秒）。返事を待っているときは、もう少しあとから */
-const TALK_BODY = 0.08;
+const TALK_BODY = SETTINGS.links.talkBody;
 /** 話し終わってからも、人間を見ている時間（秒） */
-const TALK_AFTER = 1.5;
-const WAIT_BODY = 0.8;
+const TALK_AFTER = SETTINGS.links.talkAfter;
+const WAIT_BODY = SETTINGS.links.waitBody;
 /** 気づいてから、目が向ききるまで（秒） */
-const EYES_IN = 0.12;
+const EYES_IN = SETTINGS.links.eyesIn;
 /** 頭を向けはじめてから、向ききるまで（秒。そのあとは、ばねが追いかける。characters/gaze.ts） */
-const HEAD_IN = 0.35;
+const HEAD_IN = SETTINGS.links.headIn;
 /** 新しいウィンドウに気づいてから、次に気づけるようになるまで（秒） */
-const NOTICE_GAP = 12;
+const NOTICE_GAP = SETTINGS.links.noticeGap;
 /** 見に行くウィンドウの大きさの下限（CSS ピクセル） */
 const WINDOW_MIN = { width: 240, height: 160 };
 /** 目的なしの行を選ぶまえに、体の向きをそのままにしておく時間（秒。行動記録ファイルの after がなければ、これ） */

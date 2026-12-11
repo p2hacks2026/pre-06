@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Scene, Vector3 } from "three";
 import { createServer } from "vite";
 
-// 中間アニメーションのルール（src/actor/links.ts）と、行動記録ファイル（src/behavior-record.json）
+// 中間アニメーションのルール（src/actor/links.ts）と、行動記録ファイル（src/behavior-record/）
 
 const vite = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
@@ -199,4 +199,10 @@ test("while the real click is sent, the window lets clicks through", () => {
   assert.ok(s.actor.clicking);
   for (let i = 0; i < 600 && !done; i++) s.actor.update(DT);
   assert.ok(done && !s.actor.clicking);
+});
+
+test("the behavior record files follow their schema", async () => {
+  const { check } = await import(new URL("scripts/links/record.mjs", `file:///${process.cwd().replaceAll("\\", "/")}/`));
+  assert.deepEqual(check(), []);
+  assert.deepEqual(check([{ id: "fix-x", type: "fix" }]).length > 0, true);
 });

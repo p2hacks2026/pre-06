@@ -16,6 +16,7 @@ import { setupSliders, setupToast, syncSlider } from "./ui";
 import UI_LIST from "./ui.json";
 import { PLAY_KEY, readPlayLevel } from "./play";
 import { readStrollLevel, STROLL_KEY } from "./stroll";
+import { setupVoiceSettings } from "./voice";
 
 setupTheme();
 hydrateIcons();
@@ -293,6 +294,20 @@ motionLabelSwitch.addEventListener("change", () => {
   debugStatus.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
 });
 
+// ---- 声の段階の札（#595）。動きの名前の札と同じく、NEMU. が storage のイベントで合わせる ----
+const VOICE_LABEL_KEY = "nemu.voiceLabel";
+const voiceLabelSwitch = document.querySelector<HTMLInputElement>("#voice-label")!;
+const showVoiceLabel = () => (voiceLabelSwitch.checked = localStorage.getItem(VOICE_LABEL_KEY) === "on");
+showVoiceLabel();
+window.addEventListener("storage", (event) => {
+  if (event.key === VOICE_LABEL_KEY || event.key === null) showVoiceLabel();
+});
+voiceLabelSwitch.addEventListener("change", () => {
+  const on = voiceLabelSwitch.checked;
+  localStorage.setItem(VOICE_LABEL_KEY, on ? "on" : "off");
+  debugStatus.textContent = on ? "声の段階を出しました" : "声の段階を消しました";
+});
+
 const dynamicIdleSwitch = document.querySelector<HTMLInputElement>("#dynamic-idle")!;
 const showDynamicIdle = () => (dynamicIdleSwitch.checked = readDynamicIdle());
 showDynamicIdle();
@@ -302,6 +317,8 @@ window.addEventListener("storage", (event) => {
 dynamicIdleSwitch.addEventListener("change", () => {
   localStorage.setItem(DYNAMIC_IDLE_KEY, dynamicIdleSwitch.checked ? "on" : "off");
 });
+
+void setupVoiceSettings();
 
 // ---- 散歩。NEMU. のウィンドウ（main.ts の StrollDirector）が storage のイベントで合わせる ----
 const strollSelect = document.querySelector<HTMLSelectElement>("#stroll-level")!;

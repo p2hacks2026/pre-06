@@ -1,0 +1,74 @@
+# NEMU. の声
+
+NEMU.（ネム）の吹き出しのセリフとチャットの返事を、[Irodori-TTS](https://github.com/Aratako/Irodori-TTS) で読み上げます（#343）。声は Irodori で作った候補の「音声14」です。文も音声も、この PC の外に出しません。
+
+Irodori の環境がない PC では、声は出ません（吹き出しとチャットは、今までどおり文字で出ます）。
+
+## しくみ
+
+- `app/src/voice.ts`（頼む側と、設定の「声」のタブ）→ `app/src-tauri/src/voice.rs`（ワーカーを 1 つ動かす）→ `app/src-tauri/voice/irodori_voice.py`（声を作って鳴らす）。
+- **録音したセリフ**：`app/src-tauri/voice/presets.json` にある文は、同じフォルダの音声をそのまま鳴らす。モデルを読み込まないので、すぐ鳴る。よく出るセリフは、ここに足す。
+- **ほかの文**：Irodori-TTS v5 Small の MF 版（少ない計算で作れる版）が `hf-cache` にあればそれで、なければ v5 Small で作る。NVIDIA の GPU と CUDA 版の PyTorch があれば GPU、なければ CPU で動く（`NEMU_VOICE_DEVICE` で選べる）。メモリが 6 GB 以上の GPU がある PC では、アプリの起動のときにモデルの用意を始め、15 分使わなければ降ろす。それ以外の PC では、はじめて使うときに読み込み、3 分で降ろす（4 GB の GPU では、読み込んだままだと空きが 190 MiB ほどしか残らない）。GPU のメモリが 6 GB より少なければ、最後の音にするところは CPU で行う。
+- チャットは、使う人が送ったときにモデルの用意を始め、返事が文の区切りまで届いたところから順に作る。グループチャットでは、ネムの発言だけを順に読む（ネルカの声はまだない）。
+- チャットの返事は、吹き出しにも出るが、読むのはチャットの側で 1 回だけ（`chatReply`）。吹き出しで省いた続きも読む。
+- 吹き出しの声は、15 秒以内に鳴らせなければあきらめる（遅れて鳴ると、場面と合わないため）。
+- 作った音声は、ワーカーのメモリに 8 MiB まで覚える。チャットの記録を消すと、これも消える。ファイルには残さない。
+
+## 声で話しかけたとき（#595）
+
+声のキー（#569）で話しかけると、返事を待つあいだの無音を短くするため、次のことをする。
+
+- 離して送った直後に、録音した相づち「んー……ちょっと考えてる。」を鳴らす（`chat/mod.rs` の `VOICE_ACK`。録音にない文は鳴らさない）。相づちは返事の文には数えない
+- 頭脳への頼みに「話し言葉で短く。最初の一文はとくに短く」と添える（`VOICE_HINT`）。チャットの画面と記録は、話した文のまま
+- NEMU. が話している途中で声のキーを押すと、読み上げを止めて聞く
+- 設定の「デバッグ」の「声の段階を出す」をオンにすると、NEMU. の足もとに「聞いている → 文字にしている → 返事を考え中 → 声を作っている → 読み上げ中」と、それぞれにかかった秒数が出る（`voice.rs` の `stage`。声のワーカーは標準出力に `{"stage": …}` を書く）
+
+## ElevenLabs ですぐ話す（#591）
+
+設定の「声」のタブの「ElevenLabs ですぐ話す」に、ElevenLabs の API キーと声の ID（Voice ID）を入れると、録音にない文を ElevenLabs の Flash v2.5 で読む。失敗したときは、その文から Irodori で読む。くわしくは [034](decisions/034-elevenlabs-voice.md)。
+
+- API キーは、ElevenLabs のサイトの「Developers」→「API Keys」で作る。声の ID は「Voices」で声を選ぶと出る
+- キーと声の ID は Windows の資格情報（資格情報マネージャーの「NEMU./ElevenLabs」）に置く。リポジトリ・ログ・ビルドには入れない
+- 声のワーカーは Irodori の環境がある PC でしか動かない（Irodori のない PC では ElevenLabs も使えない）
+- `NEMU_VOICE_TIMING=1` を付けて起動すると、`voice.log` に `"source": "cloud"` の秒数が出る
+
+## Irodori の環境を入れる
+
+環境変数 `NEMU_IRODORI_HOME` のフォルダか、`%APPDATA%\dev.oyasumidopatec.nemu\irodori` に、次のものを置く。
+
+| 場所 | 中身 |
+| --- | --- |
+| `env\Scripts\python.exe`（`venv` でもよい） | Python 3.12 の仮想環境（PyTorch と Irodori-TTS の依存） |
+| `src\irodori_tts\` | Irodori-TTS のソース |
+| `hf-cache\` | Hugging Face のキャッシュ（Irodori-TTS v5 Small MF か v5 Small・Semantic DACVAE・SilentCipher） |
+
+モデルだけで約 4.8 GB のディスクを使い、動いているあいだは約 5 GB のメモリを使う。
+
+## 速さ（CPU だけの PC）
+
+2026-12-10、Core i5-1335U・メモリ 16 GB の PC で、文字を出してから音が鳴りはじめるまでを測った。
+
+| 場合 | 秒 |
+| --- | ---: |
+| 録音したセリフ | 0.4〜0.5 |
+| 一度読んだ文 | 0.4 |
+| はじめての短い文（モデルを読み込み済み） | 47 |
+| はじめての短い文（モデルの読み込みから） | 134 |
+| はじめての 3 文のチャット（届いた文から順に） | 34（文の間に約 24 秒の無音が 2 回） |
+
+別の PC（Ryzen 5 4600H・GTX 1650 Ti 4 GB）で、音声 2.36 秒の文を作る時間（2026-12-11。同じ文を続けて作ったとき）：
+
+| モデル | 動かすところ | 読み込み（秒） | 1 回目（秒） | 2 回目から（秒） |
+| --- | --- | ---: | ---: | ---: |
+| v5 Small MF（4 ステップ） | GPU、最後だけ CPU | 35 | 4.7 | 3.0〜3.1 |
+| v5 Small MF（4 ステップ） | CPU だけ | 33 | 11.7 | 4.7〜4.9 |
+| v5 Small（20 ステップ） | GPU、最後だけ CPU | 57 | 10.9 | 4.8〜5.1 |
+| v5 Small（4 ステップ） | CPU だけ | — | 15.3 | 12.0〜12.2 |
+
+いちばん速い MF 版を入れるのがおすすめ。GPU のメモリは最大で約 2.4 GB を使う。
+
+セリフの録音を足すときは、Irodori の環境のある PC で `tools/voice/record.py` を動かす（`tools/voice/lines.json` の文を録音し、`presets.json` に足す）。
+
+`voice.log` の「ckpt path or config path does not exist! Downloading …」は、いつも出る（ダウンロードはせず、`hf-cache` のものを使う）。
+
+うまくいかないときは、`%LOCALAPPDATA%\dev.oyasumidopatec.nemu\voice.log` を見る。`NEMU_VOICE_TIMING=1` を付けて起動すると、段階ごとの秒数が出る。

@@ -36,6 +36,7 @@ use crate::ai::Outcome;
 use crate::cli::{Brain, Setup};
 use crate::cli::BRAINS;
 use crate::memory::{self, Owner};
+use crate::voice::{self, VoiceRequest};
 use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
 
 mod agent;
@@ -134,6 +135,12 @@ static NEXT_CONVERSATION: AtomicU64 = AtomicU64::new(1);
 static LIVE: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// ルーティン（#162）のひとことや、日記に残す頼み（`FLUSH_PROMPT`）を作っているあいだ true。途中の文字をチャットの画面に流さない
 static QUIET: AtomicBool = AtomicBool::new(false);
+/// いまの話しかけは声で来た（#595）。相づちを鳴らし、頭脳には短く答えるよう添える
+static VOICE_TURN: AtomicBool = AtomicBool::new(false);
+/// 声で話しかけられて、返事を待つあいだに鳴らす相づち（録音してある。src-tauri/voice/presets.json）
+const VOICE_ACK: &str = "んー……ちょっと考えてる。";
+/// 声で話しかけられたときに、頭脳への頼みに添える（チャットの記録には残さない）
+const VOICE_HINT: &str = "（声で話しかけられた。返事は声で読み上げるので、話し言葉で短く答えて。最初の一文はとくに短く。表・コード・箇条書きは使わない）";
 
 /// 任せた作業の結果を頭脳に渡す前に、チャットの返事が終わるのを待つ長さ（`follow_up`）
 const FOLLOW_UP_WAIT: Duration = Duration::from_secs(600);
@@ -352,6 +359,13 @@ pub async fn chat_send(
     }
     STOP.store(false, Ordering::SeqCst);
     *LAST_CHOICE.lock().unwrap_or_else(|e| e.into_inner()) = Some((brain, Setup { model: model.clone(), effort: effort.clone() }));
+    if room.partner() != Some(Owner::Nelka) {
+        voice::send(&app, VoiceRequest::ChatStart);
+        if VOICE_TURN.load(Ordering::SeqCst) {
+            voice::send(&app, VoiceRequest::Ack { text: VOICE_ACK.into() });
+        }
+    }
+    voice::stage(&app, "返事を考え中");
     show_state(&app, AgentState::Thinking, Some("チャットの返事を考えているよ"));
     crate::routine::touch(brain);
     if let Ok(mut inbox) = INBOX.lock() {
@@ -372,6 +386,10 @@ pub async fn chat_send(
     })
     .await
     .unwrap_or_else(|e| Err((Owner::Nemu, e.to_string())));
+    // 声を出さないときは、ここで終わり（声を出すときは、声のワーカーが「読み上げ中」「終わり」を送る）
+    if !voice::enabled(&app) {
+        voice::stage(&app, "終わり");
+    }
 
     if let Err((owner, e)) = &result {
         if let Ok(mut inbox) = INBOX.lock() {
@@ -403,19 +421,16 @@ pub async fn chat_send(
                 .iter()
                 .rev()
                 .find(|(o, r)| *o == here && !r.stopped && !r.text.trim().is_empty())
-                .map(|(_, r)| (clip(&r.text, BUBBLE_CHARS), Emotion::Happy)),
-            Err((o, _)) if *o == here => Some(("うーん、うまく考えられなかった…".to_string(), Emotion::Sad)),
+                .map(|(_, r)| BodyCommand::ChatReply { text: clip(&r.text, BUBBLE_CHARS) }),
+            Err((o, _)) if *o == here => Some(BodyCommand::Say {
+                id: None,
+                text: "うーん、うまく考えられなかった…".to_string(),
+                emotion: Some(Emotion::Sad),
+            }),
             Err(_) => None,
         };
-        if let Some((line, emotion)) = said {
-            send_to_body(
-                &app,
-                BodyCommand::Say {
-                    id: None,
-                    text: line,
-                    emotion: Some(emotion),
-                },
-            );
+        if let Some(command) = said {
+            send_to_body(&app, command);
         }
     }
     Ok(())
@@ -493,7 +508,10 @@ fn answer(
     prepare(slot, owner, brain, exe, setup, light, crate::confirm::full_access(app))?;
     let agent = slot.as_mut().expect("直前に起動した");
     let (prompt, said, request) = match ask {
-        Ask::Direct { text, request } => (text.to_string(), text.to_string(), request),
+        Ask::Direct { text, request } => {
+            let prompt = if request.is_some() && VOICE_TURN.swap(false, Ordering::SeqCst) { format!("{text}\n\n{VOICE_HINT}") } else { text.to_string() };
+            (prompt, text.to_string(), request)
+        }
         Ask::Group { turn, request } => {
             let log = GROUP.lock().unwrap_or_else(|e| e.into_inner());
             let heard: Vec<(Speaker, String)> =
@@ -503,9 +521,16 @@ fn answer(
         }
     };
     *SPEAKING.lock().unwrap_or_else(|e| e.into_inner()) = Some((room, owner, may_pass));
+    let aloud = !QUIET.load(Ordering::SeqCst);
+    if aloud {
+        begin_speech(app, owner);
+    }
     let result = speak(app, slot, room, &prompt, &said, request);
     *SPEAKING.lock().unwrap_or_else(|e| e.into_inner()) = None;
     drop(agents);
+    if aloud {
+        end_speech(app, owner, &result);
+    }
     let reply = result?;
     // 言うことがない（PASS か、リアクションだけ）。リアクションがあれば、それだけ画面に出す
     let silent = reply.text.trim().is_empty() || room::is_pass(&reply.text);
@@ -630,7 +655,10 @@ pub async fn send_heard(app: AppHandle, text: String) -> Result<(), String> {
     }
     // チャットの画面が開いていれば、すぐ使う人の発言として出してもらう
     let _ = app.emit_to("settings", "chat-done", ());
-    chat_send(app, Some(room), brain, setup.model, setup.effort, text, None).await
+    VOICE_TURN.store(true, Ordering::SeqCst);
+    let result = chat_send(app, Some(room), brain, setup.model, setup.effort, text, None).await;
+    VOICE_TURN.store(false, Ordering::SeqCst);
+    result
 }
 
 /// ルーティン（#162）から：使う人に見せずに、いまのキャラ（デスクトップにいる子）のルーティン用の軽い頭脳に話しかけ、返事の本文を返す。
@@ -756,9 +784,11 @@ pub fn follow_up(app: &AppHandle, origin: Origin, brain: Brain, setup: Setup, ta
         *SPEAKING.lock().unwrap_or_else(|e| e.into_inner()) = Some((origin.room, owner, false));
         // チャットの画面に「考え中」を出してもらう（chat_status の busy が true になる）
         let _ = app.emit_to("settings", "chat-done", ());
+        begin_speech(&app, owner);
         let answer = speak(&app, &mut agents[index], origin.room, &text, &said, None);
         *SPEAKING.lock().unwrap_or_else(|e| e.into_inner()) = None;
         drop(agents);
+        end_speech(&app, owner, &answer);
         let answer = answer.and_then(|r| {
             if r.stopped {
                 Err("途中で止めた".into())
@@ -929,10 +959,11 @@ pub fn chat_status() -> ChatStatus {
 
 /// 返事の途中で止める（チャットの画面の止めるボタン）
 #[tauri::command]
-pub fn chat_stop() {
+pub fn chat_stop(app: AppHandle) {
     if BUSY.load(Ordering::SeqCst) {
         STOP.store(true, Ordering::SeqCst);
     }
+    voice::send(&app, VoiceRequest::ChatStop);
 }
 
 /// チャットの記録（全部の部屋）と NEMU. の記憶を消し、頭脳の会話も新しくする（設定画面の「チャットの記録を消す」）
@@ -941,6 +972,7 @@ pub fn chat_forget(app: AppHandle) -> Result<(), String> {
     if BUSY.load(Ordering::SeqCst) {
         return Err("いま考えているところだよ。終わってからにしてね".into());
     }
+    voice::send(&app, VoiceRequest::Forget);
     // 消すので、いまの会話を日記に残さない
     for table in [&AGENTS, &ROUTINE_AGENTS] {
         if let Ok(mut agents) = table.lock() {
@@ -1224,6 +1256,47 @@ fn emit_delta(app: Option<&AppHandle>, text: &str) {
     }
     let all = shown.unwrap_or_default().to_string();
     let _ = app.emit_to("settings", "chat-delta", Delta { all, room, speaker: speaker_id(owner), reaction });
+}
+
+/// いま読み上げている返事の、ここまでの文と、声のワーカーに送った長さ
+static SPEECH: Mutex<(String, usize)> = Mutex::new((String::new(), 0));
+
+/// `owner` の返事の読み上げを始める
+fn begin_speech(app: &AppHandle, owner: Owner) {
+    *SPEECH.lock().unwrap_or_else(|e| e.into_inner()) = (String::new(), 0);
+    voice::chat(app, owner, VoiceRequest::ChatNext);
+}
+
+/// 返事の本文を渡して、残りを読み上げる。止めた・失敗したときは、読み上げもやめる
+fn end_speech(app: &AppHandle, owner: Owner, result: &Result<Reply, String>) {
+    let request = match result {
+        Ok(reply) if !reply.stopped && !STOP.load(Ordering::SeqCst) && !crate::tray::is_quitting() => {
+            let text = if room::is_pass(&reply.text) { String::new() } else { reply.text.clone() };
+            VoiceRequest::ChatFinish { text }
+        }
+        _ => VoiceRequest::ChatStop,
+    };
+    voice::chat(app, owner, request);
+}
+
+/// 返事の途中の文字を、声のワーカーに送る（最終の返事と分かる文だけ。画面に出さないリアクションと PASS は送らない）
+fn emit_speech_delta(app: Option<&AppHandle>, text: &str) {
+    let Some(app) = app else { return };
+    if QUIET.load(Ordering::SeqCst) || STOP.load(Ordering::SeqCst) {
+        return;
+    }
+    let Some((_, owner, hold)) = SPEAKING.lock().ok().and_then(|s| *s) else { return };
+    let Ok(mut speech) = SPEECH.lock() else { return };
+    speech.0.push_str(text);
+    let fresh = match room::visible_partial(&speech.0, hold) {
+        Some(all) => all.get(speech.1..).unwrap_or_default().to_string(),
+        None => return,
+    };
+    speech.1 += fresh.len();
+    drop(speech);
+    if !fresh.is_empty() {
+        voice::chat(app, owner, VoiceRequest::ChatDelta { text: fresh });
+    }
 }
 
 /// CLI のエラーを、使う人に分かることばにする

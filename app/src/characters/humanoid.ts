@@ -137,7 +137,7 @@ const ELBOW_OUT = 0.15;
 /** 跳んで押すいちばん上で、指先を中心に体全体を左へ傾ける角度（ラジアン）。右手の指先がいちばん上、左足がいちばん下になる */
 const LEAN = 0.1;
 // 空中で押す腕を伸ばす時間割（空中の時間に対する割合。0.5 がいちばん上）：ARM_UP までに真上へ伸ばしきり、ARM_HELD まで伸ばしたまま保つ
-const ARM_UP = 0.44;
+const ARM_UP = 0.5;
 const ARM_HELD = 0.72;
 /**
  * 跳んで押すあいだの左腕（女の子らしく）：わきをしめてひじを曲げ（GIRL_ELBOW）、前腕を体の左前へ向ける（GIRL_OUT：真正面から外へ向ける角度）。
@@ -149,7 +149,9 @@ const GIRL_WRIST = 0.25;
 /** 内また：ももを内へひねり（twist）、ひざを寄せて（knees）、すねを外へ開く（shins）。つま先が内を向き、足は腰の下に残る */
 const KNOCK = { twist: 0.3, knees: 0.07, shins: 0.11 };
 /** 床をけって足が離れるときの、腕を振り出した角度（ラジアン。0 が真下、π が真上） */
-const SWING_AT_TAKEOFF = 0.9;
+const SWING_AT_TAKEOFF = 0.75;
+/** 跳んで押す腕が、足が離れるときに振り上がっている速さ（ARM_UP までの時間で回る角度。ラジアン）。床をける速さから途切れずに続ける */
+const SWING_ON = 3;
 /** ani_ジャンプ：跳んでいる時間のうち、はじめに床をけってひざと腕を伸ばす割合 */
 const JUMP_PUSH = 0.18;
 /** かがんで脚を縮め、再び伸ばすまでを 1 としたとき、足が床を離れるところ（0.5 でいちばん深くかがむ） */
@@ -1950,15 +1952,15 @@ export class HumanoidBody implements CharacterBody {
      * 伸ばしきる手前では、ひじを横へ張って頭のほうへたたみ、下ろすにつれて、前への曲げに替える。上げ下ろしの途中の腕は、体の外を通る（後ろから見える）。
      * 引っ込めた形は左腕と同じ：わきを少しあけてひじを曲げ、前腕を体の右前へ向ける。up は伸ばしきったときの腕の角度
      */
-    const coil = (c: number, up: number) => {
-      const lower = ease(clamp((c - 0.4) / 0.6, 0, 1)); // 上腕を下ろす度合い
-      const swap = ease(clamp((1 - c) / 0.3, 0, 1)); // 0 = 前への曲げ、1 = 頭のほうへたたむ曲げ
+    const coil = (c: number, up: number, lower = ease(clamp((c - 0.4) / 0.6, 0, 1)), span = 0.3) => {
+      // lower は、上腕を下ろす度合い
+      const swap = ease(clamp((1 - c) / span, 0, 1)); // 0 = 前への曲げ、1 = 頭のほうへたたむ曲げ
       const bentK = 1 - ease(1 - c); // ひじを曲げる度合い
       press = up + (SWING_AT_TAKEOFF - up) * lower;
       curl = ELBOW_BENT * bentK * (1 - swap);
       curlAim = GIRL_OUT;
       fold = ELBOW_BENT * bentK * swap;
-      out = 0.6 * (fold / ELBOW_BENT) + 0.5 * Math.sin(Math.PI * lower) + ELBOW_OUT * lower;
+      out = 0.6 * (fold / ELBOW_BENT) + 0.5 * Math.sin(Math.PI * lower) ** 2 + ELBOW_OUT * lower;
     };
     switch (l.phase) {
       case "turn":
@@ -2017,11 +2019,11 @@ export class HumanoidBody implements CharacterBody {
         curl = ELBOW_BENT;
         curlAim = GIRL_OUT;
         out = ELBOW_OUT;
-        other = ELBOW_BACK + (0.15 - ELBOW_BACK) * k * k;
+        other = ELBOW_BACK + (0.15 - ELBOW_BACK) * ease(k);
         otherCurl = GIRL_ELBOW + 0.35;
         otherOut = 0.15 + 0.1 * k * k;
         knock = 1;
-        toes = 0.5 * Math.max(0, (k - 0.5) / 0.5);
+        toes = 0.5 * ease(k);
         break;
       }
       case "air": {
@@ -2034,7 +2036,7 @@ export class HumanoidBody implements CharacterBody {
         // 上がりながら、腕を伸ばしていき、上半身も左へ傾けていく。いちばん上で、背伸びと同じ「いちばん高く手が届く形」になる：
         // 右腕はまっすぐ上、右肩が上がり、上半身は左へ曲がる。体全体も少し左へ傾き、右手の指先がいちばん上、左足がいちばん下になる。
         // 左脚は伸ばし、右脚はひざから下を後ろへはね上げる
-        const top = Math.sin(Math.PI * clamp((u - 0.1) / 0.8, 0, 1));
+        const top = ease(Math.sin(Math.PI * clamp((u - 0.1) / 0.8, 0, 1)));
         side = top;
         knee = 1;
         this.lean = -LEAN * top * arms;
@@ -2042,7 +2044,10 @@ export class HumanoidBody implements CharacterBody {
         // 押す腕：跳び上がりながら、引っ込めた形から一気に伸ばす。いちばん上の手前で真上へ伸びきり、押す前後は伸びきったまま保つ。
         // 落ちはじめてから下ろし、また少し曲げる。押す場所の高さは跳ぶ高さで合わせるので、腕はいつも真上へ伸ばす
         if (u < ARM_HELD) {
-          coil(clamp(1 - u / ARM_UP, 0, 1), Math.PI);
+          // 床をけった勢いのまま振り上げ、真上で止まる（足が離れた瞬間に、腕が一度止まらないように）
+          const s = Math.min(1, u / ARM_UP);
+          const swing = ease(s) + (SWING_ON / (Math.PI - SWING_AT_TAKEOFF)) * s * (1 - s) ** 2;
+          coil(1 - s, Math.PI, 1 - swing, 0.6);
         } else {
           const d = ease((u - ARM_HELD) / (1 - ARM_HELD));
           press = Math.PI + (2.2 - Math.PI) * d;
@@ -2114,6 +2119,10 @@ export class HumanoidBody implements CharacterBody {
     this.leapFootPitch = toes * arms;
     addRotation(pose, "leftFoot", this.leapFootPitch, 0, 0);
     addRotation(pose, "rightFoot", this.leapFootPitch, 0, 0);
+    // つま先で床を押す分だけ、腰も上がる（足首だけ上げて、ひざが曲がらないように）。いちばん上では、跳ぶ高さだけにする
+    const onToes = l.phase === "push" ? 1 : air ? 1 - ease(clamp(l.k / 0.45, 0, 1)) : 0;
+    const { toe, ankle } = soleOf(this.rig);
+    this.rise += onToes * (toe * Math.sin(this.leapFootPitch) - ankle * (1 - Math.cos(this.leapFootPitch)));
     // 押す腕の指先の高さ（足もとから。浮いた分を除く）
     this.leapHand = this.shoulder - L * Math.cos(press) * Math.cos(fold / 2);
     return back;

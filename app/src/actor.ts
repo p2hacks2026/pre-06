@@ -173,6 +173,8 @@ const SCOOT = 0.26;
 /** 束の端をそろえ始めるとき（たたむ版の時刻）と、その長さ（秒） */
 const ALIGN_AT = 0.8;
 const ALIGN_TIME = 0.6;
+/** 状態（考え中・確認待ちなど）が変わったとき、前の状態の体の傾きから移る時間（秒） */
+const SWAY_SWITCH = 0.4;
 /** 閉じたタブが戻ったとき、手を止める長さ（秒）と、紙を開き直し終えるとき（たたむ版の時刻） */
 const BACK_PAUSE = 0.4;
 const BACK_AT = 0.72;
@@ -1807,6 +1809,7 @@ export class Actor extends FollowActor {
     if (state === this.state) return;
     this.state = state;
     this.stateT = 0;
+    this.swayFrom = this.sway;
     if (state === "working") this.suggest("sleeves", 0.4);
     if (state === "done" && !this.busy) this.hop();
   }
@@ -1821,6 +1824,9 @@ export class Actor extends FollowActor {
     this.stateAmount += (target - this.stateAmount) * Math.min(1, dt * 4);
     const a = this.stateAmount;
     const t = this.stateT;
+    // 状態が変わったときは、前の状態の傾きからなめらかに移る（体が 1 コマで起き上がらないように）
+    const from = this.swayFrom;
+    const k = 1 - smooth(Math.min(1, t / SWAY_SWITCH));
     let lean = 0; // 前（画面のこちら）へ傾ける。マイナスでうしろへ
     let tilt = 0; // 横へ傾ける
     let bob = 0; // はねる高さ（メートル）
@@ -1843,8 +1849,10 @@ export class Actor extends FollowActor {
       case "idle":
         break;
     }
-    this.root.rotation.set(lean * a, 0, tilt * a);
-    return bob * a;
+    const mix = (to: number, was: number) => to * a * (1 - k) + was * k;
+    this.sway = { lean: mix(lean, from.lean), tilt: mix(tilt, from.tilt), bob: mix(bob, from.bob) };
+    this.root.rotation.set(this.sway.lean, 0, this.sway.tilt);
+    return this.sway.bob;
   }
 
   update(dt: number, cue: CuePose | null = null) {

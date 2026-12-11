@@ -84,6 +84,9 @@ export class ActorBase {
   protected state: AgentState = "idle";
   protected stateT = 0;
   protected stateAmount = 0;
+  /** いまの状態のゆれ（傾きと、はねる高さ）と、状態が変わったときのゆれ */
+  protected sway = { lean: 0, tilt: 0, bob: 0 };
+  protected swayFrom = this.sway;
   /** ジャンプ。t はジャンプを始めてからの時間（秒） */
   protected jumping: {
     t: number;

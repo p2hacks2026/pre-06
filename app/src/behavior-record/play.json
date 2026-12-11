@@ -20,6 +20,11 @@
    "eyesIn": 0.12,
    "headIn": 0.35,
    "noticeGap": 12
+  },
+  "idle": {
+   "claspLink": 0.6,
+   "claspLinks": 2,
+   "gazeOut": 0.6
   }
  },
  "after": [6, 12],

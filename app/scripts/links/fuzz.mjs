@@ -32,6 +32,7 @@ const STANDING = [
   "look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "wander", "reachFront", "armsCrossed", "handsLow", "handsBelly",
   "chestOpen", "sigh", "deepBreath", "heelTap", "cough", "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "lieDown", "wallLean", "wallDoze", "handsBack",
   "tidy", "sleeves", "hairSweep", "wristLoosen", "compare", "pointOut", "footTest", "palmWait", "findLine", "nodOff",
+  "claspBehind", "gazeUp", "peekDown", "lookUpHigh", "crossLookUp",
 ];
 const COMMANDS = {
   walkLeft: (a) => a.walkTo(a.x - 450),

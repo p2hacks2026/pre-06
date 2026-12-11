@@ -4,6 +4,7 @@ import { HEAD_EASY, HeadAim, softLimit } from "./gaze";
 import { overState } from "./over-pose";
 import * as THREE from "three";
 import { KEY_BOUNCE } from "../character";
+import { GAZING } from "../idle";
 import type { CharacterBody, ClimbStyle, IdleAct, IdleMotion, Low, LowReach, Motion, SlowGait } from "../character";
 import { CUE_PICKUP, CUE_REACH_START, cueBoardLayout, cueEase, cueFacing, cueGrip, type CuePose } from "../cue-board";
 import { ClimbPoser } from "./climb-pose";
@@ -3269,9 +3270,10 @@ export class HumanoidBody implements CharacterBody {
       this.restTarget = closest(0, this.restTarget);
       this.restSince = Math.max(this.restSince, REST_LAG + dt);
     }
-    // 立つ向きを変えてよいのは、立ったまま、ほかの向きが決まっている動きをしていないとき。居眠り・wander のあいだも変えない
+    // 立つ向きを変えてよいのは、立ったまま、ほかの向きが決まっている動きをしていないとき。居眠り・wander・その場で眺める動き（idle.ts の GAZING）のあいだも変えない
     const free = still > 0.9 && !this.kindGait && !m.sit && !m.pocket && !m.fly && !m.over && !m.climb && !m.cue && m.floating < 0.01 && this.reachK === 0 &&
-      this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0 && m.idle?.act !== "doze" && m.idle?.act !== "wallLean" && m.idle?.act !== "wallDoze" && m.idle?.act !== "lieDown" && m.idle?.act !== "wander";
+      this.handsFront < 0.05 && this.facingScreen < 0.05 && m.crouch === 0 && m.idle?.act !== "doze" && m.idle?.act !== "wallLean" && m.idle?.act !== "wallDoze" && m.idle?.act !== "lieDown" && m.idle?.act !== "wander" &&
+      !(m.idle && GAZING.includes(m.idle.act));
     const l = m.look;
     // 見ているものへ、体も向ける。向ける先（toward）、見えているか（seen）、見つづけてから体を向けるまでの時間（wait）、
     // 向ききらずに首に任せる角度（slack）は、見ているもので変わる

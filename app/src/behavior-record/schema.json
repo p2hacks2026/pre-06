@@ -193,7 +193,8 @@
      "additionalProperties": false,
      "required": [
       "switch",
-      "links"
+      "links",
+      "idle"
      ],
      "properties": {
       "switch": {
@@ -288,6 +289,34 @@
         },
         "noticeGap": {
          "type": "number",
+         "minimum": 0
+        }
+       }
+      },
+      "idle": {
+       "type": "object",
+       "description": "待機の動きのつなぎ（src/idle.ts）",
+       "additionalProperties": false,
+       "required": [
+        "claspLink",
+        "claspLinks",
+        "gazeOut"
+       ],
+       "properties": {
+        "claspLink": {
+         "type": "number",
+         "description": "手を後ろで組んだまま、次の動きへつなぐ割合",
+         "minimum": 0,
+         "maximum": 1
+        },
+        "claspLinks": {
+         "type": "integer",
+         "description": "手を組んだままつなぐ回数の上限",
+         "minimum": 0
+        },
+        "gazeOut": {
+         "type": "number",
+         "description": "ほかの動きが来たとき、その場で眺める動きを消すまでの秒",
          "minimum": 0
         }
        }

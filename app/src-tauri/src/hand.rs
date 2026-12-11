@@ -60,12 +60,81 @@ impl Purpose {
     }
 }
 
-/// AI が操作に添えたこと：何のための操作か（#171）と、使う人に見せる「いまやっていること」（#434）
+/// 操作がうまくいったあとに、NEMU. がする身ぶり。AI が操作ごとに選ぶ（なければ `purpose` から選ぶ、#171）。
+/// 体の側の名前は `gesture_command` で決める。どれも、その場でできて、場所のいらない動き
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gesture {
+    /// その場で小さくはねる（うれしい・できた）
+    Hop,
+    /// ani_ジャンプ（大きく喜ぶ）
+    Jump,
+    /// のび（ひと区切りついた）
+    Stretch,
+    /// きょろきょろ（探している）
+    Look,
+    /// 頭かき（うまくいかなかった・困った）
+    Scratch,
+    /// 二つを見比べる（比べている・選んでいる）
+    Compare,
+    /// かがんでのぞきこむ（よく見ている）
+    PeekDown,
+    /// 上を見上げる（待っている・考えている）
+    GazeUp,
+    /// つま先トントン（読み込みを待っている）
+    ToeTap,
+    /// ちょっと待って（手のひら）
+    PalmWait,
+    /// 深呼吸（大事な操作の前後）
+    DeepBreath,
+}
+
+impl Gesture {
+    /// AI が書いた `gesture` を読む。知らない言葉なら None（操作そのものは止めない）
+    fn parse(text: Option<&str>) -> Option<Self> {
+        Some(match text?.trim() {
+            "hop" => Self::Hop,
+            "jump" => Self::Jump,
+            "stretch" => Self::Stretch,
+            "look" => Self::Look,
+            "scratch" => Self::Scratch,
+            "compare" => Self::Compare,
+            "peek_down" => Self::PeekDown,
+            "gaze_up" => Self::GazeUp,
+            "toe_tap" => Self::ToeTap,
+            "palm_wait" => Self::PalmWait,
+            "deep_breath" => Self::DeepBreath,
+            _ => return None,
+        })
+    }
+
+    /// 体に送る指示。はねる・ジャンプのほかは、待機の動き（`app/src/character.ts` の `IdleAct`）を今すぐ見せる
+    pub fn command(self) -> crate::messages::BodyCommand {
+        use crate::messages::{BodyCommand, SampleMotion};
+        let act = match self {
+            Self::Hop => return BodyCommand::Sample { motion: SampleMotion::Hop },
+            Self::Jump => return BodyCommand::Jump { id: None },
+            Self::Stretch => "stretch",
+            Self::Look => "look",
+            Self::Scratch => "scratch",
+            Self::Compare => "compare",
+            Self::PeekDown => "peekDown",
+            Self::GazeUp => "gazeUp",
+            Self::ToeTap => "toeTap",
+            Self::PalmWait => "palmWait",
+            Self::DeepBreath => "deepBreath",
+        };
+        BodyCommand::Idle { act: Some(act.to_string()) }
+    }
+}
+
+/// AI が操作に添えたこと：何のための操作か（#171）と、使う人に見せる「いまやっていること」（#434）と、操作のあとの身ぶり
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Intent {
     pub purpose: Option<Purpose>,
     /// いまやっていることのひとこと（NEMU. のそばに出す）。書いていなければ None
     pub doing: Option<String>,
+    /// 操作がうまくいったあとにする身ぶり。書いていなければ None（`purpose` から選ぶ）
+    pub gesture: Option<Gesture>,
 }
 
 /// NEMU.の手のパーツのスレッドへの頼み（操作の中身つき）と、返事の受け口
@@ -107,11 +176,20 @@ struct IntentArgs {
     /// いまやっていることを、使う人に見せるひとことで（30 文字くらいまで。例："天気のサイトで、明日の天気を探してる"）。
     /// NEMU. のそばに「止める」といっしょに出る。やることの区切りが変わったら書きかえる
     doing: Option<String>,
+    /// 操作がうまくいったあとに NEMU. がする身ぶり（なくてもよい。なければ purpose から選ぶ）。操作の中身に合うものを 1 つ。
+    /// "hop"（小さくはねる）・"jump"（ジャンプ。大きな仕上げができた）・"stretch"（のび。ひと区切り）・"look"（きょろきょろ。探している）・
+    /// "scratch"（頭かき。思ったのと違った）・"compare"（見比べる）・"peek_down"（のぞきこむ）・"gaze_up"（見上げる）・
+    /// "toe_tap"（つま先トントン。読み込み待ち）・"palm_wait"（ちょっと待って）・"deep_breath"（深呼吸）。毎回は付けない
+    gesture: Option<String>,
 }
 
 impl IntentArgs {
     fn intent(&self) -> Intent {
-        Intent { purpose: Purpose::parse(self.purpose.as_deref()), doing: doing(self.doing.as_deref()) }
+        Intent {
+            purpose: Purpose::parse(self.purpose.as_deref()),
+            doing: doing(self.doing.as_deref()),
+            gesture: Gesture::parse(self.gesture.as_deref()),
+        }
     }
 }
 
@@ -307,7 +385,7 @@ impl Hand {
         description = "いま操作しているウィンドウの画面を読む。タイトルと、見えている押せるもの・入れられるものの一覧（番号・種類・名前・入っている文字）を返す。ふだんの Chrome のタブでは、見えている文（設問・課題文・説明など）も種類 text で、上から順に一覧に入る。window に list_windows の番号を入れると、そのウィンドウに切りかえて読む（はじめは何も選んでいないので、最初は window を入れる）。click・type_text・scroll・press_key は操作のあとの一覧を返すので、読み直さなくてよい。"
     )]
     async fn read_screen(&self, Parameters(args): Parameters<ReadArgs>) -> Result<String, ErrorData> {
-        ask(Job::Read { window: args.window }, Intent { purpose: None, doing: doing(args.doing.as_deref()) }).await
+        ask(Job::Read { window: args.window }, Intent { doing: doing(args.doing.as_deref()), ..Intent::default() }).await
     }
 
     #[tool(
@@ -520,5 +598,27 @@ mod tests {
         let long = read(&format!(r#"{{"id": 3, "doing": "{}"}}"#, "あ".repeat(60))).unwrap();
         assert_eq!(long.chars().count(), 41);
         assert!(long.ends_with('…'));
+    }
+
+    /// gesture（操作のあとの身ぶり）は、ほかの欄といっしょに読める。なくても・知らない言葉でも、操作は止めない
+    #[test]
+    fn reads_gesture() {
+        use super::{ClickArgs, Gesture};
+        let read = |json: &str| serde_json::from_str::<ClickArgs>(json).unwrap().intent.intent().gesture;
+        assert_eq!(read(r#"{"id": 3, "gesture": "jump"}"#), Some(Gesture::Jump));
+        assert_eq!(read(r#"{"id": 3, "gesture": " peek_down "}"#), Some(Gesture::PeekDown));
+        assert_eq!(read(r#"{"id": 3}"#), None);
+        assert_eq!(read(r#"{"id": 3, "gesture": "dance"}"#), None);
+    }
+
+    /// 身ぶりは、はねる・ジャンプのほかは、体の待機の動きの名前（IdleAct）で送る
+    #[test]
+    fn gestures_become_body_commands() {
+        use super::Gesture;
+        let json = |g: Gesture| serde_json::to_value(g.command()).unwrap();
+        assert_eq!(json(Gesture::Hop), serde_json::json!({"type": "sample", "motion": "hop"}));
+        assert_eq!(json(Gesture::Jump), serde_json::json!({"type": "jump"}));
+        assert_eq!(json(Gesture::PeekDown), serde_json::json!({"type": "idle", "act": "peekDown"}));
+        assert_eq!(json(Gesture::DeepBreath), serde_json::json!({"type": "idle", "act": "deepBreath"}));
     }
 }

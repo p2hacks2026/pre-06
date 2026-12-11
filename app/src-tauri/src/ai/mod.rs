@@ -389,12 +389,12 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
                     log.detail(&hand::without_image(text));
                 }
                 crate::tasks::step(&format!("{name} {}", result.as_deref().map(|text| first_line(&hand::without_image(text))).unwrap_or_else(|e| format!("error: {e}"))));
-                let reaction = act::reaction(name, intent.purpose, &result);
+                let after = act::after_op(name, &intent, &result);
                 let _ = reply.send(result);
                 set_phase(performer.app(), false);
-                // 操作の中身と結果に合わせた動き（#171）。「考え中」に戻したあとに送る（状態の知らせで、体が待機の動きをやめるため）
-                if let Some(kind) = reaction {
-                    crate::messages::send_to_body(performer.app(), crate::messages::BodyCommand::React { kind });
+                // 操作の中身と結果に合わせた動き（#171）か、AI が選んだ身ぶり。「考え中」に戻したあとに送る（状態の知らせで、体が待機の動きをやめるため）
+                if let Some(command) = after {
+                    crate::messages::send_to_body(performer.app(), command);
                 }
                 heard = Instant::now();
             }

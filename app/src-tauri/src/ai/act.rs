@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use crate::{confirm, preview};
 use crate::chrome::Chrome;
 use crate::hand::{self, Job, Purpose};
-use crate::messages::{AgentState, Emotion, Reaction, ScrollDirection};
+use crate::messages::{send_to_body, AgentState, BodyCommand, Emotion, Reaction, ScrollDirection};
 use crate::perform::{self, Performer, Point, Touch};
 use crate::screen::{Done, Screen, Wheel};
 use super::{clip, not_stopped, STOP};
@@ -83,16 +83,29 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
             "open_app",
             not_stopped().and_then(|_| {
                 speak(performer, say);
+                // スタートメニューから開くので、その場で ani_クリック の動きをする
+                if !behind {
+                    perform::tap(performer.app());
+                }
                 screen
                     .open_app(&name, &confirm::blocked_apps(performer.app()))
                     .and_then(|opened| Ok(format!("開いた：{opened}\n{}", look_settled(screen, "")?)))
             }),
         ),
-        Job::FindFiles { query, folder } => ("find_files", find_files(performer, &query, folder.as_deref())),
+        Job::FindFiles { query, folder } => {
+            // 探しているあいだは、きょろきょろする（見つかったあとは、結果に合わせた動き）
+            if !behind {
+                send_to_body(performer.app(), BodyCommand::React { kind: Reaction::Search });
+            }
+            ("find_files", find_files(performer, &query, folder.as_deref()))
+        }
         Job::Download { url, say } => (
             "download",
             not_stopped().and_then(|_| {
                 speak(performer, say);
+                if !behind {
+                    perform::tap(performer.app());
+                }
                 screen.download(url.as_deref())
             }),
         ),
@@ -120,6 +133,9 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
                     Err(e)
                 } else {
                     speak(performer, say);
+                    if !behind {
+                        perform::tap(performer.app());
+                    }
                     let files = crate::screen::media_files(&paths);
                     screen
                         .open_files(&files, app.as_deref(), &confirm::blocked_apps(performer.app()))
@@ -164,17 +180,23 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
                 .to_string()
             }),
         ),
-        Job::See => (
-            "see",
-            screen.see().map(|(jpeg, width, height)| {
-                hand::pack_image(
-                    &jpeg,
-                    &format!(
-                        "いまのウィンドウの画像（幅 {width}・高さ {height}）。click_at の x・y は、この画像の左上からのピクセルで入れる。\n"
-                    ),
-                )
-            }),
-        ),
+        Job::See => {
+            // ウィンドウの画像を見るときは、かがんでのぞきこむ
+            if !behind {
+                send_to_body(performer.app(), hand::Gesture::PeekDown.command());
+            }
+            (
+                "see",
+                screen.see().map(|(jpeg, width, height)| {
+                    hand::pack_image(
+                        &jpeg,
+                        &format!(
+                            "いまのウィンドウの画像（幅 {width}・高さ {height}）。click_at の x・y は、この画像の左上からのピクセルで入れる。\n"
+                        ),
+                    )
+                }),
+            )
+        }
         Job::ClickAt { x, y, kind, irreversible, say } => (
             "click_at",
             screen.shot_point(x, y).and_then(|at| {
@@ -552,9 +574,21 @@ pub(super) fn reaction(tool: &str, purpose: Option<Purpose>, result: &Result<Str
     })
 }
 
+/// 操作のあとに体へ送る指示。うまくいかなかったら「うまくいかなかった」の動き。うまくいって、AI が身ぶり（`gesture`）を
+/// 選んでいたらその身ぶり、選んでいなければ `reaction` のとおり。止められた・使う人が OK を出さなかったときは何もしない
+pub(super) fn after_op(tool: &str, intent: &hand::Intent, result: &Result<String, String>) -> Option<BodyCommand> {
+    let reaction = reaction(tool, intent.purpose, result);
+    let succeeded = matches!(result, Ok(text) if !text.contains(DECLINED)) && reaction != Some(Reaction::Failure);
+    match intent.gesture {
+        Some(gesture) if succeeded => Some(gesture.command()),
+        _ => reaction.map(|kind| BodyCommand::React { kind }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{reaction, tab_shortcut, TabShortcut, NO_MOUSE};
+    use super::{after_op, reaction, tab_shortcut, TabShortcut, DECLINED, NO_MOUSE};
+    use crate::hand::{Gesture, Intent};
     use crate::hand::Purpose;
     use crate::messages::Reaction;
     use crate::screen::parse_key;
@@ -591,6 +625,33 @@ mod tests {
         assert_eq!(
             reaction("click", Some(Purpose::Finish), &ok("使う人の OK が出なかったので、button 「送信」は押さなかった。")),
             None
+        );
+    }
+
+    /// AI が選んだ身ぶりは、うまくいったときだけする。うまくいかなかったら困る動き、止められた・OK がなければ何もしない
+    #[test]
+    fn plays_gesture_only_when_it_worked() {
+        let ok = |text: &str| Ok::<String, String>(text.to_string());
+        let json = |c: Option<crate::messages::BodyCommand>| c.map(|c| serde_json::to_value(c).unwrap());
+        let jump = Intent { gesture: Some(Gesture::Jump), ..Intent::default() };
+        let finish_jump = Intent { purpose: Some(Purpose::Finish), ..jump.clone() };
+        assert_eq!(json(after_op("click", &jump, &ok("button 「送信」を押した。"))), Some(serde_json::json!({"type": "jump"})));
+        assert_eq!(json(after_op("click", &finish_jump, &ok("押した。"))), Some(serde_json::json!({"type": "jump"})));
+        assert_eq!(
+            json(after_op("click", &jump, &Err("番号 9 は一覧にない".into()))),
+            Some(serde_json::json!({"type": "react", "kind": "failure"}))
+        );
+        assert_eq!(
+            json(after_op("scroll", &jump, &ok(&format!("スクロールは{NO_MOUSE}")))),
+            Some(serde_json::json!({"type": "react", "kind": "failure"}))
+        );
+        assert_eq!(json(after_op("click", &jump, &Err("止められたので、しなかった".into()))), None);
+        assert_eq!(json(after_op("click", &jump, &ok(&format!("{DECLINED}、button 「送信」は押さなかった。")))), None);
+        // 身ぶりがなければ、いままでどおり purpose から選ぶ
+        assert_eq!(json(after_op("click", &Intent::default(), &ok("押した。"))), None);
+        assert_eq!(
+            json(after_op("download", &Intent::default(), &ok("C:\\a.pdf"))),
+            Some(serde_json::json!({"type": "react", "kind": "success"}))
         );
     }
 }

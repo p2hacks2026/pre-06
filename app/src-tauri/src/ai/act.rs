@@ -401,9 +401,7 @@ const NO_MOUSE: &str = "本物のマウス・キーボードがないとでき�
 /// 裏で操作するあいだは、NEMU. がその場で透明なパネルを指で押し、作業中の画面を出す。
 /// そうでなければ、NEMU. が全身で動いて、本物のマウスで押す
 pub(super) fn behind(performer: &Performer) -> bool {
-    let on = confirm::background(performer.app())
-        || crate::tray::nemu_hidden()
-        || crate::screen::fullscreen_app_running();
+    let on = super::backstage(performer.app());
     performer.panel(on);
     preview::show(on);
     on

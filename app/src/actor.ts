@@ -62,6 +62,7 @@ import {
   TYPE_READY,
 } from "./actor/timing";
 import { castShadow, easeClick, smooth } from "./actor/curves";
+import { turnToward } from "./characters/motion";
 import { POCKET_FOLD_TIME, FOLD_FLY, FOLD_JOIN_UNTIL, FOLD_STORED } from "./characters/pocket-fold-pose";
 import { OPEN_TIME, openTabTimeline, type OpenTabPop } from "./characters/open-tab-pose";
 import { POCKET_TIME, POCKET_JOIN_UNTIL, POCKET_STORED, popTimeline, type PocketPop } from "./characters/pocket-pose";
@@ -178,6 +179,8 @@ const SCOOT = 0.26;
 /** 束の端をそろえ始めるとき（たたむ版の時刻）と、その長さ（秒） */
 const ALIGN_AT = 0.8;
 const ALIGN_TIME = 0.6;
+/** 状態（考え中・確認待ちなど）が変わったとき、前の状態の体の傾きから移る時間（秒） */
+const SWAY_SWITCH = 0.4;
 /** 閉じたタブが戻ったとき、手を止める長さ（秒）と、紙を開き直し終えるとき（たたむ版の時刻） */
 const BACK_PAUSE = 0.4;
 const BACK_AT = 0.72;
@@ -216,14 +219,6 @@ const STATE_NAMES: Partial<Record<AgentState, string>> = {
   waiting: "ani_確認待ち",
   trouble: "ani_困った",
 };
-
-/** q を to のほうへ t だけ回す（slerp と違い、近い回り道を選び直さない） */
-function turnToward(q: THREE.Quaternion, to: THREE.Quaternion, t: number) {
-  const angle = Math.acos(Math.max(-1, Math.min(1, q.dot(to))));
-  const sin = Math.sin(angle);
-  const [a, b] = sin < 0.01 ? [1 - t, t] : [Math.sin((1 - t) * angle) / sin, Math.sin(t * angle) / sin];
-  q.set(q.x * a + to.x * b, q.y * a + to.y * b, q.z * a + to.z * b, q.w * a + to.w * b).normalize();
-}
 
 /** 動きを切り替えるとき、足の置き場所がこれ（メートル）より変わるなら、滑らせずに踏みかえる */
 const STEP_FAR = 0.06;
@@ -1516,7 +1511,10 @@ export class Actor extends FollowActor {
     this.returnSeat = null;
     this.readScene = null;
     this.reading.close(true, CLOSE_GRAB);
+    const pointerX = d.offX + this.x;
     const notify = this.interruptMotion(true);
+    // ふらふら歩いている途中でつかむと、足もとがいまの場所へ移る。カーソルとの間隔も、そこから測る（動かしたとたんに体が横へ飛ばないように）
+    d.offX = pointerX - this.x;
     this.atHome = false;
     notify();
   }
@@ -1812,6 +1810,7 @@ export class Actor extends FollowActor {
     if (state === this.state) return;
     this.state = state;
     this.stateT = 0;
+    this.swayFrom = this.sway;
     if (state === "working") this.suggest("sleeves", 0.4);
     if (state === "done" && !this.busy) this.hop();
   }
@@ -1826,6 +1825,9 @@ export class Actor extends FollowActor {
     this.stateAmount += (target - this.stateAmount) * Math.min(1, dt * 4);
     const a = this.stateAmount;
     const t = this.stateT;
+    // 状態が変わったときは、前の状態の傾きからなめらかに移る（体が 1 コマで起き上がらないように）
+    const from = this.swayFrom;
+    const k = 1 - smooth(Math.min(1, t / SWAY_SWITCH));
     let lean = 0; // 前（画面のこちら）へ傾ける。マイナスでうしろへ
     let tilt = 0; // 横へ傾ける
     let bob = 0; // はねる高さ（メートル）
@@ -1848,8 +1850,10 @@ export class Actor extends FollowActor {
       case "idle":
         break;
     }
-    this.root.rotation.set(lean * a, 0, tilt * a);
-    return bob * a;
+    const mix = (to: number, was: number) => to * a * (1 - k) + was * k;
+    this.sway = { lean: mix(lean, from.lean), tilt: mix(tilt, from.tilt), bob: mix(bob, from.bob) };
+    this.root.rotation.set(this.sway.lean, 0, this.sway.tilt);
+    return this.sway.bob;
   }
 
   update(dt: number, cue: CuePose | null = null) {
@@ -2192,7 +2196,9 @@ export class Actor extends FollowActor {
         const far = from.map((p, i) => Math.hypot(p.x - to[i].x, p.z - to[i].z));
         if (transition.stepTime === undefined) {
           const floor = (list: THREE.Vector3[]) => Math.min(...list.map((p) => p.y)) - body.ankle!;
-          const grounded = !jump && !climb && !fly && !over && !leap && !sit && !low && !hop && !this.dragging && idle?.act !== "lieDown" && Math.abs(floor(from)) < 0.03 && Math.abs(floor(to)) < 0.03;
+          // 腰を落とす前なら、腰かけるときも立っている足から片足ずつ置き直せる
+          const standing = !sit || (sit.k === 0 && sit.tuck === 0);
+          const grounded = !jump && !climb && !fly && !over && !leap && standing && !low && !hop && !this.dragging && idle?.act !== "lieDown" && Math.abs(floor(from)) < 0.03 && Math.abs(floor(to)) < 0.03;
           transition.stepTime = grounded && Math.max(...far) > STEP_FAR ? Math.min(0.45, 0.2 + Math.max(...far)) : 0;
           transition.raised = transition.walking && this.walk && moved !== 0 ? smooth(Math.abs(from[0].y - from[1].y) / 0.06) : 0;
         }
@@ -2213,7 +2219,7 @@ export class Actor extends FollowActor {
             const lift = Math.min(0.06, far[i] * 0.3) * (1 - alreadyRaised);
             at.y += lift * Math.sin(Math.PI * step) ** 2;
             return at.add(base).setY(at.y - offsetY);
-          }), 1 - smooth((u - 0.8) / 0.2));
+          }), smooth(u / 0.2) * (1 - smooth((u - 0.8) / 0.2)));
         }
       }
       if (done) this.transition = null;
@@ -2662,7 +2668,7 @@ export class Actor extends FollowActor {
   private updatePoke(dt: number): Motion["poke"] {
     const poking = this.tapping !== null && !this.tapping.target;
     // どこかを指して押しているあいだは、構えを下ろす（押し終わった瞬間に、構えた腕が急に出ないように）
-    const want = poking || (this.panelOn && this.panelShown > 0.3 && !this.tapping) ? 1 : 0;
+    const want = poking || (this.panelOn && this.panelShown > 0.3 && !this.busy) ? 1 : 0;
     if (want > 0 && this.pokeReady === 0) {
       // 構え始め：画面のまん中の側の手でつつく（パネルが画面の外に出ないように）
       this.pokeSide = this.x < this.stage.width / 2 ? 1 : -1;
@@ -2689,7 +2695,8 @@ export class Actor extends FollowActor {
     const want = this.panelOn && !this.walk && !this.press && !this.dragging && !this.scrolling ? 1 : 0;
     this.panelShown += (want - this.panelShown) * Math.min(1, dt * 6);
     // 撫でられているあいだと、考え中（手をあごから下ろしきるまで）は、手を止める
-    if (!this.panelOn || want === 0 || this.tapping || this.typing || this.patClock.active) return;
+    // 自動でつつくのは、のぼる・跳ぶなどの指示を終えてから。途中で tapInFront を呼ぶとその指示が中断される
+    if (want === 0 || this.busy || this.patClock.active) return;
     if (this.state === "thinking" || this.thinkClock.amount > 0.05) {
       this.panelNext = Math.max(this.panelNext, 0.15);
       return;

@@ -148,7 +148,8 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
   addRotation(pose, "rightShoulder", 0, 0, -0.2 * s.alert);
   addRotation(pose, "leftShoulder", 0, 0, 0.2 * s.alert);
   // ふちに手をつく。腕を使う待機の動き・押す動き（パネル）のあいだは、手を離す
-  const idle = m.idle && ARM_ACTS.has(m.idle.act) ? idleWeight(m) : 0;
+  // はっと気づいたときも、それまでふちから離していた手はその位置から動かす
+  const idle = m.idle && ARM_ACTS.has(m.idle.act) ? idleWeight(m, true) : 0;
   const free = (1 - idle) * (1 - (m.tap?.k ?? 0));
   const h = s.hands * free;
   for (const side of ["right", "left"] as const) {

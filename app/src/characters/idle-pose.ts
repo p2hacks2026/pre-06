@@ -448,10 +448,13 @@ export function keys(t: number, frames: [number, number][]): number {
  * 手を組んだまま前の動きから続くとき（i.clasped）は、入りの分を付けない（前の動きの重みが 1 のまま替わるので、0 から始めると手が 1 コマで飛ぶ）。
  * w は、消え始めと消え終わりをゆっくりにしてある（idle.ts の IdleClock）
  */
-export function idleWeight(m: Motion): number {
+export function idleWeight(m: Motion, keepPrevious = false): number {
   const i = m.idle;
   if (!i) return 0;
-  return i.w * smooth(Math.min(i.clasped ? 1 : i.t / 0.45, (i.time - i.t) / 0.45));
+  // はっと気づくとき、前のポーズが残るぶんだけ、ふちに手をつく姿勢や立ち姿の揺れも抑え続ける
+  const from = keepPrevious && i.act === "startle" && i.prev ? idleWeight({ ...m, idle: i.prev }) : 0;
+  const entering = i.clasped ? 1 : from + (1 - from) * smooth(i.t / 0.45);
+  return i.w * Math.min(entering, smooth((i.time - i.t) / 0.45));
 }
 
 /** 居眠りでしゃがみこんでいる度合い（0〜1） */

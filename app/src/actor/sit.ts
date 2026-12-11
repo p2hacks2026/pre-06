@@ -131,7 +131,7 @@ export class SitClock {
     const k = this.shown?.k ?? 0;
     this.phase = alert && sat ? "alert" : "up";
     this.t = sat ? 0 : STAND_UP * timeOf((u) => upK(u) <= k);
-    if (!sat) this.keepShape();
+    this.keepShape();
   }
 
   /** すぐやめる（つかまれた・ふちがなくなった）。立ったあとにすることは呼ばない */

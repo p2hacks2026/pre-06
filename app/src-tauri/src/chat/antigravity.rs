@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use crate::cli::Brain;
-use super::{emit_delta, explain, Agent, Reply, QUIET_LIMIT, STOP};
+use super::{emit_delta, emit_speech_delta, explain, Agent, Reply, QUIET_LIMIT, STOP};
 
 /// agy を起動する場所（この頭脳だけの設定フォルダ）に、性格の文（`AGENTS.md`）と記憶の道具の MCP の設定を置く。
 /// agy は起動した場所の `AGENTS.md` を毎回の指示に入れ、`.agents/mcp_config.json` の MCP サーバーをつなぐ。
@@ -98,10 +98,12 @@ impl Agent {
                 if j["step_update"]["step_index"].as_u64() != self.agy_step && !streamed.is_empty() && !streamed.ends_with('\n') {
                     streamed.push('\n');
                     emit_delta(app, "\n");
+                    emit_speech_delta(app, "\n");
                 }
                 self.agy_step = j["step_update"]["step_index"].as_u64();
                 streamed.push_str(delta);
                 emit_delta(app, delta);
+                emit_speech_delta(app, delta);
                 continue;
             }
             match j["event"].as_str() {

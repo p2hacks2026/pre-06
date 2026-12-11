@@ -207,10 +207,15 @@ pub enum BodyCommand {
         #[serde(skip_serializing_if = "Option::is_none")]
         emotion: Option<Emotion>,
     },
+    /// チャットの返事を吹き出しに出す（読み上げはチャットの側でするので、体は声を出さない）
+    ChatReply { text: String },
     /// 吹き出しにセリフを 1 つずつ続けて出す（「！」にたまった知らせを 1 回のクリックで全部話す、#418）。
     /// 前のセリフが消えたら次を出す。途中でほかのセリフが来たら、残りは出さない
     SayLines {
         lines: Vec<String>,
+        /// もう声で伝えたので、声は出さない（#343）
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        silent: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         emotion: Option<Emotion>,
     },

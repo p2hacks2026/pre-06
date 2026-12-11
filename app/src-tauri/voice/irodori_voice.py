@@ -86,13 +86,14 @@ NEMU_OPENER = "[眠たそうな声] [疲れた様子で] "  # once at the start 
 # Now and then a later clause also gets this ("たまに途中の文節でも[眠そうな様子で]を入れて").
 NEMU_SOMETIMES_TAG = "[眠そうな様子で] "
 NEMU_SOMETIMES = 0.3  # chance for each clause after the first
-CLAUSE = re.compile(r"[^、。，,.!?！？…♪~〜]+[、。，,.!?！？…♪~〜]*")
+# A clause ends after these marks, unless more marks or a closing bracket follow ("〜" is part of a word: ネムで〜す).
+CLAUSE_END = re.compile(r"(?<=[、。，,!?！？…♪])(?=[^、。，,!?！？…♪」』）)\]])")
 
 
 def nemu_tagged(text, chance=random.random):
     """The line with NEMU_CLAUSE_TAG before each clause, NEMU_OPENER once at the start,
     and NEMU_SOMETIMES_TAG before some of the later clauses."""
-    clauses = [part.strip() for part in CLAUSE.findall(text) if part.strip()]
+    clauses = [part.strip() for part in CLAUSE_END.split(text) if part.strip()]
     if not clauses:
         return NEMU_CLAUSE_TAG + NEMU_OPENER + text
     clauses[0] = NEMU_OPENER + clauses[0]

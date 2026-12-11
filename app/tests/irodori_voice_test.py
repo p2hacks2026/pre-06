@@ -216,6 +216,14 @@ class NemuSometimesTests(unittest.TestCase):
         )
 
 
+class ClauseTests(unittest.TestCase):
+    def test_wave_dash_and_quoted_marks_stay_in_the_clause(self):
+        self.assertEqual(
+            voice.nemu_tagged("ネムで〜す！頭に「！」が出るよ。", chance=lambda: 1.0),
+            "[sleepy] [眠たそうな声] [疲れた様子で] ネムで〜す！[sleepy] 頭に「！」が出るよ。",
+        )
+
+
 class NelkaTests(unittest.TestCase):
     setUp = SpeechTests.setUp
     send = SpeechTests.send

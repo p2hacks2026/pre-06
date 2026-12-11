@@ -161,6 +161,7 @@ NEMU. の Chrome 拡張（`app/chrome-extension/`）を、いつも使ってい�
 つながると、Chrome のツールバーの NEMU. の拡張のアイコンに「ON」が出る（NEMU. が起動していないあいだは消える。起動すると 30 秒以内につながる）。
 
 - つながっているあいだ、`list_windows` には Chrome のウィンドウの代わりに、ふだんの Chrome のタブ（タイトルと URL）と「新しいタブを開く」が出る。新しいタブは、NEMU. 用のウィンドウ（フォーカスを取らない）に「NEMU.」のタブグループで開く。
+- タブを閉じるのは `close_tab`（拡張の `chrome.tabs.remove`）。ふだんの Chrome のタブで押した Ctrl+T・Ctrl+W は、ページに送っても Chrome のショートカットにならないので、「新しいタブを開く」を選ぶ・`close_tab` に読みかえる（#573）。
 - 拡張の `chrome.debugger`（DevTools Protocol）で操作するので、タブが後ろにあっても、ほかのウィンドウに隠れていても、読んで押せる。操作しているあいだ、Chrome の上に「NEMU. がこのブラウザのデバッグを開始しました」の帯が出る（AI の作業が終わると消える）。
 - 画面はページのスクリプト（`src-tauri/scripts/read-page.js`）で読む。1 番はいつも「アドレスバー」で、`type_text` で URL か言葉を入れて `submit` にすると開く・検索する。
 - 拡張は `127.0.0.1:47615` に WebSocket でつなぐ。NEMU. は Origin が NEMU. の拡張のものだけ受け付ける（拡張の ID は `manifest.json` の `key` で決まる。変えたら `extension.rs` の `EXTENSION_ID` も変える。`cargo test extension` で合っているか確かめられる）。

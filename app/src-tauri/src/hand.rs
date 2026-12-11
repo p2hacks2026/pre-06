@@ -28,6 +28,8 @@ pub enum Job {
     FindFiles { query: String, folder: Option<String> },
     See,
     Download { url: Option<String>, say: Option<String> },
+    /// ふだんの Chrome のタブを閉じる（#573）。window がなければ、いま操作しているタブ
+    CloseTab { window: Option<usize>, say: Option<String> },
     ClickAt { x: f64, y: f64, kind: crate::screen::ClickKind, irreversible: bool, say: Option<String> },
     TypeHere { text: String, submit: bool, irreversible: bool, say: Option<String> },
     OpenFiles { paths: Vec<String>, app: Option<String>, say: Option<String> },
@@ -239,6 +241,16 @@ struct DownloadArgs {
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
+struct CloseTabArgs {
+    /// 閉じるタブの番号（list_windows の一覧の、ふだんの Chrome のタブ）。なければ、いま操作しているタブを閉じる
+    window: Option<usize>,
+    /// 閉じる前に NEMU. が使う人に言うこと（20 文字くらいまで。なくてもよい）
+    say: Option<String>,
+    #[serde(flatten)]
+    intent: IntentArgs,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
 struct FindArgs {
     /// 探す言葉。スペースで区切ると、ぜんぶ入っているものを探す（例："macico"、"macico アルバムの名前"）
     query: String,
@@ -383,6 +395,13 @@ impl Hand {
     )]
     async fn download(&self, Parameters(args): Parameters<DownloadArgs>) -> Result<String, ErrorData> {
         ask(Job::Download { url: args.url, say: args.say }, args.intent.intent()).await
+    }
+
+    #[tool(
+        description = "ふだんの Chrome のタブを閉じる。window に list_windows の一覧のタブの番号を入れる（なければ、いま操作しているタブ）。タブを閉じるときは、Ctrl+W やタブの × ではなく、これを使う。閉じたら、閉じたタブの名前を返す（そのタブはもう選んでいない）。"
+    )]
+    async fn close_tab(&self, Parameters(args): Parameters<CloseTabArgs>) -> Result<String, ErrorData> {
+        ask(Job::CloseTab { window: args.window, say: args.say }, args.intent.intent()).await
     }
 
     #[tool(

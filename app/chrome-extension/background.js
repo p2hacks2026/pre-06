@@ -101,6 +101,11 @@ async function run(m) {
     case "release":
       await release(m.tabId);
       return null;
+    case "close_tab":
+      // AI がタブを閉じる（#573）。閉じたことは onRemoved から "closed" として知らせる（AI の作業中なら ani_ポケットにしまう が出る）
+      await release(m.tabId);
+      await chrome.tabs.remove(m.tabId);
+      return null;
     case "navigate":
       // アドレスバーに入れたのと同じに、ブラウザのほうで開く（描かれていないタブでも、DevTools の Page.navigate より確か）
       return info(await chrome.tabs.update(m.tabId, { url: m.url }));

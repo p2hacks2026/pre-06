@@ -53,7 +53,8 @@ const COMMANDS = {
   crouch: (a) => a.crouch(),
   sit: (a) => a.sit(true),
   sitStand: (a, at) => { a.sit(true); at(2, () => a.sit(false)); },
-  grabDrop: (a, at) => { a.grab(a.x, a.groundY - 150); for (let i = 1; i <= 30; i++) at(i * DT * 2, () => a.dragTo(a.x + 3, a.groundY - 152)); at(1.2, () => a.letGo()); },
+  // つかんだ所から、ポインターを少しずつ持ち上げる（毎回いまの足もとから測ると、はじめに 150px 飛んでしまうことがある）
+  grabDrop: (a, at) => { const x = a.x, y = a.groundY - 150; a.grab(x, y); for (let i = 1; i <= 30; i++) at(i * DT * 2, () => a.dragTo(x + 3 * i, y - 2 * i)); at(1.2, () => a.letGo()); },
   read: (a) => a.read("本", 4),
   headphones: (a) => a.wearHeadphones(),
   panel: (a, at) => { a.panel(true); at(2, () => a.panel(false)); },

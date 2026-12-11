@@ -68,7 +68,7 @@ import { POCKET_TIME, POCKET_JOIN_UNTIL, POCKET_STORED, popTimeline, type Pocket
 import { FollowActor } from "./actor/follow";
 import type { WalkPace } from "./actor/base";
 import { CursorWatch } from "./actor/watch";
-import { type Errand, ReadingClock } from "./actor/reading";
+import { CLOSE_GRAB, type Errand, ReadingClock } from "./actor/reading";
 import { cancelPlan, cancelState, NOT_RAISED } from "./actor/press-cancel";
 import { GrooveClock } from "./actor/groove";
 import { HideBehind } from "./actor/hide";
@@ -1494,7 +1494,7 @@ export class Actor extends FollowActor {
     this.sitClock.stop();
     this.returnSeat = null;
     this.readScene = null;
-    this.reading.close(true);
+    this.reading.close(true, CLOSE_GRAB);
     const notify = this.interruptMotion(true);
     this.atHome = false;
     notify();
@@ -1882,7 +1882,7 @@ export class Actor extends FollowActor {
     // 両手を使う動きが来たら、紙をしまう。歩く・横を向いて押すあいだは、片手に持ったまま
     if (jump || climb || fly || over || leap || low || press || scroll || poke || typing || pocket || this.drag || cue || this.follow || this.sitClock.active) {
       this.readScene = null;
-      this.reading.close(true);
+      this.reading.close(true, this.dragging ? CLOSE_GRAB : undefined);
     }
     let hop = 0;
     if (this.hopT >= 0) {

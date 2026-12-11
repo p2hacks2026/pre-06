@@ -64,6 +64,8 @@ export interface Rig {
   sole?: { toe: number; heel: number; ankle: number };
   /** 首に掛けたヘッドホン（あるモデルだけ） */
   headphones?: import("./headphones").HeadphoneRig;
+  /** 体つきに合わせた腕の形（決めたキャラだけ。arm-fit.ts） */
+  armFit?: import("./arm-fit").ArmFit;
 }
 
 /** 骨の角度（ラジアン。x・y・z の順に回す）。入っていない骨は T ポーズのまま */

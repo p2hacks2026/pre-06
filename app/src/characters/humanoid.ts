@@ -10,6 +10,7 @@ import { LeapFeet } from "./leap-feet";
 import { dozeHands, HUMANOID_IDLE_ACTS, idleWeight, gestureState, palmAmount, poseIdle, restState } from "./idle-pose";
 import { posePat } from "./pat-pose";
 import { poseGroove } from "./groove-pose";
+import { fitArms } from "./arm-fit";
 import { poseSit, SEAT_PAD, seatDepthOf, SIT_YAW, sitSwingBody, swingBody } from "./sit-pose";
 import { poseMocapSwing } from "./swing-mocap";
 import { poseThink } from "./think-pose";
@@ -549,6 +550,7 @@ export class HumanoidBody implements CharacterBody {
     const pose: Pose = {};
     addRotation(pose, "rightUpperArm", 0, 0, ARM_DOWN);
     addRotation(pose, "leftUpperArm", 0, 0, -ARM_DOWN);
+    if (this.rig.armFit) fitArms(pose, this.rig.armFit);
     applyPose(this.rig, pose);
     this.model.syncPose?.();
     this.model.object.updateMatrixWorld(true);
@@ -935,6 +937,8 @@ export class HumanoidBody implements CharacterBody {
         (1 - idleWeight(m, true)) *
         (1 - (m.think?.k ?? 0));
     }
+    // 体が細いキャラは、下ろしている腕を体へ寄せる（動きを全部足し終わってから）
+    if (this.rig.armFit) fitArms(pose, this.rig.armFit);
     applyPose(this.rig, pose);
     if (this.object.parent) {
       if (this.gait.active) {

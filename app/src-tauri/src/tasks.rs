@@ -48,6 +48,9 @@ pub enum TaskState {
 pub struct Session {
     pub brief: String,
     pub updates: Vec<String>,
+    /// この作業がやり直しになる前の作業の番号。「できた」になったら、その失敗の知らせを閉じる（#579）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retry_of: Vec<u64>,
 }
 
 impl Session {
@@ -258,6 +261,9 @@ pub fn finish(app: &AppHandle, id: u64, state: TaskState, result: &str) -> bool 
             task.result = if task.session.is_some() { result.to_string() } else { clip(result, 400) };
             task.updated = now();
         }
+        if state == TaskState::Done {
+            close_retried(book, id);
+        }
         let words = std::mem::take(&mut book.forget_later);
         let had = book.tasks.iter().any(|t| t.id == id);
         let removed = !words.is_empty() && forget_in(book, &words).0;
@@ -269,6 +275,26 @@ pub fn finish(app: &AppHandle, id: u64, state: TaskState, result: &str) -> bool 
     }
     changed(app);
     forgotten
+}
+
+/// やり直しが「できた」になったので、元の作業のうち、うまくいかなかった・止めたものを一覧から閉じる（#579）。
+/// 元の作業もやり直しだったときは、その元もたどる。「確認待ち」は人の答えを待っているので閉じない
+fn close_retried(book: &mut Book, id: u64) {
+    let mut queue = vec![id];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(id) = queue.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(task) = book.tasks.iter_mut().find(|t| t.id == id) else { continue };
+        if matches!(task.state, TaskState::Trouble | TaskState::Stopped | TaskState::Unconfirmed | TaskState::Interrupted) {
+            task.closed = true;
+            book.notices.retain(|n| n.resume != Some(id));
+        }
+        if let Some(session) = &task.session {
+            queue.extend(&session.retry_of);
+        }
+    }
 }
 
 /// 「！」の知らせを足す
@@ -512,6 +538,29 @@ mod tests {
         }
     }
 
+    /// やり直しができたら、元の失敗（元の元も）だけ閉じ、関係のない失敗と「確認待ち」は残す（#579）
+    #[test]
+    fn closes_only_the_failures_that_were_retried() {
+        let retry = |id, state, of: Vec<u64>| {
+            let mut t = task(id, state);
+            t.session = Some(Session { brief: String::new(), updates: vec![], retry_of: of });
+            t
+        };
+        let mut book = Book {
+            tasks: vec![
+                task(1, TaskState::Trouble),
+                retry(2, TaskState::Stopped, vec![1]),
+                task(3, TaskState::Trouble),
+                task(4, TaskState::NeedsAnswer),
+                retry(5, TaskState::Done, vec![2, 4]),
+            ],
+            ..Book::default()
+        };
+        close_retried(&mut book, 5);
+        let closed: Vec<u64> = book.tasks.iter().filter(|t| t.closed).map(|t| t.id).collect();
+        assert_eq!(closed, vec![1, 2]);
+    }
+
     /// 閉じた「確認待ち」や、ほかの状態の作業では、「？」を残さない（#495）
     #[test]
     fn waiting_only_for_open_tasks_that_need_an_answer() {
@@ -609,7 +658,7 @@ mod tests {
     #[test]
     fn session_updates_are_scoped_ordered_and_closed_atomically() {
         let mut t = task(7, TaskState::Working);
-        t.session = Some(Session { brief: "条件".into(), updates: vec![] });
+        t.session = Some(Session { brief: "条件".into(), updates: vec![], retry_of: vec![] });
         let mut book = Book { current: Some(7), accepting_updates: true, tasks: vec![t], ..Book::default() };
         assert!(book.revise(8, "別の作業").is_err());
         book.revise(7, "一つ目").unwrap();

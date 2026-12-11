@@ -2,25 +2,28 @@ import type { Motion } from "../character";
 import { keys, poseArmTo, type ArmShape } from "./idle-pose";
 import { addRotation, type Pose, TYPING_FINGERS } from "./motion";
 
-// ani_ポケットにしまう：閉じたタブ・ウィンドウが、その場で紙になって止まる →
-// NEMU. がそちらへ右手をかざす → 紙が一度ふくらんでから、ぽんっと小さくなる（きらきらが散る）→
+// ani_ポケットにしまう：閉じたタブ・ウィンドウが、その場で紙になる →
+// NEMU. がそちらへ右手をかざしながら、紙がすぐに一度ふくらんでから、ぽんっと小さくなる（きらきらが散る）→
 // 小さな粒になって弧を描き、腰のポーチへ飛びこむ → ポーチがきらっと光り、NEMU. が小さくはねて、ポーチをぽんとたたく。
 
 /** 全体の長さ（秒） */
-export const POCKET_TIME = 2.2;
-/** ふくらむ・縮む・ポーチへ飛ぶ（秒） */
-const SQUASH: [number, number] = [0.32, 0.46];
-const SHRINK: [number, number] = [0.46, 0.62];
-const FLY: [number, number] = [0.62, 0.94];
+export const POCKET_TIME = 1.95;
+/**
+ * ふくらむ・縮む・ポーチへ飛ぶ（秒）。紙が出てから止まって見える時間が長いと重たく見えるので（#369）、
+ * 手を上げきるのを待たずに、出てすぐふくらみはじめる
+ */
+const SQUASH: [number, number] = [0.08, 0.2];
+const SHRINK: [number, number] = [0.2, 0.36];
+const FLY: [number, number] = [0.36, 0.68];
 /** 続けて閉じた紙を、手もとの紙に重ねて束にできるのは、紙が縮みはじめるまで（秒）。それより後に届いた分は、しまい終えてからまとめてしまう */
 export const POCKET_JOIN_UNTIL = SHRINK[0];
 /** 紙がポーチに入りきる（秒）。ここより前に閉じたタブが戻ったら、しまうのをやめる。後なら、しまい終えている */
 export const POCKET_STORED = FLY[1];
 /** はねる（秒）と高さ（メートル） */
-const HOP: [number, number] = [0.94, 1.34];
+const HOP: [number, number] = [0.68, 1.08];
 const HOP_HEIGHT = 0.06;
 /** ポーチをたたく（秒） */
-const PAT: [number, number] = [1.2, 1.5];
+const PAT: [number, number] = [0.94, 1.24];
 
 /** 腕の形（並びは idle-pose.ts の ArmShape）。REACH：右手を紙のほうへかざす。POUCH：右手を腰のポーチに当てる */
 export const POCKET_SHAPES: { REACH: ArmShape; POUCH: ArmShape } = {
@@ -54,7 +57,7 @@ export function popTimeline(t: number): PocketPop {
     squash: Math.sin(Math.PI * linear(t, SQUASH)) * (1 - shrink),
     shrink,
     fly: span(t, FLY),
-    align: span(t, [0.12, SQUASH[0] + 0.06]),
+    align: span(t, [0, SQUASH[0] + 0.06]),
     burst: linear(t, [SHRINK[1] - 0.06, SHRINK[1] + 0.4]),
     pouchBurst: linear(t, [FLY[1] - 0.02, FLY[1] + 0.35]),
   };
@@ -66,10 +69,10 @@ export function posePocket(pose: Pose, m: Motion): number {
   if (!p) return 0;
   const t = p.t;
   const S = POCKET_SHAPES;
-  const reach = keys(t, [[0.04, 0], [0.3, 1], [0.62, 1], [0.86, 0]]);
-  const pouch = keys(t, [[0.62, 0], [0.92, 1], [1.6, 1], [2.05, 0]]);
+  const reach = keys(t, [[0, 0], [0.16, 1], [0.36, 1], [0.6, 0]]);
+  const pouch = keys(t, [[0.36, 0], [0.66, 1], [1.34, 1], [1.79, 0]]);
   // かざす手は、紙が縮むときに少し握る
-  const grip = keys(t, [[0.4, 0], [0.55, 1], [0.75, 0]]);
+  const grip = keys(t, [[0.14, 0], [0.29, 1], [0.49, 0]]);
   poseArmTo(pose, "right", S.REACH, reach);
   poseArmTo(pose, "right", S.POUCH, pouch);
   for (const finger of TYPING_FINGERS) {
@@ -84,8 +87,8 @@ export function posePocket(pose: Pose, m: Motion): number {
   // 目で追う：紙を見上げる → ポーチをのぞく → はねるときは前を向いてにっこり
   const yaw = p.from ? Math.max(-0.7, Math.min(0.7, Math.atan2(p.from.dx, 0.6))) : 0;
   const lookUp = p.from ? Math.max(-0.35, Math.min(0.2, -Math.atan2(p.from.above - 1.3, 1.2))) : -0.25;
-  const look = keys(t, [[0, 0], [0.15, 1], [0.62, 1], [0.8, 0]]);
-  const down = keys(t, [[0.66, 0], [0.9, 1], [1.05, 0.3], [1.3, 0.8], [1.6, 0]]);
+  const look = keys(t, [[0, 0], [0.1, 1], [0.36, 1], [0.54, 0]]);
+  const down = keys(t, [[0.4, 0], [0.64, 1], [0.79, 0.3], [1.04, 0.8], [1.34, 0]]);
   addRotation(pose, "head", lookUp * look + 0.4 * down, yaw * look * 0.8 - 0.3 * down, 0);
   addRotation(pose, "spine", -0.04 * look + 0.08 * down, 0, 0);
   const hop = linear(t, HOP);

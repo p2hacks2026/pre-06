@@ -384,3 +384,6 @@ crashlytics-build.properties
 /[Aa]ssets/[Ss]treamingAssets/aa/*
 
 # End of https://www.toptal.com/developers/gitignore/api/python,unity,node
+
+# 声で話しかける（#569）の sherpa-onnx の DLL（build.rs がダウンロードする）
+app/src-tauri/sherpa-dlls/

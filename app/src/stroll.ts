@@ -101,6 +101,7 @@ export interface StrollBody {
   /** 散歩を始めてよい（何もしていない・座っていない・つかまれていない・作業中でない） */
   readonly canStroll: boolean;
   readonly idleSeconds: number;
+  /** pace は歩き方。散歩は指示のない移動なので "free"（ani_ゆっくり歩く） */
   walkTo(x: number, onArrive?: (interrupted: boolean) => void, pace?: "free", gait?: GaitKind): void;
   lookAt(point: { x: number; y: number } | null): void;
   wake(): void;
@@ -184,8 +185,9 @@ export class StrollDirector {
 
   /** 指示が来た・つかまれた：すぐやめる。古い目的地へは戻らない */
   cancel(reason = "やめた") {
-    if (this.phase === "off") return;
+    // 行き先を調べているあいだも phase は off なので、先に結果を無効にする
     this.token++;
+    if (this.phase === "off") return;
     this.phase = "off";
     this.target = null;
     this.sinceLast = 0;
@@ -232,7 +234,7 @@ export class StrollDirector {
         return;
       }
       then();
-    });
+    }, "free");
     // 歩き出すと見る先が消える（startMotion）ので、歩きながらも対象を見る
     if (target) this.body.lookAt({ x: target.x, y: target.y });
   }

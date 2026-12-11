@@ -115,6 +115,16 @@
               </label>
             </section>
 
+            <section class="card" data-ui="dynamic-idle">
+              <label class="row">
+                <span class="row-text">
+                  <span class="row-title">動的待機アニメーション</span>
+                  <span class="row-note">オフにすると、待機中の散歩や足を踏み替える動きを止めます。あくびなど、その場でできる動きは続きます。</span>
+                </span>
+                <input id="dynamic-idle" class="switch" type="checkbox" role="switch" />
+              </label>
+            </section>
+
             <section class="card" data-ui="stroll" aria-labelledby="stroll-title">
               <h3 id="stroll-title" class="card-title">散歩</h3>
               <label class="field">
@@ -140,24 +150,6 @@
                 </select>
               </label>
               <p class="row-note">しばらく何も頼まないでいると、NEMU. が電卓を開いて、2＋3 を計算してみます。電卓がもう開いているときは触りません。途中で電卓を触ったり、ほかのウィンドウに移ったりすると、すぐやめます。</p>
-            </section>
-
-            <section class="card" data-ui="ground" aria-labelledby="ground-title">
-              <h3 id="ground-title" class="card-title">地面認識モード</h3>
-              <label class="row">
-                <span class="row-text">
-                  <span class="row-title">地面認識モード</span>
-                  <span class="row-note">NEMU. が宙に立たず、床・ウィンドウの上のふち・ウィンドウの中のツールバーなどの上にいるようにします。宙で離すと、真下の地面へ落ちます。</span>
-                </span>
-                <input id="ground-mode" class="switch" type="checkbox" role="switch" />
-              </label>
-              <label class="row">
-                <span class="row-text">
-                  <span class="row-title">認識した地面を見せる</span>
-                  <span class="row-note">NEMU. が地面としている線と、その種類・名前を画面に重ねます。地面認識モードがオンのときだけ使えます。</span>
-                </span>
-                <input id="ground-view" class="switch" type="checkbox" role="switch" />
-              </label>
             </section>
           </div>
 
@@ -366,6 +358,24 @@
                   <span class="row-note">いま動いているアニメーションの名前を、NEMU. の足もとに出します。</span>
                 </span>
                 <input id="motion-label" class="switch" type="checkbox" role="switch" />
+              </label>
+            </section>
+
+            <section class="card" data-ui="ground" aria-labelledby="ground-title">
+              <h3 id="ground-title" class="card-title">地面認識モード</h3>
+              <label class="row">
+                <span class="row-text">
+                  <span class="row-title">地面認識モード</span>
+                  <span class="row-note">NEMU. が宙に立たず、床・ウィンドウの上のふち・ウィンドウの中のツールバーなどの上にいるようにします。宙で離すと、真下の地面へ落ちます。</span>
+                </span>
+                <input id="ground-mode" class="switch" type="checkbox" role="switch" />
+              </label>
+              <label class="row">
+                <span class="row-text">
+                  <span class="row-title">認識した地面を見せる</span>
+                  <span class="row-note">NEMU. が地面としている線と、その種類・名前を画面に重ねます。地面認識モードがオンのときだけ使えます。</span>
+                </span>
+                <input id="ground-view" class="switch" type="checkbox" role="switch" />
               </label>
             </section>
           </div>

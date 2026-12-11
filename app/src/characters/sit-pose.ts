@@ -13,7 +13,7 @@ import { addRotation, type BoneName, type Pose, type Rig, squatLegs } from "./mo
  * knee：ひざを曲げる角度（thigh と同じで、すねが真下に下がる）。foot：力を抜いて、つま先が少し下がる
  */
 const SEAT = { thigh: 1.42, knee: 1.5, foot: 0.4 };
-/** 腰かけて、画面の真ん中のほうへ斜めに向く角度（ラジアン）。正面のままだと、脚を前後に振っても見えない。顔は使う人のほうへ戻す */
+/** 腰かけて、座る前に向いていた側へ斜めに向く角度（ラジアン）。正面のままだと、脚を前後に振っても見えない。顔は使う人のほうへ戻す */
 export const SIT_YAW = 0.42;
 /** お尻の下の厚み（メートル）。脚のつけ根の骨からこれだけ下が、ふちにのる */
 export const SEAT_PAD = 0.07;
@@ -134,7 +134,7 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
   addRotation(pose, "spine", SLOUCH.spine * seated + 0.45 * s.lean + 0.07 * s.settle - 0.06 * s.alert, 0, 0);
   addRotation(pose, "chest", SLOUCH.chest * seated + 0.2 * s.lean + 0.04 * s.settle, 0, 0);
   // 前へかがんでも、顔は前を向いたまま。はっと顔を上げる
-  const facing = SIT_YAW * s.face * s.k * (1 - s.tuck);
+  const facing = SIT_YAW * s.face * s.k;
   addRotation(pose, "head", SLOUCH.head * seated - 0.38 * s.lean - 0.05 * s.settle - 0.2 * s.alert, -facing * 0.55, 0);
   addRotation(pose, "chest", 0, -facing * 0.2, 0);
   // はっとして、肩がすくむ

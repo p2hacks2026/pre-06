@@ -60,29 +60,31 @@ export async function setupVoiceSettings() {
   if (!available) document.querySelector("#voice-note")!.textContent = "この PC には、声を作るための Irodori-TTS が入っていません（入れ方は docs/voice.md）。";
 }
 
-type CloudVoice = { hasKey: boolean; voice: string };
+type CloudVoice = { hasKey: boolean; voice: string; nelka: string };
 
 /** 設定の画面の「ElevenLabs ですぐ話す」の欄（#591）。キーはバックエンドが Windows の資格情報に置き、画面には戻さない */
 function setupCloudSettings(available: boolean) {
   const form = document.querySelector<HTMLFormElement>("#voice-cloud-form")!;
   const key = document.querySelector<HTMLInputElement>("#voice-cloud-key")!;
   const voice = document.querySelector<HTMLInputElement>("#voice-cloud-voice")!;
+  const nelka = document.querySelector<HTMLInputElement>("#voice-cloud-nelka")!;
   const clear = document.querySelector<HTMLButtonElement>("#voice-cloud-clear")!;
   const status = document.querySelector<HTMLElement>("#voice-cloud-status")!;
   const show = (state: CloudVoice) => {
     key.value = "";
     key.placeholder = state.hasKey ? "保存済み（変えるときだけ入れる）" : "";
     voice.value = state.voice;
+    nelka.value = state.nelka;
     clear.disabled = !state.hasKey;
   };
-  for (const element of [key, voice, clear, form.querySelector("button[type=submit]")!] as HTMLInputElement[]) {
+  for (const element of [key, voice, nelka, clear, form.querySelector("button[type=submit]")!] as HTMLInputElement[]) {
     element.disabled = !available;
   }
   if (!available) return;
   void invoke<CloudVoice>("voice_cloud_get").then(show).catch(console.error);
-  const save = async (newKey: string | null, newVoice: string, done: string) => {
+  const save = async (newKey: string | null, newVoice: string, newNelka: string, done: string) => {
     try {
-      show(await invoke<CloudVoice>("voice_cloud_set", { key: newKey, voice: newVoice }));
+      show(await invoke<CloudVoice>("voice_cloud_set", { key: newKey, voice: newVoice, nelka: newNelka }));
       status.textContent = done;
     } catch (error) {
       status.textContent = String(error);
@@ -99,7 +101,7 @@ function setupCloudSettings(available: boolean) {
       status.textContent = "声の ID を入れてください。";
       return;
     }
-    void save(typed || null, voice.value, "保存しました。次の返事から ElevenLabs で話します。");
+    void save(typed || null, voice.value, nelka.value, "保存しました。次の返事から ElevenLabs で話します。");
   });
-  clear.addEventListener("click", () => void save("", "", "キーを消しました。この PC の声で話します。"));
+  clear.addEventListener("click", () => void save("", "", "", "キーを消しました。この PC の声で話します。"));
 }

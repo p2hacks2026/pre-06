@@ -32,8 +32,11 @@ pub enum VoiceRequest {
     Bubble { text: String, style: String },
     /// 使う人がチャットで話しかけた（前の読み上げを止め、モデルの用意を始める）
     ChatStart,
-    /// 次の返事が始まる（前の返事の読み上げは続ける）
-    ChatNext,
+    /// 次の返事が始まる（前の返事の読み上げは続ける）。ネルカの返事なら nelka が true
+    ChatNext {
+        #[serde(default)]
+        nelka: bool,
+    },
     ChatDelta { text: String },
     ChatFinish { text: String },
     ChatStop,
@@ -43,7 +46,8 @@ pub enum VoiceRequest {
     /// 返事を待つあいだの相づち（#595。録音したセリフだけ）。バックエンドだけが送る
     Ack { text: String },
     /// ElevenLabs のキーと声（#591）。バックエンドだけが送る（フロントエンドからは受けない）。キーが空なら使わない
-    Cloud { key: String, voice: String },
+    /// nelka はネルカの声の ID（空ならネルカは話さない）
+    Cloud { key: String, voice: String, nelka: String },
 }
 
 /// Irodori の環境の Python（仮想環境のフォルダの名前は env か venv）
@@ -180,13 +184,13 @@ impl Voice {
                 *worker = None;
             }
         }
-        if worker.is_none() && matches!(request, VoiceRequest::Warm | VoiceRequest::Bubble { .. } | VoiceRequest::ChatStart | VoiceRequest::ChatNext) {
+        if worker.is_none() && matches!(request, VoiceRequest::Warm | VoiceRequest::Bubble { .. } | VoiceRequest::ChatStart | VoiceRequest::ChatNext { .. }) {
             if let Some(root) = runtime_root(app) {
                 let mut child = start_worker(app, &root).map_err(|error| error.to_string())?;
                 // 起動したワーカーには、まず ElevenLabs のキーと声を渡す
-                let (key, voice) = cloud::load().unwrap_or_default();
+                let (key, voice, nelka) = cloud::load().unwrap_or_default();
                 if let Some(stdin) = child.stdin.as_mut() {
-                    write_line(stdin, &VoiceRequest::Cloud { key, voice })?;
+                    write_line(stdin, &VoiceRequest::Cloud { key, voice, nelka })?;
                 }
                 *worker = Some(child);
             }
@@ -210,21 +214,29 @@ fn write_line(stdin: &mut std::process::ChildStdin, request: &VoiceRequest) -> R
 pub struct CloudVoice {
     has_key: bool,
     voice: String,
+    nelka: String,
 }
 
 #[tauri::command]
 pub fn voice_cloud_get() -> CloudVoice {
-    let (key, voice) = cloud::load().unwrap_or_default();
-    CloudVoice { has_key: !key.is_empty(), voice }
+    let (key, voice, nelka) = cloud::load().unwrap_or_default();
+    CloudVoice { has_key: !key.is_empty(), voice, nelka }
 }
 
-/// 設定の画面から：ElevenLabs のキー（None なら今のまま、空なら消す）と声を保存し、動いているワーカーに渡す
-#[tauri::command]
-pub fn voice_cloud_set(voice_state: State<'_, Voice>, key: Option<String>, voice: String) -> Result<CloudVoice, String> {
-    let voice = voice.trim().to_string();
-    if voice.len() > 64 || !voice.chars().all(|c| c.is_ascii_alphanumeric()) {
+/// 声の ID（Voice ID）の形を確かめる。空は「なし」
+fn voice_id(id: &str) -> Result<String, String> {
+    let id = id.trim().to_string();
+    if id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err("声の ID は英数字だけで入れてください".into());
     }
+    Ok(id)
+}
+
+/// 設定の画面から：ElevenLabs のキー（None なら今のまま、空なら消す）と、NEMU. とネルカの声を保存し、動いているワーカーに渡す
+#[tauri::command]
+pub fn voice_cloud_set(voice_state: State<'_, Voice>, key: Option<String>, voice: String, nelka: Option<String>) -> Result<CloudVoice, String> {
+    let voice = voice_id(&voice)?;
+    let nelka = voice_id(nelka.as_deref().unwrap_or_default())?;
     let key = match key {
         Some(key) => key.trim().to_string(),
         None => cloud::load().unwrap_or_default().0,
@@ -232,16 +244,16 @@ pub fn voice_cloud_set(voice_state: State<'_, Voice>, key: Option<String>, voice
     if key.len() > 256 || !key.chars().all(|c| c.is_ascii_graphic()) {
         return Err("API キーの形が正しくありません".into());
     }
-    cloud::save(&key, &voice)?;
+    cloud::save(&key, &voice, &nelka)?;
     let mut state = voice_state.0.lock().map_err(|error| error.to_string())?;
     if let Some(stdin) = state.worker.as_mut().and_then(|child| child.stdin.as_mut()) {
         // ワーカーが止まっていても、次に起動したときに読み直すので、ここの失敗は無視する
-        let _ = write_line(stdin, &VoiceRequest::Cloud { key: key.clone(), voice: voice.clone() });
+        let _ = write_line(stdin, &VoiceRequest::Cloud { key: key.clone(), voice: voice.clone(), nelka: nelka.clone() });
     }
-    Ok(CloudVoice { has_key: !key.is_empty(), voice })
+    Ok(CloudVoice { has_key: !key.is_empty(), voice, nelka })
 }
 
-/// ElevenLabs のキーと声を、Windows の資格情報（この PC のこのユーザーだけが読める）に置く。ファイルやログには書かない
+/// ElevenLabs のキーと声（NEMU. とネルカ）を、Windows の資格情報（この PC のこのユーザーだけが読める）に置く。ファイルやログには書かない
 #[cfg(windows)]
 mod cloud {
     use windows::{
@@ -251,7 +263,7 @@ mod cloud {
 
     const TARGET: &str = "NEMU./ElevenLabs";
 
-    pub fn load() -> Option<(String, String)> {
+    pub fn load() -> Option<(String, String, String)> {
         let mut found: *mut CREDENTIALW = std::ptr::null_mut();
         unsafe { CredReadW(&HSTRING::from(TARGET), CRED_TYPE_GENERIC, None, &mut found) }.ok()?;
         let blob = unsafe {
@@ -261,16 +273,16 @@ mod cloud {
         unsafe { CredFree(found as *const _) };
         let saved: serde_json::Value = serde_json::from_slice(&blob).ok()?;
         let field = |name: &str| saved.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string();
-        Some((field("key"), field("voice")))
+        Some((field("key"), field("voice"), field("nelka")))
     }
 
-    pub fn save(key: &str, voice: &str) -> Result<(), String> {
+    pub fn save(key: &str, voice: &str, nelka: &str) -> Result<(), String> {
         let target = HSTRING::from(TARGET);
-        if key.is_empty() && voice.is_empty() {
+        if key.is_empty() && voice.is_empty() && nelka.is_empty() {
             let _ = unsafe { CredDeleteW(&target, CRED_TYPE_GENERIC, None) };
             return Ok(());
         }
-        let mut blob = serde_json::to_vec(&serde_json::json!({ "key": key, "voice": voice })).map_err(|error| error.to_string())?;
+        let mut blob = serde_json::to_vec(&serde_json::json!({ "key": key, "voice": voice, "nelka": nelka })).map_err(|error| error.to_string())?;
         let mut name: Vec<u16> = TARGET.encode_utf16().chain([0]).collect();
         let credential = CREDENTIALW {
             Type: CRED_TYPE_GENERIC,
@@ -286,11 +298,11 @@ mod cloud {
 
 #[cfg(not(windows))]
 mod cloud {
-    pub fn load() -> Option<(String, String)> {
+    pub fn load() -> Option<(String, String, String)> {
         None
     }
 
-    pub fn save(_key: &str, _voice: &str) -> Result<(), String> {
+    pub fn save(_key: &str, _voice: &str, _nelka: &str) -> Result<(), String> {
         Err("この OS では保存できません".into())
     }
 }
@@ -317,9 +329,11 @@ pub fn send(app: &AppHandle, request: VoiceRequest) {
     }
 }
 
-/// チャットの返事のうち、声のある子（ネム）のものだけを送る
+/// チャットの返事を声のワーカーに送る。ネルカの返事は、ネルカの声があるときだけワーカーが読む
 pub fn chat(app: &AppHandle, owner: Owner, request: VoiceRequest) {
-    if owner == Owner::Nemu {
-        send(app, request);
-    }
+    let request = match request {
+        VoiceRequest::ChatNext { .. } => VoiceRequest::ChatNext { nelka: owner == Owner::Nelka },
+        other => other,
+    };
+    send(app, request);
 }

@@ -72,7 +72,10 @@ CLOUD_STYLES = {
     "sleepy": {"stability": 0.7, "speed": 0.85},
     "happy": {"stability": 0.35, "speed": 1.08},
     "awkward": {"stability": 0.55, "speed": 0.95},
+    # Nelka's lines (#610). Calm and a little slower. Only ElevenLabs has a voice for her.
+    "nelka": {"stability": 0.6, "speed": 0.95},
 }
+NELKA = "nelka"
 
 
 class CloudError(Exception):
@@ -84,8 +87,12 @@ class CloudError(Exception):
 
 
 class Cloud:
-    def __init__(self, key, voice, opener=urllib.request.urlopen):
-        self.key, self.voice, self.opener = key, voice, opener
+    def __init__(self, key, voice, opener=urllib.request.urlopen, nelka=""):
+        self.key, self.voice, self.opener, self.nelka = key, voice, opener, nelka
+
+    def voice_for(self, style):
+        """The voice ID for a style, or "" when there is none (Nelka without her own voice)."""
+        return self.nelka if style == NELKA else self.voice
 
     def render(self, text, style):
         body = json.dumps({
@@ -93,7 +100,7 @@ class Cloud:
             "voice_settings": {"similarity_boost": 0.75, **CLOUD_STYLES[style]},
         }, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
-            CLOUD_URL.format(voice=self.voice), data=body, method="POST",
+            CLOUD_URL.format(voice=self.voice_for(style)), data=body, method="POST",
             headers={"xi-api-key": self.key, "Content-Type": "application/json", "Accept": "audio/pcm"},
         )
         try:
@@ -240,6 +247,7 @@ class Reader:
         self.chat = False
         self.preload = False
         self.partial = ""
+        self.chat_style = "neutral"  # whose answer is being read: "neutral" (NEMU.) or NELKA
         self.submitted = []
         self.base = 0  # submitted[:base] belongs to earlier answers of the same chat
         self.played = 0
@@ -293,7 +301,10 @@ class Reader:
                 # Another answer in the same chat waits for the previous one to finish playing.
                 if not self.chat:
                     self.reset()
-                self.chat = self.preload = True
+                self.chat_style = NELKA if message.get("nelka") else "neutral"
+                self.chat = True
+                # Irodori has no voice for Nelka, so her answers do not load it.
+                self.preload = self.preload or self.chat_style != NELKA
                 self.finishing = False
                 self.partial = ""
                 self.base = len(self.submitted)
@@ -325,7 +336,7 @@ class Reader:
                 self.clips.appendleft((job, self.presets[key[0]], "recorded"))
             elif kind == "cloud":
                 key, voice = message.get("key", ""), message.get("voice", "")
-                self.cloud = Cloud(key, voice) if key and voice else None
+                self.cloud = Cloud(key, voice, nelka=message.get("nelka", "")) if key and voice else None
                 self.cloud_paused_until = 0.0
                 # Clips made with the other voice would mix two voices.
                 self.cache.clear()
@@ -336,7 +347,7 @@ class Reader:
 
     def update_chat(self, parts):
         if parts[:len(self.submitted)] == self.submitted:
-            self.add(parts[len(self.submitted):], "neutral", direct=True)
+            self.add(parts[len(self.submitted):], self.chat_style, direct=True)
             self.submitted = parts
 
     def maybe_end(self):
@@ -346,7 +357,8 @@ class Reader:
             self.base = self.played = 0
 
     def get_clip(self, key):
-        if key[0] in self.presets:
+        # The recorded lines are NEMU.'s voice.
+        if key[0] in self.presets and key[1] != NELKA:
             return self.presets[key[0]], "recorded"
         if key in self.cache:
             self.cache.move_to_end(key)
@@ -360,7 +372,7 @@ class Reader:
         """Read with ElevenLabs. On failure, pause it and return None so that Irodori reads instead."""
         with self.changed:
             cloud = self.cloud if self.cloud_ready() else None
-        if cloud is None:
+        if cloud is None or not cloud.voice_for(key[1]):
             return None
         started = time.monotonic()
         try:
@@ -410,7 +422,8 @@ class Reader:
                     stage("声を作っている")
                 wave = self.render_cloud(job.key)
                 clip = (wave, "cloud") if wave else None
-            if preload or (job and not clip):
+            # Irodori has no voice for Nelka: without ElevenLabs her line is skipped (counted as played).
+            if preload or (job and not clip and job.key[1] != NELKA):
                 try:
                     if not engine and job:
                         stage("声のモデルを読み込み中")

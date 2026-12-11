@@ -189,5 +189,39 @@ class CloudTests(unittest.TestCase):
         self.assertIsNone(self.reader.cloud)
 
 
+class NelkaTests(unittest.TestCase):
+    setUp = SpeechTests.setUp
+    send = SpeechTests.send
+
+    def test_nelka_answer_uses_her_style_and_does_not_load_irodori(self):
+        self.send("chatNext", nelka=True)
+        self.assertFalse(self.reader.preload)
+        self.send("chatFinish", text="いたっ！")
+        # NEMU.'s recording is not used for Nelka's line.
+        self.assertEqual([job.key for job in self.reader.jobs], [("いたっ！", "nelka")])
+        self.send("chatNext")
+        self.assertTrue(self.reader.preload)
+        self.send("chatFinish", text="ここだよ。")
+        self.assertEqual(self.reader.jobs[-1].key, ("ここだよ。", "neutral"))
+
+    def test_nelka_reads_with_her_own_voice_only(self):
+        sent = []
+
+        def opener(request, timeout):
+            sent.append(request)
+            return FakeResponse(b"\x01\x00" * 240)
+
+        self.send("cloud", key="secret", voice="voice1", nelka="voice2")
+        self.reader.cloud.opener = opener
+        self.assertIsNotNone(self.reader.render_cloud(("ここだよ。", "nelka")))
+        self.assertIn("/voice2?", sent[0].full_url)
+        self.assertEqual(json.loads(sent[0].data)["voice_settings"]["stability"], 0.6)
+        self.send("cloud", key="secret", voice="voice1")
+        self.reader.cloud.opener = opener
+        self.assertIsNone(self.reader.render_cloud(("ここだよ。", "nelka")))
+        self.assertEqual(len(sent), 1)
+        self.assertTrue(self.reader.cloud_ready())
+
+
 if __name__ == "__main__":
     unittest.main()

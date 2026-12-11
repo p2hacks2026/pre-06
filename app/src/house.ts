@@ -555,41 +555,51 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     status.textContent = parts.join("　");
   }
 
-  // ---- 見る範囲：広いときは家全体、せまいときはネムのまわりに寄る。ホイールで寄る・引くを切り替えられる ----
+  // ---- 表示範囲：ウィンドウの大きさで見える範囲が変わる。倍率は最初の表示とホイール操作で決める ----
+  const cam = { x: W / 2, y: H / 2, scale: 0, focus: 0 };
+  let targetScale = 0;
   let zoom: "auto" | "whole" | "near" = "auto";
+  let splitView = false;
+  let fullPaneWidth = 0;
+  let stopShift: number | undefined;
+  let houseOffsetX = 0;
+  const wholeScale = (width: number, height: number) => Math.min(width / W, height / H) / 1.02;
   canvas.addEventListener(
     "wheel",
     (event) => {
       event.preventDefault();
-      zoom = event.deltaY < 0 ? "near" : "whole";
+      if (event.deltaY === 0) return;
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+      if (!width || !height) return;
+      if (event.deltaY < 0) {
+        zoom = "near";
+        targetScale = Math.max(targetScale, Math.min(width / 560, height / 420));
+      } else {
+        zoom = "whole";
+        targetScale = wholeScale(width, height);
+        fullPaneWidth = splitView ? width : 0;
+        stopShift = undefined;
+        houseOffsetX = 0;
+      }
     },
     { passive: false },
   );
-  const cam = { x: W / 2, y: H / 2, w: W };
   /** 前に描いた絵を決めていたもの（pictureKey）。空にすると、次のフレームで必ず描く */
   let drawnKey = "";
   let scale = 1;
   let offX = 0;
   let offY = 0;
   function frame(dt: number, snap: boolean) {
-    const cw = container.clientWidth;
-    const ch = container.clientHeight;
-    const whole = zoom === "auto" ? cw >= 640 : zoom === "whole";
-    let cx = W / 2;
-    let cy = H / 2;
-    let want = Math.max(W, H * (cw / ch)) * 1.02;
-    if (!whole) {
-      const focus = nemu.visible ? [nemu.x, nemu.y - 60] : [520, 380];
-      want = Math.max(560, 420 * (cw / ch));
-      cx = Math.min(W - want / 2, Math.max(want / 2, focus[0]));
-      cy = Math.min(H - 200, Math.max(200, focus[1]));
-    }
+    const following = nemu.visible && (zoom === "near" || (zoom === "auto" && !splitView));
+    const [cx, cy] = following ? [nemu.x, nemu.y - 60] : [W / 2, H / 2];
     const k = snap ? 1 : Math.min(1, dt * 3);
     cam.x += (cx - cam.x) * k;
     cam.y += (cy - cam.y) * k;
-    cam.w += (want - cam.w) * k;
-    scale = (cw / cam.w) * devicePixelRatio;
-    offX = canvas.width / 2 - cam.x * scale;
+    cam.scale += (targetScale - cam.scale) * k;
+    scale = cam.scale * devicePixelRatio;
+    cam.focus += ((following ? 1 : 0) - cam.focus) * k;
+    offX = canvas.width / 2 + houseOffsetX * (1 - cam.focus) * devicePixelRatio - cam.x * scale;
     offY = canvas.height / 2 - cam.y * scale;
   }
 
@@ -601,7 +611,30 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     canvas.height = Math.round(ch * devicePixelRatio);
     // 大きさを入れ直すと canvas の絵が消えるので、次のフレームで必ず描く
     drawnKey = "";
-    frame(0, true);
+    // 最初から細い箱庭が開いても、細い表示範囲に家全体を詰め込まない。
+    if (!targetScale) targetScale = wholeScale(Math.max(cw, 640), ch);
+
+    const paneLeft = container.getBoundingClientRect().left;
+    splitView = paneLeft > 0;
+    houseOffsetX = 0;
+    if (splitView) {
+      if (cw >= fullPaneWidth) {
+        fullPaneWidth = cw;
+        stopShift = undefined;
+      }
+      const narrowedBy = fullPaneWidth - cw;
+      if (narrowedBy > 0) {
+        const fullWindowCenter = (window.innerWidth + narrowedBy) / 2;
+        const nemuFromHouseCenter = nemu.visible ? (nemu.x - W / 2) * (cam.scale || targetScale) : 0;
+        const fullNemuX = paneLeft + fullPaneWidth / 2 + nemuFromHouseCenter;
+        // 右端と一緒に家は 1px ずつ、ウィンドウ中央は 0.5px ずつ左に動く。
+        // ネムが中央に来た時点の移動量を記憶し、そこからは家を動かさない。
+        const shiftAtCenter = stopShift ?? Math.max(0, 2 * (fullNemuX - fullWindowCenter));
+        if (narrowedBy >= shiftAtCenter) stopShift = shiftAtCenter;
+        houseOffsetX = narrowedBy / 2 - Math.min(narrowedBy, shiftAtCenter);
+      }
+    }
+    frame(0, cam.scale === 0);
   }
   new ResizeObserver(resize).observe(container);
 

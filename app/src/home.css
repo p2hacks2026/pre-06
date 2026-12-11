@@ -358,7 +358,7 @@
     border-left: 9px solid currentColor;
     content: "";
   }
-  #show-house { right: var(--space-sm); }
-  #show-chat { left: var(--space-sm); }
+  #show-house { right: var(--space-md); }
+  #show-chat { left: var(--space-md); }
   #show-chat::before { rotate: 180deg; }
 }

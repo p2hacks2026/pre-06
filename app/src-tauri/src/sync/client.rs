@@ -51,7 +51,6 @@ pub struct Me {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Code {
     pub code: String,
-    pub expires_at: String,
 }
 
 fn agent() -> ureq::Agent {

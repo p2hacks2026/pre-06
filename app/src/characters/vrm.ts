@@ -21,6 +21,7 @@ import { grooveFace } from "./groove-pose";
 import { headphones } from "./headphones";
 import { seatDepthOf } from "./sit-pose";
 import { thinkFace } from "./think-pose";
+import type { ArmFit } from "./arm-fit";
 import { BONES, type BoneName, type Rig } from "./motion";
 import { PLACEHOLDER_HEIGHT } from "./placeholder";
 
@@ -156,12 +157,15 @@ async function shrinkTextures(vrm: VRM) {
   }
 }
 
-/** VRM を読んで、人型の体にする。url か、ドラッグ＆ドロップされたファイル */
-export async function loadVrmBody(source: string | File): Promise<HumanoidBody> {
-  return (await loadVrmCharacter(source)).body;
+/**
+ * VRM を読んで、人型の体にする。url か、ドラッグ＆ドロップされたファイル。
+ * armFit は、腕を体に合わせる値（arm-fit.ts）。ネムより細い体のときに渡す
+ */
+export async function loadVrmBody(source: string | File, armFit?: ArmFit): Promise<HumanoidBody> {
+  return (await loadVrmCharacter(source, Math.random, armFit)).body;
 }
 
-export async function loadVrmCharacter(source: string | File, random = Math.random) {
+export async function loadVrmCharacter(source: string | File, random = Math.random, armFit?: ArmFit) {
   const loader = new GLTFLoader();
   loader.register((parser) => new VRMLoaderPlugin(parser));
   const gltf =
@@ -171,7 +175,10 @@ export async function loadVrmCharacter(source: string | File, random = Math.rand
   const vrm = (gltf.userData as { vrm?: VRM }).vrm;
   if (!vrm) throw new Error("VRM ではないファイルです");
   await shrinkTextures(vrm);
-  return { vrm, body: new HumanoidBody(vrmModel(vrm, random), random) };
+  const model = vrmModel(vrm, random);
+  // 体は、作るときに腕を下ろした幅を測る。その前に入れておく
+  model.rig.armFit = armFit;
+  return { vrm, body: new HumanoidBody(model, random) };
 }
 
 /**

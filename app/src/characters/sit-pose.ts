@@ -150,13 +150,15 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
   const idle = m.idle && ARM_ACTS.has(m.idle.act) ? idleWeight(m, true) : 0;
   const free = (1 - idle) * (1 - (m.tap?.k ?? 0));
   const h = s.hands * free;
+  // 手をつく腕の形は、体つきで変わる（決めたキャラだけ。arm-fit.ts）
+  const hands = rig.armFit?.seatHands ?? HANDS;
   for (const side of ["right", "left"] as const) {
     const sign = side === "right" ? 1 : -1;
     // 立つ前にかがむと、手でふちを押す（ひじが伸びて、肩が上がる）
     const push = s.lean;
-    addRotation(pose, `${side}UpperArm`, HANDS.back * h - 0.25 * push * h, 0, sign * (HANDS.open * h - 0.12 * push * h));
-    addRotation(pose, `${side}LowerArm`, 0, sign * HANDS.elbow * h * (1 - push), 0);
-    addRotation(pose, `${side}Hand`, 0, 0, sign * HANDS.wrist * h);
+    addRotation(pose, `${side}UpperArm`, hands.back * h - 0.25 * push * h, 0, sign * (hands.open * h - 0.12 * push * h));
+    addRotation(pose, `${side}LowerArm`, 0, sign * hands.elbow * h * (1 - push), 0);
+    addRotation(pose, `${side}Hand`, 0, 0, sign * hands.wrist * h);
   }
   // 後ろに手をついてぶらぶら：背中を後ろへ倒し、腕を後ろへ伸ばして、指先をふちにつく。顔は前を向いたまま
   const back = sitSwing(m).back * seated;

@@ -37,6 +37,7 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 3. `src/characters/index.ts` の `BODIES` に、同じ id でセリフと `create` を足す（足し忘れると、起動したときにエラーで分かる）。
 
 ネルカ（`nelka`）のモデルは `public/models/nelka.vrm`。同じ名前のファイルに置きかえれば、次に起動したときから新しいモデルになる（コードは変えなくてよい）。
+動きはネムの体（袖とすそが広い上着）に合わせて作ってあるので、体が細いキャラは、下ろした腕が体から浮いて見える。そのときは `loadVrmBody` の 2 つめに、腕を体へ寄せる角度と、腰かけてふちに手をつく腕の形を渡す（`src/characters/arm-fit.ts`。ネルカの値は `src/characters/index.ts` の `NELKA_ARM_FIT`）。渡さないキャラは、動きのまま。
 デスクトップに出られるのはネムかネルカのどちらか一方だけ（`src-tauri/src/place.rs`）。もう一方が出ているときに出すと、出ていたほうはけむりで家に戻り、替わりに出てくる。
 
 ## NEMU. とチャットする（#138・#139）

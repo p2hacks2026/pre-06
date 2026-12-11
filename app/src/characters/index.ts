@@ -1,6 +1,7 @@
 import type { CharacterDef, PatLines } from "../character";
 import { createPlaceholderBody } from "./placeholder";
 import { createSlimeBody } from "./slime";
+import type { ArmFit } from "./arm-fit";
 import { loadVrmBody } from "./vrm";
 import LIST from "./list.json";
 import { MOCAP_JUMP } from "./mocap-jump";
@@ -13,6 +14,16 @@ export const GENERIC_PAT_LINES: PatLines = {
   sleepy: ["なんだか、眠くなってきた……"],
   more: ["もう、おわり……？"],
   shy: ["えへへ。", "ありがとう。"],
+};
+
+/**
+ * ネルカの腕の合わせ。ネムと同じ角度（T ポーズから 1.2）で下ろすと、体が細いぶん腕が浮いて見えるので、そでが体にふれるところまで寄せる。
+ * 腰かけたときは、腕が長いぶん、手をふちに置くのにひじを張らなくていい
+ */
+const NELKA_ARM_FIT: ArmFit = {
+  tuck: 0.2,
+  limit: 1.45,
+  seatHands: { back: 0.22, open: 0.13, elbow: 0.06, wrist: 0.4 },
 };
 
 // キャラの一覧（id と名前）は list.json に 1 か所だけ書く。タスクトレイのメニュー（src-tauri/src/tray.rs）も同じファイルを読む。
@@ -65,7 +76,8 @@ const BODIES: Record<string, Body> = {
       shy: ["……ありがと。", "なでられるのは、ネムのほうだと思ってた。", "ふふ、悪くないね。"],
     },
     // public/models/nelka.vrm を読む。ファイルを置きかえれば、モデルを差し替えられる。読めなければ仮の体
-    create: () => loadVrmBody(`${import.meta.env.BASE_URL}models/nelka.vrm`).then((body) => {
+    // 動きはネムの体（幅のある上着）に合わせてあるので、細いネルカは、下ろした腕と腰かけたときの手を体に寄せる（arm-fit.ts）
+    create: () => loadVrmBody(`${import.meta.env.BASE_URL}models/nelka.vrm`, NELKA_ARM_FIT).then((body) => {
       body.mocapJump = MOCAP_JUMP;
       body.useMocapSwing = true;
       return body;

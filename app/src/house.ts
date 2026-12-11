@@ -25,10 +25,11 @@ export type LifeView = {
 
 // ---- 絵のデータ（public/house/house.json） ----
 type Rect = { x: number; y: number; w: number; h: number };
-type FrontPart = Rect & { id: string; baseY: number; ax: number; ay: number };
+type AtlasPart = Rect & { ax: number; ay: number };
+type FrontPart = AtlasPart & { id: string; baseY: number };
 /** 座る・寝るところ。baseY はこれより手前に描く家具のかたまりの y（0 ならキャラの足もとの y）。
  *  frames は動きのコマ：元の絵との差分だけを切り抜いたもので、元の絵の上に重ねる */
-type Scene = Rect & { ax: number; ay: number; baseY: number; frames: (Rect & { ax: number; ay: number })[] };
+type Scene = AtlasPart & { baseY: number; frames: AtlasPart[] };
 type HouseData = {
   /** 家の絵の大きさ。座標はすべてこの大きさの px で書く */
   size: [number, number];
@@ -675,33 +676,39 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     return [src, sx, sy];
   }
 
-  /**
-   * 昼と夜のアトラスの同じ場所を、明るさの分だけ混ぜて描く。
-   * ふちが半透明なので、夜の上に昼を重ねるとふちだけ 2 枚分濃くなって線が出る。
-   * 昼だけ・夜だけのときは 1 枚、あいだは別の canvas に "lighter" で足し合わせて（透明さは 1 枚分のまま）から描く
-   */
-  const mixc = document.createElement("canvas");
-  const mg = mixc.getContext("2d")!;
-  function drawPair(night: HTMLImageElement, dayAtlas: HTMLImageElement, p: Rect & { ax: number; ay: number }, day: number) {
-    if (day >= 1 || day <= 0) {
-      g.drawImage(day >= 1 ? dayAtlas : night, p.ax * R, p.ay * R, p.w * R, p.h * R, p.x, p.y, p.w, p.h);
+  // 朝夕は各パーツの合成結果を再利用する。家具・場面・差分コマのキーは読み込んだ定義そのもの。
+  const litParts = new Map<AtlasPart, { ctx: CanvasRenderingContext2D; day: number }>();
+  function drawPair(night: HTMLImageElement, dayAtlas: HTMLImageElement, p: AtlasPart, day: number) {
+    const sx = p.ax * R;
+    const sy = p.ay * R;
+    const sw = p.w * R;
+    const sh = p.h * R;
+    if (day <= 0 || day >= 1) {
+      g.drawImage(day >= 1 ? dayAtlas : night, sx, sy, sw, sh, p.x, p.y, p.w, p.h);
       return;
     }
-    const [sx, sy, sw, sh] = [p.ax * R, p.ay * R, p.w * R, p.h * R];
-    // まわりに 2px の透明なすき間を取る（前に描いたかけらの残りを拾わないように、毎回ぜんぶ消す）
-    if (mixc.width < sw + 4 || mixc.height < sh + 4) {
-      mixc.width = Math.max(mixc.width, sw + 4);
-      mixc.height = Math.max(mixc.height, sh + 4);
+    let part = litParts.get(p);
+    if (!part) {
+      // 拡大・縮小しても隣の絵を拾わないよう、各パーツの周囲に透明な 2px を残す。
+      const tile = document.createElement("canvas");
+      tile.width = sw + 4;
+      tile.height = sh + 4;
+      const ctx = tile.getContext("2d")!;
+      ctx.globalCompositeOperation = "lighter";
+      part = { ctx, day: -1 };
+      litParts.set(p, part);
     }
-    mg.globalCompositeOperation = "source-over";
-    mg.globalAlpha = 1;
-    mg.clearRect(0, 0, mixc.width, mixc.height);
-    mg.globalCompositeOperation = "lighter";
-    mg.globalAlpha = 1 - day;
-    mg.drawImage(night, sx, sy, sw, sh, 2, 2, sw, sh);
-    mg.globalAlpha = day;
-    mg.drawImage(dayAtlas, sx, sy, sw, sh, 2, 2, sw, sh);
-    g.drawImage(mixc, 2, 2, sw, sh, p.x, p.y, p.w, p.h);
+    const { ctx } = part;
+    if (day !== part.day) {
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      // 半透明のふちも元の濃さを保つよう、昼と夜を明るさの割合で足す。
+      ctx.globalAlpha = 1 - day;
+      ctx.drawImage(night, sx, sy, sw, sh, 2, 2, sw, sh);
+      ctx.globalAlpha = day;
+      ctx.drawImage(dayAtlas, sx, sy, sw, sh, 2, 2, sw, sh);
+      part.day = day;
+    }
+    g.drawImage(ctx.canvas, 2, 2, sw, sh, p.x, p.y, p.w, p.h);
   }
 
   function draw() {

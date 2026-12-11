@@ -11,7 +11,7 @@ use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion
 pub const KEY: &str = "Ctrl+Alt+M";
 
 pub fn shortcut() -> Shortcut {
-    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space)
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyM)
 }
 
 /// これより短い押し方は、押しまちがいとして何もしない（秒）
@@ -390,5 +390,17 @@ mod engine {
     }
     pub fn transcribe(_: &AppHandle, _: &Audio) -> Result<String, String> {
         Err("声で話しかけるのは Windows だけ".into())
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    /// 表示する KEY と、実際に登録するキーがずれないように（#569 で Ctrl+Alt+M に変えたとき、登録だけ古いままだった）
+    #[test]
+    fn registered_key_matches_the_shown_key() {
+        assert_eq!(KEY.parse::<Shortcut>().unwrap(), shortcut());
+        assert_eq!(crate::shortcut::KEY.parse::<Shortcut>().unwrap(), crate::shortcut::shortcut());
     }
 }

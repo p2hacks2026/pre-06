@@ -12,7 +12,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 /// チャットを開くキー
 pub const KEY: &str = "Ctrl+Alt+N";
 
-fn shortcut() -> Shortcut {
+pub(crate) fn shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyN)
 }
 

@@ -2200,6 +2200,7 @@ export class Actor extends FollowActor {
       }
     }
     const t = this.headBumpTime;
+    this.bumpNow = null;
     if (t !== null) {
       // 押す・文字を打つなどの指示が来たら、手が目標からずれないようにそちらへ譲る。
       if (press || leap || low || tap || poke || typing || pocket || scroll || this.follow === "become") {
@@ -2208,7 +2209,17 @@ export class Actor extends FollowActor {
         const recovery = 1 - smooth((t - HEAD_BUMP.release) / (HEAD_BUMP.end - HEAD_BUMP.release));
         const recoil = 1 - smooth((t - HEAD_BUMP.flinch) / 0.22);
         const hold = smooth((t - HEAD_BUMP.flinch) / (HEAD_BUMP.reach - HEAD_BUMP.flinch)) * recovery;
-        m.headBump = { flinch: 0.8 * recoil + 0.2 * hold, hold, pain: recovery };
+        const flinch = 0.8 * recoil + 0.2 * hold;
+        this.bumpNow = { flinch, hold };
+        // つなぎの途中は、覚えたポーズに抱えた形が入っているので、足りない分だけ足す（2 回かけて、手が飛ばないように）
+        const past = transition?.bump;
+        const left = past ? 1 - smooth(Math.min(1, transition.elapsed / transition.time!)) : 0;
+        const held = past ? past.hold * left : 0;
+        m.headBump = {
+          flinch: flinch - (past ? past.flinch * left : 0),
+          hold: held < 1 ? Math.max(0, (hold - held) / (1 - held)) : 0,
+          pain: recovery,
+        };
         this.headBumpTime = t + dt < HEAD_BUMP.end ? t + dt : null;
       }
     }

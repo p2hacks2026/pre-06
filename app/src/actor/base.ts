@@ -284,7 +284,11 @@ export class ActorBase {
   protected lift = 0; // 床からの高さ（メートル）
   protected emotion: Emotion = "neutral";
   protected time = 0;
+  /** 頭を抱える動き（ani_画面上端に頭をぶつける）の、いまの度合い。つなぎは、抱えた形も含めて覚える */
+  protected bumpNow: { flinch: number; hold: number } | null = null;
   protected transition: {
+    /** 始めたときの、頭を抱える度合い（覚えたポーズに、もう入っている分） */
+    bump: { flinch: number; hold: number } | null;
     elapsed: number;
     /** 歩いている途中で切り替えた。歩く腕と足の組が崩れないよう、関節ごとに時間を変えず、勢いも残さない */
     walking: boolean;
@@ -364,6 +368,7 @@ export class ActorBase {
       // しゃがんだところから立つ（いまより上へ戻る）ときも、一瞬で伸び上がらないよう、高さに合わせてゆっくり
       heightTime: Math.max(TRANSITION_TIME, Math.sqrt((2 * Math.max(0, offsetY)) / GRAVITY), Math.max(0, -offsetY) / TRANSITION_RISE),
       feet: this.body.feet?.() ?? null,
+      bump: this.bumpNow ? { ...this.bumpNow } : null,
       pose: (this.body.poseObjects ?? [this.body.object]).map((object) => ({
         object,
         position: object.position.clone(),

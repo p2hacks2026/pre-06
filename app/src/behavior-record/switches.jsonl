@@ -114,7 +114,6 @@
 {"from":"pressFarLeft","to":"jump","ai":0.54,"human":null}
 {"from":"pressFarLeft","to":"climb","ai":0.87,"human":null}
 {"from":"pressFarLeft","to":"grabDrop","ai":0.8,"human":null}
-{"from":"pressFarLeft","to":"panel","ai":0.42,"human":null}
 {"from":"pressFarLeft","to":"talk","ai":0.89,"human":null}
 {"from":"pressFarLeft","to":"idle:wallLean","ai":0.77,"human":null}
 {"from":"pressFarLeft","to":"idle:nodOff","ai":0.78,"human":null}
@@ -791,7 +790,6 @@
 {"from":"idle:phone","to":"jump","ai":0.54,"human":null}
 {"from":"idle:phone","to":"climb","ai":0.75,"human":null}
 {"from":"idle:phone","to":"fly","ai":0.87,"human":null}
-{"from":"idle:phone","to":"headphones","ai":0.28,"human":null}
 {"from":"idle:phone","to":"idle:lieDown","ai":0.77,"human":null}
 {"from":"idle:phone","to":"idle:wallLean","ai":0.88,"human":null}
 {"from":"idle:phone","to":"idle:wallDoze","ai":0.87,"human":null}
@@ -1237,8 +1235,6 @@
 {"from":"idle:nodOff","to":"jump","ai":0.54,"human":null}
 {"from":"idle:nodOff","to":"moveUp","ai":0.58,"human":null}
 {"from":"idle:nodOff","to":"climb","ai":0.45,"human":null}
-{"from":"idle:nodOff","to":"grabDrop","ai":0.53,"human":null}
-{"from":"idle:nodOff","to":"headphones","ai":0.52,"human":null}
 {"from":"idle:nodOff","to":"idle:wallLean","ai":0.69,"human":null}
 {"from":"sit:swing","to":"strollRight","ai":0.48,"human":null}
 {"from":"sit:swing","to":"jump","ai":0.43,"human":null}

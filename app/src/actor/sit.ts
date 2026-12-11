@@ -69,6 +69,7 @@ export class SitClock {
   private shown: Shape | null = null;
   private gap: Shape | null = null;
   private gapT = 0;
+  private gapTime = SHAPE_TIME;
   /** いまの形の変わる速さ（1 秒あたり）と、切り替えた瞬間の速さの差。切り替えても、沈む勢いなどが急に逆へ変わらないように */
   private rate: Shape | null = null;
   private kick: Shape | null = null;
@@ -147,6 +148,8 @@ export class SitClock {
     const to = from && this.step(0);
     this.gap = from && to ? mix(from, to, 1, -1) : null;
     this.gapT = 0;
+    // 浅く腰を落としたところから立ち直すときも、立ちきるまでに前の形とのずれを解消する
+    this.gapTime = this.phase === "up" ? Math.min(SHAPE_TIME, STAND_UP - this.t) : SHAPE_TIME;
     this.start = this.rate && to;
     this.kick = null;
   }
@@ -158,10 +161,11 @@ export class SitClock {
     this.start = null;
     if (sit && this.gap) {
       this.gapT += dt;
-      const left = 1 - smooth(Math.min(1, this.gapT / SHAPE_TIME));
+      const u = Math.min(1, this.gapT / this.gapTime);
+      const left = 1 - smooth(u);
       sit = mix(sit, this.gap, 1, left);
       if (this.kick) {
-        sit = mix(sit, this.kick, 1, this.gapT * Math.max(0, 1 - this.gapT / SHAPE_TIME) ** 2);
+        sit = mix(sit, this.kick, 1, this.gapT * (1 - u) ** 2);
         sit.k = clamp(sit.k, 0, 1);
       }
       if (left === 0) this.gap = this.kick = null;

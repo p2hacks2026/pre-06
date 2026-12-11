@@ -2127,6 +2127,8 @@ export class Actor extends FollowActor {
       const k = smooth(Math.min(1, transition.elapsed / transition.time));
       const heightK = smooth(transition.elapsed / transition.heightTime);
       offsetY = THREE.MathUtils.lerp(transition.offsetY, offsetY, heightK);
+      // 跳ぶ前に大きく向き直ると脚の形はゆっくり変わる。腰も実際にひざが曲がった分だけ下げる
+      if (jump && heightK > k) offsetY += body.drop * (heightK - k);
       const blend = SETTINGS.switch;
       const legs = this.body.legObjects ?? NO_LEGS;
       const coast = blend.coast * (1 - Math.exp(-transition.elapsed / blend.coast));
@@ -2162,6 +2164,7 @@ export class Actor extends FollowActor {
           const floor = (list: THREE.Vector3[]) => Math.min(...list.map((p) => p.y)) - body.ankle!;
           const grounded = !jump && !climb && !fly && !over && !leap && !sit && !low && !hop && !this.dragging && idle?.act !== "lieDown" && Math.abs(floor(from)) < 0.03 && Math.abs(floor(to)) < 0.03;
           transition.stepTime = grounded && Math.max(...far) > STEP_FAR ? Math.min(0.45, 0.2 + Math.max(...far)) : 0;
+          transition.raised = transition.walking && this.walk && moved !== 0 ? smooth(Math.abs(from[0].y - from[1].y) / 0.06) : 0;
         }
         const time = transition.stepTime;
         const u = time > 0 ? transition.elapsed / time : 1;
@@ -2169,10 +2172,16 @@ export class Actor extends FollowActor {
           done = false;
           // 上がっているほう（前へ出していた足）から
           const first = from[0].y >= from[1].y ? 0 : 1;
+          // 歩き出すとき、すでに浮いている足は先に下ろし、床に残った足を振り出す時間をとる
+          const raised = transition.raised ?? 0;
+          const landing = 0.5 - 0.25 * raised;
           body.putFeet?.(from.map((p, i) => {
-            const step = THREE.MathUtils.clamp(u * 2 - (i === first ? 0 : 1), 0, 1);
-            const at = p.clone().lerp(to[i], smooth(step));
-            at.y += Math.min(0.06, far[i] * 0.3) * Math.sin(Math.PI * step) ** 2;
+            const step = THREE.MathUtils.clamp(i === first ? u / landing : (u - landing) / (1 - landing), 0, 1);
+            const alreadyRaised = i === first ? raised : 0;
+            const travel = THREE.MathUtils.lerp(smooth(step), THREE.MathUtils.smootherstep(step, 0, 1), alreadyRaised);
+            const at = p.clone().lerp(to[i], travel);
+            const lift = Math.min(0.06, far[i] * 0.3) * (1 - alreadyRaised);
+            at.y += lift * Math.sin(Math.PI * step) ** 2;
             return at.add(base).setY(at.y - offsetY);
           }), 1 - smooth((u - 0.8) / 0.2));
         }

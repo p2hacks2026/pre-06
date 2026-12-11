@@ -152,6 +152,8 @@ const KNOCK = { twist: 0.3, knees: 0.07, shins: 0.11 };
 const SWING_AT_TAKEOFF = 0.9;
 /** ani_ジャンプ：跳んでいる時間のうち、はじめに床をけってひざと腕を伸ばす割合 */
 const JUMP_PUSH = 0.18;
+/** かがんで脚を縮め、再び伸ばすまでを 1 としたとき、足が床を離れるところ（0.5 でいちばん深くかがむ） */
+const JUMP_TAKEOFF = 0.65;
 /** ani_ジャンプ：着地の時間のうち、ひざで受けとめきるまでの割合 */
 const JUMP_CATCH = 0.3;
 /** 後ろを向いて押すとき、画面の中の押す場所を見る：目から画面までの距離（メートル） */
@@ -1051,7 +1053,7 @@ export class HumanoidBody implements CharacterBody {
       this.drop = sit.drop;
       this.rise *= 1 - sit.k;
       this.shift *= 1 - sit.k;
-      this.slide *= 1 - sit.k;
+      this.slide = this.slide * (1 - sit.k) - sit.back;
     }
     // 顔と目を向ける（腰かけて体が下がった高さと、顔を戻すのに回した胸と頭の角度が決まってから）
     const aim = m.tap?.point;
@@ -1800,19 +1802,22 @@ export class HumanoidBody implements CharacterBody {
     let ground = 0; // 跳びはじめに、まだ床をけっている度合い（腰を下げる分のうち、残す割合）
     if (j.phase === "crouch") {
       // 腰かけたところから跳ぶときは、腕はふちを押している（poseSit）
-      bend = 0.55 * j.k;
+      // 床をける前にひざと腕を返し始め、足が離れても同じ振りを続ける
+      const load = j.seated ? j.k : Math.sin(j.k * Math.PI * JUMP_TAKEOFF) ** 2;
+      bend = 0.55 * load;
       if (!j.seated) {
-        addRotation(this.pose_, "rightUpperArm", 0.6 * j.k, 0, 0);
-        addRotation(this.pose_, "leftUpperArm", 0.6 * j.k, 0, 0);
+        addRotation(this.pose_, "rightUpperArm", 0.6 * load, 0, 0);
+        addRotation(this.pose_, "leftUpperArm", 0.6 * load, 0, 0);
       }
     } else if (j.phase === "air") {
       // 跳びはじめは、かがんだ形からひざと腕を伸ばしながら床をける（1 フレームで形が変わらないように）
-      const push = j.seated ? 0 : 1 - THREE.MathUtils.smoothstep(j.k, 0, JUMP_PUSH);
+      const release = Math.min(1, j.k / JUMP_PUSH);
+      const push = j.seated ? 0 : Math.sin(Math.PI * THREE.MathUtils.lerp(JUMP_TAKEOFF, 1, release)) ** 2;
       // 腰かけたところからは、脚を伸ばしながら降りる
       const peakBend = j.seated ? 0.12 : j.opening ? 0.85 : 0.35;
-      bend = Math.max(0.55 * push, peakBend * Math.sin(j.k * Math.PI));
       const wave = Math.sin(j.k * Math.PI);
-      arms = (j.seated ? 0.35 : 1) * wave;
+      bend = THREE.MathUtils.lerp(peakBend * wave, 0.55, push);
+      arms = j.seated ? 0.35 * wave : wave ** 2;
       if (j.seated) {
         // 落ちるあいだ、力を抜いて片ひざを多めに曲げ、つま先を下げる（両脚がそろってまっすぐだと、硬く見える）
         for (const [leg, thigh, shin] of [["left", 0.38, 0.7], ["right", 0.08, 0.32]] as const) {
@@ -1824,7 +1829,7 @@ export class HumanoidBody implements CharacterBody {
       addRotation(this.pose_, "rightUpperArm", 0.6 * push, 0, 0);
       addRotation(this.pose_, "leftUpperArm", 0.6 * push, 0, 0);
       grounded = false;
-      ground = push;
+      ground = j.seated ? 0 : 1 - THREE.MathUtils.smoothstep(release, 0, 1);
     } else {
       // 着地：伸びた足で床につき、すぐにひざで受けとめて、ゆっくり立つ
       const c = JUMP_CATCH;

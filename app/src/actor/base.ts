@@ -298,6 +298,8 @@ export class ActorBase {
     feet: THREE.Vector3[] | null;
     /** 足を踏みかえる秒（0 なら踏みかえない）。最初のフレームで、足がどれだけ離れているかから決める */
     stepTime?: number;
+    /** 歩き出すとき、先に下ろす足が切り替え前から浮いていた度合い */
+    raised?: number;
     /** ポーズを切り替える秒。次のポーズが分かった最初のフレームで、向きの変わり方から決める */
     time?: number;
     pose: {

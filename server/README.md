@@ -1,6 +1,6 @@
 # NEMU. の同期サーバー
 
-ふだんの NEMU. は PC の中だけで動く。このサーバーを立てて、設定の「クラウドにつなぐ」で URL と招待コードを入れた PC だけが、同じ人のほかの PC と記憶・日記・箱庭・写真・ルーティンをそろえる（アプリ側は `app/src-tauri/src/sync/`）。決めた理由は [`docs/decisions/033-cloud-sync.md`](../docs/decisions/033-cloud-sync.md)。
+ふだんの NEMU. は PC の中だけで動く。このサーバーを立てて、設定の「クラウドにつなぐ」で URL と招待コードを入れた PC だけが、同じ人のほかの PC と記憶・日記・箱庭・写真・ルーティンをそろえる（アプリ側は `app/src-tauri/src/sync/`）。決めた理由は [`docs/decisions/034-cloud-sync.md`](../docs/decisions/034-cloud-sync.md)。
 
 - Cloudflare Workers ＋ D1（表）＋ R2（ファイルの中身）。自分とチームで使うくらいなら無料の枠に収まる見込み（D1 は 1 日に書く行 10 万・読む行 500 万、R2 は 10 GB。2026/12 の Cloudflare の料金ページ）
 - 入れるのは、サーバーを立てた人が作った招待コードを持つ人だけ（チームのメンバー）。人ごとにデータが分かれ、ほかの人のファイルは読めない

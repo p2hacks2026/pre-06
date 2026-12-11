@@ -52,7 +52,15 @@ export interface Blend {
 }
 
 /** つなぎの設定値（使い道は、読むところに書く） */
-export const SETTINGS = (data as unknown as { settings: { switch: Blend; links: Record<"humanIn" | "humanOut" | "talkBody" | "talkAfter" | "waitBody" | "eyesIn" | "headIn" | "noticeGap", number> } }).settings;
+export const SETTINGS = (
+  data as unknown as {
+    settings: {
+      switch: Blend;
+      links: Record<"humanIn" | "humanOut" | "talkBody" | "talkAfter" | "waitBody" | "eyesIn" | "headIn" | "noticeGap", number>;
+      idle: Record<"claspLink" | "claspLinks" | "gazeOut", number>;
+    };
+  }
+).settings;
 
 export class BehaviorRecord {
   constructor(readonly rows: readonly Row[] = (data as unknown as { rows: Row[] }).rows) {}

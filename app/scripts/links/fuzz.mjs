@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { Worker, isMainThread, parentPort } from "node:worker_threads";
-import { Scene, Vector3 } from "three";
+import { Quaternion, Scene, Vector3 } from "three";
 import { BUNDLE, bundle } from "./bundle.mjs";
 import { readSwitches, writeSwitches } from "./record.mjs";
 import { seeded } from "./sim.mjs";
@@ -32,6 +32,7 @@ const STANDING = [
   "look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "wander", "reachFront", "armsCrossed", "handsLow", "handsBelly",
   "chestOpen", "sigh", "deepBreath", "heelTap", "cough", "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "lieDown", "wallLean", "wallDoze", "handsBack",
   "tidy", "sleeves", "hairSweep", "wristLoosen", "compare", "pointOut", "footTest", "palmWait", "findLine", "nodOff",
+  "claspBehind", "gazeUp", "peekDown", "lookUpHigh", "crossLookUp",
 ];
 const COMMANDS = {
   walkLeft: (a) => a.walkTo(a.x - 450),
@@ -53,7 +54,8 @@ const COMMANDS = {
   crouch: (a) => a.crouch(),
   sit: (a) => a.sit(true),
   sitStand: (a, at) => { a.sit(true); at(2, () => a.sit(false)); },
-  grabDrop: (a, at) => { a.grab(a.x, a.groundY - 150); for (let i = 1; i <= 30; i++) at(i * DT * 2, () => a.dragTo(a.x + 3, a.groundY - 152)); at(1.2, () => a.letGo()); },
+  // つかんだ所から、ポインターを少しずつ持ち上げる（毎回いまの足もとから測ると、はじめに 150px 飛んでしまうことがある）
+  grabDrop: (a, at) => { const x = a.x, y = a.groundY - 150; a.grab(x, y); for (let i = 1; i <= 30; i++) at(i * DT * 2, () => a.dragTo(x + 3 * i, y - 2 * i)); at(1.2, () => a.letGo()); },
   read: (a) => a.read("本", 4),
   headphones: (a) => a.wearHeadphones(),
   panel: (a, at) => { a.panel(true); at(2, () => a.panel(false)); },
@@ -71,6 +73,8 @@ const COMMANDS = {
 export const NAMES = [...Object.keys(COMMANDS), ...STANDING.map((n) => `idle:${n}`), ...SEATED.map((n) => `sit:${n}`)];
 
 function begin(actor, name, at) {
+  // 腰かけたまま寝転ぶことは、アプリでは起きない（床の広いところでだけ寝転ぶ）
+  if (name === "idle:lieDown" && actor.sitting) return;
   if (name.startsWith("idle:")) return void actor.playIdle(name.slice(5));
   if (name.startsWith("sit:")) {
     if (!actor.sitting) actor.sit(true);
@@ -120,16 +124,19 @@ export function run(app, job) {
     let was = names();
     let slide = 0;
     const measure = (phase) => {
-      const cur = { joints: bones.map(([, b]) => pos(b).sub(pos(body.rig.bones.hips))), hip: pos(body.rig.bones.hips), feet: feet.map(pos), yaw: body.facing };
+      const cur = { joints: bones.map(([, b]) => pos(b).sub(pos(body.rig.bones.hips))), hip: pos(body.rig.bones.hips), feet: feet.map(pos), yaw: 0 };
+      const front = new Vector3(0, 0, 1).applyQuaternion(body.rig.bones.hips.getWorldQuaternion(new Quaternion()));
+      // 腰の向き。倒れている・寝ているあいだは、向きが決まらないので測らない
+      cur.yaw = Math.hypot(front.x, front.z) > 0.5 ? Math.atan2(front.x, front.z) : null;
       if (prev) {
         cur.step = cur.joints.map((p, i) => p.clone().sub(prev.joints[i]));
         cur.v = cur.hip.clone().sub(prev.hip);
-        cur.w = cur.yaw - prev.yaw;
+        cur.w = cur.yaw === null || prev.yaw === null ? null : Math.atan2(Math.sin(cur.yaw - prev.yaw), Math.cos(cur.yaw - prev.yaw));
         if (prev.step) {
           const label = `${was}→${names()}`;
           cur.step.forEach((s, i) => peak("pop", phase, s.clone().sub(prev.step[i]).length() * 100, bones[i][0], label));
           peak("hips", phase, cur.v.clone().sub(prev.v).length() * 100, "hips", label);
-          peak("yaw", phase, Math.abs(cur.w - prev.w), "yaw", label);
+          if (cur.w !== null && prev.w !== null) peak("yaw", phase, Math.abs(cur.w - prev.w), "yaw", label);
         }
         cur.feet.forEach((p, k) => {
           const low = actor.groundY >= stage.floorY - 1;
@@ -140,6 +147,7 @@ export function run(app, job) {
           if (low && !actor.sitting && !actor.dragging) peak("sink", phase, (rest[k] - p.y) * 100, "foot", `${was}→${names()}`);
         });
       }
+      job.trace?.({ t: t - 40 * DT, cur, actor, body, names: names() });
       prev = cur;
       was = names();
     };

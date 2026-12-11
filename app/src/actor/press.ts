@@ -213,6 +213,8 @@ export class PressActor extends ActorBase {
     }
     // 終わった
     if (!p.touched) p.onTouch?.();
+    // 着地したときの腕の形から、立つ形へなめらかにつなぐ
+    if (this.transition?.elapsed !== 0) this.beginTransition();
     this.airborne = false;
     this.press = null;
     this.gaze = null;
@@ -472,7 +474,8 @@ export class PressActor extends ActorBase {
         low.prone = 1 - DROP_GETUP_START * smooth((k - 0.5) * 2);
         break;
       case "poke":
-        low.reach = 1 - (1 - k) ** 2;
+        // つんと出す。出だしの 1 コマで手が飛ばないよう、動き出しだけ少しゆっくりにする
+        low.reach = 1 - (1 - k ** 1.7) ** 2;
         break;
       case "reach":
         low.reach = smooth(k);

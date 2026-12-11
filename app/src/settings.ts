@@ -88,9 +88,26 @@ function showNarrow(which: "house" | "chat") {
   homeView.dataset.narrow = which;
   if (which === "chat") document.querySelector<HTMLTextAreaElement>("#input")!.focus();
 }
-// 2 列から 1 列に戻るたびに、設定を開けるホームを先に表示する。
-matchMedia("(max-width: 600px)").addEventListener("change", ({ matches }) => {
+const narrowHome = matchMedia("(max-width: 600px)");
+const compactChatButton = document.querySelector<HTMLButtonElement>("#compact-chat")!;
+compactChatButton.hidden = !isTauri() || narrowHome.matches;
+
+// 2 列から 1 列に戻るたびに、設定を開けるチャットを先に表示する。
+narrowHome.addEventListener("change", ({ matches }) => {
+  compactChatButton.hidden = !isTauri() || matches;
   if (matches) homeView.dataset.narrow = "chat";
+});
+compactChatButton.addEventListener("click", async () => {
+  compactChatButton.disabled = true;
+  try {
+    await invoke("compact_chat");
+    showNarrow("chat");
+  } catch (error) {
+    console.error(error);
+    status.textContent = "チャットだけの表示に切り替えられませんでした";
+  } finally {
+    compactChatButton.disabled = false;
+  }
 });
 const showHouseButton = document.querySelector<HTMLButtonElement>("#show-house")!;
 const showChatButton = document.querySelector<HTMLButtonElement>("#show-chat")!;

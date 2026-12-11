@@ -151,13 +151,20 @@
   position: relative;
   flex: none;
   margin: 0 var(--space-md) var(--space-md);
-  padding: var(--space-md) var(--space-sm) var(--space-sm) var(--space-lg);
-  border: 1.5px solid #141414;
+  --composer-background: var(--color-surface-container);
+  --composer-border-width: 2.5px;
+  --composer-border-color: oklch(from var(--composer-background) calc(l - 0.10) max(c, 0.075) 290);
+  padding: calc(var(--space-md) + var(--composer-border-width))
+    calc(var(--space-sm) + var(--composer-border-width))
+    calc(var(--space-sm) + var(--composer-border-width))
+    calc(var(--space-lg) + var(--composer-border-width));
   border-radius: var(--radius-xl);
-  background: var(--color-surface-container);
-  transition: background-color var(--motion-state-change);
+  background: var(--composer-background);
+  /* border の幅はブラウザーが丸めるので、小数の太さにできる内側の線を使う。 */
+  box-shadow: inset 0 0 0 var(--composer-border-width) var(--composer-border-color);
+  transition: background-color var(--motion-state-change), box-shadow var(--motion-state-change);
 }
-.composer:focus-within { background-color: var(--color-surface-container-high); }
+.composer:focus-within { --composer-background: var(--color-surface-container-high); }
 .composer textarea {
   display: block;
   width: 100%;

@@ -1,4 +1,6 @@
 fn main() {
+    // 声で話しかける（#569）：sherpa-onnx の DLL を、インストーラーに入れる場所（tauri.conf.json の bundle.resources）に用意する
+    sherpa_dlls();
     // フロントエンドから呼べるコマンドを、ここに並べたものだけにする。
     // 並べたコマンドは、capabilities/default.json で allow-<コマンド名> として許可する
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
@@ -13,6 +15,7 @@ fn main() {
             "find_grounds",
             "window_ledges",
             "toggle_settings",
+            "compact_chat",
             "play_motion",
             "set_shadow",
             "configure_cue",
@@ -63,4 +66,28 @@ fn main() {
         ]),
     ))
     .expect("tauri-build に失敗した");
+}
+
+/// sherpa-onnx（Cargo.toml と同じ版）の Windows 用の DLL を `sherpa-dlls/` に置く。もうあれば何もしない。
+/// どの OS で check しても tauri.conf.json の resources が見つかるように、Windows 用のものを置く
+fn sherpa_dlls() {
+    const VERSION: &str = "2.0.4";
+    const DLLS: [&str; 4] = ["onnxruntime.dll", "onnxruntime_providers_shared.dll", "sherpa-onnx-c-api.dll", "sherpa-onnx-cxx-api.dll"];
+    let dir = std::path::Path::new("sherpa-dlls");
+    println!("cargo:rerun-if-changed=sherpa-dlls");
+    if DLLS.iter().all(|name| dir.join(name).is_file()) {
+        return;
+    }
+    let stem = format!("sherpa-onnx-v{VERSION}-win-x64-shared-MT-Release-lib");
+    let url = format!("https://github.com/k2-fsa/sherpa-onnx/releases/download/v{VERSION}/{stem}.tar.bz2");
+    let response = ureq::get(&url).call().unwrap_or_else(|e| panic!("sherpa-onnx の DLL をダウンロードできなかった（{url}）: {e}"));
+    let mut archive = tar::Archive::new(bzip2::read::BzDecoder::new(response.into_reader()));
+    std::fs::create_dir_all(dir).expect("sherpa-dlls を作れなかった");
+    for entry in archive.entries().expect("sherpa-onnx の DLL の tar を読めなかった") {
+        let mut entry = entry.expect("sherpa-onnx の DLL の tar を読めなかった");
+        let path = entry.path().expect("tar の名前を読めなかった").into_owned();
+        if let Some(name) = path.file_name().and_then(|n| n.to_str()).filter(|n| DLLS.contains(n)) {
+            entry.unpack(dir.join(name)).expect("DLL を書けなかった");
+        }
+    }
 }

@@ -359,6 +359,9 @@ struct Tools {
 struct StartTaskArgs {
     /// 引き継ぐ条件。前の会話で決めたこと、成果物、保存先、完了の条件を具体的に書く。
     brief: String,
+    /// うまくいかなかった・止めた作業をやり直すときだけ、その作業の番号。できたら、その知らせを閉じる。
+    #[serde(default)]
+    retry_of: Vec<u64>,
 }
 
 #[derive(Deserialize, schemars::JsonSchema)]
@@ -443,9 +446,9 @@ struct TellArgs {
 
 #[tool_router(server_handler)]
 impl Tools {
-    #[tool(description = "使う人からの複数工程の依頼全体を、専用の作業セッションに渡す。原文は自動で渡る。チャットは待たずに作業番号を伝えて返答する。")]
+    #[tool(description = "使う人からの複数工程の依頼全体を、専用の作業セッションに渡す。原文は自動で渡る。チャットは待たずに作業番号を伝えて返答する。うまくいかなかった・止めた作業をやり直すときは、その作業番号を retry_of に入れる。")]
     async fn start_task(&self, Parameters(args): Parameters<StartTaskArgs>) -> Result<String, ErrorData> {
-        blocking(move || start_task(&args.brief)).await
+        blocking(move || start_task(&args.brief, args.retry_of)).await
     }
 
     #[tool(description = "指定した作業の進捗(status)を確認する、追加指示(update)を送る、停止(stop)する。変更には作業番号が必要。")]
@@ -631,13 +634,13 @@ fn forget_matching(owner: Owner, query: &str) -> String {
     }
 }
 
-fn start_task(brief: &str) -> String {
+fn start_task(brief: &str, retry_of: Vec<u64>) -> String {
     let context = CHAT_SETUP.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let Some(ChatContext { brain, setup, origin, request: Some(ask) }) = context else {
         return "使う人からの依頼を受けているときだけ作業を開始できる".into();
     };
     let Some(app) = APP.get() else { return "アプリを利用できない".into() };
-    let session = crate::tasks::Session { brief: brief.trim().into(), updates: Vec::new() };
+    let session = crate::tasks::Session { brief: brief.trim().into(), updates: Vec::new(), retry_of };
     match crate::ai::start_work(app, brain, setup, &ask, &ask, crate::ai::Report::Session(origin), Some(session)) {
         Some(id) => format!("作業 #{id} を開始した。番号を伝えて返答する。"),
         None => "別の作業を実行中。新しい作業は開始していない。".into(),

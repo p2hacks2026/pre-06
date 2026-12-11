@@ -12,6 +12,9 @@ use tauri::{AppHandle, Manager};
 
 use crate::messages::{send_to_body, BodyCommand, BodyEvent, Emotion, ScrollDirection};
 
+#[cfg(test)]
+mod press_contract;
+
 /// 演じているあいだ、体で起きたことをここに流す
 static INBOX: Mutex<Option<Sender<BodyEvent>>> = Mutex::new(None);
 /// 演じるときに体に送る指示の id（ほかの指示と重ならないよう、大きな数から）

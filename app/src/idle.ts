@@ -1,4 +1,6 @@
+import { SETTINGS } from "./behavior-record";
 import type { IdleAct, IdleMotion } from "./character";
+import { smooth } from "./actor/curves";
 
 export const DYNAMIC_IDLE_KEY = "nemu.dynamicIdle";
 
@@ -62,6 +64,13 @@ const TIMES: Record<IdleAct, number> = {
   nodOff: 10,
   // 撮った動きの長さ。後ろへ手をつく・戻る時刻は characters/sit-pose.ts の LEAN_BACK
   sitSwingBack: 12.3,
+  // 撮った動き（大本.MOV）の長さ。入り・中身・抜けの時刻は characters/idle-pose.ts の CLASP・PEEK・LOOK_HIGH・CROSS_LOOK。
+  // 手を後ろで組む 3 つは、最後の CLASP_OUT 秒が、手をほどいて下ろす時間
+  claspBehind: 8.2,
+  gazeUp: 10,
+  peekDown: 5.65,
+  lookUpHigh: 10.75,
+  crossLookUp: 10,
 };
 /**
  * 段階が上がる待ち時間（秒）。1：あくび・のびなど、2：スマホ、3：居眠り
@@ -70,6 +79,24 @@ const STAGES = [20, 90, 180];
 /** ほかの動きが来たとき、待機の動きを消すまでの時間（秒） */
 const FADE_OUT = 0.25;
 const LIE_FADE_OUT = 0.7;
+/**
+ * 手を腰のうしろで組む動き。続けて選ばれたら、手を組んだまま次の動きへつなぐ（いったん下ろしてまた組むと、機械のように見える）。
+ * どれも、最後の CLASP_OUT 秒は手をほどいて下ろすだけ（体と頭は、その前に元へ戻っている）。つなぐときは、そこで次の動きに替える
+ */
+const CLASPED: readonly IdleAct[] = ["claspBehind", "peekDown", "lookUpHigh"];
+/** 手をほどいて下ろすのにかける時間（秒）。腕の動きは characters/idle-pose.ts の BEHIND */
+export const CLASP_OUT = 1.25;
+/** 手を組んだまま次の動きへつなぐ割合と、つなぐ回数の上限（数は行動記録ファイルの settings.idle。いまは 6 割・続けて 3 つまで） */
+const CLASP_LINK = SETTINGS.idle.claspLink;
+const CLASP_LINKS = SETTINGS.idle.claspLinks;
+/**
+ * その場で眺める動き（大本.MOV から作った動き）。手を体の後ろや前で組む、上体を倒す・ひねるなど、姿勢が大きく変わる。
+ * そのあいだは立つ向きを新しく変えない（characters/humanoid.ts の updateRest。動きの途中で体ごと回って足を踏みかえると、ひねりと重なって体ぜんたいがぶれて見える）。
+ * ほかの動きが来たら、ほかの待機の動きより長くかけて戻す（上体を倒した形や、手を腰のうしろへ回した形から戻すため）
+ */
+export const GAZING: readonly IdleAct[] = [...CLASPED, "gazeUp", "crossLookUp"];
+/** ほかの動きが来たとき、眺める動きを消すまでの時間（秒。数は行動記録ファイルの settings.idle）。後ろで組んだ手は、腰のうしろから体の横まで回して下ろす */
+const GAZING_FADE_OUT = SETTINGS.idle.gazeOut;
 /** 考え中・作業中のあいだ、待ち時間をこれより進めない（秒）。終わってから、あくびなどが出るまで 10 秒ほどあく */
 const QUIET_MAX = 10;
 /** 動きと動きのあいだに、ただ立っている時間（秒。この範囲でばらつかせる） */
@@ -96,6 +123,8 @@ function choices(stage: number): [IdleAct, number][] {
       ["reachFront", 0.6], ["armsCrossed", 0.8], ["handsLow", 0.5], ["handsBelly", 0.5], ["chestOpen", 0.6],
       ["sigh", 0.7], ["deepBreath", 0.6], ["heelTap", 0.6], ["cough", 0.3],
       ["earScratch", 0.4], ["eyeRub", 0.4], ["fingerPlay", 0.5],
+      // 撮った動画から作った、その場で眺める動き（大本.MOV）
+      ["claspBehind", 0.9], ["gazeUp", 0.8], ["peekDown", 0.6], ["lookUpHigh", 0.8], ["crossLookUp", 0.6],
     );
   }
   if (stage >= 2) list.push(["phone", 4], ["lieDown", 1.5]);
@@ -115,10 +144,15 @@ export class IdleClock {
   }
   /** ほかの動きが来て、消している途中 */
   private fading = false;
+  /** 消え残り（1 → 0）。重み w は、これを始まりと終わりでゆっくりにしたもの（消え始め・消え終わりで手が急に動かないように） */
+  private left = 1;
   private gap = GAP_MIN;
   private last: IdleAct | null = null;
   /** 眠る前にスマホを読んでいた */
   private wasReading = false;
+  /** 手を後ろで組んだまま、次の動きへつないだ回数。linkTried は、いまの動きでつなぐかどうかをもう決めたか */
+  private links = 0;
+  private linkTried = false;
 
 
   /** いまの待機の動き */
@@ -165,6 +199,8 @@ export class IdleClock {
       this.current = this.start(act);
       if (side) this.current.side = side;
       this.fading = false;
+      // 確かめるために見せる動きは、選んだものだけを見せる（次の動きへつながない）
+      this.linkTried = true;
       // あとで選ぶ動きが、見せた動きと同じ段階になるように
       const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" || act === "lieDown" ? 2 : ["look", "shift", "swing", "sitSwingBack"].includes(act) ? 0 : 1;
       this.idleFor = Math.max(this.idleFor, stage > 0 ? STAGES[stage - 1] : 0);
@@ -198,15 +234,29 @@ export class IdleClock {
       this.gap = Math.max(this.gap, GAP_MIN);
     }
     const c = this.current;
+    if (!this.fading) this.left = 1;
     if (c && this.fading) {
       // 寝っ転がった体を一瞬で立たせない
-      c.w -= dt / (c.act === "lieDown" ? LIE_FADE_OUT : FADE_OUT);
-      if (c.w <= 0) this.end();
+      this.left -= dt / (c.act === "lieDown" ? LIE_FADE_OUT : GAZING.includes(c.act) ? GAZING_FADE_OUT : FADE_OUT);
+      c.w = smooth(this.left);
+      if (this.left <= 0) this.end();
       return this.current;
     }
     if (busy) return null;
     if (c) {
       c.t += dt;
+      // 手を後ろで組んだ動きが、手を下ろし始めるところまで来た：次も手を組む動きなら、下ろさずにそのまま始める
+      if (!this.linkTried && CLASPED.includes(c.act) && c.t >= c.time - CLASP_OUT) {
+        this.linkTried = true;
+        const next = this.links < CLASP_LINKS && this.random() < CLASP_LINK ? this.pickFrom(acts, c.act, CLASPED) : null;
+        if (next) {
+          const links = this.links + 1;
+          this.last = c.act;
+          this.current = { ...this.start(next), clasped: true };
+          this.links = links;
+          return this.current;
+        }
+      }
       if (c.t >= c.time) this.end();
       return this.current;
     }
@@ -228,6 +278,8 @@ export class IdleClock {
   }
 
   private start(act: IdleAct): IdleMotion {
+    this.links = 0;
+    this.linkTried = false;
     return { act, t: 0, time: TIMES[act], w: 1, side: this.random() < 0.5 ? 1 : -1 };
   }
 
@@ -256,7 +308,12 @@ export class IdleClock {
       if (acts.includes("nodOff") && this.last !== "nodOff" && this.last !== "findLine") return "nodOff";
       if (acts.includes("doze")) return "doze";
     }
-    const list = choices(stage).filter(([a, w]) => acts.includes(a) && a !== this.last && w > 0);
+    return this.pickFrom(acts, this.last);
+  }
+
+  /** いまの段階で選べる動きから、選ばれやすさに合わせて 1 つ選ぶ。not は選ばない動き、only があれば、その中からだけ選ぶ */
+  private pickFrom(acts: readonly IdleAct[], not: IdleAct | null, only?: readonly IdleAct[]): IdleAct | null {
+    const list = choices(this.stage).filter(([a, w]) => acts.includes(a) && a !== not && w > 0 && (!only || only.includes(a)));
     const total = list.reduce((sum, [, w]) => sum + w, 0);
     let r = this.random() * total;
     for (const [a, w] of list) {

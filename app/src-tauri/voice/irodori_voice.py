@@ -70,11 +70,11 @@ CLOUD_PAUSE = {"network": 30, "busy": 60, "credits": 1800}
 # Eleven v4 has no speed setting, so the way of speaking is an audio tag in front of each sentence.
 CLOUD_STYLES = {
     # Higher stability for NEMU.: less breath and wobble ("息遣い多すぎ").
-    # Every NEMU. line starts with [sleepy] ("セリフ全部[sleepy]入れよう").
+    # Every NEMU. line gets [sleepy] and no other tag ("[sleepy]以外入れない").
     "neutral": ({"stability": 0.7}, "[sleepy] "),
     "sleepy": ({"stability": 0.7}, "[sleepy] "),
-    "happy": ({"stability": 0.4}, "[sleepy] [excited] "),
-    "awkward": ({"stability": 0.5}, "[sleepy] [embarrassed] "),
+    "happy": ({"stability": 0.4}, "[sleepy] "),
+    "awkward": ({"stability": 0.5}, "[sleepy] "),
     # Nelka's lines (#610): calm. Only ElevenLabs has a voice for her.
     "nelka": ({"stability": 0.6}, "[calm] "),
 }

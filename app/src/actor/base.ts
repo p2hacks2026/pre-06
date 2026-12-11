@@ -67,6 +67,8 @@ export class ActorBase {
     near?: { lead: number; start: () => void };
     /** 指示のない歩き（中間アニメーションのルールで、自分から歩いている。指示が来たら、そこでやめる） */
     own?: boolean;
+    /** 待機中に自分から歩き始めたか（動的待機をオフにすると、その場で止める） */
+    autonomous?: boolean;
     /** この歩きに選んだつなぎ方（行動記録ファイル）。face は、進む向きへ向いて歩くか（省くと、体が決める） */
     link?: Link | null;
     face?: boolean;
@@ -511,7 +513,7 @@ export class ActorBase {
     // 立っているところから歩き出すときは、先に行き先を見て、体を向けはじめる
     const link = own || kind ? null : this.commandLink(to);
     const lead = going > 0 ? 0 : own ? own.lead : linkNumber(link, "lead", WALK_LEAD);
-    this.walk = { from: this.x, to, t: -rise - lead, time: plan.time, plan, slow: gait, onArrive, own: !!own, link, gait: kind,
+    this.walk = { from: this.x, to, t: -rise - lead, time: plan.time, plan, slow: gait, onArrive, own: !!own, autonomous: pace === "free", link, gait: kind,
       face: link?.id === "side-step" ? false : link?.id === "turn-walk" ? true : undefined };
   }
 

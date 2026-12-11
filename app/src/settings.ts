@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { setupCueSettings } from "./cue-settings";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
 import { ANTIALIAS_KEY, readAntialias } from "./graphics";
+import { DYNAMIC_IDLE_KEY, readDynamicIdle } from "./idle";
 import { setupMemoryView } from "./memory-view";
 import { setupHouse } from "./house";
 import { EFFECT_KINDS, EFFECT_LABELS } from "./effects";
@@ -273,6 +274,16 @@ motionLabelSwitch.addEventListener("change", () => {
   const on = motionLabelSwitch.checked;
   localStorage.setItem(MOTION_LABEL_KEY, on ? "on" : "off");
   debugStatus.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
+});
+
+const dynamicIdleSwitch = document.querySelector<HTMLInputElement>("#dynamic-idle")!;
+const showDynamicIdle = () => (dynamicIdleSwitch.checked = readDynamicIdle());
+showDynamicIdle();
+window.addEventListener("storage", (event) => {
+  if (event.key === DYNAMIC_IDLE_KEY || event.key === null) showDynamicIdle();
+});
+dynamicIdleSwitch.addEventListener("change", () => {
+  localStorage.setItem(DYNAMIC_IDLE_KEY, dynamicIdleSwitch.checked ? "on" : "off");
 });
 
 // ---- 散歩。NEMU. のウィンドウ（main.ts の StrollDirector）が storage のイベントで合わせる ----

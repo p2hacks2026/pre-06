@@ -60,6 +60,8 @@ export interface LinkState {
   canLook: boolean;
   /** 自分から歩いてよい（腰かけている・考え中、などのあいだは歩かない） */
   canMove: boolean;
+  /** 待機中に足を踏み替えて、立つ向きを変えてよい */
+  canTurn: boolean;
   /** 話している（吹き出しを出している） */
   talking: boolean;
   /** 使う人の返事を待っている（状態が waiting） */
@@ -290,6 +292,7 @@ export class Links {
     this.last = link?.id ?? null;
     switch (link?.id) {
       case "slow-turn": {
+        if (!s.canTurn) break;
         // ゆっくり足を踏みかえて向きを変える。front は、モニター側（正面）へ近づく向きに回る割合
         const by = linkBetween(link, "by", [0.35, 1.3], this.random);
         const toFront = -Math.sign(wrap(facing)) || (this.random() < 0.5 ? 1 : -1);

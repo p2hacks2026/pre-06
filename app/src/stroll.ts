@@ -185,8 +185,9 @@ export class StrollDirector {
 
   /** 指示が来た・つかまれた：すぐやめる。古い目的地へは戻らない */
   cancel(reason = "やめた") {
-    if (this.phase === "off") return;
+    // 行き先を調べているあいだも phase は off なので、先に結果を無効にする
     this.token++;
+    if (this.phase === "off") return;
     this.phase = "off";
     this.target = null;
     this.sinceLast = 0;

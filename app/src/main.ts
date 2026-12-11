@@ -6,6 +6,7 @@ import { Actor } from "./actor";
 import { JUMP_AIR, JUMP_CROUCH, JUMP_LAND, SPIN_PER_PX } from "./actor/timing";
 import { connectBackend } from "./backend";
 import { readAntialias } from "./graphics";
+import { DYNAMIC_IDLE_KEY, readDynamicIdle } from "./idle";
 import { StateMark } from "./agent-state";
 import { TaskChip } from "./task-chip";
 import { Bubble, Notice, Typed } from "./bubble";
@@ -128,6 +129,16 @@ const stroll = new StrollDirector(
     },
   },
 );
+function useDynamicIdle() {
+  const enabled = readDynamicIdle();
+  if (!enabled) stroll.cancel("動的待機アニメーションをオフにした");
+  nemu.setDynamicIdle(enabled);
+}
+useDynamicIdle();
+window.addEventListener("storage", (event) => {
+  if (event.key === DYNAMIC_IDLE_KEY || event.key === null) useDynamicIdle();
+});
+
 const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLButtonElement>("#cue-card")!);
 if (backend.name === "tauri") await cue.connect().catch(console.error);
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");

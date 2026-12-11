@@ -41,6 +41,23 @@ export const SIT_DROP = 0.75;
 export const STAND_ALERT = 0.42;
 export const STAND_UP = 1.2;
 
+/** 座る・立つを途中で切り替えたとき、形を移す長さ（秒） */
+const SHAPE_TIME = 0.3;
+const rampK = (from: number, to: number, u: number) => smooth(clamp((u - from) / (to - from), 0, 1));
+/** 腰かける・立ち上がる途中（u は 0〜1）の、腰かけている度合い */
+const downK = (u: number) => rampK(0.08, 0.74, u);
+const upK = (u: number) => 1 - rampK(0.32, 0.86, u);
+/** 条件に合う、いちばん早い時刻（0〜1） */
+const timeOf = (ok: (u: number) => boolean) => {
+  for (let u = 0; u < 1; u += 0.01) if (ok(u)) return u;
+  return 1;
+};
+type Shape = Omit<Sit, "face">;
+const mix = (a: Shape, b: Shape, p: number, q: number): Shape => ({
+  k: a.k * p + b.k * q, tuck: a.tuck * p + b.tuck * q, hands: a.hands * p + b.hands * q,
+  lean: a.lean * p + b.lean * q, alert: a.alert * p + b.alert * q, settle: a.settle * p + b.settle * q,
+});
+
 type Phase = "down" | "drop" | "sat" | "alert" | "up";
 
 export class SitClock {
@@ -48,6 +65,10 @@ export class SitClock {
   ledge: Ledge | null = null;
   private phase: Phase | null = null;
   private t = 0;
+  /** いま見せている形と、座る・立つを途中で切り替えたときに残っている、前の形とのずれ */
+  private shown: Shape | null = null;
+  private gap: Shape | null = null;
+  private gapT = 0;
   /** 立ち上がったら呼ぶ */
   private onUp?: () => void;
   /** 斜めに向く側（Sit.face） */
@@ -79,10 +100,13 @@ export class SitClock {
    * そうでなければ、ふちの上に立ったところから腰を下ろす
    */
   sit(ledge: Ledge, dropped: boolean) {
+    const k = this.phase ? this.shown?.k ?? 0 : 0;
     this.ledge = ledge;
     this.phase = dropped ? "drop" : "down";
-    this.t = 0;
+    // 立ち上がる途中なら、その高さから座り直す
+    this.t = dropped ? 0 : SIT_DOWN * timeOf((u) => downK(u) >= k);
     this.onUp = undefined;
+    if (!dropped) this.keepShape();
   }
 
   /**
@@ -97,8 +121,11 @@ export class SitClock {
     this.onUp = onUp;
     if (this.rising) return;
     // 座る途中なら、その場から立ち上がる（時間を、いまの形に近いところから始める）
-    this.phase = alert && this.phase === "sat" ? "alert" : "up";
-    this.t = 0;
+    const sat = this.phase === "sat";
+    const k = this.shown?.k ?? 0;
+    this.phase = alert && sat ? "alert" : "up";
+    this.t = sat ? 0 : STAND_UP * timeOf((u) => upK(u) <= k);
+    if (!sat) this.keepShape();
   }
 
   /** すぐやめる（つかまれた・ふちがなくなった）。立ったあとにすることは呼ばない */
@@ -106,15 +133,31 @@ export class SitClock {
     this.phase = null;
     this.ledge = null;
     this.onUp = undefined;
+    this.shown = this.gap = null;
+  }
+
+  /** 座る・立つを途中で切り替えた：いまの形から、次の形へなめらかに移る */
+  private keepShape() {
+    const from = this.shown;
+    const to = from && this.step(0);
+    this.gap = from && to ? mix(from, to, 1, -1) : null;
+    this.gapT = 0;
   }
 
   /** 1 コマ進めて、いまの様子を返す。座っていなければ null */
   update(dt: number): Sit | null {
-    const sit = this.step(dt);
+    let sit = this.step(dt);
+    if (sit && this.gap) {
+      this.gapT += dt;
+      const left = 1 - smooth(Math.min(1, this.gapT / SHAPE_TIME));
+      sit = mix(sit, this.gap, 1, left);
+      if (left === 0) this.gap = null;
+    }
+    this.shown = sit;
     return sit && { ...sit, face: this.face };
   }
 
-  private step(dt: number): Omit<Sit, "face"> | null {
+  private step(dt: number): Shape | null {
     if (!this.phase) return null;
     this.t += dt;
     const t = this.t;
@@ -129,7 +172,7 @@ export class SitClock {
         }
         // 先にふちへ手を伸ばし（タメ）、ひざを曲げて腰を落とし、脚をふちの前へ下ろす。最後に少し沈んで落ち着く
         return {
-          k: ramp(0.08, 0.74, u),
+          k: downK(u),
           tuck: Math.sin(Math.PI * clamp((u - 0.04) / 0.72, 0, 1)) * 0.85,
           hands: ramp(0.02, 0.38, u),
           lean: Math.sin(Math.PI * clamp(u / 0.7, 0, 1)) * 0.55,
@@ -176,7 +219,7 @@ export class SitClock {
         }
         // ふちに手をついて前へかがみ（タメ）、脚をふちの上へ引き上げ、手で押して立ち上がる。立ちきる前に少し伸び上がる
         return {
-          k: 1 - ramp(0.32, 0.86, u),
+          k: upK(u),
           tuck: Math.min(ramp(0.04, 0.36, u), 1 - ramp(0.5, 0.92, u)),
           hands: 1 - ramp(0.5, 0.78, u),
           lean: Math.min(ramp(0, 0.3, u), 1 - ramp(0.45, 0.9, u)) * 0.75,
@@ -189,4 +232,4 @@ export class SitClock {
 }
 
 /** 腰かけきって、じっとしているとき */
-const SAT: Omit<Sit, "face"> = { k: 1, tuck: 0, hands: 1, lean: 0, alert: 0, settle: 0 };
+const SAT: Shape = { k: 1, tuck: 0, hands: 1, lean: 0, alert: 0, settle: 0 };

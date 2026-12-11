@@ -8,6 +8,10 @@ const STEP_HEIGHT = 0.12;
 const CLICK_STEP_HEIGHT = 0.045;
 const AIR_BLEND = 0.15;
 const EPSILON = 0.00001;
+/** 元のポーズのひざの曲がり（メートル）：ここからここまでのあいだで、体の前へ曲げるのをやめて、元のポーズの向きに任せる */
+const BEND_CLEAR = [0.02, 0.1] as const;
+/** まっすぐに近い脚のひざを、体の前へ寄せる強さ（メートル） */
+const BEND_FORWARD = 0.08;
 
 /** 片脚：ももとすねの長さから、足首が target に届く形を解く（ジャンプ・方向転換・歩く足の運びで使う） */
 export class Leg {
@@ -40,8 +44,6 @@ export class Leg {
     const along = (this.thigh ** 2 - this.shin ** 2 + distance ** 2) / (2 * distance);
     const bend = knee.clone().sub(hip);
     bend.addScaledVector(axis, -bend.dot(axis));
-    // ほぼ直立なら、内またのひねりを保ったまま体の前へ曲げる。
-    if (bend.lengthSq() < 0.0004) bend.addScaledVector(forward, 0.02).addScaledVector(axis, -0.02 * forward.dot(axis));
     // ひざがつま先と反対（後ろ）へ向いていたら（歩いている途中の形から解き始めたときなど）、前へ折り返す。ひざは前にしか曲がらない
     const toe = new THREE.Vector3(0, 0, 1).applyQuaternion(facing);
     const front = toe.addScaledVector(axis, -toe.dot(axis));
@@ -49,6 +51,10 @@ export class Leg {
       front.normalize();
       bend.addScaledVector(front, -2 * bend.dot(front));
     }
+    // 元のポーズのひざがまっすぐに近いほど、内またのひねりを少し残したまま、体の前へ曲げる
+    // （曲がりが小さいうちは、ひざの向きが決まらない。境目で向きが飛ばないよう、なめらかに混ぜる）
+    const ahead = BEND_FORWARD * (1 - THREE.MathUtils.smoothstep(bend.length(), BEND_CLEAR[0], BEND_CLEAR[1]));
+    bend.addScaledVector(forward, ahead).addScaledVector(axis, -ahead * forward.dot(axis));
     const kneeTarget = hip.clone().addScaledVector(axis, along)
       .addScaledVector(bend.normalize(), Math.sqrt(Math.max(0, this.thigh ** 2 - along ** 2)));
     const upperPose = this.upper.quaternion.clone();

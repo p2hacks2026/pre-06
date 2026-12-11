@@ -144,10 +144,10 @@ class Cloud:
         return wave.getvalue()
 
 
-# NEMU.'s ElevenLabs voice is made a little higher and muffled (#610, chosen by ear: "mock-muffled-weak").
+# NEMU.'s ElevenLabs voice is made a little higher and muffled (#610, chosen by ear).
 # Not for Nelka. Irodori's voice is already NEMU.'s own.
 MUFFLE_STEPS = 2  # semitones up, keeping the speed
-MUFFLE_CUTOFF = 3500  # Hz, Butterworth low-pass, order 2 run forward and back
+MUFFLE_CUTOFF = 2000  # Hz, Butterworth low-pass, order 2 run forward and back ("mock-muffled-strong")
 MUFFLE_DRY = 0.12  # share of the unfiltered (pitched) sound
 
 

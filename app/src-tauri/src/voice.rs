@@ -71,7 +71,7 @@ fn runtime_root(app: &AppHandle) -> Option<PathBuf> {
 }
 
 /// デバッグ用の声の段階の表示（#595）。段階が変わるたびに、前の段階にかかった秒数と一緒に NEMU. のウィンドウへ送る。
-/// 段階：聞いている → 文字にしている → 返事を考え中 → 声を作っている → 読み上げ中 → 終わり
+/// 段階：（待ち受け中 →）聞いている → 文字にしている → 返事を考え中 → 声を作っている → 読み上げ中 → 終わり
 static STAGE: Mutex<Option<(String, std::time::Instant)>> = Mutex::new(None);
 
 #[derive(Clone, Serialize)]
@@ -83,11 +83,32 @@ struct StageEvent {
     seconds: Option<f32>,
 }
 
+/// NEMU. が声を出している（出しそうな）段階か。待ち受け（#624）が自分の声を聞き取らないように使う
+fn speaking_stage(name: &str) -> bool {
+    name == "読み上げ中" || name.starts_with("声を作っている") || name == "声のモデルを読み込み中"
+}
+
+/// 最後に声を出す段階だった時刻（いま出していれば None を返す quiet_for のため）
+static LAST_SPOKE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// NEMU. が黙ってからの時間。いま声を出す段階なら None。一度も話していなければとても長い時間
+pub fn quiet_for() -> Option<std::time::Duration> {
+    let current = STAGE.lock().unwrap_or_else(|e| e.into_inner());
+    if current.as_ref().is_some_and(|(stage, _)| speaking_stage(stage)) {
+        return None;
+    }
+    let last = *LAST_SPOKE.lock().unwrap_or_else(|e| e.into_inner());
+    Some(last.map_or(std::time::Duration::MAX, |at| at.elapsed()))
+}
+
 pub fn stage(app: &AppHandle, name: &str) {
     use tauri::Emitter;
     let mut current = STAGE.lock().unwrap_or_else(|e| e.into_inner());
     if current.as_ref().is_some_and(|(stage, _)| stage == name) {
         return;
+    }
+    if current.as_ref().is_some_and(|(stage, _)| speaking_stage(stage)) {
+        *LAST_SPOKE.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
     }
     let previous = current.take();
     *current = Some((name.to_string(), std::time::Instant::now()));

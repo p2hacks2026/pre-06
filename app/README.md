@@ -44,7 +44,7 @@ NEMU. のモデルは `public/models/nemu.vrm` で、Git LFS でリポジトリ�
 デスクトップ上の NEMU. を右クリックすると、家とチャットのウィンドウが最小化と表示で切り替わる（クリックでも、見えていれば最小化する）。家のウィンドウはアプリの本体なので、右上の × で閉じるとアプリも終わる（デスクトップに出ている NEMU. は、けむりでボフッと消える。`tray::quit_from_window` と体の `vanish`）。話しかけると、NEMU. の返事がチャットの画面と NEMU. の吹き出しに出る。Enter で送り、Shift＋Enter で改行。
 返事を作るのは、この PC に入れてログインした AI の CLI（いまは Claude Code・Codex・Antigravity）。CLI は起動しっぱなしで会話を続け、返事は少しずつ出る（送るボタンが四角の印のあいだは、押すと止まる）。NEMU. の記憶は頭脳を替えても残る（`src-tauri/src/memory/`。下の「NEMU. の記憶」）。どれを使うかは、チャットの右上の設定のボタン →「頭脳」のタブで選ぶ。決めた理由は [`docs/decisions/012-chat-with-cli.md`](../docs/decisions/012-chat-with-cli.md)。
 チャットと PC 操作の既定は、Codex が GPT-6.2 Sol、Claude Code が Opus、Antigravity が Gemini 4 Hydrogen で、エフォートは high。チャット右下でモデルやエフォートを選ぶと、その会話から任せた PC 操作にも引き継ぐ。「自動」を選ぶとエフォートは CLI に任せる。
-声でも話しかけられる（#569）。どのアプリを使っている途中でも、**Ctrl+Alt+M** を押しているあいだマイクで聞き、離すとこの PC の中で文字にして、チャットで打ったのと同じように送る（`src-tauri/src/hear.rs`）。聞いた言葉はチャットの画面に自分の発言として出る。文字起こしは sherpa-onnx と ReazonSpeech で、モデル（約 150 MB）は初めて使うときにダウンロードする。決めた理由は [`docs/decisions/033-voice-input.md`](../docs/decisions/033-voice-input.md)。
+声でも話しかけられる（#569）。どのアプリを使っている途中でも、**Copilot キー**（設定で替えられる。#624）を押しているあいだマイクで聞き、離すとこの PC の中で文字にして、チャットで打ったのと同じように送る（`src-tauri/src/hear.rs`）。設定の「待ち受け」をオンにすると、キーを押さなくても、話した区切り（Silero VAD）ごとに聞き取る。聞いた言葉はチャットの画面に自分の発言として出る。文字起こしは sherpa-onnx と ReazonSpeech で、モデル（約 150 MB）は初めて使うときにダウンロードする。決めた理由は [`docs/decisions/033-voice-input.md`](../docs/decisions/033-voice-input.md)。
 `npm run dev`（ブラウザ）で http://localhost:1420/settings.html を開くと、ダミーの返事（`src/chat-mock.ts`）で画面を試せる。「エラー」を含めて送ると、失敗したときの見え方になる。
 
 ## NEMU. 専用フォルダ（ドキュメント\NEMU）
@@ -353,7 +353,7 @@ nemu.send({ type: "setShadow", on: false }); // 影を消す（true でつける
 | `src-tauri/src/demo.rs` | 操作のデモ。押す場所を先に取る → 歩く → 押す |
 | `src-tauri/src/chrome.rs`・`src-tauri/scripts/chrome.ps1` | 専用の Chrome を開く。デモの押す場所を UI Automation で探して押す |
 | `src-tauri/src/chat/` | チャットの返事。AI の CLI を起動しっぱなしにして、NEMU. として答えさせる。`mod.rs` に画面から呼ぶコマンドと記録、`agent.rs` に CLI の起動とやりとり、`claude.rs`・`codex.rs` にそれぞれとの 1 回の返事、`models.rs` にモデルの候補（偽の CLI のテストもここ） |
-| `src-tauri/src/hear.rs` | 声で話しかける（#569）。Ctrl+Alt+M を押しているあいだマイクの音を取り、文字にしてチャットに送る。sherpa-onnx の DLL は `build.rs` が `sherpa-dlls/` にダウンロードし、インストーラーに入れる |
+| `src-tauri/src/hear.rs` | 声で話しかける（#569）。Copilot キー（設定で替えられる）を押しているあいだか、待ち受け（#624）でマイクの音を取り、文字にしてチャットに送る。sherpa-onnx の DLL は `build.rs` が `sherpa-dlls/` にダウンロードし、インストーラーに入れる |
 | `src-tauri/src/cli.rs` | AI の CLI（Claude Code・Codex・Antigravity）の名前と探し方。チャットと「AI に任せる」で同じものを使う |
 | `src-tauri/src/mcp.rs` | `hand.rs` と `memory/` の MCP サーバーを立てる共通の部分（rmcp＋axum、`127.0.0.1` と毎回ちがう URL） |
 | `src-tauri/src/memory/` | NEMU. の記憶（OpenClaw と同じ形）。MCP サーバー（`memory_search`・`memory_get`・`memory_write`・`memory_edit`・`forget`・`use_pc`）、ファイル（`files.rs`）、検索（`search.rs`）、思い出した記録（`recall.rs`）、Dreaming（`dreaming.rs`） |

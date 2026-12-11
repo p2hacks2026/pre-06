@@ -1,5 +1,5 @@
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, LogicalSize, Manager, Monitor, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::stage::Rect;
 
@@ -48,7 +48,7 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    let (width, height) = window_size(&app);
+    let (width, height) = fit_window((1620.0, 960.0), app.primary_monitor().ok().flatten().as_ref());
     let window = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
         .title("NEMU.")
         // 広いと左にチャット・右に家（箱庭、#383）。せまくすると、チャットだけになる（settings.css の .home）
@@ -82,16 +82,39 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 開くときの大きさ（論理 px）。1620x960 にしたいが、画面に入らなければ、作業できる広さの 92% に縦横の比を保って縮める
-fn window_size(app: &AppHandle) -> (f64, f64) {
-    const WANT: (f64, f64) = (1620.0, 960.0);
+/// チャットだけが表示される幅（600px 以下）の縦長ウィンドウにする。
+#[tauri::command]
+pub async fn compact_chat(window: WebviewWindow) -> Result<(), String> {
+    let monitor = window.current_monitor().map_err(|error| error.to_string())?;
+    if window.is_maximized().map_err(|error| error.to_string())? {
+        window.unmaximize().map_err(|error| error.to_string())?;
+    }
+    let (width, height) = fit_window((420.0, 700.0), monitor.as_ref());
+    window
+        .set_size(LogicalSize::new(width, height))
+        .map_err(|error| error.to_string())?;
+
+    // いまの位置を使い、はみ出るときだけ同じモニターの作業領域内に収める。
+    if let (Some(monitor), Ok(position), Ok(size)) = (monitor, window.outer_position(), window.outer_size()) {
+        let area = monitor.work_area();
+        let x = position.x.clamp(area.position.x, area.position.x + (area.size.width as i32 - size.width as i32).max(0));
+        let y = position.y.clamp(area.position.y, area.position.y + (area.size.height as i32 - size.height as i32).max(0));
+        if (x, y) != (position.x, position.y) {
+            window.set_position(PhysicalPosition::new(x, y)).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// 画面に入らないときは、作業できる広さの 92% に縦横の比を保って縮める（論理 px）。
+fn fit_window(wanted: (f64, f64), monitor: Option<&Monitor>) -> (f64, f64) {
     const FIT: f64 = 0.92;
-    let Ok(Some(monitor)) = app.primary_monitor() else {
-        return WANT;
+    let Some(monitor) = monitor else {
+        return wanted;
     };
     let area = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
-    let k = (area.width * FIT / WANT.0).min(area.height * FIT / WANT.1).min(1.0);
-    (WANT.0 * k, WANT.1 * k)
+    let k = (area.width * FIT / wanted.0).min(area.height * FIT / wanted.1).min(1.0);
+    (wanted.0 * k, wanted.1 * k)
 }
 
 /// チャットのウィンドウのタイトルバーが、どれかのモニターに見えているか（モニターを外すと、外したモニターに残る）

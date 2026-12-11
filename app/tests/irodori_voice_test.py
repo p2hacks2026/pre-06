@@ -278,6 +278,18 @@ class MuffleTests(unittest.TestCase):
         self.assertAlmostEqual(peak, 8000, delta=200)
         self.assertEqual(voice.muffle(b"not a wave" * 0 + self.tone(300, 0.01)), self.tone(300, 0.01))
 
+    def test_breaths_between_words_are_turned_down(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy is not installed")
+        t = np.arange(24000) / 24000
+        voice_part = np.sin(2 * np.pi * 200 * t) * (t < 0.5)
+        breath = np.random.default_rng(0).normal(0, 0.02, 24000) * (t >= 0.5)
+        out = voice.quiet_breaths(np, voice_part + breath, 24000)
+        self.assertLess(np.abs(out[15000:]).mean(), np.abs(breath[15000:]).mean() * 0.2)
+        self.assertAlmostEqual(np.abs(out[2000:10000]).max(), 1.0, delta=0.05)
+
 
 if __name__ == "__main__":
     unittest.main()

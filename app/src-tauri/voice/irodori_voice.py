@@ -69,8 +69,9 @@ CLOUD_TIMEOUT = 8
 CLOUD_PAUSE = {"network": 30, "busy": 60, "credits": 1800}
 # Eleven v4 has no speed setting, so the way of speaking is an audio tag in front of each sentence.
 CLOUD_STYLES = {
-    "neutral": ({"stability": 0.5}, ""),
-    "sleepy": ({"stability": 0.5}, "[sleepy] "),
+    # Higher stability for NEMU.: less breath and wobble ("息遣い多すぎ").
+    "neutral": ({"stability": 0.7}, ""),
+    "sleepy": ({"stability": 0.7}, "[sleepy] "),
     "happy": ({"stability": 0.4}, "[excited] "),
     "awkward": ({"stability": 0.5}, "[embarrassed] "),
     # Nelka's lines (#610): calm. Only ElevenLabs has a voice for her.
@@ -149,6 +150,26 @@ class Cloud:
 MUFFLE_STEPS = 2  # semitones up, keeping the speed
 MUFFLE_CUTOFF = 2000  # Hz, Butterworth low-pass, order 2 run forward and back ("mock-muffled-strong")
 MUFFLE_DRY = 0.12  # share of the unfiltered (pitched) sound
+# Breaths and gaps (quiet 20 ms frames below this share of the loudest frame) are turned down.
+BREATH_LEVEL = 0.08
+BREATH_GAIN = 0.1  # -20 dB
+
+
+def quiet_breaths(np, sound, rate):
+    """Turn down the quiet parts between words (breaths), with 10 ms ramps so that it does not click."""
+    frame = max(rate // 50, 1)
+    count = len(sound) // frame
+    if count < 2:
+        return sound
+    rms = np.sqrt(np.mean(sound[:count * frame].reshape(count, frame) ** 2, axis=1))
+    gain = np.where(rms < rms.max() * BREATH_LEVEL, BREATH_GAIN, 1.0)
+    gain = np.append(gain, gain[-1])
+    # one gain per sample, smoothed over 10 ms
+    per_sample = np.repeat(gain, frame)[:len(sound)]
+    per_sample = np.pad(per_sample, (0, len(sound) - len(per_sample)), mode="edge")
+    ramp = max(rate // 100, 1)
+    per_sample = np.convolve(per_sample, np.ones(ramp) / ramp, mode="same")
+    return sound * per_sample
 
 
 def muffle(data):
@@ -167,6 +188,7 @@ def muffle(data):
     peak = float(np.abs(sound).max(initial=0.0))
     if peak == 0 or len(sound) < 2048:
         return data
+    sound = quiet_breaths(np, sound, rate)
     pitched = librosa.effects.pitch_shift(sound, sr=rate, n_steps=MUFFLE_STEPS, n_fft=2048)
     low = sosfiltfilt(butter(2, MUFFLE_CUTOFF, fs=rate, output="sos"), pitched)
     mixed = (1 - MUFFLE_DRY) * low + MUFFLE_DRY * pitched

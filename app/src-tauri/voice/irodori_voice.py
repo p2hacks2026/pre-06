@@ -161,9 +161,10 @@ class Cloud:
 
 # NEMU.'s ElevenLabs voice is made a little higher and muffled (#610, chosen by ear).
 # Not for Nelka. Irodori's voice is already NEMU.'s own.
-MUFFLE_STEPS = 2  # semitones up, keeping the speed
-MUFFLE_CUTOFF = 2000  # Hz, Butterworth low-pass, order 2 run forward and back ("mock-muffled-strong")
-MUFFLE_DRY = 0.12  # share of the unfiltered (pitched) sound
+# Matched to the Irodori sound the clone NEMU.1 was made from (pitch, spectrum and breath, 2026-12-12).
+MUFFLE_STEPS = 1  # semitones up, keeping the speed
+MUFFLE_CUTOFF = 5000  # Hz, Butterworth low-pass, order 2 run forward and back
+MUFFLE_DRY = 0.5  # share of the unfiltered (pitched) sound
 # Breaths and gaps (quiet 20 ms frames below this share of the loudest frame) are turned down.
 BREATH_LEVEL = 0.12
 BREATH_GAIN = 0.01  # -40 dB: almost no breath ("息遣いほぼゼロ")
@@ -202,8 +203,9 @@ def muffle(data):
     peak = float(np.abs(sound).max(initial=0.0))
     if peak == 0 or len(sound) < 2048:
         return data
-    sound = quiet_breaths(np, sound, rate)
     pitched = librosa.effects.pitch_shift(sound, sr=rate, n_steps=MUFFLE_STEPS, n_fft=2048)
+    # After the pitch shift: before it, the shift smears the removed breath back in.
+    pitched = quiet_breaths(np, pitched, rate)
     low = sosfiltfilt(butter(2, MUFFLE_CUTOFF, fs=rate, output="sos"), pitched)
     mixed = (1 - MUFFLE_DRY) * low + MUFFLE_DRY * pitched
     # Keep each sentence's own loudness: the same peak as before.

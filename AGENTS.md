@@ -88,6 +88,7 @@ Issue を作るときは、使う人の体験のどこに当たるかを「体�
 - Issue・PR・ドキュメントを書く前に [`docs/glossary.md`](docs/glossary.md) を読み、そこにある言葉で書く。「使わない」にある表記は使わない。コードのコメントと、画面に出す文言も同じ。「未定義」「使わない」の言葉そのものの話をするときは、その言葉を `` ` `` で囲む。PR と Issue とリポジトリのファイルは、自動のチェック（`tools/glossary-check/`）が見る。
 - 人が「こう定義する」と言ったら、誰が・いつ・どこで（リンク）を添えて用語辞書の「定義済み」に記録する。AI が自分で定義を決めたり、「定義済み」を書き換えたりしない。用語名を変えるときは、変える前の名前を「使わない」に入れ、同じ PR でリポジトリの中の古い名前も直す。
 - 動きの名前（`ani_` で始まる名前）は、用語辞書の「定義済み」にあるものだけを使う。組み合わせの動きは名前を作らずに並べて書く（例：「ani_歩く → ani_ジャンプ（下へ）」）。新しい名前が要るときは、AI が作らずに用語辞書の「未定義」に足して人に聞く。名前のない動きは、コードでの名前（`walkTo` のような名前）で書く。動きとコード・見かたの対応は [`docs/motions.md`](docs/motions.md) にあり、コードの動きを足す・名前を変える・消すときは AI が一緒に直す。アプリのメニューに出す動きの名前は、動きの名前から ani_ を取ったものと同じにする。くわしくは用語辞書の「動きの名前（ani_）の決まり」。
+- つなぎ（動きと動きのあいだ）を足す・直すときは、先に行動記録ファイルを読み（`app/` で `node scripts/links/record.mjs show`）、直したら 1 件足す。書き方は [`app/src/behavior-record/README.md`](app/src/behavior-record/README.md)。
 - アプリに UI（設定画面の欄、タスクトレイの項目、画面）を足すときは、使う人向けかデバッグ用かを決めて `app/src/ui.json` に書く。迷ったら人に聞く。足し方は [`docs/ui.md`](docs/ui.md)。
 - アプリの見た目（画面・部品・色・文字・動き）を作る・直す前に [`DESIGN.md`](DESIGN.md) を読み、そこにある色と部品で作る。色などの値は `app/src/tokens.css` の変数、部品は `app/src/ui.css` のものを使い、画面ごとに新しい色や形を作らない。足りないときは、先に DESIGN.md を変える（YAML を変えたら `app/` で `npm run design`）。作ったら、昼と夜、幅 380px・760px・1620px で動かして確かめる。
 - 技術的な決定（言語・ライブラリ・構成の選択など）は `docs/decisions/` に1件1ファイルで残す。
@@ -106,7 +107,9 @@ Issue を作るときは、使う人の体験のどこに当たるかを「体�
 
 - 形：Windows のデスクトップアプリ（デスクトップの上に NEMU. が出る）。コードを置くフォルダ：`app/`（フロントエンドは `app/src/`、バックエンドは `app/src-tauri/`。ファイルの場所と、足すときに気をつけることは [`app/README.md`](app/README.md)）。試作は `prototypes/tauri-click-through/`
 - 言語・フレームワーク：Tauri 2。フロントエンドは TypeScript＋Vite＋three.js（`@pixiv/three-vrm`）。バックエンドは Rust（`app/src-tauri/` の中）
-- 起動コマンド：`app/` で `npm run app`。Rust を入れていないときは `npm run dev`（フロントエンドだけ。http://localhost:1420 を Chrome で開く）。確認コマンド：`app/` で `npm run build`（フロントエンドの型チェックとビルド）と、`app/src-tauri/` で `cargo check`（Rust）。CI（`.github/workflows/app-build.yml`）は、`app/` が変わる PR と `main` への push で `npm run tauri build` を実行する（型チェック、Rust のビルド、インストーラー作り）
+- 起動コマンド：`app/` で `npm run app`。Rust を入れていないときは `npm run dev`（フロントエンドだけ。http://localhost:1420 を Chrome で開く）。
+- 確認コマンド：`app/` で `npm test`（フロントエンドのテスト）と `npm run build`（型チェックとビルド）、`app/src-tauri/` で `cargo check`（Rust）を実行する。
+- Windows CI（`.github/workflows/app-build.yml`）は、`app/` またはこのワークフローが変わる PR と `main` への push で動く。`npm ci` の直後に `npm test` を実行し、テストが通ったら `npm run tauri build` でインストーラーを作る。
 - レビューする人が PR を試す方法：CI が作った Windows のインストーラーを、Releases のプレリリース（`https://github.com/p2hacks2026/pre-06/releases/download/pr-<番号>/NEMU-pr<番号>-setup.exe`）からダウンロードして実行する。ログインも Rust も Node.js も要らない。リンクは NEMU.ボットが PR の領域の Discord スレッドに書く。PR が閉じると消える。手順と、Windows の警告（SmartScreen）の通り方は [`docs/setup.md`](docs/setup.md) の「PR のビルドを試す」。`app/` が変わる PR の「試し方」には、この方法を書く
 - `main` の最新版を触る方法：https://github.com/p2hacks2026/pre-06/releases/download/main-latest/NEMU-main-setup.exe（固定の URL。`main` に push するたびに作り直す）
 - 注意：デモ機（Windows 10 の場合）で透明な部分が黒くならないかは、まだ確かめていない

@@ -1,5 +1,5 @@
 # PR ごとに、NEMU. の Windows 用インストーラーを作る。レビューする人は、Rust を入れずに PR を試せる。
-# - app/ が変わる PR と、main への push で動く（フロントエンドの型チェック、Rust のビルド・テスト・clippy も、この中で通る）
+# - app/ が変わる PR と、main への push で動く（フロントエンドのテスト・型チェック、Rust のビルド・テスト・clippy も、この中で通る）
 # - できたインストーラーは、Releases のプレリリースに置く（PR は pr-<番号>、main は main-latest）。
 #   ログインなしで、zip にせずダウンロードできる。URL は push しても変わらない。PR が閉じたら消す
 # - PR のときは、NEMU.ボットで、Discord の PR のスレッドにダウンロードのリンクを書く（スレッドが無ければ書かない）
@@ -69,7 +69,19 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: app/src-tauri
+      # sherpa-onnx（声で話しかける。#569）のライブラリ。sherpa-onnx-sys は target の中にダウンロードするが、
+      # rust-cache はそれを残さないのに、ビルドの結果（その場所を見に行く）は残すので、2 回目からリンクに失敗する。ここで取って場所を渡す
+      - name: sherpa-onnx のライブラリを取る
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          name=sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-lib
+          curl -fsSL --retry 3 -o sherpa.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/$name.tar.bz2"
+          tar -xjf sherpa.tar.bz2
+          echo "SHERPA_ONNX_LIB_DIR=$(pwd -W)/$name/lib" >> "$GITHUB_ENV"
       - run: npm ci
+      - name: フロントエンドのテスト
+        run: npm test
       - run: npm run tauri build
       - name: モデルがアプリに入ったか確かめる
         shell: bash

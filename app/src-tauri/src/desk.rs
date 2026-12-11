@@ -90,6 +90,13 @@ pub const TASKBARS: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
 /// デスクトップ（壁紙とアイコン）のウィンドウのクラス名。ウィンドウとしては数えない（アイコンは `frames.rs` が読む）
 const DESKTOP: [&str; 2] = ["Progman", "WorkerW"];
 
+/// NEMU. の体のウィンドウか
+#[cfg(windows)]
+pub fn is_body(hwnd: isize) -> bool {
+    let body = BODY.load(std::sync::atomic::Ordering::Relaxed);
+    body != 0 && hwnd == body
+}
+
 /// 見えている、いちばん上のウィンドウ。前にあるものから順に（重なりの順）。
 /// タイトルのあるふつうのウィンドウ（最小化もふくむ）とタスクバーだけ。見えないもの・隠れている（cloaked。
 /// ほかの仮想デスクトップ、止まっているストアのアプリ）もの・ツールのウィンドウ・デスクトップ（壁紙）は入れない。
@@ -114,13 +121,12 @@ pub fn windows() -> Vec<DeskWindow> {
     unsafe {
         let _ = EnumWindows(Some(collect), LPARAM(&mut all as *mut Vec<HWND> as isize));
     }
-    let body_hwnd = BODY.load(std::sync::atomic::Ordering::Relaxed);
     all.into_iter()
         .filter_map(|hwnd| unsafe {
             if !IsWindowVisible(hwnd).as_bool() {
                 return None;
             }
-            let body = body_hwnd != 0 && hwnd.0 as isize == body_hwnd;
+            let body = is_body(hwnd.0 as isize);
             let mut name = [0u16; 64];
             let length = GetClassNameW(hwnd, &mut name);
             let class = String::from_utf16_lossy(&name[..length.max(0) as usize]);

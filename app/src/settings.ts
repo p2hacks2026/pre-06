@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { setupCueSettings } from "./cue-settings";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
 import { ANTIALIAS_KEY, readAntialias } from "./graphics";
+import { DYNAMIC_IDLE_KEY, readDynamicIdle } from "./idle";
 import { setupMemoryView } from "./memory-view";
 import { setupHouse } from "./house";
 import { EFFECT_KINDS, EFFECT_LABELS } from "./effects";
@@ -274,6 +275,30 @@ motionLabelSwitch.addEventListener("change", () => {
   const on = motionLabelSwitch.checked;
   localStorage.setItem(MOTION_LABEL_KEY, on ? "on" : "off");
   debugStatus.textContent = on ? "動きの名前を出しました" : "動きの名前を消しました";
+});
+
+// ---- 声の段階の札（#595）。動きの名前の札と同じく、NEMU. が storage のイベントで合わせる ----
+const VOICE_LABEL_KEY = "nemu.voiceLabel";
+const voiceLabelSwitch = document.querySelector<HTMLInputElement>("#voice-label")!;
+const showVoiceLabel = () => (voiceLabelSwitch.checked = localStorage.getItem(VOICE_LABEL_KEY) === "on");
+showVoiceLabel();
+window.addEventListener("storage", (event) => {
+  if (event.key === VOICE_LABEL_KEY || event.key === null) showVoiceLabel();
+});
+voiceLabelSwitch.addEventListener("change", () => {
+  const on = voiceLabelSwitch.checked;
+  localStorage.setItem(VOICE_LABEL_KEY, on ? "on" : "off");
+  debugStatus.textContent = on ? "声の段階を出しました" : "声の段階を消しました";
+});
+
+const dynamicIdleSwitch = document.querySelector<HTMLInputElement>("#dynamic-idle")!;
+const showDynamicIdle = () => (dynamicIdleSwitch.checked = readDynamicIdle());
+showDynamicIdle();
+window.addEventListener("storage", (event) => {
+  if (event.key === DYNAMIC_IDLE_KEY || event.key === null) showDynamicIdle();
+});
+dynamicIdleSwitch.addEventListener("change", () => {
+  localStorage.setItem(DYNAMIC_IDLE_KEY, dynamicIdleSwitch.checked ? "on" : "off");
 });
 
 void setupVoiceSettings();

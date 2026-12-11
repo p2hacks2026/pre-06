@@ -12,6 +12,9 @@ use tauri::{AppHandle, Manager};
 
 use crate::messages::{send_to_body, BodyCommand, BodyEvent, Emotion, ScrollDirection};
 
+#[cfg(test)]
+mod press_contract;
+
 /// 演じているあいだ、体で起きたことをここに流す
 static INBOX: Mutex<Option<Sender<BodyEvent>>> = Mutex::new(None);
 /// 演じるときに体に送る指示の id（ほかの指示と重ならないよう、大きな数から）
@@ -101,7 +104,7 @@ impl Performer {
         }
     }
 
-    /// `at` へ歩いていって手を伸ばして押す（歩くのも押す動きの一部）。手が届いたら `click` で本当に押し、着地するまで待つ。
+    /// `at` へ歩いていって手を伸ばして押す（歩くのも押す動きの一部）。手が届いたら `click` で本当に押す。押したら、体が手を戻すのは待たずに返る。
     /// 押す直前に相手を確かめないとき用（相手を確かめられるなら `press_checked`）
     pub fn press(
         &self,
@@ -122,7 +125,7 @@ impl Performer {
     /// `at` へ歩いていって手を伸ばして押す。`target` には、押す流れのとちゅうで
     /// `Touch::Check`（まだ押してよいか。手を上げる前・伸ばしているあいだ・押す直前）と、
     /// `Touch::Send`（本当に押す。多くても 1 回）を問い合わせる。
-    /// 押す直前の確かめを通ったら、もう取り消さない（`press_flow`）。押したあとは、着地するまで待つ
+    /// 押す直前の確かめを通ったら、もう取り消さない（`press_flow`）。押したあとは、手を戻すのを待たずに返る
     pub fn press_checked(
         &self,
         at: Point,
@@ -444,17 +447,8 @@ fn press_flow<B: Body, C>(
     }
     drop(cursor);
     let clicked = target(Touch::Send);
-    let _cursor = if adaptive { Some(hide()) } else { None };
     body.send(BodyCommand::Release { id: press });
-    // 押せなかったときも、着地してから伝える。体から返事がなくても、押したことは変わらないので、押した結果を返す（送り直させない）
-    match wait_for(body, PRESS_REPLY, |e| match e {
-        BodyEvent::Done { id, .. } if *id == press => Some(()),
-        _ => None,
-    }) {
-        Ok(Some(())) => {}
-        Ok(None) => eprintln!("押す {press}：押したあと、体から返事がこなかった"),
-        Err(e) => eprintln!("押す {press}：押したあと、体から返事がこなかった（{e}）"),
-    }
+    // 手を戻す・着地するのは待たない（そのあいだに AI が次へ進める。次の動きが来たら、体がそこでつなぐ）
     (PressPhase::Sent, clicked)
 }
 
@@ -604,7 +598,7 @@ mod tests {
         (phase, result, checks.get(), sends.get())
     }
 
-    /// 01：相手が残っていれば 1 回だけ押し、手を戻して着地を待つ
+    /// 01：相手が残っていれば 1 回だけ押し、手を戻す合図を送る
     #[test]
     fn press_sends_once_when_target_stays() {
         let body = FakeBody::new(vec![], vec![touched(ID)], vec![done(ID, false)]);

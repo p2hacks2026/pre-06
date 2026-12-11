@@ -115,6 +115,16 @@
               </label>
             </section>
 
+            <section class="card" data-ui="dynamic-idle">
+              <label class="row">
+                <span class="row-text">
+                  <span class="row-title">動的待機アニメーション</span>
+                  <span class="row-note">オフにすると、待機中の散歩や足を踏み替える動きを止めます。あくびなど、その場でできる動きは続きます。</span>
+                </span>
+                <input id="dynamic-idle" class="switch" type="checkbox" role="switch" />
+              </label>
+            </section>
+
             <section class="card" data-ui="stroll" aria-labelledby="stroll-title">
               <h3 id="stroll-title" class="card-title">散歩</h3>
               <label class="field">
@@ -141,24 +151,6 @@
               </label>
               <p class="row-note">しばらく何も頼まないでいると、NEMU. が電卓を開いて、2＋3 を計算してみます。電卓がもう開いているときは触りません。途中で電卓を触ったり、ほかのウィンドウに移ったりすると、すぐやめます。</p>
             </section>
-
-            <section class="card" data-ui="ground" aria-labelledby="ground-title">
-              <h3 id="ground-title" class="card-title">地面認識モード</h3>
-              <label class="row">
-                <span class="row-text">
-                  <span class="row-title">地面認識モード</span>
-                  <span class="row-note">NEMU. が宙に立たず、床・ウィンドウの上のふち・ウィンドウの中のツールバーなどの上にいるようにします。宙で離すと、真下の地面へ落ちます。</span>
-                </span>
-                <input id="ground-mode" class="switch" type="checkbox" role="switch" />
-              </label>
-              <label class="row">
-                <span class="row-text">
-                  <span class="row-title">認識した地面を見せる</span>
-                  <span class="row-note">NEMU. が地面としている線と、その種類・名前を画面に重ねます。地面認識モードがオンのときだけ使えます。</span>
-                </span>
-                <input id="ground-view" class="switch" type="checkbox" role="switch" />
-              </label>
-            </section>
           </div>
 
           <div id="tab-voice" class="tab-panel" role="tabpanel" data-tab-label="声" data-tab-icon="voice">
@@ -168,7 +160,7 @@
               <label class="row">
                 <span class="row-text">
                   <span class="row-title">声を出す</span>
-                  <span class="row-note">吹き出しのセリフと、ネムのチャットの返事を読み上げます。声はこの PC の中で作ります。はじめて読む文は、声が出るまで時間がかかることがあります。</span>
+                  <span class="row-note">吹き出しのセリフと、ネムのチャットの返事を読み上げます。声はこの PC の中で作ります（下で ElevenLabs を設定したときは ElevenLabs で作ります）。はじめて読む文は、声が出るまで時間がかかることがあります。</span>
                 </span>
                 <input id="voice-on" class="switch" type="checkbox" role="switch" />
               </label>
@@ -179,6 +171,19 @@
                 </span>
                 <button id="voice-try" class="button" type="button"><span data-icon="voice"></span>聞く</button>
               </div>
+            </section>
+            <section class="card" data-ui="voice-cloud" aria-labelledby="voice-cloud-title">
+              <h3 id="voice-cloud-title" class="card-title">ElevenLabs ですぐ話す</h3>
+              <p class="card-note">ElevenLabs の API キーと声を入れると、返事の声が 1 秒ほどで出はじめます。読む文は ElevenLabs に送られます。つながらないときや使える量を超えたときは、この PC の声で読みます。</p>
+              <form id="voice-cloud-form" class="cue-form">
+                <label class="field"><span class="field-label">API キー</span><input id="voice-cloud-key" class="input" type="password" autocomplete="off" spellcheck="false" maxlength="256" /><span id="voice-cloud-key-note" class="field-note">この PC の Windows の資格情報にだけ保存します。</span></label>
+                <label class="field"><span class="field-label">声の ID（Voice ID）</span><input id="voice-cloud-voice" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="64" /></label>
+                <div class="cue-actions">
+                  <button id="voice-cloud-save" class="button is-primary" type="submit">保存する</button>
+                  <button id="voice-cloud-clear" class="button is-text" type="button">キーを消す</button>
+                </div>
+              </form>
+              <p id="voice-cloud-status" class="card-note" role="status"></p>
             </section>
           </div>
 
@@ -353,6 +358,35 @@
                   <span class="row-note">いま動いているアニメーションの名前を、NEMU. の足もとに出します。</span>
                 </span>
                 <input id="motion-label" class="switch" type="checkbox" role="switch" />
+              </label>
+            </section>
+
+            <section class="card" data-ui="voice-label" aria-labelledby="voice-label-title">
+              <h3 id="voice-label-title" class="card-title">声の段階</h3>
+              <label class="row">
+                <span class="row-text">
+                  <span class="row-title">声の段階を出す</span>
+                  <span class="row-note">聞いている・文字にしている・返事を考え中・声を作っている・読み上げ中と、それぞれにかかった秒数を、NEMU. の足もとに出します。</span>
+                </span>
+                <input id="voice-label" class="switch" type="checkbox" role="switch" />
+              </label>
+            </section>
+
+            <section class="card" data-ui="ground" aria-labelledby="ground-title">
+              <h3 id="ground-title" class="card-title">地面認識モード</h3>
+              <label class="row">
+                <span class="row-text">
+                  <span class="row-title">地面認識モード</span>
+                  <span class="row-note">NEMU. が宙に立たず、床・ウィンドウの上のふち・ウィンドウの中のツールバーなどの上にいるようにします。宙で離すと、真下の地面へ落ちます。</span>
+                </span>
+                <input id="ground-mode" class="switch" type="checkbox" role="switch" />
+              </label>
+              <label class="row">
+                <span class="row-text">
+                  <span class="row-title">認識した地面を見せる</span>
+                  <span class="row-note">NEMU. が地面としている線と、その種類・名前を画面に重ねます。地面認識モードがオンのときだけ使えます。</span>
+                </span>
+                <input id="ground-view" class="switch" type="checkbox" role="switch" />
               </label>
             </section>
           </div>

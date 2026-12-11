@@ -57,7 +57,7 @@ export interface Motion {
   gait?: { kind: GaitKind; dir: 1 | -1; dist: number; total: number } | null;
   /** 前のフレームからの時間と、動き始めてからの時間 */
   dt: number;
-  /** 話している（吹き出しを出している）あいだ。体の向きは変えない（そのときの向きのまま話す） */
+  /** 話している（吹き出しを出している）あいだ。モニター側の人間を見て話すのは、look の human で伝える */
   talking?: boolean;
   time: number;
   /** このフレームで横に動いた量（CSS ピクセル。プラスで右）。歩く足の運びに使う。浮いているとき・つかまれているときは 0 */
@@ -70,7 +70,19 @@ export interface Motion {
    * 体は、動き出す前に行き先を見て向きを変えはじめ、止まる場所に足をそろえて着く
    * slow は ani_ゆっくり歩く で歩くときの、速さと形（ani_歩く なら null）
    */
-  walk?: { left: number; eta: number; slow: SlowGait | null } | null;
+  walk?: {
+    left: number;
+    eta: number;
+    slow: SlowGait | null;
+    /** 進む向きへ向いて歩く（true）か、向きを変えずに足を運ぶ（false）か。省くと、体が距離と向きから決める */
+    face?: boolean;
+  } | null;
+  /**
+   * 立つ向きを変える頼み（中間アニメーションのルール。actor/links.ts）：by だけ回る（ラジアン。プラスで画面の右へ）。
+   * rate は回る速さ（1 秒あたりの割合。小さいほどゆっくり）。id が前と変わったら、新しい頼み。
+   * この値が来る体（null でも）は、立つ向きを自分では変えない。来ない体（undefined）は、自分でときどき変える
+   */
+  restTurn?: { id: number; by: number; rate: number } | null;
   /** 床から浮いている高さ（カーソルになって浮く分・ジャンプ・押すときに跳ぶ分の合計）と、クリックされてはねている高さ */
   lift: number;
   hop: number;
@@ -82,7 +94,7 @@ export interface Motion {
   /** しゃがんでいる度合い */
   crouch: number;
   /** ジャンプ：crouch（かがむ）→ air（跳んでいる）→ land（着地してひざで受けとめる）と、その段階の進み */
-  jump: { opening?: boolean; mocap?: boolean; phase: "crouch" | "air" | "land"; k: number } | null;
+  jump: { opening?: boolean; mocap?: boolean; /** 横へ跳ぶ側（1 = 画面の右、-1 = 左） */ side?: 1 | -1; /** 腰かけたところから、ふちを押して跳ぶ */ seated?: boolean; phase: "crouch" | "air" | "land"; k: number } | null;
   /** よじ上る（climbTo）。していなければ null */
   climb: Climb | null;
   /**
@@ -113,6 +125,8 @@ export interface Motion {
       above: number;
       side: 1 | -1;
       turn: number;
+      /** 歩きながら手を伸ばしはじめている（足と体の向きは、歩くほうに任せる） */
+      walking?: boolean;
       weight: number;
       finger: number;
       elbow: number;
@@ -168,6 +182,12 @@ export interface Motion {
     screen?: boolean;
     weight?: number;
     eyes?: number;
+    /** モニター側にいる人間を見る（x・y は使わない） */
+    human?: boolean;
+    /** 首だけでは楽に見られないとき、この秒数だけ見つづけたら、体も向ける（省くと、体は向けない。カーソルは体の決まりで向ける） */
+    body?: number;
+    /** 画面の中の場所を見るとき、首を回す角度の上限（ラジアン。省くと 0.5） */
+    turn?: number;
     blink?: number;
     tuck?: number;
   } | null;
@@ -391,7 +411,7 @@ export interface Sit {
   alert: number;
   /** 腰を下ろしたときの、はずみ（-1〜1。出て、消える）。プラスで沈む */
   settle: number;
-  /** 腰かけて、少し斜めに向く側（1 = 画面の右、-1 = 左）。画面の真ん中のほうを向く。脚の振りが横から見える */
+  /** 腰かけて、少し斜めに向く側（1 = 画面の右、-1 = 左）。座る前に向いていた側（正面なら、画面の真ん中のほう）。脚の振りが横から見える */
   face: 1 | -1;
 }
 
@@ -506,10 +526,19 @@ export interface CharacterBody {
   wanderSpan?(side: 1 | -1): { left: number; right: number };
   /** 立つ向き（ラジアン。0 が正面、プラスで画面の右、π で真後ろ）を置き直す。向きを持たない体は、なくてよい */
   setFacing?(yaw: number): void;
+  /**
+   * 待機の動き wander を途中で止める：いまの腰の場所と体の向きを、立つ場所と向きにする。
+   * 足もとを画面の右へずらす量（メートル）を返す（アプリがその分だけ足もとを動かす）。止められない体・動きなら null
+   */
+  cutIdle?(idle: IdleMotion): { dx: number } | null;
+  /** いまの体の向き（ラジアン。0 が正面、プラスで画面の右） */
+  readonly facing?: number;
   /** 立ったまま手で押すとき、対象からどれだけ横に離れて立てるか（メートル）。 */
   pointTapOffset?(above: number): number | null;
   /** 3D の体。原点が足もとの真ん中、正面が +z。向き（体を回す）と形は、体が自分で決める */
   readonly object: THREE.Object3D;
+  /** 腕を下ろして立ったときの横幅の目安（メートル） */
+  readonly width: number;
   /** 背の高さ。吹き出しを頭の上に出す・画面の上に出ないようにするのに使う */
   readonly height: number;
   /** 跳ばずに押せる高さ（足もとから）。これより高い場所を押すときは、アプリが足りない分だけ跳ばせる */
@@ -558,6 +587,8 @@ export interface CharacterBody {
   readonly top: number;
   /** ポーズが直接変えるオブジェクト。割り込み時に表示中の形を保存するために使う */
   readonly poseObjects?: readonly THREE.Object3D[];
+  /** poseObjects のうち、脚の関節（動きを切り替えるときの混ぜ方を、ほかの関節と分ける） */
+  readonly legObjects?: ReadonlySet<THREE.Object3D>;
   /** 割り込まれた動きの足運びなどを、次のポーズの計算に持ち越さない */
   resetMotion?(): void;
   /** この体が見せられる待機の動き。入っていない動きは、アプリが選ばない */

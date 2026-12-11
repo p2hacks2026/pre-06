@@ -1,6 +1,7 @@
 import type { Over } from "../characters/over-pose";
 import * as THREE from "three";
-import type { CharacterBody, GaitKind, ClimbStyle, IdleMotion, SlowGait } from "../character";
+import { BehaviorRecord, linkNumber, SETTINGS, type Link } from "../behavior-record";
+import type { CharacterBody, GaitKind, ClimbStyle, Sit, IdleMotion, SlowGait } from "../character";
 import { IdleClock } from "../idle";
 import type { AgentState, Emotion, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, Stage } from "../stage";
@@ -28,6 +29,17 @@ export function walkPace(instructed: boolean, distance: number): boolean {
 export type WalkPace = boolean | Partial<SlowGait> | "instructed" | "free";
 import { ThinkClock } from "./think";
 
+/** 関節が before から now へ 1 コマ（dt 秒）で回ったときの速さ（ラジアン/秒、回る軸の向き）。速すぎるものは抑える */
+function spinOf(now: THREE.Quaternion, before: THREE.Quaternion | undefined, dt: number): THREE.Vector3 {
+  if (!before || dt <= 0) return new THREE.Vector3();
+  const d = now.clone().multiply(before.clone().invert());
+  if (d.w < 0) d.set(-d.x, -d.y, -d.z, -d.w);
+  const axis = new THREE.Vector3(d.x, d.y, d.z);
+  const sin = axis.length();
+  if (sin < 1e-6) return new THREE.Vector3();
+  return axis.multiplyScalar(Math.min(SETTINGS.switch.spin, (2 * Math.atan2(sin, d.w)) / dt) / sin);
+}
+
 // Actor の土台：いまの状態（どこにいて何をしているか）と、動きを始める・割りこむときの共通の手順。
 export class ActorBase {
   /** 足もとの位置（ウィンドウの左からの CSS ピクセル） */
@@ -53,6 +65,13 @@ export class ActorBase {
     dodge?: boolean;
     /** 着く lead 秒前に一度だけ呼ぶ（歩きの終わりに、次の動きを重ねて始めるため） */
     near?: { lead: number; start: () => void };
+    /** 指示のない歩き（中間アニメーションのルールで、自分から歩いている。指示が来たら、そこでやめる） */
+    own?: boolean;
+    /** 待機中に自分から歩き始めたか（動的待機をオフにすると、その場で止める） */
+    autonomous?: boolean;
+    /** この歩きに選んだつなぎ方（行動記録ファイル）。face は、進む向きへ向いて歩くか（省くと、体が決める） */
+    link?: Link | null;
+    face?: boolean;
   } | null = null;
   /** 歩いて動いている速さ（CSS ピクセル/秒。プラスで右。歩いていなければ 0） */
   protected walkV = 0;
@@ -75,6 +94,9 @@ export class ActorBase {
     /** 横へ跳ぶとき：跳ぶ前と着く先の、x（CSS ピクセル） */
     fromX?: number;
     toX?: number;
+    /** 横へ跳ぶとき：跳ぶ側（1 = 画面の右、-1 = 左）と、腰かけたところから跳ぶなら、その姿勢 */
+    side?: 1 | -1;
+    sit?: Sit | null;
     air: number;
     opening?: boolean;
     mocap?: CharacterBody["mocapJump"];
@@ -145,11 +167,15 @@ export class ActorBase {
     t: number;
     target?: { x: number; y: number; side: 1 | -1 };
     action?: { id?: number; released: boolean };
+    /** 歩きながら手を伸ばしはじめている。着いたら false */
+    walking?: boolean;
+    /** 体を押す側へ向ける動きの、始まり（t の値）と長さ（秒）。向きの差から決める */
+    turn?: { at: number; time: number };
     touched: boolean;
     onTouch?: () => void;
     onDone?: (interrupted: boolean) => void;
     /** 押す途中でやめた（cancelPress）。止めた時刻（t）と、引き方（actor/press-cancel.ts） */
-    cancel?: { at: number; plan: import("./press-cancel").CancelPlan; turn: number };
+    cancel?: { at: number; plan: import("./press-cancel").CancelPlan };
   } | null = null;
   /** 見本の ani_クリック で、次に押す側（交互に替える） */
   protected tapSide: 1 | -1 = 1;
@@ -262,6 +288,8 @@ export class ActorBase {
   protected time = 0;
   protected transition: {
     elapsed: number;
+    /** 歩いている途中で切り替えた。歩く腕と足の組が崩れないよう、関節ごとに時間を変えず、勢いも残さない */
+    walking: boolean;
     offsetY: number;
     heightTime: number;
     /** ポーズを切り替える秒。次のポーズが分かった最初のフレームで、向きの変わり方から決める */
@@ -271,8 +299,15 @@ export class ActorBase {
       position: THREE.Vector3;
       rotation: THREE.Quaternion;
       scale: THREE.Vector3;
+      /** 切り替える前の回る速さ（ラジアン/秒、回る軸の向き）。切り替えても、腕などの勢いが急に止まらないように */
+      spin: THREE.Vector3;
+      /** この関節を切り替える秒。次のポーズが分かった最初のフレームで、変わる角度から決める */
+      time?: number;
     }[];
   } | null = null;
+  /** ひとつ前のコマの関節の向き（動きを切り替えるときの勢いを出すのに使う） */
+  protected readonly lastTurns = new Map<THREE.Object3D, THREE.Quaternion>();
+  protected lastDt = 0;
   /** 待機の動き（何も指示がないあいだ）の時間割 */
   protected readonly idleClock: IdleClock;
   protected idle: IdleMotion | null = null;
@@ -319,6 +354,7 @@ export class ActorBase {
     const offsetY = this.root.position.y - this.stage.toWorld(this.x, this.groundY).y;
     this.transition = {
       elapsed: 0,
+      walking: this.walk !== null,
       offsetY,
       // 高いところで止めたときは、ポーズを切り替えながら元の高さへゆっくり下りる。
       // しゃがんだところから立つ（いまより上へ戻る）ときも、一瞬で伸び上がらないよう、高さに合わせてゆっくり
@@ -328,14 +364,41 @@ export class ActorBase {
         position: object.position.clone(),
         rotation: object.quaternion.clone(),
         scale: object.scale.clone(),
+        spin: spinOf(object.quaternion, this.lastTurns.get(object), this.lastDt),
       })),
     };
     this.body.resetMotion?.();
   }
 
+  /**
+   * 待機の動き wander（ふらふら歩いて眺める）を途中で止めて、その場所・その向きのまま立つ
+   * （中間アニメーション：動的待機アニメーションを途中で止めて、つなぎにする）。
+   * 足もとを腰のある場所へ動かし、体の向きを動きの中の向きに合わせてから、ポーズだけをなめらかに混ぜる
+   */
+  protected cutIdle() {
+    const idle = this.idle;
+    if (!idle || idle.act !== "wander" || !this.body.cutIdle || this.time === 0) return;
+    this.beginTransition();
+    const cut = this.body.cutIdle(idle);
+    const first = this.transition?.pose[0];
+    if (cut && first) {
+      const before = this.x;
+      this.atHome = false;
+      this.x = this.clampX(this.x + cut.dx * PX_PER_METER);
+      // 足もとを動かした分だけ、覚えておいた体の位置を戻す（画面の上では、体が動かない）
+      first.position.x -= (this.x - before) / PX_PER_METER;
+    }
+    this.idleClock.cut();
+    this.idle = null;
+  }
+
   /** 状態を先に片づけ、次の動きを設定してから中断を通知する。 */
   protected interruptMotion(forceTransition = false): () => void {
-    if (forceTransition || this.busy || this.dodge || this.chase.phase !== "idle" ||
+    // ふらふら歩いて眺めている途中なら、その場所・その向きのまま、次の動きへつなぐ
+    this.cutIdle();
+    if (this.transition?.elapsed === 0) {
+      // いま cutIdle がつなぎを始めた
+    } else if (forceTransition || this.busy || this.dodge || this.chase.phase !== "idle" ||
       this.floating > 0 || this.held > 0 || this.idle || this.rest > 0 || this.patClock.motion || this.thinkClock.motion) {
       this.beginTransition();
     }
@@ -363,9 +426,13 @@ export class ActorBase {
     // 腰かけていて、立ち上がるのを待っていた指示も、ここで止められたことにする
     const pending = this.pendingDone;
     this.pendingDone = undefined;
+    const waiting = this.afterLanding;
+    this.afterLanding = null;
+    this.airborne = false;
     return () => {
       done?.(true);
       pending?.(true);
+      waiting?.onDone?.(true);
     };
   }
 
@@ -373,6 +440,18 @@ export class ActorBase {
    * つかまれている間は手動操作を優先する。追従は、指示された動きが終わってから再開する。
    * 腰かけているときは、はっと顔を上げて立ち上がってから始める（seated の動きは、座ったまま始める）
    */
+  /** 跳んで押し終えて、まだ宙にいる */
+  protected airborne = false;
+  private afterLanding: { onDone?: (interrupted: boolean) => void; start: () => void; seated: boolean } | null = null;
+
+  /** 足が着いたら、宙にいるあいだに来ていた指示を始める（毎フレーム、押す動きを進める前に呼ぶ） */
+  protected startAfterLanding() {
+    const next = this.afterLanding;
+    if (this.airborne || !next) return;
+    this.afterLanding = null;
+    this.startMotion(next.onDone, next.start, next.seated);
+  }
+
   protected startMotion(
     onDone: ((interrupted: boolean) => void) | undefined,
     start: () => void,
@@ -380,6 +459,13 @@ export class ActorBase {
   ) {
     if (this.dragging) {
       onDone?.(true);
+      return;
+    }
+    // 跳んで押したあとの宙にいるあいだに来た指示は、足が着いてから始める（空中で次のポーズへ切り替わらないように）
+    if (this.airborne) {
+      const before = this.afterLanding;
+      this.afterLanding = { onDone, start, seated };
+      before?.onDone?.(true);
       return;
     }
     const notify = this.interruptMotion();
@@ -400,7 +486,19 @@ export class ActorBase {
     notify();
   }
 
-  protected startWalk(x: number, onArrive?: (interrupted: boolean) => void, pace: WalkPace = "instructed", kind?: GaitKind) {
+  /** 行動記録ファイル（動きとつなぎ方の組み合わせと、その重み）。測るときは、試す表に差しかえる */
+  record = new BehaviorRecord();
+
+  /** 指示された歩きのつなぎ方を、行動記録ファイルから選ぶ（指示あり：いまの向きと歩く向きの差 × 距離）。向きを持たない体は null */
+  protected commandLink(to: number): Link | null {
+    const facing = this.body.facing;
+    if (facing === undefined) return null;
+    const off = Math.sign(to - this.x) * (Math.PI / 2) - facing;
+    return this.record.pick("command", Math.abs(Math.atan2(Math.sin(off), Math.cos(off))), Math.abs(to - this.x) / PX_PER_METER, this.random);
+  }
+
+  /** pace は WalkPace。kind は変わった歩き方。own は、指示のない歩き（自分から歩く）で、lead は歩き出す前に行き先を見る時間（秒。省くと、つなぎ方から決める） */
+  protected startWalk(x: number, onArrive?: (interrupted: boolean) => void, pace: WalkPace = "instructed", kind?: GaitKind, own?: { lead: number }) {
     this.atHome = false;
     const to = this.clampX(x);
     const slow = kind ? false : pace === "instructed" || pace === "free" ? walkPace(pace === "instructed", Math.abs(to - this.x)) : pace;
@@ -413,8 +511,10 @@ export class ActorBase {
     // しゃがんだところから歩き出すときは、立ち上がってから歩く（立ちながら足がすべらないように）
     const rise = this.transition ? Math.max(0, this.transition.heightTime - TRANSITION_TIME) : 0;
     // 立っているところから歩き出すときは、先に行き先を見て、体を向けはじめる
-    const lead = going > 0 ? 0 : WALK_LEAD;
-    this.walk = { from: this.x, to, t: -rise - lead, time: plan.time, plan, slow: gait, onArrive, gait: kind };
+    const link = own || kind ? null : this.commandLink(to);
+    const lead = going > 0 ? 0 : own ? own.lead : linkNumber(link, "lead", WALK_LEAD);
+    this.walk = { from: this.x, to, t: -rise - lead, time: plan.time, plan, slow: gait, onArrive, own: !!own, autonomous: pace === "free", link, gait: kind,
+      face: link?.id === "side-step" ? false : link?.id === "turn-walk" ? true : undefined };
   }
 
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。床より下にはならない */
@@ -434,7 +534,7 @@ export class ActorBase {
 
   protected get commandActive(): boolean {
     return (
-      (this.walk !== null && !this.walk.dodge) ||
+      (this.walk !== null && !this.walk.dodge && !this.walk.own) ||
       this.press !== null ||
       this.typing !== null ||
       this.pocketing !== null ||

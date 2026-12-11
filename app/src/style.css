@@ -159,6 +159,101 @@ body.in-browser {
   #agent-state .mark { animation: none !important; }
 }
 
+/* AI に任せた作業のあいだ、NEMU. のそばに出る札（#434）：いまやっていることと「止める」。位置は task-chip.ts の TaskChip が動かす。
+   見た目は頭の上の印のひとこと（.label）と同じ面、ボタンは ui.css の .button と同じ形（このウィンドウは ui.css を読まないので、ここに書く） */
+#task-chip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  max-width: min(480px, calc(100vw - 16px));
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
+  box-sizing: border-box;
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  font: var(--type-label-md);
+  box-shadow: var(--shadow-float);
+}
+
+#task-chip[hidden] {
+  display: none;
+}
+
+/* 動いていることを伝える点（作業中の画面の点と同じ） */
+#task-chip .task-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-success);
+  animation: task-blink 1.2s ease-in-out infinite;
+}
+
+@keyframes task-blink {
+  50% { opacity: 0.3; }
+}
+
+#task-chip .task-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+#task-chip .task-stop {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--space-control);
+  padding: 0 var(--space-lg) 0 var(--space-md);
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--color-danger-container);
+  color: var(--color-on-danger-container);
+  font: var(--type-label-md);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--motion-state-change), scale var(--motion-pop);
+}
+
+#task-chip .task-stop .icon {
+  display: inline-grid;
+  width: 18px;
+  height: 18px;
+}
+
+#task-chip .task-stop .icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+#task-chip .task-stop:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-danger-container) 86%, var(--color-on-danger-container));
+}
+
+#task-chip .task-stop:active:not(:disabled) {
+  scale: 0.96;
+}
+
+#task-chip .task-stop:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#task-chip .task-stop:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #task-chip .task-dot { animation: none; }
+}
+
 /* 頭の上の「！」（ルーティン #162）。クリックされるまで、ぴょこぴょこ動いて出ている。位置は bubble.ts の Notice が動かす */
 #notice {
   position: absolute;
@@ -553,7 +648,8 @@ body.in-browser #motion-demo {
 #cue-mark:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 
 /* いま動いているアニメーションの名前の札（#241）。left・top は NEMU. の足もとに合わせて main.ts が動かす */
-#motion-label {
+#motion-label,
+#voice-label {
   position: absolute;
   left: 0;
   top: 0;
@@ -565,6 +661,9 @@ body.in-browser #motion-demo {
   white-space: nowrap;
   pointer-events: none;
 }
+
+/* 声の段階の札（#595）。動きの名前の札の下に、足もとの中心にそろえて出す */
+#voice-label { transform: translateX(-50%); }
 
 /* 頭を撫でたときに出るハート（わしゃわしゃのときは星）。left・top が出る場所。クリックは通す */
 .pat-heart {

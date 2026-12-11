@@ -1,4 +1,6 @@
-"""Offline Irodori engine. The app sends one JSON message per line on stdin."""
+"""Speech worker. The app sends one JSON message per line on stdin.
+
+With an ElevenLabs key it reads with ElevenLabs Flash (#591) and falls back to the offline Irodori engine."""
 
 from collections import OrderedDict, deque
 from array import array
@@ -17,6 +19,8 @@ import subprocess
 import sys
 from threading import Condition, Thread
 import time
+import urllib.error
+import urllib.request
 import wave as wav
 
 MODEL = "Aratako/Irodori-TTS-v5-Small"
@@ -56,6 +60,70 @@ TIMING = os.environ.get("NEMU_VOICE_TIMING") == "1"
 TIMING_OUTPUT = sys.stdout
 
 
+# ElevenLabs (#591). Flash starts speaking in about 0.1 s plus the network.
+CLOUD_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=pcm_24000"
+CLOUD_MODEL = "eleven_flash_v2_5"
+CLOUD_RATE = 24000
+CLOUD_TIMEOUT = 8
+# How long to use Irodori after a failure: a network error, too many requests or no credits left.
+CLOUD_PAUSE = {"network": 30, "busy": 60, "credits": 1800}
+CLOUD_STYLES = {
+    "neutral": {"stability": 0.5, "speed": 1.0},
+    "sleepy": {"stability": 0.7, "speed": 0.85},
+    "happy": {"stability": 0.35, "speed": 1.08},
+    "awkward": {"stability": 0.55, "speed": 0.95},
+}
+
+
+class CloudError(Exception):
+    """kind is "key" (the key or voice is wrong; stop until it changes) or a CLOUD_PAUSE key."""
+
+    def __init__(self, kind, status=None):
+        super().__init__(f"ElevenLabs {kind} {status or ''}".strip())
+        self.kind = kind
+
+
+class Cloud:
+    def __init__(self, key, voice, opener=urllib.request.urlopen):
+        self.key, self.voice, self.opener = key, voice, opener
+
+    def render(self, text, style):
+        body = json.dumps({
+            "text": text, "model_id": CLOUD_MODEL, "language_code": "ja",
+            "voice_settings": {"similarity_boost": 0.75, **CLOUD_STYLES[style]},
+        }, ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request(
+            CLOUD_URL.format(voice=self.voice), data=body, method="POST",
+            headers={"xi-api-key": self.key, "Content-Type": "application/json", "Accept": "audio/pcm"},
+        )
+        try:
+            with self.opener(request, timeout=CLOUD_TIMEOUT) as response:
+                pcm = response.read()
+        except urllib.error.HTTPError as error:
+            detail = error.read(2000).decode("utf-8", "replace")
+            if error.code in (401, 403, 404, 422) and "quota" not in detail:
+                raise CloudError("key", error.code) from None
+            if error.code == 429 and "quota" not in detail:
+                raise CloudError("busy", error.code) from None
+            raise CloudError("credits" if "quota" in detail or error.code == 402 else "busy", error.code) from None
+        except (OSError, ValueError):
+            raise CloudError("network") from None
+        if len(pcm) < 2:
+            raise CloudError("network")
+        wave = io.BytesIO()
+        with wav.open(wave, "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(CLOUD_RATE)
+            out.writeframes(pcm[:len(pcm) // 2 * 2])
+        return wave.getvalue()
+
+
+def stage(name):
+    """Tell the app which stage the voice is in, for the debug display (#595). Other stdout lines go to the log."""
+    print(json.dumps({"stage": name}, ensure_ascii=False), flush=True)
+
+
 def timing(event, **fields):
     if TIMING:
         print(json.dumps(dict(event=event, at=time.time(), **fields)), file=TIMING_OUTPUT, flush=True)
@@ -87,6 +155,8 @@ class Job:
     key: tuple[str, str]
     queued: float
     expiry: float | None = None
+    # A filler such as "んー" is not one of the answer's sentences, so it does not count as read.
+    counted: bool = True
 
 
 class WaveFormat(ctypes.Structure):
@@ -176,6 +246,8 @@ class Reader:
         self.finishing = False
         self.output = None
         self.rendering = None
+        self.cloud = None
+        self.cloud_paused_until = 0.0
 
     def reset(self, forget=False):
         self.turn += 1
@@ -246,6 +318,18 @@ class Reader:
                 self.partial = ""
                 self.finishing = True
                 self.maybe_end()
+            elif kind == "ack" and self.chat and not self.submitted and message["text"] in self.presets:
+                # Fill the wait for the answer with a recorded filler, before any of the answer.
+                key = (message["text"], "neutral")
+                job = Job(self.turn, key, time.monotonic(), counted=False)
+                self.clips.appendleft((job, self.presets[key[0]], "recorded"))
+            elif kind == "cloud":
+                key, voice = message.get("key", ""), message.get("voice", "")
+                self.cloud = Cloud(key, voice) if key and voice else None
+                self.cloud_paused_until = 0.0
+                # Clips made with the other voice would mix two voices.
+                self.cache.clear()
+                self.cache_bytes = 0
             elif kind in ("stop", "forget") or (kind == "chatStop" and self.chat):
                 self.reset(forget=kind == "forget")
             self.changed.notify_all()
@@ -269,6 +353,31 @@ class Reader:
             return self.cache[key], "memory"
         return None
 
+    def cloud_ready(self):
+        return self.cloud is not None and time.monotonic() >= self.cloud_paused_until
+
+    def render_cloud(self, key):
+        """Read with ElevenLabs. On failure, pause it and return None so that Irodori reads instead."""
+        with self.changed:
+            cloud = self.cloud if self.cloud_ready() else None
+        if cloud is None:
+            return None
+        started = time.monotonic()
+        try:
+            wave = cloud.render(*key)
+        except CloudError as error:
+            print(error, file=sys.stderr, flush=True)
+            timing("cloud_failed", kind=error.kind)
+            with self.changed:
+                if self.cloud is cloud:
+                    if error.kind == "key":
+                        self.cloud = None
+                    else:
+                        self.cloud_paused_until = time.monotonic() + CLOUD_PAUSE[error.kind]
+            return None
+        timing("rendered", source="cloud", seconds=round(time.monotonic() - started, 3))
+        return wave
+
     def remember(self, key, wave):
         if len(wave) > CACHE_BYTES:
             return
@@ -291,13 +400,24 @@ class Reader:
                     gc.collect()
                     timing("unloaded")
                     continue
-                preload, self.preload = self.preload, False
+                # With ElevenLabs, load Irodori only when it is needed as the fallback.
+                preload, self.preload = self.preload and not self.cloud_ready(), False
                 job = self.jobs.popleft() if self.jobs and not self.clips else None
                 self.rendering = job
                 clip = self.get_clip(job.key) if job else None
+            if job and not clip and job.turn == self.turn:
+                if self.output is None:  # while a clip plays, the next one is made ahead
+                    stage("声を作っている")
+                wave = self.render_cloud(job.key)
+                clip = (wave, "cloud") if wave else None
             if preload or (job and not clip):
                 try:
+                    if not engine and job:
+                        stage("声のモデルを読み込み中")
                     engine = engine or SynthesisProcess(root, self.reference)
+                    if job and not clip:
+                        if self.output is None:  # while a clip plays, the next one is made ahead
+                            stage("声を作っている")
                     if job and not clip:
                         with self.changed:
                             if job.turn != self.turn:
@@ -315,7 +435,7 @@ class Reader:
                     if job.turn != self.turn:
                         continue
                     if clip:
-                        if clip[1] == "live":
+                        if clip[1] in ("live", "cloud"):
                             self.remember(job.key, clip[0])
                         self.clips.append((job, *clip))
                     else:
@@ -341,8 +461,9 @@ class Reader:
                     if job.turn != self.turn:
                         continue
                     output.start()
+                    stage("読み上げ中")
                     self.output = output
-                    self.played += 1
+                    self.played += job.counted
                     timing("play_start", source=source, queued=round(time.monotonic() - job.queued, 3), size=len(wave))
                     audible = False
                     while job.turn == self.turn and not (output.header.flags & 1):  # WHDR_DONE
@@ -354,7 +475,7 @@ class Reader:
                 print(error, file=sys.stderr, flush=True)
                 with self.changed:
                     if job.turn == self.turn and self.output is None:
-                        self.played += 1
+                        self.played += job.counted
             finally:
                 timing("play_end", source=source)
                 with self.changed:
@@ -362,6 +483,8 @@ class Reader:
                     if output:
                         output.close()
                     self.maybe_end()
+                    if not self.clips and not self.jobs and not self.rendering:
+                        stage("終わり")
                     self.changed.notify_all()
 
 

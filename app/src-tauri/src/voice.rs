@@ -210,12 +210,18 @@ fn write_line(stdin: &mut std::process::ChildStdin, request: &VoiceRequest) -> R
 
 /// 声の ID を入れていないときの NEMU. の声（ElevenLabs の「NEMU. P8-1」）
 const DEFAULT_VOICE: &str = "wW8KIEcuJe4vydoWAPay";
+/// ネルカの声の ID を入れていないときのネルカの声（チームが選んだ声）
+const DEFAULT_NELKA: &str = "eymz1ANTJnON6eFsgi2l";
 
-/// ワーカーに渡すキーと声。声の ID を入れていなければ、NEMU. の既定の声にする
+/// 空なら既定の声
+fn or_default(id: String, default: &str) -> String {
+    if id.is_empty() { default.to_string() } else { id }
+}
+
+/// ワーカーに渡すキーと声。声の ID を入れていなければ、既定の声にする
 fn cloud_in_use() -> (String, String, String) {
     let (key, voice, nelka) = cloud::load().unwrap_or_default();
-    let voice = if voice.is_empty() { DEFAULT_VOICE.to_string() } else { voice };
-    (key, voice, nelka)
+    (key, or_default(voice, DEFAULT_VOICE), or_default(nelka, DEFAULT_NELKA))
 }
 
 /// 設定の画面に返す ElevenLabs の状態。キーそのものは返さない
@@ -229,8 +235,7 @@ pub struct CloudVoice {
 
 impl CloudVoice {
     fn new(key: &str, voice: String, nelka: String) -> Self {
-        let voice = if voice.is_empty() { DEFAULT_VOICE.to_string() } else { voice };
-        CloudVoice { has_key: !key.is_empty(), voice, nelka }
+        CloudVoice { has_key: !key.is_empty(), voice: or_default(voice, DEFAULT_VOICE), nelka: or_default(nelka, DEFAULT_NELKA) }
     }
 }
 

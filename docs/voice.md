@@ -29,7 +29,7 @@ Irodori の環境がない PC では、声は出ません（吹き出しとチ�
 
 - API キーは、ElevenLabs のサイトの「Developers」→「API Keys」で作る。声の ID は「Voices」で声を選ぶと出る。声の ID を入れなければ、NEMU. の声（ElevenLabs の「NEMU. P8-1」、`wW8KIEcuJe4vydoWAPay`）を使う。NEMU. の ElevenLabs の声は、アプリで 2 半音高くし、3500 Hz より上を削ってこもらせてから鳴らす（`irodori_voice.py` の `muffle`。タコ山田さんが見本の「こもり弱め」を選んだ。ネルカの声にはかけない。1 文 0.02 秒ほど）。この声はチームの ElevenLabs のアカウントにあるので、ほかのアカウントのキーでは使えない（そのときは自分の声の ID を入れる）
 - キーと声の ID は Windows の資格情報（資格情報マネージャーの「NEMU./ElevenLabs」）に置く。リポジトリ・ログ・ビルドには入れない
-- 「ネルカの声の ID」を入れると、ネルカの返事をその声で読む。落ち着いた話し方は、文の頭に付ける音声タグ `[calm]` で出す。v4 には速さの設定がないので、NEMU. の話し方（眠い・うれしい・照れ）も `[sleepy]` `[excited]` `[embarrassed]` のタグで出す。ネルカには Irodori の声がないので、ElevenLabs が使えないときは読まない
+- ネルカの返事は「ネルカの声の ID」の声で読む（入れなければ `eymz1ANTJnON6eFsgi2l`）。落ち着いた話し方は、文の頭に付ける音声タグ `[calm]` で出す。v4 には速さの設定がないので、NEMU. の話し方（眠い・うれしい・照れ）も `[sleepy]` `[excited]` `[embarrassed]` のタグで出す。ネルカには Irodori の声がないので、ElevenLabs が使えないときは読まない
 - 声のワーカーは Irodori の環境がある PC でしか動かない（Irodori のない PC では ElevenLabs も使えない）
 - `NEMU_VOICE_TIMING=1` を付けて起動すると、`voice.log` に `"source": "cloud"` の秒数が出る
 

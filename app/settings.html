@@ -198,7 +198,7 @@
             <h2 class="tab-title">記憶</h2>
             <section class="card" data-ui="memory" aria-labelledby="memory-title">
               <h3 id="memory-title" class="card-title">NEMU. の記憶</h3>
-              <p class="card-note">NEMU. がチャットで覚えたことです。この PC の中（ドキュメントの NEMU フォルダの MEMORY.md と memory フォルダ）だけにあります。長期記憶は会話のはじめに毎回読み、日記は今日と昨日の分を読みます。いらないものは「忘れる」で消せます。チャットで「〜は忘れて」と言っても消えます。</p>
+              <p class="card-note">NEMU. がチャットで覚えたことです。この PC の中（ドキュメントの NEMU フォルダの MEMORY.md と memory フォルダ）にあります。「クラウド」のタブでつなぐと、ほかの PC ともそろえます。長期記憶は会話のはじめに毎回読み、日記は今日と昨日の分を読みます。いらないものは「忘れる」で消せます。チャットで「〜は忘れて」と言っても消えます。</p>
               <label class="row">
                 <span class="row-text">
                   <span class="row-title">寝ているあいだに整理する（Dreaming）</span>
@@ -207,6 +207,67 @@
                 <input id="dreaming" class="switch" type="checkbox" role="switch" />
               </label>
               <div id="memory-list" class="memory-list stack"></div>
+            </section>
+          </div>
+
+          <div id="tab-cloud" class="tab-panel" role="tabpanel" data-tab-label="クラウド" data-tab-icon="cloud">
+            <h2 class="tab-title">クラウド</h2>
+            <section class="card" data-ui="cloud" aria-labelledby="cloud-title">
+              <h3 id="cloud-title" class="card-title">ほかの PC とそろえる</h3>
+              <p id="cloud-note" class="card-note">ふだんの NEMU. は、この PC の中だけで動きます。同期サーバーを立てた人と、その人に招待コードをもらった人だけが、クラウドにつないで、ほかの PC と記憶・日記・箱庭・写真・ルーティンをそろえられます。</p>
+              <form id="cloud-connect" class="stack">
+                <label class="field">
+                  <span class="field-label">サーバーの URL</span>
+                  <input id="cloud-url" class="input" type="url" inputmode="url" spellcheck="false" autocomplete="off" placeholder="https://nemu-sync.example.workers.dev" required />
+                </label>
+                <label class="field">
+                  <span class="field-label">招待コード</span>
+                  <input id="cloud-code" class="input" type="text" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH-JKMN" required />
+                  <span class="field-note">サーバーを立てた人からもらったコードか、ほかの PC で作った「つなぐコード」です。7 日のうちに 1 回だけ使えます。</span>
+                </label>
+                <label class="field">
+                  <span class="field-label">この PC の名前</span>
+                  <input id="cloud-device" class="input" type="text" maxlength="60" autocomplete="off" placeholder="デスクトップ" />
+                </label>
+                <details class="more">
+                  <summary>くわしく</summary>
+                  <p>そろえるのは、ドキュメントの NEMU フォルダの記憶（MEMORY.md・memory・DREAMS.md、ネルカの分も）、箱庭の出来事と状態、写真と、ルーティンの一覧です。AI に任せる設定・作業フォルダ・ダウンロードは PC ごとです。2 台で同じ日記を書いても、両方の行が残ります。サーバーの立て方は、リポジトリの server/README.md にあります。</p>
+                </details>
+                <div class="cloud-actions">
+                  <button id="cloud-connect-button" class="button is-primary" type="submit"><span data-icon="cloud"></span>クラウドにつなぐ</button>
+                </div>
+              </form>
+              <div id="cloud-connected" class="cloud-connected" hidden>
+                <div class="row">
+                  <span class="row-text">
+                    <span class="row-title">同期</span>
+                    <span id="cloud-sync-note" class="row-note"></span>
+                  </span>
+                  <button id="cloud-sync-now" class="button is-tonal" type="button"><span data-icon="again"></span>今すぐ同期</button>
+                </div>
+                <div class="row">
+                  <span class="row-text">
+                    <span class="row-title">箱庭を進める PC</span>
+                    <span id="cloud-main-note" class="row-note"></span>
+                  </span>
+                  <button id="cloud-set-main" class="button is-tonal" type="button"><span data-icon="home"></span>この PC で進める</button>
+                </div>
+                <div class="row">
+                  <span class="row-text">
+                    <span class="row-title">ほかの端末をつなぐ</span>
+                    <span id="cloud-pair-note" class="row-note">ノート PC などで、同じサーバーの URL と、ここで作るコードを入れます。コードは 7 日のうちに 1 回だけ使えます。</span>
+                    <span id="cloud-pair-code" class="cloud-code" hidden></span>
+                  </span>
+                  <button id="cloud-pair" class="button is-tonal" type="button"><span data-icon="plus"></span>コードを作る</button>
+                </div>
+                <div class="row">
+                  <span class="row-text">
+                    <span class="row-title">クラウドから切る</span>
+                    <span class="row-note">この PC の記憶とファイルは残ります。サーバーに置いたものも消えません。</span>
+                  </span>
+                  <button id="cloud-disconnect" class="button is-danger" type="button">切る</button>
+                </div>
+              </div>
             </section>
           </div>
 

@@ -126,3 +126,20 @@
   border-radius: 50%;
   background: var(--color-primary-container);
 }
+
+/* ---- クラウド（ほかの PC とそろえる、#582） ---- */
+.cloud-actions { display: flex; justify-content: flex-end; }
+.cloud-connected { margin-top: var(--space-md); }
+.cloud-connected > .row:first-child { padding-top: 0; }
+.cloud-connected .row > .button { flex: none; }
+/* 作ったつなぐコード：読み上げて打ち写しやすいように、大きく・すきまを空けて出す。押すと全部選べる */
+.cloud-code {
+  width: fit-content;
+  margin-top: var(--space-xs);
+  color: var(--color-primary);
+  font: var(--type-headline-md);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+.row-note.is-error { color: var(--color-danger); }

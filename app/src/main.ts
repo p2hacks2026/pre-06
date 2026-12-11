@@ -296,6 +296,37 @@ async function useCharacter(id: string) {
   }
 }
 
+/**
+ * キャラを読みこんでいるあいだに来た指示。読みこみ終わったら、新しい体で順に動く。
+ * ネムとネルカの入れ替え（src-tauri/src/place.rs）では、キャラを替える指示のすぐあとに「出てくる」が来るので、
+ * 前の体で出てきてから体が替わらないように待たせる
+ */
+let waitingForCharacter: BodyCommand[] | null = null;
+
+/** キャラを替える。もう出ているキャラなら、読みなおさない */
+function switchCharacter(id: string) {
+  if (!waitingForCharacter && activeCharacter?.id === id) return;
+  waitingForCharacter ??= [];
+  const load = useCharacter(id).catch(console.error);
+  const loadNumber = characterLoads;
+  void load.then(() => {
+    // 読んでいるあいだに、また別のキャラが選ばれた：そちらを読み終わるまで待つ
+    if (loadNumber !== characterLoads) return;
+    const waiting = waitingForCharacter ?? [];
+    waitingForCharacter = null;
+    for (const command of waiting) handle(command);
+  });
+}
+
+/** バックエンドからの指示の入り口。キャラを読みこんでいるあいだは、読み終わるまで待たせる */
+function receive(command: BodyCommand) {
+  if (command.type !== "setCharacter" && waitingForCharacter) {
+    waitingForCharacter.push(command);
+    return;
+  }
+  handle(command);
+}
+
 function chooseLine(lines: readonly [string, ...string[]], previous: string | null | undefined) {
   const choices = lines.length > 1 ? lines.filter((line) => line !== previous) : lines;
   return choices[Math.floor(Math.random() * choices.length)];
@@ -548,7 +579,7 @@ function handle(command: BodyCommand) {
       break;
     }
     case "setCharacter":
-      useCharacter(command.character).catch(console.error);
+      switchCharacter(command.character);
       break;
     case "setShadow":
       useShadow(command.on);
@@ -639,16 +670,16 @@ function handle(command: BodyCommand) {
       command satisfies never;
   }
 }
-await backend.onCommand(handle);
+await backend.onCommand(receive);
 await backend.onPlace((place) => {
   inRoom = place === "room";
   keepBusy(COMMAND_BUSY);
 });
-window.nemu = { send: handle };
+window.nemu = { send: receive };
 if (import.meta.env.DEV) window.nemu.previewCue = (raised = false) => cue.preview(shuffleTopics(), raised);
 setupMotionDemo(
   document.querySelector<HTMLDivElement>("#motion-demo")!,
-  handle,
+  receive,
   () => nemu.x,
   () => shadow.enabled,
   stage,

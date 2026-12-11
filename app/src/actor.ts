@@ -572,17 +572,10 @@ export class Actor extends FollowActor {
    */
   private jumpOff(win: number, ledges: readonly Ledge[]) {
     const from = this.groundY;
-    const mine = (l: Ledge) => windowOf(l) === win;
     // 向いている側（正面のときは最後に向いた側）へ、NEMU. の横幅の 80% だけ跳ぶ。画面の端では、画面の中に収める（#532）
     const side = this.facingSide ?? this.sitClock.face;
     const toX = this.clampX(this.x + side * JUMP_OFF_DISTANCE * this.body.width * PX_PER_METER);
-    const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
-    let below: Ledge | null = null;
-    for (const l of ledges) {
-      if (mine(l) || l.y <= from + 2 || l.y >= this.stage.floorY - 4 || l.y - headroom < 0) continue;
-      if (!(l.open ?? [[l.left, l.right]]).some(([a, b]) => toX >= a && toX <= b)) continue;
-      if (!below || l.y < below.y) below = l;
-    }
+    const below = this.landingLedge(ledges, toX, from, win);
     const toY = below ? below.y : this.stage.floorY;
     const notify = this.interruptMotion(true);
     const seat = this.sitMotion && this.sitMotion.k > 0 ? { ...this.sitMotion } : null;
@@ -637,16 +630,24 @@ export class Actor extends FollowActor {
     this.dropToGround();
   }
 
+  /** 指定した x の真下で着地できる、いちばん近い足場。飛び降りでは元のウィンドウを除く。 */
+  private landingLedge(ledges: readonly Ledge[], x: number, fromY: number, excludedWindow?: number): Ledge | null {
+    const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
+    let below: Ledge | null = null;
+    for (const ledge of ledges) {
+      if (excludedWindow !== undefined && windowOf(ledge) === excludedWindow) continue;
+      if (ledge.y <= fromY + 2 || ledge.y >= this.stage.floorY - 4 || ledge.y < headroom) continue;
+      const open = ledge.open ?? [[ledge.left, ledge.right]];
+      if (!open.some(([left, right]) => x >= left && x <= right)) continue;
+      if (!below || ledge.y < below.y) below = ledge;
+    }
+    return below;
+  }
+
   /** 真下のいちばん近い地面へ落ちる（着地して、ひざで受けとめる）。なければ床へ */
   private dropToGround() {
     const from = this.groundY;
-    const headroom = (this.body.height - this.seatHeight) * PX_PER_METER;
-    let below: Ledge | null = null;
-    for (const l of this.ledges) {
-      if (l.y <= from + 2 || l.y >= this.stage.floorY - 4 || l.y - headroom < 0) continue;
-      if (!(l.open ?? [[l.left, l.right]]).some(([a, b]) => this.x >= a && this.x <= b)) continue;
-      if (!below || l.y < below.y) below = l;
-    }
+    const below = this.landingLedge(this.ledges, this.x, from);
     const to = below ? below.y : this.stage.floorY;
     const notify = this.interruptMotion(true);
     this.standOn = null;

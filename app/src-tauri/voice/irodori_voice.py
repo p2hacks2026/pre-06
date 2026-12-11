@@ -151,8 +151,8 @@ MUFFLE_STEPS = 2  # semitones up, keeping the speed
 MUFFLE_CUTOFF = 2000  # Hz, Butterworth low-pass, order 2 run forward and back ("mock-muffled-strong")
 MUFFLE_DRY = 0.12  # share of the unfiltered (pitched) sound
 # Breaths and gaps (quiet 20 ms frames below this share of the loudest frame) are turned down.
-BREATH_LEVEL = 0.08
-BREATH_GAIN = 0.1  # -20 dB
+BREATH_LEVEL = 0.12
+BREATH_GAIN = 0.01  # -40 dB: almost no breath ("息遣いほぼゼロ")
 
 
 def quiet_breaths(np, sound, rate):

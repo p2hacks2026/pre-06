@@ -168,78 +168,6 @@ class Cloud:
         return wave.getvalue()
 
 
-# NEMU.'s ElevenLabs voice is made a little higher and muffled (#610, chosen by ear).
-# Not for Nelka. Irodori's voice is already NEMU.'s own.
-# Matched to the Irodori sound the clone NEMU.1 was made from (pitch, spectrum and breath, 2026-12-12).
-MUFFLE_STEPS = 1  # semitones up, keeping the speed
-MUFFLE_CUTOFF = 5000  # Hz, Butterworth low-pass, order 2 run forward and back
-MUFFLE_DRY = 0.5  # share of the unfiltered (pitched) sound
-# Breaths and gaps (quiet 20 ms frames below this share of the loudest frame) are turned down.
-BREATH_LEVEL = 0.12
-BREATH_GAIN = 0.01  # -40 dB: almost no breath ("息遣いほぼゼロ")
-
-
-def quiet_breaths(np, sound, rate):
-    """Turn down the quiet parts between words (breaths), with 10 ms ramps so that it does not click."""
-    frame = max(rate // 50, 1)
-    count = len(sound) // frame
-    if count < 2:
-        return sound
-    rms = np.sqrt(np.mean(sound[:count * frame].reshape(count, frame) ** 2, axis=1))
-    gain = np.where(rms < rms.max() * BREATH_LEVEL, BREATH_GAIN, 1.0)
-    gain = np.append(gain, gain[-1])
-    # one gain per sample, smoothed over 10 ms
-    per_sample = np.repeat(gain, frame)[:len(sound)]
-    per_sample = np.pad(per_sample, (0, len(sound) - len(per_sample)), mode="edge")
-    ramp = max(rate // 100, 1)
-    per_sample = np.convolve(per_sample, np.ones(ramp) / ramp, mode="same")
-    return sound * per_sample
-
-
-def muffle(data):
-    """Pitch a 16-bit mono wave up and muffle it. Without librosa/scipy the wave is returned as it is."""
-    try:
-        import numpy as np
-        import librosa
-        from scipy.signal import butter, sosfiltfilt
-    except ImportError:
-        return data
-    with wav.open(io.BytesIO(data)) as clip:
-        rate = clip.getframerate()
-        if clip.getnchannels() != 1 or clip.getsampwidth() != 2:
-            return data
-        sound = np.frombuffer(clip.readframes(clip.getnframes()), dtype="<i2").astype(np.float32) / 32768
-    peak = float(np.abs(sound).max(initial=0.0))
-    if peak == 0 or len(sound) < 2048:
-        return data
-    pitched = librosa.effects.pitch_shift(sound, sr=rate, n_steps=MUFFLE_STEPS, n_fft=2048)
-    # After the pitch shift: before it, the shift smears the removed breath back in.
-    pitched = quiet_breaths(np, pitched, rate)
-    low = sosfiltfilt(butter(2, MUFFLE_CUTOFF, fs=rate, output="sos"), pitched)
-    mixed = (1 - MUFFLE_DRY) * low + MUFFLE_DRY * pitched
-    # Keep each sentence's own loudness: the same peak as before.
-    mixed *= peak / max(float(np.abs(mixed).max()), 1e-6)
-    out = io.BytesIO()
-    with wav.open(out, "wb") as clip:
-        clip.setnchannels(1)
-        clip.setsampwidth(2)
-        clip.setframerate(rate)
-        clip.writeframes((np.clip(mixed, -1, 1) * 32767).astype("<i2").tobytes())
-    return out.getvalue()
-
-
-def silence_wave():
-    """A quiet test wave (0.2 s of a soft tone) for warming up muffle()."""
-    import math
-    out = io.BytesIO()
-    with wav.open(out, "wb") as clip:
-        clip.setnchannels(1)
-        clip.setsampwidth(2)
-        clip.setframerate(CLOUD_RATE)
-        clip.writeframes(array("h", (int(300 * math.sin(i / 10)) for i in range(CLOUD_RATE // 5))).tobytes())
-    return out.getvalue()
-
-
 def stage(name):
     """Tell the app which stage the voice is in, for the debug display (#595). Other stdout lines go to the log."""
     print(json.dumps({"stage": name}, ensure_ascii=False), flush=True)
@@ -451,9 +379,6 @@ class Reader:
             elif kind == "cloud":
                 key, voice = message.get("key", ""), message.get("voice", "")
                 self.cloud = Cloud(key, voice, nelka=message.get("nelka", "")) if key and voice else None
-                if self.cloud:
-                    # The first muffle loads librosa (a few seconds): do it now, not before the first sentence.
-                    Thread(target=muffle, args=(silence_wave(),), daemon=True).start()
                 self.cloud_paused_until = 0.0
                 # Clips made with the other voice would mix two voices.
                 self.cache.clear()
@@ -506,11 +431,6 @@ class Reader:
                     else:
                         self.cloud_paused_until = time.monotonic() + CLOUD_PAUSE[error.kind]
             return None
-        if key[1] != NELKA:
-            try:
-                wave = muffle(wave)
-            except Exception as error:  # the plain voice is better than none
-                print(f"muffle error: {type(error).__name__}", file=sys.stderr, flush=True)
         timing("rendered", source="cloud", seconds=round(time.monotonic() - started, 3))
         return wave
 

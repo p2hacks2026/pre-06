@@ -1,6 +1,6 @@
 """Speech worker. The app sends one JSON message per line on stdin.
 
-With an ElevenLabs key it reads with ElevenLabs Flash (#591) and falls back to the offline Irodori engine."""
+With an ElevenLabs key it reads with ElevenLabs v4 Turbo (#591, #610) and falls back to the offline Irodori engine."""
 
 from collections import OrderedDict, deque
 from array import array
@@ -60,20 +60,21 @@ TIMING = os.environ.get("NEMU_VOICE_TIMING") == "1"
 TIMING_OUTPUT = sys.stdout
 
 
-# ElevenLabs (#591). Flash starts speaking in about 0.1 s plus the network.
+# ElevenLabs (#591). v4 Turbo is made for real time (about 0.1 s plus the network) and reads audio tags (#610).
 CLOUD_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=pcm_24000"
-CLOUD_MODEL = "eleven_flash_v2_5"
+CLOUD_MODEL = "eleven_v4_turbo"
 CLOUD_RATE = 24000
 CLOUD_TIMEOUT = 8
 # How long to use Irodori after a failure: a network error, too many requests or no credits left.
 CLOUD_PAUSE = {"network": 30, "busy": 60, "credits": 1800}
+# Eleven v4 has no speed setting, so the way of speaking is an audio tag in front of each sentence.
 CLOUD_STYLES = {
-    "neutral": {"stability": 0.5, "speed": 1.0},
-    "sleepy": {"stability": 0.7, "speed": 0.85},
-    "happy": {"stability": 0.35, "speed": 1.08},
-    "awkward": {"stability": 0.55, "speed": 0.95},
-    # Nelka's lines (#610). Calm and a little slower. Only ElevenLabs has a voice for her.
-    "nelka": {"stability": 0.6, "speed": 0.95},
+    "neutral": ({"stability": 0.5}, ""),
+    "sleepy": ({"stability": 0.5}, "[sleepy] "),
+    "happy": ({"stability": 0.4}, "[excited] "),
+    "awkward": ({"stability": 0.5}, "[embarrassed] "),
+    # Nelka's lines (#610): calm. Only ElevenLabs has a voice for her.
+    "nelka": ({"stability": 0.6}, "[calm] "),
 }
 NELKA = "nelka"
 
@@ -95,9 +96,10 @@ class Cloud:
         return self.nelka if style == NELKA else self.voice
 
     def render(self, text, style):
+        settings, tag = CLOUD_STYLES[style]
         body = json.dumps({
-            "text": text, "model_id": CLOUD_MODEL, "language_code": "ja",
-            "voice_settings": {"similarity_boost": 0.75, **CLOUD_STYLES[style]},
+            "text": tag + text, "model_id": CLOUD_MODEL, "language_code": "ja",
+            "voice_settings": {"similarity_boost": 0.75, **settings},
         }, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
             CLOUD_URL.format(voice=self.voice_for(style)), data=body, method="POST",

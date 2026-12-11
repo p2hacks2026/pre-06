@@ -25,11 +25,11 @@ Irodori の環境がない PC では、声は出ません（吹き出しとチ�
 
 ## ElevenLabs ですぐ話す（#591）
 
-設定の「声」のタブの「ElevenLabs ですぐ話す」に、ElevenLabs の API キーと声の ID（Voice ID）を入れると、録音にない文を ElevenLabs の Flash v2.5 で読む。失敗したときは、その文から Irodori で読む。くわしくは [034](decisions/034-elevenlabs-voice.md)。
+設定の「声」のタブの「ElevenLabs ですぐ話す」に、ElevenLabs の API キーと声の ID（Voice ID）を入れると、録音にない文を ElevenLabs の Eleven v4 Turbo（`eleven_v4_turbo`）で読む（#610 で Flash v2.5 から変えた）。失敗したときは、その文から Irodori で読む。くわしくは [034](decisions/034-elevenlabs-voice.md)。
 
 - API キーは、ElevenLabs のサイトの「Developers」→「API Keys」で作る。声の ID は「Voices」で声を選ぶと出る
 - キーと声の ID は Windows の資格情報（資格情報マネージャーの「NEMU./ElevenLabs」）に置く。リポジトリ・ログ・ビルドには入れない
-- 「ネルカの声の ID」を入れると、ネルカの返事をその声で読む。落ち着いた話し方は声の設定（stability 0.6・speed 0.95）で出す。音声タグ（[calm] など）は Flash v2.5 では使えない。ネルカには Irodori の声がないので、ElevenLabs が使えないときは読まない
+- 「ネルカの声の ID」を入れると、ネルカの返事をその声で読む。落ち着いた話し方は、文の頭に付ける音声タグ `[calm]` で出す。v4 には速さの設定がないので、NEMU. の話し方（眠い・うれしい・照れ）も `[sleepy]` `[excited]` `[embarrassed]` のタグで出す。ネルカには Irodori の声がないので、ElevenLabs が使えないときは読まない
 - 声のワーカーは Irodori の環境がある PC でしか動かない（Irodori のない PC では ElevenLabs も使えない）
 - `NEMU_VOICE_TIMING=1` を付けて起動すると、`voice.log` に `"source": "cloud"` の秒数が出る
 

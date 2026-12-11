@@ -149,7 +149,8 @@ class CloudTests(unittest.TestCase):
             self.assertEqual((clip.getframerate(), clip.getnframes()), (24000, 240))
         self.assertIn("/voice1?output_format=pcm_24000", sent[0].full_url)
         body = json.loads(sent[0].data)
-        self.assertEqual((body["model_id"], body["voice_settings"]["speed"]), ("eleven_flash_v2_5", 0.85))
+        self.assertEqual((body["model_id"], body["text"]), ("eleven_v4_turbo", "[sleepy] ここだよ。"))
+        self.assertNotIn("speed", body["voice_settings"])
         self.assertEqual(sent[0].get_header("Xi-api-key"), "secret")
 
     def test_failures_fall_back_to_irodori(self):
@@ -215,7 +216,7 @@ class NelkaTests(unittest.TestCase):
         self.reader.cloud.opener = opener
         self.assertIsNotNone(self.reader.render_cloud(("ここだよ。", "nelka")))
         self.assertIn("/voice2?", sent[0].full_url)
-        self.assertEqual(json.loads(sent[0].data)["voice_settings"]["stability"], 0.6)
+        self.assertEqual(json.loads(sent[0].data)["text"], "[calm] ここだよ。")
         self.send("cloud", key="secret", voice="voice1")
         self.reader.cloud.opener = opener
         self.assertIsNone(self.reader.render_cloud(("ここだよ。", "nelka")))

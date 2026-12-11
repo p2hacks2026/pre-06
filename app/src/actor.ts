@@ -1975,7 +1975,7 @@ export class Actor extends FollowActor {
     const idleBefore = this.idle;
     this.idle = this.commandActive || this.dragging || activeCue ? null : idlePose;
     // 待機の動きの途中で、別の待機の動き（AI の操作のあとの動きなど）に変わったら、ポーズをなめらかにつなぐ
-    if (idleBefore && this.idle && this.idle !== idleBefore && !this.idle.prev && idleBefore.w > 0 && idleBefore.time - idleBefore.t > 0.05 && this.transition?.elapsed !== 0) {
+    if (idleBefore && this.idle && this.idle !== idleBefore && this.idle.prev?.act !== "doze" && idleBefore.w > 0 && idleBefore.time - idleBefore.t > 0.05 && this.transition?.elapsed !== 0) {
       this.beginTransition();
     }
     // 立って待っている度合い。止まって少ししてからゆっくり上がり、何か始まったらすぐ下がる
@@ -2611,7 +2611,8 @@ export class Actor extends FollowActor {
    */
   private updatePoke(dt: number): Motion["poke"] {
     const poking = this.tapping !== null && !this.tapping.target;
-    const want = poking || (this.panelOn && this.panelShown > 0.3) ? 1 : 0;
+    // どこかを指して押しているあいだは、構えを下ろす（押し終わった瞬間に、構えた腕が急に出ないように）
+    const want = poking || (this.panelOn && this.panelShown > 0.3 && !this.tapping) ? 1 : 0;
     if (want > 0 && this.pokeReady === 0) {
       // 構え始め：画面のまん中の側の手でつつく（パネルが画面の外に出ないように）
       this.pokeSide = this.x < this.stage.width / 2 ? 1 : -1;

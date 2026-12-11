@@ -149,7 +149,7 @@ class CloudTests(unittest.TestCase):
             self.assertEqual((clip.getframerate(), clip.getnframes()), (24000, 240))
         self.assertIn("/voice1?output_format=pcm_24000", sent[0].full_url)
         body = json.loads(sent[0].data)
-        self.assertEqual((body["model_id"], body["text"]), ("eleven_v4_turbo", "[sleepy] ここだよ。"))
+        self.assertEqual((body["model_id"], body["text"]), ("eleven_v4_turbo", "[sleepy] [眠たそうな声] [疲れた様子で] ここだよ。"))
         self.assertNotIn("speed", body["voice_settings"])
         self.assertEqual(sent[0].get_header("Xi-api-key"), "secret")
 
@@ -204,7 +204,7 @@ class NemuTagTests(unittest.TestCase):
     def test_sleepy_before_every_clause(self):
         self.assertEqual(
             voice.nemu_tagged("ん…おはよう。まだちょっと、眠いかも"),
-            "[sleepy] ん…[sleepy] おはよう。[sleepy] まだちょっと、[sleepy] 眠いかも",
+            "[sleepy] [眠たそうな声] [疲れた様子で] ん…[sleepy] おはよう。[sleepy] まだちょっと、[sleepy] 眠いかも",
         )
 
 

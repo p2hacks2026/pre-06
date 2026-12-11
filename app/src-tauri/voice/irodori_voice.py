@@ -81,7 +81,7 @@ CLOUD_STYLES = {
 NELKA = "nelka"
 # NEMU. says every clause sleepily: [sleepy] goes in front of each one ("[sleepy]は1節1節でおく").
 NEMU_CLAUSE_TAG = "[sleepy] "
-NEMU_OPENER = ""  # tags once at the start of the line, after the first [sleepy]
+NEMU_OPENER = "[眠たそうな声] [疲れた様子で] "  # once at the start ("[sleepy],[眠たそうな声],[疲れた様子で]これらだけを使う")
 CLAUSE = re.compile(r"[^、。，,.!?！？…♪~〜]+[、。，,.!?！？…♪~〜]*")
 
 

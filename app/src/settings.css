@@ -1,10 +1,14 @@
 /* 設定。タブで分け、広いときは左にタブ・右に中身、せまいときは上にタブ（DESIGN.md の Layout）。
    部品（カード・行・スイッチなど）は ui.css。ここには、この画面の並べ方と、設定だけの形を書く */
 
+/* 設定の端でスクロールしても、WebView 全体を引っ張らない。 */
+html:has(#settings:not([hidden])) { overscroll-behavior: none; }
+
 .settings {
+  position: fixed;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  height: calc(100vh - var(--space-sheet-inset) * 2);
   margin: var(--space-sheet-inset);
   overflow: hidden;
 }
@@ -55,7 +59,7 @@
   .tab-note { margin-top: 0; }
 }
 @media (max-width: 759px) {
-  .settings { height: calc(100vh - var(--space-sm) * 2); margin: var(--space-sm); }
+  .settings { margin: var(--space-sm); }
 }
 /* とてもせまいとき：行を縦に積む（名前の下にボタン） */
 @media (max-width: 479px) {

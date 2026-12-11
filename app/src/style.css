@@ -648,7 +648,8 @@ body.in-browser #motion-demo {
 #cue-mark:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
 
 /* いま動いているアニメーションの名前の札（#241）。left・top は NEMU. の足もとに合わせて main.ts が動かす */
-#motion-label {
+#motion-label,
+#voice-label {
   position: absolute;
   left: 0;
   top: 0;
@@ -660,6 +661,9 @@ body.in-browser #motion-demo {
   white-space: nowrap;
   pointer-events: none;
 }
+
+/* 声の段階の札（#595）。動きの名前の札の下に、足もとの中心にそろえて出す */
+#voice-label { transform: translateX(-50%); }
 
 /* 頭を撫でたときに出るハート（わしゃわしゃのときは星）。left・top が出る場所。クリックは通す */
 .pat-heart {

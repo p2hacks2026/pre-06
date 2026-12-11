@@ -1,0 +1,325 @@
+//! NEMU. の声（#343）。この PC の Irodori-TTS で読み上げるワーカー（voice/irodori_voice.py）を、アプリで 1 つだけ動かす。
+//! Irodori の環境がない PC では何もしない（吹き出しとチャットは、文字だけになる）。docs/voice.md
+
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File},
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::Mutex,
+};
+use tauri::{AppHandle, Manager, State};
+
+use crate::memory::Owner;
+
+#[derive(Default)]
+struct VoiceState {
+    enabled: bool,
+    worker: Option<Child>,
+}
+
+#[derive(Default)]
+pub struct Voice(Mutex<VoiceState>);
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum VoiceRequest {
+    Configure { enabled: bool },
+    /// モデルの用意を始める（GPU のある PC だけ。ワーカーが決める）
+    Warm,
+    /// 吹き出しのセリフ
+    Bubble { text: String, style: String },
+    /// 使う人がチャットで話しかけた（前の読み上げを止め、モデルの用意を始める）
+    ChatStart,
+    /// 次の返事が始まる（前の返事の読み上げは続ける）
+    ChatNext,
+    ChatDelta { text: String },
+    ChatFinish { text: String },
+    ChatStop,
+    Stop,
+    /// 記録を消す。読み上げの待ちと、覚えている音声も捨てる
+    Forget,
+    /// 返事を待つあいだの相づち（#595。録音したセリフだけ）。バックエンドだけが送る
+    Ack { text: String },
+    /// ElevenLabs のキーと声（#591）。バックエンドだけが送る（フロントエンドからは受けない）。キーが空なら使わない
+    Cloud { key: String, voice: String },
+}
+
+/// Irodori の環境の Python（仮想環境のフォルダの名前は env か venv）
+fn python(root: &Path) -> Option<PathBuf> {
+    ["env", "venv"].iter().map(|name| root.join(name).join("Scripts/python.exe")).find(|path| path.is_file())
+}
+
+fn runtime_present(root: &Path) -> bool {
+    python(root).is_some()
+        && root.join("src/irodori_tts/inference_runtime.py").is_file()
+        && ["", "-MF"].iter().any(|name| root.join(format!("hf-cache/hub/models--Aratako--Irodori-TTS-v5-Small{name}")).is_dir())
+        && root.join("hf-cache/hub/models--Aratako--Semantic-DACVAE-Japanese-32dim").is_dir()
+}
+
+/// Irodori の環境：環境変数 NEMU_IRODORI_HOME か、アプリのデータのフォルダの irodori
+fn runtime_root(app: &AppHandle) -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let root = match std::env::var_os("NEMU_IRODORI_HOME") {
+        Some(path) => PathBuf::from(path),
+        None => app.path().app_data_dir().ok()?.join("irodori"),
+    };
+    runtime_present(&root).then_some(root)
+}
+
+/// デバッグ用の声の段階の表示（#595）。段階が変わるたびに、前の段階にかかった秒数と一緒に NEMU. のウィンドウへ送る。
+/// 段階：聞いている → 文字にしている → 返事を考え中 → 声を作っている → 読み上げ中 → 終わり
+static STAGE: Mutex<Option<(String, std::time::Instant)>> = Mutex::new(None);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StageEvent {
+    stage: String,
+    /// 前の段階と、それにかかった秒数
+    previous: Option<String>,
+    seconds: Option<f32>,
+}
+
+pub fn stage(app: &AppHandle, name: &str) {
+    use tauri::Emitter;
+    let mut current = STAGE.lock().unwrap_or_else(|e| e.into_inner());
+    if current.as_ref().is_some_and(|(stage, _)| stage == name) {
+        return;
+    }
+    let previous = current.take();
+    *current = Some((name.to_string(), std::time::Instant::now()));
+    let event = StageEvent {
+        stage: name.into(),
+        seconds: previous.as_ref().map(|(_, since)| since.elapsed().as_secs_f32()),
+        previous: previous.map(|(stage, _)| stage),
+    };
+    let _ = app.emit_to("main", "voice-stage", event);
+}
+
+/// 声を出す設定がオンで、声を作れるか
+pub fn enabled(app: &AppHandle) -> bool {
+    app.state::<Voice>().0.lock().is_ok_and(|state| state.enabled) && runtime_root(app).is_some()
+}
+
+#[tauri::command]
+pub fn voice_available(app: AppHandle) -> bool {
+    runtime_root(&app).is_some()
+}
+
+fn start_worker(app: &AppHandle, root: &Path) -> std::io::Result<Child> {
+    let assets = app.path().resource_dir().map_err(std::io::Error::other)?.join("voice");
+    // Python が読めるように、先頭の \\?\ を外す
+    let assets = PathBuf::from(assets.to_string_lossy().trim_start_matches(r"\\?\"));
+    let logs = app.path().app_cache_dir().map_err(std::io::Error::other)?;
+    fs::create_dir_all(&logs)?;
+    let log = File::create(logs.join("voice.log"))?;
+    let python = python(root).ok_or(std::io::ErrorKind::NotFound)?;
+    let mut command = Command::new(python);
+    command
+        .args(["-I", "-X", "utf8", "-B", "-u"])
+        .arg(assets.join("irodori_voice.py"))
+        .arg(root)
+        .arg(assets)
+        .current_dir(root)
+        .env("HF_HOME", root.join("hf-cache"))
+        .env("HF_HUB_OFFLINE", "1")
+        .env("TRANSFORMERS_OFFLINE", "1")
+        .env("OPENBLAS_NUM_THREADS", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(log.try_clone()?);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = command.spawn()?;
+    // ワーカーは段階（{"stage": …}）を 1 行ずつ書く。ほかの行はログへ
+    if let Some(out) = child.stdout.take() {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            let mut log = log;
+            for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                match serde_json::from_str::<serde_json::Value>(&line).ok().and_then(|v| v.get("stage")?.as_str().map(String::from)) {
+                    Some(name) => stage(&app, &name),
+                    None => {
+                        let _ = writeln!(log, "{line}");
+                    }
+                }
+            }
+        });
+    }
+    Ok(child)
+}
+
+impl Voice {
+    fn request(&self, app: &AppHandle, request: VoiceRequest) -> Result<(), String> {
+        let mut state = self.0.lock().map_err(|error| error.to_string())?;
+        let request = match request {
+            VoiceRequest::Configure { enabled } => {
+                state.enabled = enabled;
+                if enabled {
+                    VoiceRequest::Warm
+                } else {
+                    VoiceRequest::Stop
+                }
+            }
+            other => other,
+        };
+        let quiet = matches!(request, VoiceRequest::Stop | VoiceRequest::Forget | VoiceRequest::ChatStop);
+        if !state.enabled && !quiet {
+            return Ok(());
+        }
+        let worker = &mut state.worker;
+        if let Some(child) = worker.as_mut() {
+            if child.try_wait().map_err(|error| error.to_string())?.is_some() {
+                *worker = None;
+            }
+        }
+        if worker.is_none() && matches!(request, VoiceRequest::Warm | VoiceRequest::Bubble { .. } | VoiceRequest::ChatStart | VoiceRequest::ChatNext) {
+            if let Some(root) = runtime_root(app) {
+                let mut child = start_worker(app, &root).map_err(|error| error.to_string())?;
+                // 起動したワーカーには、まず ElevenLabs のキーと声を渡す
+                let (key, voice) = cloud::load().unwrap_or_default();
+                if let Some(stdin) = child.stdin.as_mut() {
+                    write_line(stdin, &VoiceRequest::Cloud { key, voice })?;
+                }
+                *worker = Some(child);
+            }
+        }
+        if let Some(stdin) = worker.as_mut().and_then(|child| child.stdin.as_mut()) {
+            write_line(stdin, &request)?;
+        }
+        Ok(())
+    }
+}
+
+fn write_line(stdin: &mut std::process::ChildStdin, request: &VoiceRequest) -> Result<(), String> {
+    let mut message = serde_json::to_vec(request).map_err(|error| error.to_string())?;
+    message.push(b'\n');
+    stdin.write_all(&message).map_err(|error| error.to_string())
+}
+
+/// 設定の画面に返す ElevenLabs の状態。キーそのものは返さない
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudVoice {
+    has_key: bool,
+    voice: String,
+}
+
+#[tauri::command]
+pub fn voice_cloud_get() -> CloudVoice {
+    let (key, voice) = cloud::load().unwrap_or_default();
+    CloudVoice { has_key: !key.is_empty(), voice }
+}
+
+/// 設定の画面から：ElevenLabs のキー（None なら今のまま、空なら消す）と声を保存し、動いているワーカーに渡す
+#[tauri::command]
+pub fn voice_cloud_set(voice_state: State<'_, Voice>, key: Option<String>, voice: String) -> Result<CloudVoice, String> {
+    let voice = voice.trim().to_string();
+    if voice.len() > 64 || !voice.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("声の ID は英数字だけで入れてください".into());
+    }
+    let key = match key {
+        Some(key) => key.trim().to_string(),
+        None => cloud::load().unwrap_or_default().0,
+    };
+    if key.len() > 256 || !key.chars().all(|c| c.is_ascii_graphic()) {
+        return Err("API キーの形が正しくありません".into());
+    }
+    cloud::save(&key, &voice)?;
+    let mut state = voice_state.0.lock().map_err(|error| error.to_string())?;
+    if let Some(stdin) = state.worker.as_mut().and_then(|child| child.stdin.as_mut()) {
+        // ワーカーが止まっていても、次に起動したときに読み直すので、ここの失敗は無視する
+        let _ = write_line(stdin, &VoiceRequest::Cloud { key: key.clone(), voice: voice.clone() });
+    }
+    Ok(CloudVoice { has_key: !key.is_empty(), voice })
+}
+
+/// ElevenLabs のキーと声を、Windows の資格情報（この PC のこのユーザーだけが読める）に置く。ファイルやログには書かない
+#[cfg(windows)]
+mod cloud {
+    use windows::{
+        core::{HSTRING, PWSTR},
+        Win32::Security::Credentials::{CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC},
+    };
+
+    const TARGET: &str = "NEMU./ElevenLabs";
+
+    pub fn load() -> Option<(String, String)> {
+        let mut found: *mut CREDENTIALW = std::ptr::null_mut();
+        unsafe { CredReadW(&HSTRING::from(TARGET), CRED_TYPE_GENERIC, None, &mut found) }.ok()?;
+        let blob = unsafe {
+            let credential = &*found;
+            std::slice::from_raw_parts(credential.CredentialBlob, credential.CredentialBlobSize as usize).to_vec()
+        };
+        unsafe { CredFree(found as *const _) };
+        let saved: serde_json::Value = serde_json::from_slice(&blob).ok()?;
+        let field = |name: &str| saved.get(name).and_then(|value| value.as_str()).unwrap_or_default().to_string();
+        Some((field("key"), field("voice")))
+    }
+
+    pub fn save(key: &str, voice: &str) -> Result<(), String> {
+        let target = HSTRING::from(TARGET);
+        if key.is_empty() && voice.is_empty() {
+            let _ = unsafe { CredDeleteW(&target, CRED_TYPE_GENERIC, None) };
+            return Ok(());
+        }
+        let mut blob = serde_json::to_vec(&serde_json::json!({ "key": key, "voice": voice })).map_err(|error| error.to_string())?;
+        let mut name: Vec<u16> = TARGET.encode_utf16().chain([0]).collect();
+        let credential = CREDENTIALW {
+            Type: CRED_TYPE_GENERIC,
+            TargetName: PWSTR(name.as_mut_ptr()),
+            CredentialBlobSize: blob.len() as u32,
+            CredentialBlob: blob.as_mut_ptr(),
+            Persist: CRED_PERSIST_LOCAL_MACHINE,
+            ..Default::default()
+        };
+        unsafe { CredWriteW(&credential, 0) }.map_err(|error| format!("キーを保存できませんでした（{}）", error.code()))
+    }
+}
+
+#[cfg(not(windows))]
+mod cloud {
+    pub fn load() -> Option<(String, String)> {
+        None
+    }
+
+    pub fn save(_key: &str, _voice: &str) -> Result<(), String> {
+        Err("この OS では保存できません".into())
+    }
+}
+
+/// フロントエンドから：声のオン・オフと、吹き出しの読み上げ
+#[tauri::command]
+pub fn voice_request(app: AppHandle, voice: State<'_, Voice>, request: VoiceRequest) -> Result<(), String> {
+    match &request {
+        VoiceRequest::Bubble { text, style } => {
+            if text.len() > 20_000 || !matches!(style.as_str(), "neutral" | "sleepy" | "happy" | "awkward") {
+                return Err("読み上げの本文か話し方が無効です".into());
+            }
+        }
+        VoiceRequest::Configure { .. } | VoiceRequest::ChatStop => {}
+        _ => return Err("使えない読み上げ操作です".into()),
+    }
+    voice.request(&app, request)
+}
+
+/// バックエンドから
+pub fn send(app: &AppHandle, request: VoiceRequest) {
+    if let Err(error) = app.state::<Voice>().request(app, request) {
+        eprintln!("声のワーカーに送れなかった: {error}");
+    }
+}
+
+/// チャットの返事のうち、声のある子（ネム）のものだけを送る
+pub fn chat(app: &AppHandle, owner: Owner, request: VoiceRequest) {
+    if owner == Owner::Nemu {
+        send(app, request);
+    }
+}

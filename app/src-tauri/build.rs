@@ -63,6 +63,10 @@ fn main() {
             "sync_now",
             "sync_pair",
             "sync_set_main",
+            "voice_available",
+            "voice_request",
+            "voice_cloud_get",
+            "voice_cloud_set",
         ]),
     ))
     .expect("tauri-build に失敗した");

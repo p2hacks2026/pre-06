@@ -18,6 +18,8 @@
     {"id": "graphics", "kind": "user", "label": "グラフィック"},
     {"id": "dynamic-idle", "kind": "user", "label": "動的待機アニメーション"},
     {"id": "stroll", "kind": "user", "label": "散歩"},
+    {"id": "voice", "kind": "user", "label": "NEMU. の声"},
+    {"id": "voice-cloud", "kind": "user", "label": "ElevenLabs ですぐ話す"},
     {"id": "play", "kind": "user", "label": "気になったアプリ"},
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},
     {"id": "motion-inspector", "kind": "debug", "label": "モーション検証"},
@@ -27,6 +29,7 @@
     {"id": "routine-try", "kind": "debug", "label": "ルーティンを試す"},
     {"id": "manual-ai", "kind": "debug", "label": "クリックを試す"},
     {"id": "motion-label", "kind": "debug", "label": "動きの名前を出す"},
+    {"id": "voice-label", "kind": "debug", "label": "声の段階"},
     {"id": "effects", "kind": "debug", "label": "リアクションのエフェクト"},
     {"id": "ground", "kind": "debug", "label": "地面認識モード"}
   ],

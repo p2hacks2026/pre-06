@@ -114,6 +114,8 @@
 | ani_かがんでのぞきこむ | 立っているときの静的待機アニメーション。手を腰のうしろで組んだまま上体を前へ倒し、足もとをのぞきこんでから、ゆっくり体を起こして手を下ろす。人が同じ動きをするところを撮って測った角度と時刻でコードが骨を回す。 | タコ山田（`noriakiumei`）、2026年12月11日 7:13 JST、[Claude のプロジェクトのスレッド](https://claude.ai/code/project/chan_01Btc54GtwFx8SqU879QSR1J?thread=cmsg_01Btc54GtwFx8SqU879QSR1JBz5xHoUJzh23tHTbXEfBdW)。「新しい動きの名前（ani_）と定義を、今夜は Claude に任せますか」に「任せる」を選んだ（名前と意味の文は、任されて AI が書いた。撮った動画「大本.MOV」の動きから） |
 | ani_上を見上げる | 立っているときの静的待機アニメーション。手を腰のうしろで組み、上半身を片側へ向けて高いところを見上げ、視線をゆっくり左右へ動かしてから下ろす。人が同じ動きをするところを撮って測った角度と時刻でコードが骨を回す。 | タコ山田（`noriakiumei`）、2026年12月11日 7:13 JST、[Claude のプロジェクトのスレッド](https://claude.ai/code/project/chan_01Btc54GtwFx8SqU879QSR1J?thread=cmsg_01Btc54GtwFx8SqU879QSR1JBz5xHoUJzh23tHTbXEfBdW)。「新しい動きの名前（ani_）と定義を、今夜は Claude に任せますか」に「任せる」を選んだ（名前と意味の文は、任されて AI が書いた。撮った動画「大本.MOV」の動きから） |
 | ani_腕を組んで見上げる | 立っているときの静的待機アニメーション。腕を組み、上半身を斜めへ向けて首をかしげ、上を見たまましばらく考えてから腕を解く。前からある腕を組む動き（コードでの名前は `armsCrossed`）とは別の動き。人が同じ動きをするところを撮って測った角度と時刻でコードが骨を回す。 | タコ山田（`noriakiumei`）、2026年12月11日 7:13 JST、[Claude のプロジェクトのスレッド](https://claude.ai/code/project/chan_01Btc54GtwFx8SqU879QSR1J?thread=cmsg_01Btc54GtwFx8SqU879QSR1JBz5xHoUJzh23tHTbXEfBdW)。「新しい動きの名前（ani_）と定義を、今夜は Claude に任せますか」に「任せる」を選んだ（名前と意味の文は、任されて AI が書いた。撮った動画「大本.MOV」の動きから） |
+| ani_手を後ろで組んで立つ | 立っているときの静的待機アニメーション。手を腰のうしろで組んで片足に体重を預け、横をちらっと見てから、正面へ戻って手を下ろす。人が同じ動きをするところを撮って測った角度と時刻でコードが骨を回す。 | タコ山田（`noriakiumei`）、2026年12月11日 16:35 JST、[Claude のプロジェクトのチャット](https://claude.ai/code/project/chan_01Btc54GtwFx8SqU879QSR1J)。AI が出した名前の案「手を後ろで組んで立つ」「ぼんやり見上げる」について「名前は今のままでいい。」（意味の文は AI が書いた。撮った動画「大本.MOV」の動きから） |
+| ani_ぼんやり見上げる | 立っているときの静的待機アニメーション。腕を下ろしたまま上をゆっくり見上げて眺め、しばらくして視線を下ろす。人が同じ動きをするところを撮って測った角度と時刻でコードが骨を回す。 | タコ山田（`noriakiumei`）、2026年12月11日 16:35 JST、[Claude のプロジェクトのチャット](https://claude.ai/code/project/chan_01Btc54GtwFx8SqU879QSR1J)。AI が出した名前の案「手を後ろで組んで立つ」「ぼんやり見上げる」について「名前は今のままでいい。」（意味の文は AI が書いた。撮った動画「大本.MOV」の動きから） |
 
 ## 未定義
 
@@ -121,8 +123,6 @@
 
 | 用語 | 資料での使われ方 | 出どころ |
 | --- | --- | --- |
-| ani_ぼんやり見上げる | 名前の案（AI が出した案で、人はまだ決めていない）。立っているときの待機の動きで、腕を下ろしたまま上をゆっくり見上げて眺め、しばらくして視線を下ろす。コードでの名前は `gazeUp`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く | Claude、2026年12月11日（撮った動画「大本.MOV」から作った動き。[Claude のプロジェクトのスレッド](https://claude.ai/code/project/chan_01Btc54GtwFx8SqU879QSR1J?thread=cmsg_01Btc54GtwFx8SqU879QSR1JBz5xHoUJzh23tHTbXEfBdW)） |
-| ani_手を後ろで組んで立つ | 名前の案（AI が出した案で、人はまだ決めていない）。立っているときの待機の動きで、手を腰のうしろで組んで片足に体重を預け、横をちらっと見てから手を下ろす。コードでの名前は `claspBehind`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く | Claude、2026年12月11日（撮った動画「大本.MOV」から作った動き。[Claude のプロジェクトのスレッド](https://claude.ai/code/project/chan_01Btc54GtwFx8SqU879QSR1J?thread=cmsg_01Btc54GtwFx8SqU879QSR1JBz5xHoUJzh23tHTbXEfBdW)） |
 | ani_ウィンドウに隠れる | 名前の案（AI が出した案で、人はまだ決めていない。ほかの案：ani_かくれんぼ、ani_のぞく）。NEMU. がウィンドウの後ろへ歩いて入って隠れ、端から顔を出してから出てくる動き。コードでの名前は `hideBehind`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く。 | [Issue #329](https://github.com/p2hacks2026/pre-06/issues/329)（ウィンドウの後ろに隠れる動きを足したときに、AI が案を足した） |
 | ani_曲に乗る | 名前の案（AI が出した案で、人はまだ決めていない）。使う人が曲を聞いているあいだ、NEMU. が曲に合わせて体を揺らす動き。コードでの名前は `groove`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く。 | [Issue #204](https://github.com/p2hacks2026/pre-06/issues/204)（曲に合わせて揺れる動きを足したときに、AI が案を足した） |
 | ani_撫でられる | 名前の案（AI が出した案で、人はまだ決めていない）。使う人がマウスカーソルで NEMU. の頭を撫でているあいだの動き。コードでの名前は `pat`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く。 | [Issue #268](https://github.com/p2hacks2026/pre-06/issues/268)（頭を撫でられる動きを足したときに、AI が案を足した） |

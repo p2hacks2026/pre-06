@@ -236,8 +236,8 @@ fn chat_in_front(app: &AppHandle) -> bool {
     })
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
 /// 通知を押した：チャットのウィンドウを開いて（前に出して）、部屋 `room` を出す
+#[cfg_attr(not(windows), allow(dead_code))]
 fn open(app: &AppHandle, room: Room) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -317,7 +317,11 @@ fn face_file(app: &AppHandle, owner: Owner) -> Option<PathBuf> {
             Some(dir)
         })
         .as_ref()?;
-    Some(dir.join(format!("{}.png", crate::chat::speaker_id(owner))))
+    let name = match owner {
+        Owner::Nemu => "nemu.png",
+        Owner::Nelka => "nelka.png",
+    };
+    Some(dir.join(name))
 }
 
 // ---- 設定画面から呼ぶコマンド ----

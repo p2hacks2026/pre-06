@@ -195,6 +195,28 @@
             </section>
           </div>
 
+          <div id="tab-notify" class="tab-panel" role="tabpanel" data-tab-label="通知" data-tab-icon="bell">
+            <h2 class="tab-title">通知</h2>
+            <section class="card" data-ui="notify" aria-labelledby="notify-title">
+              <h3 id="notify-title" class="card-title">デスクトップ通知</h3>
+              <p class="card-note">ネムやネルカからのメッセージを、Windows の通知でも知らせます。通知を押すと、チャットのその部屋が開きます。チャットのウィンドウを見ているあいだは、チャットに出るものは通知しません。</p>
+              <div id="notify-level" class="segmented" role="radiogroup" aria-labelledby="notify-title">
+                <label><input type="radio" name="notify-level" value="off" />オフ</label>
+                <label><input type="radio" name="notify-level" value="important" />重要なものだけ</label>
+                <label><input type="radio" name="notify-level" value="all" />すべて</label>
+              </div>
+              <p id="notify-level-note" class="row-note"></p>
+              <div class="row">
+                <span class="row-text">
+                  <span class="row-title">通知を試す</span>
+                  <span class="row-note">いまデスクトップにいる子から、通知を 1 つ出します。出ないときは、Windows の設定の「通知」で NEMU. がオンになっているかを見てください。</span>
+                </span>
+                <button id="notify-try" class="button" type="button"><span data-icon="bell"></span>試しに出す</button>
+              </div>
+              <p id="notify-status" class="card-note" role="status"></p>
+            </section>
+          </div>
+
           <div id="tab-brain" class="tab-panel" role="tabpanel" data-tab-label="頭脳" data-tab-icon="brain">
             <h2 class="tab-title">頭脳</h2>
             <section class="card" data-ui="brain" aria-labelledby="brain-title">

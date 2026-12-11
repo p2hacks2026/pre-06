@@ -25,6 +25,7 @@ mod mcp;
 mod memory;
 mod messages;
 mod music;
+mod notify;
 mod perform;
 mod photo;
 mod place;
@@ -122,7 +123,10 @@ pub fn run() {
             voice::voice_cloud_set,
             hear::hear_settings,
             hear::hear_always_set,
-            hear::hear_key_set
+            hear::hear_key_set,
+            notify::notify_level,
+            notify::set_notify_level,
+            notify::notify_try
         ])
         .setup(|app| {
             let window = app

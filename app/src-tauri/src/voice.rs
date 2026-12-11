@@ -209,7 +209,7 @@ fn write_line(stdin: &mut std::process::ChildStdin, request: &VoiceRequest) -> R
 }
 
 /// 声の ID を入れていないときの NEMU. の声（ElevenLabs の「NEMU. P8-1」）
-const DEFAULT_VOICE: &str = "wW8KIEcuJe4vydoWAPay";
+const DEFAULT_VOICE: &str = "MhrDlQMNapfxJL7Fwopy";
 /// ネルカの声の ID を入れていないときのネルカの声（チームが選んだ声）
 const DEFAULT_NELKA: &str = "eymz1ANTJnON6eFsgi2l";
 

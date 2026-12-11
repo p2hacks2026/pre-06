@@ -247,14 +247,16 @@ export class ActorBase {
     /** 始めたときの、頭を抱える度合い（覚えたポーズに、もう入っている分） */
     bump: { flinch: number; hold: number } | null;
     elapsed: number;
-    /** 歩いている途中で切り替えた。歩く腕と足の組が崩れないよう、関節ごとに時間を変えず、勢いも残さない */
-    walking: boolean;
+    /** 切り替える前の歩行方向。歩いていなければ null */
+    walkDirection: number | null;
     offsetY: number;
     heightTime: number;
     /** 切り替える前の足首の位置（床の真ん中の足もと（ワールド座標）から見て。左・右の順） */
     feet: THREE.Vector3[] | null;
     /** 足を踏みかえる秒（0 なら踏みかえない）。最初のフレームで、足がどれだけ離れているかから決める */
     stepTime?: number;
+    /** 切り返しで脚が届くように腰を下げた量（メートル）と、その時点の elapsed */
+    turnDrop?: { depth: number; at: number };
     /** 歩き出すとき、先に下ろす足が切り替え前から浮いていた度合い */
     raised?: number;
     /** ポーズを切り替える秒。次のポーズが分かった最初のフレームで、向きの変わり方から決める */
@@ -321,7 +323,7 @@ export class ActorBase {
     const offsetY = this.root.position.y - this.stage.toWorld(this.x, this.groundY).y;
     this.transition = {
       elapsed: 0,
-      walking: this.walk !== null,
+      walkDirection: this.walk ? Math.sign(this.walk.to - this.walk.from) : null,
       offsetY,
       // 高いところで止めたときは、ポーズを切り替えながら元の高さへゆっくり下りる。
       // しゃがんだところから立つ（いまより上へ戻る）ときも、一瞬で伸び上がらないよう、高さに合わせてゆっくり

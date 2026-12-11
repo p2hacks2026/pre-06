@@ -62,6 +62,65 @@ test("starting to walk while facing away: the knees do not jump sideways", () =>
   }
 });
 
+for (const direction of [-1, 1]) {
+  for (const viaFront of [true, false]) {
+    test(`reversing a walk from ${direction} via the ${viaFront ? "front" : "back"} keeps knee room and smooth hip height`, (t) => {
+      // 真後ろを選んだときの回転方向を固定し、左右の足がそれぞれ前にある歩相から試す。
+      t.mock.method(Math, "random", () => viaFront ? 0.8 : 0.2);
+      for (const cut of [65, 85]) {
+        const { actor, body } = stand(direction * Math.PI / 2);
+        try {
+          const at = (name) => body.rig.bones[name].getWorldPosition(new Vector3());
+          const legs = ["left", "right"].map(side => {
+            const knee = at(side + "LowerLeg");
+            return { side, reach: at(side + "UpperLeg").distanceTo(knee) + knee.distanceTo(at(side + "Foot")) };
+          });
+          actor.x = 1500;
+          actor.walkTo(actor.x + direction * 600);
+          for (let i = 0; i < cut - 1; i++) actor.update(DT);
+          const before = at("hips").y;
+          actor.update(DT);
+          let hipY = at("hips").y;
+          let dy = (hipY - before) * 100;
+          const from = body.facing;
+          actor.walkTo(actor.x - direction * 600);
+          let stepFrames = 0;
+          let crossed = false;
+          // 下げなしで測った 1 コマの上下移動量と、前のコマからの速度差（60 fps）。それぞれ 0.3 cm/コマの余裕を足す。
+          const maxTravel = (cut === 65 ? 0.487 : 0.522) + 0.3;
+          const maxChange = (cut === 65 ? 0.172 : 0.231) + 0.3;
+          for (let frame = 1; frame <= 60; frame++) {
+            actor.update(DT);
+            const nextY = at("hips").y;
+            const nextDy = (nextY - hipY) * 100;
+            assert.ok(Math.abs(nextDy) <= maxTravel, `hips frame ${frame}, cut ${cut}: ${nextDy} cm/frame`);
+            assert.ok(Math.abs(nextDy - dy) <= maxChange, `hips frame ${frame}, cut ${cut}: ${dy} -> ${nextDy} cm/frame`);
+            hipY = nextY;
+            dy = nextDy;
+            if (Math.abs(Math.cos(body.facing)) > 0.95) {
+              assert.equal(Math.cos(body.facing) > 0, viaFront);
+              crossed = true;
+            }
+            const stepping = (actor.transition?.stepTime ?? 0) > 0;
+            if (stepping) stepFrames++;
+            if (!stepping && Math.cos(body.facing - from) < -0.999) continue;
+            for (const { side, reach } of legs) {
+              const length = at(side + "UpperLeg").distanceTo(at(side + "Foot"));
+              // 踏みかえ中は余裕を保ち、歩きに戻りながら向き終わるまでも IK の伸び切り位置に達しない。
+              const limit = stepping ? reach * 0.995 : reach - 0.00002;
+              assert.ok(length < limit, `${side} frame ${frame}, cut ${cut}: ${length} / ${reach} m`);
+            }
+          }
+          assert.ok(crossed && Math.cos(body.facing - from) < -0.99, "completed the half turn");
+          assert.ok(stepFrames > 0, "stepped between the two walks");
+        } finally {
+          body.dispose();
+        }
+      }
+    });
+  }
+}
+
 test("crouching to press right after a slow walk: the feet stay on the floor", () => {
   const { actor, body } = stand(-0.98);
   const floor = body.rig.bones.leftFoot.getWorldPosition(new Vector3()).y;

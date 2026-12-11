@@ -2398,14 +2398,16 @@ export class Actor extends FollowActor {
       const e = k * k * (3 - 2 * k);
       this.x = f.fromX + (f.toX - f.fromX) * e;
       this.ground = f.fromY + (f.toY - f.fromY) * e;
-      up = FLY_HOVER + f.arc * 4 * e * (1 - e) + 0.015 * Math.sin(this.time * 5);
+      // 動き出しと止まるときに、傾きと揺れが急に変わらないようにする
+      const ease = smooth(Math.min(cruise, f.cruise - cruise) / 0.35);
+      up = FLY_HOVER + f.arc * 4 * e * (1 - e) + 0.015 * Math.sin(this.time * 5) * ease;
       out.air = 1;
       out.face = 1;
       // 速さに合わせて前へ傾き、加速するあいだはさらに前へ、止まる前は後ろへ（ブレーキ）
       const speed = 6 * k * (1 - k); // 0〜1.5
       const accel = 1 - 2 * k; // 1 → -1
       const far = Math.min(1, Math.abs(f.toX - f.fromX) / PX_PER_METER / 1.2);
-      out.tilt = (0.55 * speed + 0.35 * accel) * far;
+      out.tilt = (0.55 * speed + 0.35 * (accel > 0 ? accel * ease : accel)) * far;
       out.flame = (0.75 + 0.25 * Math.max(0, accel)) * flicker;
     } else if (land < 0) {
       // 着く場所の上で止まって、火を弱めながら下りる
@@ -2416,7 +2418,7 @@ export class Actor extends FollowActor {
       out.air = 1 - smooth((k - 0.6) / 0.4);
       // 空中で正面へ向き直ると、コートのすそが大きく振られて脚に巻きつくので、足がついてから向き直る
       out.face = 1;
-      out.tilt = -0.2 * (1 - smooth(k / 0.5)) * Math.min(1, Math.abs(f.toX - f.fromX) / PX_PER_METER / 1.2);
+      out.tilt = -0.35 * (1 - smooth(k / 0.5)) * Math.min(1, Math.abs(f.toX - f.fromX) / PX_PER_METER / 1.2);
       out.flame = (0.85 - 0.35 * k) * flicker;
     } else {
       // 足がついた。ひざで受けとめて立ち、ジェットパックをしまう

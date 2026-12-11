@@ -2765,7 +2765,7 @@ export class HumanoidBody implements CharacterBody {
       const out = v(front.z, 0, -front.x).multiplyScalar(far === "left" ? 1 : -1); // 体の、奥の腕の側
       const down = fFar.clone().addScaledVector(out, 0.1).addScaledVector(front, 0.04);
       down.y = 0.03;
-      this.reachArm(far, down, out.clone().multiplyScalar(0.6).addScaledVector(front, -1), l.squat, up);
+      this.reachArm(far, down, out.clone().multiplyScalar(0.6).addScaledVector(front, -1), l.squat, up, undefined, 1);
       // 手前の腕：ひざの上に置いた手を、押す場所へ、つんと出す
       const rest = kNear.clone().add(v(0, 0.08, 0.07));
       // 足もとのあたりを押すときは、指先を押す場所の上へ運んでから、下へ、つんと押す（横から突かない）
@@ -2773,7 +2773,8 @@ export class HumanoidBody implements CharacterBody {
       const hover = target.clone().add(v(0, POKE_HOVER * bow, 0));
       const k = bow > 0 ? clamp(l.reach / 0.75, 0, 1) : l.reach;
       const hand = rest.lerp(hover, k).lerp(target, bow > 0 ? clamp((l.reach - 0.75) / 0.25, 0, 1) : 0);
-      this.reachArm(near, hand, v(0, -0.5, 0.5).addScaledVector(front, -0.6), l.squat, up);
+      // 押しに出すほど、指先が押す場所にちょうど届くようにする
+      this.reachArm(near, hand, v(0, -0.5, 0.5).addScaledVector(front, -0.6), l.squat, up, undefined, 1 - THREE.MathUtils.smoothstep(l.reach, 0, 0.8));
       return;
     }
     // edge（と、とびおりる前にかがむところ）：両手を床につく。手前の手は、床から押す場所へ伸ばす
@@ -2800,7 +2801,7 @@ export class HumanoidBody implements CharacterBody {
    * ひじは pole の向きへ張る。届かない場所なら、そちらへ腕を伸ばしきる。up は、足もとから見た体の入れ物の高さ。
    * 肩とひじの 2 つの関節で届かせる：肩から target までの長さで、ひじの曲げが決まる
    */
-  private reachArm(arm: "left" | "right", target: THREE.Vector3, pole: THREE.Vector3, k: number, up: number, wrist?: THREE.Object3D) {
+  private reachArm(arm: "left" | "right", target: THREE.Vector3, pole: THREE.Vector3, k: number, up: number, wrist?: THREE.Object3D, soft = 0) {
     const upper = this.rig.bones[`${arm}UpperArm`];
     const lower = this.rig.bones[`${arm}LowerArm`];
     if (!upper || !lower || !upper.parent || k <= 0) return;
@@ -2816,7 +2817,11 @@ export class HumanoidBody implements CharacterBody {
     const l1 = shoulder.distanceTo(elbow);
     const l2 = Math.max(0.01, wrist ? elbow.distanceTo(local(wrist)) : this.armLength - l1);
     const to = target.clone().sub(shoulder);
-    const d = clamp(to.length(), Math.abs(l1 - l2) + 1e-3, l1 + l2 - 1e-4);
+    const max = l1 + l2;
+    // soft（0〜1）：伸びきる手前から、少しずつしか伸ばさない（腕が伸びきる瞬間に、ひじがかくんと動かないように。手は target に少し届かない）
+    const far = to.length();
+    const eased = far > max * 0.85 ? max * (1 - 0.15 * Math.exp(-(far / max - 0.85) / 0.15)) : far;
+    const d = clamp(eased * soft + Math.min(far, max) * (1 - soft), Math.abs(l1 - l2) + 1e-3, max - 1e-4);
     const dir = to.normalize();
     // ひじの場所：肩から target へ a 進み、pole のほうへ h 出たところ
     const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);

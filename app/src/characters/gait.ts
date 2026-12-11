@@ -650,6 +650,13 @@ export class Gait {
       needSoft = Math.max(needSoft, down - Math.sqrt(Math.max(0, soft * soft - flat)));
       this.stretch[index] = down - Math.sqrt(Math.max(0, hard * hard - flat));
       needHard = Math.max(needHard, this.stretch[index]);
+      // 止まる場所へ置く大きな 1 歩は、着く前から腰を下げはじめる（着いた瞬間に、足が届くように腰ががくんと下がらないように）
+      const sw = this.feet[index].swing;
+      if (sw?.final && this.speed >= V_MIN) {
+        const run = this.speed * sw.left;
+        const far = (hip.x + this.dirX * run - sw.toX) ** 2 + (hip.z + this.dirZ * run - sw.toZ) ** 2;
+        needSoft = Math.max(needSoft, (hip.y - leg.rest.y - Math.sqrt(Math.max(0, hard * hard - far))) * smooth(sw.k / 0.7));
+      }
       // ひざは、体の向きと足の向きのあいだへ曲げる
       const mid = yaw + turn / 2;
       const forward = new THREE.Vector3(Math.sin(mid), 0, Math.cos(mid)).applyQuaternion(rootFacing);

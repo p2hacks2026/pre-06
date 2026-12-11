@@ -2183,7 +2183,9 @@ export class Actor extends FollowActor {
         const far = from.map((p, i) => Math.hypot(p.x - to[i].x, p.z - to[i].z));
         if (transition.stepTime === undefined) {
           const floor = (list: THREE.Vector3[]) => Math.min(...list.map((p) => p.y)) - body.ankle!;
-          const grounded = !jump && !climb && !fly && !over && !leap && !sit && !low && !hop && !this.dragging && idle?.act !== "lieDown" && Math.abs(floor(from)) < 0.03 && Math.abs(floor(to)) < 0.03;
+          // 腰を落とす前なら、腰かけるときも立っている足から片足ずつ置き直せる
+          const standing = !sit || (sit.k === 0 && sit.tuck === 0);
+          const grounded = !jump && !climb && !fly && !over && !leap && standing && !low && !hop && !this.dragging && idle?.act !== "lieDown" && Math.abs(floor(from)) < 0.03 && Math.abs(floor(to)) < 0.03;
           transition.stepTime = grounded && Math.max(...far) > STEP_FAR ? Math.min(0.45, 0.2 + Math.max(...far)) : 0;
           transition.raised = transition.walking && this.walk && moved !== 0 ? smooth(Math.abs(from[0].y - from[1].y) / 0.06) : 0;
         }
@@ -2653,7 +2655,7 @@ export class Actor extends FollowActor {
   private updatePoke(dt: number): Motion["poke"] {
     const poking = this.tapping !== null && !this.tapping.target;
     // どこかを指して押しているあいだは、構えを下ろす（押し終わった瞬間に、構えた腕が急に出ないように）
-    const want = poking || (this.panelOn && this.panelShown > 0.3 && !this.tapping) ? 1 : 0;
+    const want = poking || (this.panelOn && this.panelShown > 0.3 && !this.busy) ? 1 : 0;
     if (want > 0 && this.pokeReady === 0) {
       // 構え始め：画面のまん中の側の手でつつく（パネルが画面の外に出ないように）
       this.pokeSide = this.x < this.stage.width / 2 ? 1 : -1;
@@ -2680,7 +2682,8 @@ export class Actor extends FollowActor {
     const want = this.panelOn && !this.walk && !this.press && !this.dragging && !this.scrolling ? 1 : 0;
     this.panelShown += (want - this.panelShown) * Math.min(1, dt * 6);
     // 撫でられているあいだと、考え中（手をあごから下ろしきるまで）は、手を止める
-    if (!this.panelOn || want === 0 || this.tapping || this.typing || this.patClock.active) return;
+    // 自動でつつくのは、のぼる・跳ぶなどの指示を終えてから。途中で tapInFront を呼ぶとその指示が中断される
+    if (want === 0 || this.busy || this.patClock.active) return;
     if (this.state === "thinking" || this.thinkClock.amount > 0.05) {
       this.panelNext = Math.max(this.panelNext, 0.15);
       return;

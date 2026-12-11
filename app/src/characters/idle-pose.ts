@@ -358,10 +358,13 @@ export function keys(t: number, frames: [number, number][]): number {
 }
 
 /** 待機の動きの、入りと終わりをなめらかにする重み（0〜1）。ほかの動きが来たら、w で消える */
-export function idleWeight(m: Motion): number {
+export function idleWeight(m: Motion, keepPrevious = false): number {
   const i = m.idle;
   if (!i) return 0;
-  return i.w * smooth(Math.min(i.t / 0.45, (i.time - i.t) / 0.45));
+  // はっと気づくとき、前のポーズが残るぶんだけ、ふちに手をつく姿勢や立ち姿の揺れも抑え続ける
+  const from = keepPrevious && i.act === "startle" && i.prev ? idleWeight({ ...m, idle: i.prev }) : 0;
+  const entering = from + (1 - from) * smooth(i.t / 0.45);
+  return i.w * Math.min(entering, smooth((i.time - i.t) / 0.45));
 }
 
 /** 居眠りでしゃがみこんでいる度合い（0〜1） */

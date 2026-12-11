@@ -998,9 +998,10 @@ export class HumanoidBody implements CharacterBody {
     // もう押す側を向いていて、歩いてきた足がまだそろっていなければ、そろうまで gait に任せる
     const tapFeet = !!tap && (!this.gait.active || this.tapPitch > 0.001 || Math.abs(tapYaw - this.turnFrom) > TAP_FEET_TURN);
     const scrollFeet = !m.cue && !m.climb && !m.leap && !tap && (!!m.scroll || this.facingScreen > 0.0001);
+    const climbTurn = !!m.climb && m.climb.t < 0 && this.gait.available;
     // スクロールで後ろを向く前の体の向き（足は、この向きから後ろ向きまでを置き直す。終わったら、この向きへ戻る）
     if (!scrollFeet) this.scrollFrom = this.yaw;
-    if (m.leap || tap || scrollFeet) {
+    if (m.leap || tap || scrollFeet || climbTurn) {
       this.turnWeight = this.turnPhase = 0;
     } else {
       // 足の運びを gait が決める体は、ここでは足踏みしない（会話のきっかけの動きと、よじ上るときだけ）
@@ -1016,6 +1017,8 @@ export class HumanoidBody implements CharacterBody {
     // ほかの脚の動き（跳ぶ、しゃがむ、腰かける、後ろを向く、宙に浮くなど）をしているあいだは、そちらに任せる
     const feetYaw = this.yaw - planted;
     if (this.gait.available) {
+      // 寝転ぶ前に正面へ向くあいだは、腰を床に下ろし始めるまで足を踏みかえる
+      const loweringToFloor = m.idle?.act === "lieDown" && lieState(m).sit > 0;
       const c = Math.cos(m.spin);
       const sn = Math.sin(m.spin);
       const moved = m.stride / PX_PER_METER;
@@ -1036,7 +1039,7 @@ export class HumanoidBody implements CharacterBody {
             : Math.abs(heading - this.yaw) > 0.05 ? feetYaw + (heading - this.yaw) : null,
         // しゃがむときは、足を置いたまま（向きを変えるなら踏みかえて）ひざを曲げるので、働かせたままにする
         enabled:
-          !m.leap && !tapFeet && (!m.low || m.low.kind === "squat") && !m.jump && !m.climb && !(m.fly && (m.fly.air > 0 || m.lift > 0)) && !m.over && m.idle?.act !== "lieDown" && !this.kindGait && !m.sit && !m.pocket &&
+          !m.leap && !tapFeet && (!m.low || m.low.kind === "squat") && !m.jump && !m.climb && !(m.fly && (m.fly.air > 0 || m.lift > 0)) && !m.over && !loweringToFloor && !this.kindGait && !m.sit && !m.pocket &&
           m.held < 0.01 && m.floating < 0.01 && !scrollFeet && !m.cue && m.lift === 0 && m.hop === 0 && wander.w === 0,
       });
     }
@@ -1119,7 +1122,7 @@ export class HumanoidBody implements CharacterBody {
         (1 - (this.kindGait?.weight ?? 0)) *
         (1 - this.reachK) *
         (1 - this.facingScreen) *
-        (1 - idleWeight(m)) *
+        (1 - idleWeight(m, true)) *
         (1 - (m.think?.k ?? 0));
     }
     applyPose(this.rig, pose);
@@ -1135,8 +1138,10 @@ export class HumanoidBody implements CharacterBody {
       const up = m.lift + this.rise - this.drop;
       if (m.leap) this.drop += this.leapFeet.apply(this.object.parent, m.leap, up, this.leapFootPitch, this.turnFrom, backYaw);
       if (scrollFeet) {
-        this.drop += this.leapFeet.applyScroll(this.object.parent, this.yaw, up, this.scrollFrom, screenYaw);
+        this.drop += this.leapFeet.applyTurn(this.object.parent, this.yaw, up, this.scrollFrom, screenYaw);
       }
+      // よじ上る前に壁へ向くときも、床に置いた足を残して片足ずつ踏みかえる
+      if (climbTurn) this.drop += this.leapFeet.applyTurn(this.object.parent, this.yaw, up, this.turnFrom, backYaw);
       // 歩いてきた足の運び（gait）から引き継ぐあいだは、重みで混ぜる（足と腰が一瞬で動かないように）
       // gait がこのコマで終わったら、そのコマから引き継ぐ
       if (tap && (tapFeet || !this.gait.active)) this.drop += this.leapFeet.applyClick(this.object.parent, tapYaw, tap.turn, up, this.tapPitch, this.turnFrom, 1 - this.gait.hold);
@@ -2740,7 +2745,8 @@ export class HumanoidBody implements CharacterBody {
     if (!hips || !chest || !face) return;
     const plant = new THREE.Vector3(hips.x + d * 0.2, 0.03, hips.z + 0.06);
     const pillow = new THREE.Vector3(face.x + d * 0.02, 0.04, face.z + 0.06);
-    this.reachArm(down, plant.lerp(pillow, l.body), new THREE.Vector3(d * 0.6, 0.3 * (1 - l.body), 0.4 + l.body), Math.max(l.hand, l.body), finder.up, this.rig.bones[`${down}Hand`]);
+    // 枕にする腕のひじは横へ張る。手を頭の下へ運ぶ途中で、肩から手への線に重ならないようにする
+    this.reachArm(down, plant.lerp(pillow, l.body), new THREE.Vector3(d, 0.3 * (1 - l.body), 0.4), Math.max(l.hand, l.body), finder.up, this.rig.bones[`${down}Hand`]);
     const rest = new THREE.Vector3(chest.x + d * 0.04, 0.03, chest.z + 0.2);
     this.reachArm(above, rest, new THREE.Vector3(-d * 0.5, 1, 0.2), l.hips, finder.up, this.rig.bones[`${above}Hand`]);
   }
@@ -2775,11 +2781,12 @@ export class HumanoidBody implements CharacterBody {
       const rest = kNear.clone().add(v(0, 0.08, 0.07));
       // 足もとのあたりを押すときは、指先を押す場所の上へ運んでから、下へ、つんと押す（横から突かない）
       const bow = this.squatBow(l.above);
-      const hover = target.clone().add(v(0, POKE_HOVER * bow, 0));
-      const k = bow > 0 ? clamp(l.reach / 0.75, 0, 1) : l.reach;
-      const hand = rest.lerp(hover, k).lerp(target, bow > 0 ? clamp((l.reach - 0.75) / 0.25, 0, 1) : 0);
+      // 押す場所の少し上を制御点にした曲線を通り、手の進む向きを横から下へ連続して変える
+      const arc = bow * l.reach * (1 - l.reach);
+      const hand = rest.lerp(target, l.reach + arc);
+      hand.y += 2 * POKE_HOVER * arc;
       // 押しに出すほど、指先が押す場所にちょうど届くようにする
-      this.reachArm(near, hand, v(0, -0.5, 0.5).addScaledVector(front, -0.6), l.squat, up, undefined, 1 - THREE.MathUtils.smoothstep(l.reach, 0, 0.8));
+      this.reachArm(near, hand, v(0, -0.5, 0.5).addScaledVector(front, -0.6), l.squat, up, undefined, 1 - l.reach ** 2);
       return;
     }
     // edge（と、とびおりる前にかがむところ）：両手を床につく。手前の手は、床から押す場所へ伸ばす

@@ -1,4 +1,4 @@
-//! 声で話しかける（#569）。Ctrl+Alt+Space を押しているあいだだけマイクの音を取り、離したら、この PC の中で文字にして、チャットに送る。
+//! 声で話しかける（#569）。Ctrl+Alt+M を押しているあいだだけマイクの音を取り、離したら、この PC の中で文字にして、チャットに送る。
 //! 文字起こしは sherpa-onnx と ReazonSpeech（日本語のモデル）。API キーもお金も使わず、音声は外へ送らない・ファイルに残さない。
 //! モデル（約 150 MB）は、初めて使うときに Hugging Face からダウンロードする。決めた理由は docs/decisions/033-voice-input.md
 
@@ -8,7 +8,7 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
 use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
 
 /// 押しているあいだ話を聞くキー
-pub const KEY: &str = "Ctrl+Alt+Space";
+pub const KEY: &str = "Ctrl+Alt+M";
 
 pub fn shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space)

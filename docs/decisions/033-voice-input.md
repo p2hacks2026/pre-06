@@ -6,11 +6,12 @@
 
 ## 決めたこと
 
-- **Ctrl+Alt+Space を押しているあいだ**だけマイクで聞き、離したら文字にして、チャットで打ったのと同じように送る（`app/src-tauri/src/hear.rs`）。返事は今のチャットの流れのまま
+- **Ctrl+Alt+M を押しているあいだ**だけマイクで聞き、離したら文字にして、チャットで打ったのと同じように送る（`app/src-tauri/src/hear.rs`）。返事は今のチャットの流れのまま
 - 文字起こしは [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)（Rust の crate `sherpa-onnx`）と、日本語のモデル [ReazonSpeech k2 v2](https://huggingface.co/reazon-research/reazonspeech-k2-v2) の int8 版（Apache-2.0）。この PC の中で動かし、音声は外へ送らない・ファイルに残さない
 - モデル（約 150 MB）はインストーラーに入れず、初めて使うときに Hugging Face から、版を決めてダウンロードし、sha256 を確かめる（アプリのデータのフォルダの `hear\`）
 - sherpa-onnx の DLL（約 24 MB）は、`build.rs` がビルドのときに `sherpa-dlls/` にダウンロードし、`tauri.conf.json` の `bundle.resources` でインストーラーに入れる
 - マイクの音は cpal で、Windows の既定のマイクから取る
+- キーは Ctrl+Alt+M（M はマイクの M）。はじめは Ctrl+Alt+Space にしたが、Claude のデスクトップアプリの「クイック入力」が同じキーを使っていて、NEMU. に届かなかった（2026-12-11、nori2 で確認）
 
 ## 理由
 

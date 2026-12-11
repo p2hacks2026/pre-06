@@ -3,7 +3,7 @@ use crate::cdp::Cdp;
 
 const ONLY_WINDOWS: &str = "画面を読む・操作するのは Windows だけ";
 
-pub fn fullscreen_app_running() -> bool {
+pub fn fullscreen_app_running(_body: Option<isize>) -> bool {
     false
 }
 
@@ -61,6 +61,15 @@ impl Screen {
         None
     }
     pub fn bring_up(&mut self) {}
+    pub fn bring_up_point(&self, _app: &tauri::AppHandle) -> Option<(isize, Point)> {
+        None
+    }
+    pub fn check_bring_up_point(&self, _hwnd: isize, _at: Point) -> Result<(), String> {
+        Err(ONLY_WINDOWS.into())
+    }
+    pub fn bring_up_at_touch(&self, _hwnd: isize) -> Result<(), String> {
+        Err(ONLY_WINDOWS.into())
+    }
     pub fn out_of_sight(&mut self) -> bool {
         false
     }

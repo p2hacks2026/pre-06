@@ -11,6 +11,7 @@
 - モデル（約 150 MB）はインストーラーに入れず、初めて使うときに Hugging Face から、版を決めてダウンロードし、sha256 を確かめる（アプリのデータのフォルダの `hear\`）
 - sherpa-onnx の DLL（約 24 MB）は、`build.rs` がビルドのときに `sherpa-dlls/` にダウンロードし、`tauri.conf.json` の `bundle.resources` でインストーラーに入れる
 - マイクの音は cpal で、Windows の既定のマイクから取る
+- 2026-12-11 追記（#624）：キーの既定を Copilot キーにし、設定で替えられるようにした。Copilot キーは Win+Shift+F23 として届くので、キーボードのフック（WH_KEYBOARD_LL）でこの並びだけを止め、Copilot のアプリは開かない。崩れた並び（Win だけ・Win+E など）は送り直す。キーを押さずに聞く「待ち受け」も選べる（Silero VAD で区切る。NEMU. が話しているあいだと話し終えた直後 0.8 秒は聞き取らない）
 - キーは Ctrl+Alt+M（M はマイクの M）。はじめは Ctrl+Alt+Space にしたが、Claude のデスクトップアプリの「クイック入力」が同じキーを使っていて、NEMU. に届かなかった（2026-12-11、nori2 で確認）
 
 ## 理由

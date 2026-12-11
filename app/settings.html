@@ -160,6 +160,26 @@
                 <button id="voice-try" class="button" type="button"><span data-icon="voice"></span>聞く</button>
               </div>
             </section>
+            <section class="card" data-ui="hear" aria-labelledby="hear-title">
+              <h3 id="hear-title" class="card-title">声で話しかける</h3>
+              <label class="row">
+                <span class="row-text">
+                  <span class="row-title">待ち受け</span>
+                  <span class="row-note">オンにすると、キーを押さなくても、話しかけた言葉を聞き取ってチャットに送ります。NEMU. が話しているあいだは聞き取りません。声はこの PC の中で文字にし、外へは送りません。</span>
+                </span>
+                <input id="hear-always" class="switch" type="checkbox" role="switch" />
+              </label>
+              <div class="row">
+                <span class="row-text">
+                  <span class="row-title">話しかけるキー：<span id="hear-key-label">Copilot キー</span></span>
+                  <span id="hear-key-note" class="row-note">待ち受けがオフのとき、このキーを押しているあいだに話します。Copilot キーは、Copilot のアプリを開かずに NEMU. が受け取ります。</span>
+                </span>
+                <span class="cue-actions">
+                  <button id="hear-key-change" class="button" type="button">キーを変える</button>
+                  <button id="hear-key-copilot" class="button is-text" type="button">Copilot キーに戻す</button>
+                </span>
+              </div>
+            </section>
             <section class="card" data-ui="voice-cloud" aria-labelledby="voice-cloud-title">
               <h3 id="voice-cloud-title" class="card-title">ElevenLabs ですぐ話す</h3>
               <p class="card-note">ElevenLabs の API キーと声を入れると、返事の声が 1 秒ほどで出はじめます。読む文は ElevenLabs に送られます。つながらないときや使える量を超えたときは、この PC の声で読みます。</p>

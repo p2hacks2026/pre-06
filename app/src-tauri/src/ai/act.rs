@@ -8,11 +8,11 @@ use crate::hand::{self, Job, Purpose};
 use crate::messages::{AgentState, Emotion, Reaction, ScrollDirection};
 use crate::perform::{self, Performer, Point, Touch};
 use crate::screen::{Done, Screen, Wheel};
-use super::{clip, not_stopped, STOP};
+use super::{clip, not_stopped, Log, STOP};
 use super::look::{look, look_after_action, look_settled, settle};
 
 /// 道具の呼び出し1つを行う。返すのは、ログに書く名前と、AI への返事（操作のあとの画面の一覧）
-pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'static str, Result<String, String>) {
+pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job, log: &mut Log) -> (&'static str, Result<String, String>) {
     let away = behind(performer);
     // 裏で操作するあいだは、操作するウィンドウを「NEMU.」の仮想デスクトップに移す（外部監査 差2、`vdesk.rs`）。
     // 全身で動くときは、本物のマウスで押せるように使う人の画面に戻す
@@ -35,7 +35,9 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
     };
     // ほかのアプリのウィンドウは、全身で押す・打つ前に前に出す（後ろのウィンドウへ歩いていかないように）
     if !behind && matches!(job, Job::Click { .. } | Job::ClickAt { .. } | Job::Type { .. } | Job::TypeHere { .. } | Job::Key { .. } | Job::Scroll { .. }) {
-        screen.bring_up();
+        if let Err(error) = bring_up(performer, screen, log) {
+            return ("bring_up", Err(error));
+        }
     }
     match job {
         Job::Checkpoint { .. } => unreachable!("checkpoint is handled by the worker loop"),
@@ -386,6 +388,31 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job) -> (&'st
             )
         }
     }
+}
+
+fn bring_up(performer: &Performer, screen: &mut Screen, log: &mut Log) -> Result<(), String> {
+    not_stopped()?;
+    let Some((hwnd, at)) = screen.bring_up_point(performer.app()) else {
+        screen.bring_up();
+        return Ok(());
+    };
+    log.write("front_click", &format!("押しに行く ({}, {})", at.x, at.y));
+    let result = performer.press_checked(at, true, |touch| match touch {
+        Touch::Check => {
+            not_stopped()?;
+            screen.check_bring_up_point(hwnd, at)
+        }
+        Touch::Send => screen.bring_up_at_touch(hwnd),
+    });
+    log.write("front_click", match &result { Ok(()) => "前に出した", Err(error) => error });
+    if result.is_err() {
+        // 止められたときは元の操作もやめる。押す点が隠れた・前に出せなかっただけなら、今までどおりプログラムで前に出して続ける
+        not_stopped()?;
+        screen.bring_up();
+    }
+    // 前に出たウィンドウが描き終わってから、元の操作の場所を測る。
+    settle(150);
+    Ok(())
 }
 
 /// 使う人が OK を出さなかったので、操作をしなかったときに AI に返すことば（`reaction` も、これで見分ける）

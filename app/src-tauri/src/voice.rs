@@ -188,7 +188,7 @@ impl Voice {
             if let Some(root) = runtime_root(app) {
                 let mut child = start_worker(app, &root).map_err(|error| error.to_string())?;
                 // 起動したワーカーには、まず ElevenLabs のキーと声を渡す
-                let (key, voice, nelka) = cloud::load().unwrap_or_default();
+                let (key, voice, nelka) = cloud_in_use();
                 if let Some(stdin) = child.stdin.as_mut() {
                     write_line(stdin, &VoiceRequest::Cloud { key, voice, nelka })?;
                 }
@@ -208,6 +208,16 @@ fn write_line(stdin: &mut std::process::ChildStdin, request: &VoiceRequest) -> R
     stdin.write_all(&message).map_err(|error| error.to_string())
 }
 
+/// 声の ID を入れていないときの NEMU. の声（ElevenLabs の「NEMU. P8-1」）
+const DEFAULT_VOICE: &str = "wW8KIEcuJe4vydoWAPay";
+
+/// ワーカーに渡すキーと声。声の ID を入れていなければ、NEMU. の既定の声にする
+fn cloud_in_use() -> (String, String, String) {
+    let (key, voice, nelka) = cloud::load().unwrap_or_default();
+    let voice = if voice.is_empty() { DEFAULT_VOICE.to_string() } else { voice };
+    (key, voice, nelka)
+}
+
 /// 設定の画面に返す ElevenLabs の状態。キーそのものは返さない
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -217,10 +227,17 @@ pub struct CloudVoice {
     nelka: String,
 }
 
+impl CloudVoice {
+    fn new(key: &str, voice: String, nelka: String) -> Self {
+        let voice = if voice.is_empty() { DEFAULT_VOICE.to_string() } else { voice };
+        CloudVoice { has_key: !key.is_empty(), voice, nelka }
+    }
+}
+
 #[tauri::command]
 pub fn voice_cloud_get() -> CloudVoice {
     let (key, voice, nelka) = cloud::load().unwrap_or_default();
-    CloudVoice { has_key: !key.is_empty(), voice, nelka }
+    CloudVoice::new(&key, voice, nelka)
 }
 
 /// 声の ID（Voice ID）の形を確かめる。空は「なし」
@@ -248,9 +265,10 @@ pub fn voice_cloud_set(voice_state: State<'_, Voice>, key: Option<String>, voice
     let mut state = voice_state.0.lock().map_err(|error| error.to_string())?;
     if let Some(stdin) = state.worker.as_mut().and_then(|child| child.stdin.as_mut()) {
         // ワーカーが止まっていても、次に起動したときに読み直すので、ここの失敗は無視する
-        let _ = write_line(stdin, &VoiceRequest::Cloud { key: key.clone(), voice: voice.clone(), nelka: nelka.clone() });
+        let (key, voice, nelka) = cloud_in_use();
+        let _ = write_line(stdin, &VoiceRequest::Cloud { key, voice, nelka });
     }
-    Ok(CloudVoice { has_key: !key.is_empty(), voice, nelka })
+    Ok(CloudVoice::new(&key, voice, nelka))
 }
 
 /// ElevenLabs のキーと声（NEMU. とネルカ）を、Windows の資格情報（この PC のこのユーザーだけが読める）に置く。ファイルやログには書かない

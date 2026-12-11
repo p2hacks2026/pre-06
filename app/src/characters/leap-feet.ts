@@ -13,6 +13,9 @@ const BEND_CLEAR = [0.02, 0.1] as const;
 /** まっすぐに近い脚のひざを、体の前へ寄せる強さ（メートル） */
 const BEND_FORWARD = 0.08;
 
+/** しゃがんだ脚の長さ（腰から足首まで。伸ばした長さに対する割合）：この上のあいだで、ひざの向きを体の前へ替える */
+const FOLDED = [0.25, 0.5] as const;
+
 /** 足を踏みかえる途中（0〜1）の、足の上がり方（0〜1）。床をはなれるときと着くときに、ひざがかくんと動かないよう、ゆっくりにする */
 function liftOf(step: number): number {
   return Math.sin(Math.PI * step) ** 2;
@@ -63,6 +66,13 @@ export class Leg {
     // （曲がりが小さいうちは、ひざの向きが決まらない。境目で向きが飛ばないよう、なめらかに混ぜる）
     const ahead = BEND_FORWARD * (1 - THREE.MathUtils.smoothstep(bend.length(), BEND_CLEAR[0], BEND_CLEAR[1]));
     bend.addScaledVector(forward, ahead).addScaledVector(axis, -ahead * forward.dot(axis));
+    // 深くしゃがんで足が腰に近いときは、元のポーズの向きがあてにならない（ひざが床の下へ回ることがある）ので、体の前の、少し上へ向ける
+    const near = 1 - THREE.MathUtils.smoothstep(distance / (this.thigh + this.shin), FOLDED[0], FOLDED[1]);
+    if (near > 0) {
+      const fold = forward.clone().addScaledVector(UP, 0.6);
+      fold.addScaledVector(axis, -fold.dot(axis));
+      if (fold.lengthSq() > EPSILON) bend.normalize().lerp(fold.normalize(), near);
+    }
     const kneeTarget = hip.clone().addScaledVector(axis, along)
       .addScaledVector(bend.normalize(), Math.sqrt(Math.max(0, this.thigh ** 2 - along ** 2)));
     const upperPose = this.upper.quaternion.clone();

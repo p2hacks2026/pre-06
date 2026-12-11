@@ -12,6 +12,7 @@ import {
   soleOf,
   tiptoe,
 } from "./motion";
+import { CLASP_OUT } from "../idle";
 
 // 人型の待機の動き（何も指示がないあいだ）。どの動きをいつするかはアプリ（idle.ts）が決め、ここは骨の角度だけを決める。
 // 骨の決まりは motion.ts（右腕は T ポーズで -x、z をプラスに回すと下がる。x をマイナスに回すと前へ振れる。
@@ -64,6 +65,11 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "findLine",
   "nodOff",
   "sitSwingBack",
+  "claspBehind",
+  "gazeUp",
+  "peekDown",
+  "lookUpHigh",
+  "crossLookUp",
 ];
 
 /** 居眠り：こっくりこっくりする時間、しゃがみこむ時間（秒）。そのあとは、しゃがんだまま寝る */
@@ -120,11 +126,91 @@ const ARM_REST: ArmShape = [0, 0, 0, 0, 0, 0, 0, 0];
 /** 正面へ腕を伸ばす：最初に胸の前で両手を合わせる形（スマホを持つ形と同じ、両手が胸の前でそろう）と、押し出した形 */
 const CLASP_ARM = PHONE_ARM;
 const REACH = { fwd: 1.45, in: 0.3, elbow: 0.08 };
-/** 腕を組む：先に置く腕（下）と、その上に重ねる腕。上の腕は前・上に少しずらして、前腕どうしが重ならないようにする */
-const CROSS = {
-  under: { fwd: 0.35, in: 0, elbow: 1.37, twist: 1.2 },
-  over: { fwd: 0.45, in: -0.04, elbow: 1.37, twist: 1.28 },
+// ここから CROSS_LOOK まで：撮った動画（大本.MOV。2026年12月10日の撮影）から測った、その場で眺める動きの数（角度はラジアン、時刻は動きを始めてからの秒）。
+// 骨の動きをそのまま流さず、MediaPipe で取った角度の山・谷とその時刻だけを使う。測った値の元は、動画の先頭からの秒で書く
+/**
+ * 手を腰のうしろで組む：腕を下ろした形から、体の横の外を回して、腰のうしろで両手を重ねるまでに通る形（大本.MOV の立ち姿）。
+ * under は先に腰に当てる手（左）、over はその上に重ねる手（右）。
+ * NEMU. の体で、手首を置く場所（腰の骨から見て、横 5 cm・上 9 cm・後ろ 15.5 cm。上の手はさらに 2 cm 後ろ）とひじの場所から角度を解き、
+ * 途中の形ごとに、後ろから見て手・前腕がコートに埋まらないことを測って決めた。TAP_PATH（つま先トントン）は、両手が 10 cm 離れてコートから 6〜10 cm 浮くので使わない。
+ * 形は、手首が進む長さ（全部で 37 cm）が同じになるように並べてある（途中で手が急に速くならない）。
+ * in は組むのにかける時間（秒。撮影では 0.7〜1.0 秒。NEMU. はコートの外を回すので少し長い）、lag は上に重ねる手が遅れる時間（秒）、curl は指を軽く曲げる度合い
+ */
+const BEHIND: { under: readonly ArmShape[]; over: readonly ArmShape[]; in: number; lag: number; curl: number } = {
+  under: [
+    [0.28, -0.143, 0.403, 0, -0.238, -0.007, 0, 0],
+    [0.816, -0.22, 0.463, 0, 0.22, 0.108, -0.004, 0.004],
+    [1.226, -0.308, 0.514, 0, 0.654, 0.263, 0.012, -0.007],
+    [1.521, -0.48, 0.705, 0, 0.999, 0.505, 0.049, -0.051],
+    [1.636, -0.679, 1.021, 0, 1.16, 0.685, -0.094, -0.123],
+  ],
+  over: [
+    [0.252, -0.158, 0.312, 0, -0.182, -0.009, 0, 0],
+    [0.615, -0.105, 0.373, 0, -0.03, 0.101, 0.004, 0.007],
+    [0.972, -0.076, 0.432, 0, 0.336, 0.275, -0.012, -0.02],
+    [1.255, -0.168, 0.582, 0, 0.853, 0.494, -0.05, -0.098],
+    [1.448, -0.426, 0.836, 0, 1.189, 0.764, -0.009, -0.211],
+  ],
+  in: 1.25,
+  lag: 0.15,
+  curl: 0.5,
 };
+/**
+ * 腕を胸の前で組む（crossLookUp・armsCrossed・wallLean・wallDoze）：下ろした形から、体の前の外を回して、胸の前で組むまでに通る形。
+ * under は先に置く腕、over はその上に重ねる腕。両ひじをほぼ直角（下の腕 81°・上の腕 95°）に曲げ、前腕を横にして、上の前腕を下の前腕の上に重ねる
+ * （タコ山田さんの「肘をもっと直角に曲げていい」「腕組は左右どちらかの腕を上側にするといいかも」「腕を前に組む系も全部この修正を適用」、2026年12月11日）。
+ * 手首を置く場所（腰の骨から見て、下の腕は体のまん中から 1 cm・上 15 cm・前 11 cm、上の腕は 2.5 cm・上 20 cm・前 13 cm。高さの差 5.5 cm）と
+ * ひじの場所から角度を解いた。上の手は反対の前腕に乗せ、下の手は上の腕のそでの下へ入れる。
+ * 正面から光線を飛ばして、腕より先に体・コートに当たらないことを確かめた（下の手の指先だけは、上の腕のそでに隠れる）。
+ * 形は、手首が進む長さ（39 cm・40 cm）が同じになるように並べてある（途中で手が急に速くならない）
+ */
+const CROSS_PATH: { under: readonly ArmShape[]; over: readonly ArmShape[] } = {
+  under: [
+    [0.055, -0.168, 0.553, 0, 0.122, -0.003, 0.001, 0.206],
+    [0.016, -0.183, 1.036, 0, 0.229, -0.121, 0.008, 0.384],
+    [0.025, -0.185, 1.354, 0, 0.56, -0.262, 0.142, 0.614],
+    [0.101, -0.19, 1.41, 0, 1.078, -0.384, 0.393, 0.855],
+  ],
+  over: [
+    [0.052, -0.168, 0.553, 0, 0.122, -0.005, 0.003, 0.21],
+    [-0.101, -0.159, 0.872, 0, 0.227, -0.181, 0.12, 0.439],
+    [-0.18, -0.137, 1.243, 0, 0.422, -0.333, 0.223, 0.677],
+    [-0.065, -0.131, 1.665, 0, 0.743, -0.367, 0.253, 0.87],
+  ],
+};
+/**
+ * 手を後ろで組んで立つ（claspBehind。大本.MOV の 4.268〜13.851 秒、120.900〜126.768 秒）：手を腰のうしろで組んで片足に体重を預け、
+ * 横をちらっと見て（頭を 20〜27°、0.9 秒かけて向け、2 秒ほど見る）、反対側も短く見て（8〜15°、0.7 秒）、正面へ戻る。
+ * 見ているあいだ、頭は 3 秒ほどの周期で数度ゆれ、少し上を向く。look で向き始め、hold で向き終わり、other で反対側へ、back から done で正面へ戻る
+ */
+const CLASP = { time: 8.2, look: 1.5, hold: 2.4, other: 4.5, back: 5.9, done: 6.7, side: 0.4, far: 0.2, up: 0.1, drift: 0.07, driftTime: 3.1 };
+/**
+ * ぼんやり見上げる（gazeUp。大本.MOV の 13.851〜25.947 秒）：腕を下ろしたまま、上をゆっくり見上げて眺める。
+ * 撮影では、1.3 秒で頭を 17〜19° 上げ、そのまま 9 秒ほど見ている。視線は横（14°）から正面へ 4 秒かけてゆっくり流れ、
+ * 終わりに反対側（8〜19°）をちらっと見てから下ろす。NEMU. はフードが大きいので、上向きは 22° にする（上を見上げる と同じ理由）
+ */
+const GAZE_UP = { time: 10, up: 0.38, side: 0.24, far: 0.26 };
+/**
+ * かがんでのぞきこむ（peekDown。大本.MOV の 116.930〜120.900 秒、232.092〜239.795 秒）：手を後ろで組んだまま、上体を前へ倒して足もとをのぞきこみ、ゆっくり起きる。
+ * 撮影では、倒し始めてから 1.1 秒でいちばん倒れ（上体 31°）、0.4 秒止まって、1.8 秒かけて起きる（入りより抜けが長い）。
+ * 頭は胸に対して 25° 下を向き、ひざが 20° ほどゆるむ（上体を倒すと、腰が後ろへ引ける分）。
+ * 手を組み終わるころ（start）に倒し始め、起きてから（back）手を下ろす。NEMU. は胸の骨がないので、上体の傾きは背骨 1 本で作る
+ */
+const PEEK = { time: 5.65, start: 1, peak: 2.1, hold: 2.5, back: 4.3, bend: 0.5, head: 0.4, knee: 0.17, glance: 0.18 };
+/**
+ * 上を見上げる（lookUpHigh。大本.MOV の 126.768〜138.108 秒、239.795〜248.833 秒）：手を後ろで組んで、上半身を片側へ向け、高いところを見上げる。
+ * 体を向けるのに 1.7 秒、頭を大きく上げ（+20°）、しばらく上を見ながら左右に少し視線を動かし（±15°、3 秒ほどで行って戻る）、0.9 秒で下ろす。
+ * 撮影では体ごと 130° 回って肩ごしに見上げたが、待機の動きでは体の向きを変えないので、上半身のひねり（out.yaw）と首で向ける。
+ * 首の上向きは、測った最大（胸に対して +28°）を少し超える 31° にする。NEMU. はフードが大きく、+25° では横から見て上を向いたと分からなかった（録画で確かめた）。
+ * 頭を上げるのは、撮影では 0.3 秒だったが、NEMU. の大きい頭では首が跳ねて見えるので 0.6 秒かける
+ */
+const LOOK_HIGH = { time: 10.75, turn: 0.42, up: 0.55, arch: 0.1, drift: 0.26, driftTime: 3.1 };
+/**
+ * 腕を組んで見上げる（crossLookUp。大本.MOV の 43.057〜48.393 秒、75.740〜84.878 秒）：腕を組んでから、上半身を斜めへ向け、
+ * 首を少しかしげて上を見たまま考える。撮影では、体を 30〜40° 向け、頭は胸に対して +5〜+14° 上・+20〜+38° 横を向き、
+ * 首を 12〜15° かしげたまま 8 秒ほどほぼ止まる（小さく 0.3 秒ずつゆれる）
+ */
+const CROSS_LOOK = { time: 10, turn: 0.3, up: 0.17, side: 0.4, roll: 0.22 };
 /** 腕を下へ伸ばして手を合わせる：ひじはほぼ伸ばし、手が腰のポーチの前を通るよう、少し前へ出してから内へ寄せる */
 const LOW = { fwd: 0.35, in: 0.27, elbow: 0.12 };
 /** おなかの前で手を合わせる：ひじを曲げて少し外へ張り（体とひじのあいだに空間ができる）、前腕を内へ向けて手を重ねる */
@@ -357,13 +443,17 @@ export function keys(t: number, frames: [number, number][]): number {
   return frames[frames.length - 1][1];
 }
 
-/** 待機の動きの、入りと終わりをなめらかにする重み（0〜1）。ほかの動きが来たら、w で消える */
+/**
+ * 待機の動きの、入りと終わりをなめらかにする重み（0〜1）。ほかの動きが来たら、w で消える。
+ * 手を組んだまま前の動きから続くとき（i.clasped）は、入りの分を付けない（前の動きの重みが 1 のまま替わるので、0 から始めると手が 1 コマで飛ぶ）。
+ * w は、消え始めと消え終わりをゆっくりにしてある（idle.ts の IdleClock）
+ */
 export function idleWeight(m: Motion, keepPrevious = false): number {
   const i = m.idle;
   if (!i) return 0;
   // はっと気づくとき、前のポーズが残るぶんだけ、ふちに手をつく姿勢や立ち姿の揺れも抑え続ける
   const from = keepPrevious && i.act === "startle" && i.prev ? idleWeight({ ...m, idle: i.prev }) : 0;
-  const entering = from + (1 - from) * smooth(i.t / 0.45);
+  const entering = i.clasped ? 1 : from + (1 - from) * smooth(i.t / 0.45);
   return i.w * Math.min(entering, smooth((i.time - i.t) / 0.45));
 }
 
@@ -731,7 +821,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
   };
   /** 腕を下ろした形から、腕を真下に向ける z の量 */
   const plumb = Math.PI / 2 - armDown;
-  /** 腕の形を、真下に下ろした形からの角度（上の CROSS などの並び）で作る */
+  /** 腕の形を、真下に下ろした形からの角度（上の REACH などの並び）で作る */
   const shapeOf = (p: { fwd: number; in: number; elbow: number; twist?: number }): ArmShape =>
     [-p.fwd, plumb + p.in, p.elbow, 0, p.twist ?? 0, 0, 0, 0];
   /** 2 つの腕の形のあいだ（u が 0 で p、1 で q） */
@@ -764,6 +854,42 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
   /** しぐさの決めの形で、体重の乗せかえの自由なゆれを止める（静止中に絶えず揺らさない） */
   const settle = (g: number) => {
     weight.free *= 1 - Math.min(1, Math.max(0, g));
+  };
+  /** 胸の骨がないモデル（NEMU.）では、胸に足す回転を背骨に足す（そのままだと、胸の分が消える） */
+  const upper = rig.bones.chest ? ("chest" as const) : ("spine" as const);
+  /** 近くのカーソルを見ているあいだ（m.look.weight）は、そのぶん首を任せる */
+  const headFree = 1 - (m.look ? (m.look.weight ?? 1) : 0);
+  /**
+   * 両手を腰のうしろで組む（BEHIND）。組むときは下の手（左）が先に着き、ほどくときは上の手（右）が先に離れる。
+   * 前の動きから組んだまま始まるとき（i.clasped）は、最初から組んでいる。動きの最後の CLASP_OUT 秒でほどいて下ろす。
+   * ほかの動きが来たら、w で下ろす（idle.ts の GAZING_FADE_OUT）
+   */
+  const clasp = () => {
+    const fade = i.w;
+    const end = i.time - CLASP_OUT;
+    const into = BEHIND.in - BEHIND.lag;
+    const out = CLASP_OUT - BEHIND.lag - 0.05;
+    const under = Math.min(i.clasped ? 1 : smooth(i.t / into), 1 - smooth((i.t - end - BEHIND.lag) / out)) * fade;
+    const over = Math.min(i.clasped ? 1 : smooth((i.t - BEHIND.lag) / into), 1 - smooth((i.t - end) / out)) * fade;
+    armAlong("left", BEHIND.under, under);
+    armAlong("right", BEHIND.over, over);
+    around("left", under / 0.5, 0);
+    around("right", over / 0.5, 0);
+    relaxFingers("left", BEHIND.curl * under);
+    relaxFingers("right", BEHIND.curl * over);
+  };
+  /**
+   * 腕を胸の前で組む（CROSS_PATH）。under は先に置く腕で、反対の腕をその上に重ねる。first・second は、それぞれの腕を進める度合い（0 で下ろした形、1 で組んだ形）。
+   * 道すじが体の前の外を回るので、ひじを外へ張る分（around の amount）は足さない
+   */
+  const cross = (under: "right" | "left", first: number, second: number) => {
+    const over = under === "right" ? "left" : "right";
+    armAlong(under, CROSS_PATH.under, first);
+    around(under, first / 0.5, 0);
+    armAlong(over, CROSS_PATH.over, second);
+    around(over, second / 0.5, 0);
+    relaxFingers(under, 0.25 * first);
+    relaxFingers(over, 0.5 * second);
   };
 
   switch (i.act) {
@@ -1109,10 +1235,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       const r = restState(m);
       const d = wallDoze(m);
       const wallSide = m.wall?.side ?? 1;
-      armTo(R, shapeOf(CROSS.under), r.settle * (1 - d.brace));
-      armTo(L, shapeOf(CROSS.over), r.late * (1 - d.brace));
-      around(R, r.settle * (1 - d.brace));
-      around(L, r.late * (1 - d.brace));
+      cross(R, r.settle * (1 - d.brace), r.late * (1 - d.brace));
       addRotation(pose, "head", 0.5 * d.chin, 0.25 * -wallSide * d.recall, -0.12 * wallSide * d.chin);
       addRotation(pose, "spine", 0.2 * d.slip, 0, -0.04 * wallSide * d.slip);
       addRotation(pose, "chest", 0.08 * d.chin, 0, 0);
@@ -1122,30 +1245,108 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       // 壁に寄りかかる（J1）：体を倒すのは humanoid.ts（肩が画面の端に触れる角度）。触れてから腕を軽く組み、部屋のほうを見る
       const r = restState(m);
       const arms = r.settle;
-      armTo(R, shapeOf(CROSS.under), arms);
-      around(R, arms);
-      armTo(L, shapeOf(CROSS.over), r.late);
-      around(L, r.late);
-      relaxFingers(R, arms);
-      relaxFingers(L, r.late);
+      cross(R, arms, r.late);
       const side = m.wall?.side ?? 1;
       const look = keys(k, [[0.4, 0], [0.48, 1], [0.64, 1], [0.72, 0]]) * a;
       addRotation(pose, "head", 0.05 * r.body, -side * (0.12 * r.body + 0.28 * look), side * 0.07 * r.body);
       settle(1);
       break;
     }
+    case "claspBehind": {
+      // 手を腰のうしろで組んで片足に体重を預け、横をちらっと見て、反対側も短く見て、正面へ戻る（CLASP）
+      clasp();
+      const t = i.t;
+      const far = -CLASP.far / CLASP.side;
+      const side = keys(t, [[CLASP.look, 0], [CLASP.hold, 1], [CLASP.other, 1], [CLASP.other + 0.7, far], [CLASP.back, far], [CLASP.done, 0]]) * s * a;
+      const up = keys(t, [[CLASP.look + 0.2, 0], [CLASP.hold + 0.1, 1], [CLASP.other, 1], [CLASP.other + 0.6, 0.4], [CLASP.back, 0.4], [CLASP.done, 0]]) * a;
+      // 見ているあいだ、視線がゆっくり動く
+      const drift = Math.sin((2 * Math.PI * (t - CLASP.hold)) / CLASP.driftTime) * keys(t, [[CLASP.hold, 0], [CLASP.hold + 0.6, 1], [CLASP.other - 0.5, 1], [CLASP.other, 0]]) * s * a;
+      // 体は頭より小さく、少し遅れて向く
+      const body = keys(t, [[CLASP.look + 0.25, 0], [CLASP.hold + 0.4, 1], [CLASP.other + 0.2, 1], [CLASP.other + 1, 0.5 * far], [CLASP.back + 0.1, 0.5 * far], [CLASP.done + 0.2, 0]]) * s * a;
+      // 手を組んでいるあいだは、胸を少し張って、片足に体重を預ける。手を下ろし始める前に戻す（次の動きへ、手を組んだままつなげるように）
+      const on = keys(t, [[0.4, 0], [1.5, 1], [CLASP.back, 1], [i.time - CLASP_OUT - 0.1, 0]]) * a;
+      addRotation(pose, "spine", -0.03 * on, 0.25 * CLASP.side * body, 0);
+      addRotation(pose, "head", -CLASP.up * up * headFree, (CLASP.side * side + CLASP.drift * drift) * headFree, 0.08 * CLASP.side * side * headFree);
+      stand(s, 0.55 * on);
+      break;
+    }
+    case "gazeUp": {
+      // 腕を下ろしたまま、上をゆっくり見上げて眺める（GAZE_UP）。見上げる → 視線が横から正面へ流れる → 反対側をちらっと見る → 下ろす
+      const t = i.t;
+      const up = keys(t, [[0.4, 0], [1.5, 1], [7.2, 1], [7.9, 0.7], [8.5, 0.7], [9.5, 0]]) * a;
+      const far = -GAZE_UP.far / GAZE_UP.side;
+      const side = keys(t, [[0.4, 0], [1.5, 1], [5.4, 0.15], [7, 0.2], [7.9, far], [8.5, far], [9.5, 0]]) * s * a;
+      // 見上げているあいだ、頭がゆっくり小さくゆれる（止まった絵にしない）
+      const float = 0.03 * Math.sin((2 * Math.PI * t) / 4.3) * up;
+      // 見上げる分だけ、背中を少し反らせる。体は頭より小さく向く
+      addRotation(pose, "spine", -0.12 * GAZE_UP.up * up, 0.2 * GAZE_UP.side * side, 0);
+      addRotation(pose, "head", (-GAZE_UP.up * up + float) * headFree, GAZE_UP.side * side * headFree, 0.2 * GAZE_UP.side * side * headFree);
+      stand(s, 0.45 * keys(t, [[0.2, 0], [1.4, 1], [8.2, 1], [9.4, 0]]) * a);
+      break;
+    }
+    case "peekDown": {
+      // 手を後ろで組んだまま、上体を前へ倒して足もとをのぞきこむ（PEEK）。手を組み終わるころに倒し始め、起き上がってから手を下ろす
+      clasp();
+      const t = i.t;
+      // 倒すのは入りが速く、起きるのはゆっくり
+      const lean = keys(t, [[PEEK.start, 0], [PEEK.peak, 1], [PEEK.hold, 1], [PEEK.back, 0]]) * a;
+      addRotation(pose, "spine", PEEK.bend * lean, 0, 0);
+      // 頭は上体より少し遅れて下を向き、のぞいているあいだに少しだけ横を見る
+      const look = keys(t, [[PEEK.start + 0.15, 0], [PEEK.peak + 0.1, 1], [PEEK.hold + 0.1, 1], [PEEK.back, 0]]) * a;
+      const glance = keys(t, [[PEEK.peak - 0.1, 0], [PEEK.peak + 0.4, 1], [PEEK.hold + 0.1, 1], [PEEK.hold + 0.8, 0]]) * a;
+      addRotation(pose, "head", PEEK.head * look * headFree, PEEK.glance * s * glance * headFree, 0);
+      out.drop += bendLegs(pose, rig, PEEK.knee * lean, true);
+      settle(lean);
+      break;
+    }
+    case "lookUpHigh": {
+      // 手を後ろで組み、上半身を片側へ向けて、高いところを見上げる（LOOK_HIGH）。向く → 見上げる → 少し見回す → 下ろす → 戻る。
+      // 体と頭は、手を下ろし始める前（9.4 秒）に元へ戻る
+      clasp();
+      const t = i.t;
+      const turn = keys(t, [[0.5, 0], [2.2, 1], [7.9, 1], [9.4, 0]]) * s * a;
+      // 頭は体が向き終わる少し前から上げはじめる。下ろすのは 0.9 秒
+      const up = keys(t, [[1.9, 0], [2.5, 1], [7.5, 1], [8.4, 0]]) * a;
+      // 見上げているあいだ、視線を左右へゆっくり動かす
+      const drift = Math.sin((2 * Math.PI * (t - 2.5)) / LOOK_HIGH.driftTime) * keys(t, [[2.5, 0], [3.3, 1], [6.6, 1], [7.4, 0]]) * a;
+      addRotation(pose, "hips", 0, 0.25 * LOOK_HIGH.turn * turn, 0);
+      addRotation(pose, "spine", -0.5 * LOOK_HIGH.arch * up, 0.45 * LOOK_HIGH.turn * turn, 0);
+      addRotation(pose, upper, -LOOK_HIGH.arch * up, 0.3 * LOOK_HIGH.turn * turn, 0);
+      addRotation(pose, "head", -LOOK_HIGH.up * up * headFree, (0.35 * turn + LOOK_HIGH.drift * drift) * headFree, 0.04 * s * up * headFree);
+      out.yaw = 0.3 * LOOK_HIGH.turn * turn;
+      out.plant = a;
+      stand(s, 0.6 * Math.abs(turn));
+      break;
+    }
+    case "crossLookUp": {
+      // 腕を組んで、上半身を斜めへ向け、首をかしげて上を見たまま考える（CROSS_LOOK）。先に右腕を胸の前へ置き、その上へ左腕を重ねる。
+      // 解くときは、頭と体を戻してから、上の腕、下の腕の順に下ろす
+      const t = i.t;
+      const first = keys(t, [[0.2, 0], [1.3, 1], [8.5, 1], [9.6, 0]]) * a;
+      const second = keys(t, [[0.7, 0], [1.8, 1], [8, 1], [9.1, 0]]) * a;
+      cross("right", first, second);
+      shrug(-0.03 * Math.min(first, second));
+      const turn = keys(t, [[1.5, 0], [2.6, 1], [7.2, 1], [8.3, 0]]) * s * a;
+      const up = keys(t, [[2, 0], [2.9, 1], [7, 1], [7.9, 0]]) * a;
+      // 止まっているあいだも、首が小さくゆれる（撮影では 0.3 秒ずつ、1〜2° 動く）
+      const wobble = 0.03 * Math.sin(t * 2.1) * Math.sin(t * 0.7) * up;
+      addRotation(pose, "spine", 0, 0.45 * CROSS_LOOK.turn * turn, 0);
+      addRotation(pose, upper, 0, 0.35 * CROSS_LOOK.turn * turn, 0);
+      addRotation(pose, "head", (-CROSS_LOOK.up * up + wobble) * headFree, CROSS_LOOK.side * turn * headFree, CROSS_LOOK.roll * s * up * headFree);
+      out.yaw = 0.2 * CROSS_LOOK.turn * turn;
+      out.plant = a;
+      stand(-s, 0.5 * first);
+      settle(second);
+      break;
+    }
     case "armsCrossed": {
       // 前で腕を組む（I2）：頭が少しかしげる → 片腕を先に胸の前へ置き、その上へもう片方を重ねる →
-      // ひじが落ち着いたところで肩が少し下がって静止 → 解くときは上の腕から離す
+      // ひじが落ち着いたところで肩が少し下がって静止 → 解くときは上の腕から離す。
+      // 組むのに 1.0 秒、解くのに 1.05 秒かける（解くほうを短くすると、手が急に下りて見える）
       const tilt = keys(k, [[0, 0], [0.14, 1], [0.82, 1], [0.96, 0]]) * a;
-      const first = keys(k, [[0.04, 0], [0.22, 1], [0.84, 1], [0.97, 0]]) * a;
-      const second = keys(k, [[0.15, 0], [0.33, 1], [0.7, 1], [0.86, 0]]) * a;
-      armTo(R, shapeOf(CROSS.under), first);
-      around(R, first);
-      armTo(L, shapeOf(CROSS.over), second);
-      around(L, second);
-      relaxFingers(R, first);
-      relaxFingers(L, second);
+      const first = keys(k, [[0.04, 0], [0.22, 1], [0.78, 1], [0.97, 0]]) * a;
+      const second = keys(k, [[0.15, 0], [0.33, 1], [0.65, 1], [0.84, 0]]) * a;
+      cross(R, first, second);
       // 組み終わると、肩の力が抜けて少し下がる
       shrug(-0.03 * Math.min(first, second));
       addRotation(pose, "head", -0.02 * tilt, 0, 0.05 * s * tilt);

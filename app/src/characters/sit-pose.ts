@@ -79,6 +79,8 @@ const LEGS: BoneName[] = ["leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUppe
 const ARM_ACTS = new Set(["look", "yawn", "stretch", "scratch", "phone", "doze", "startle", "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "chinRest", "handsBack", "deskNap", "kneeHug", "heelFix", "hairSweep", "tidy", "pointOut"]);
 
 export interface SitResult {
+  /** 足をふちに置いて腰を落とすあいだ、腰を後ろへ引く量（メートル） */
+  back: number;
   /** 体が下がる量（メートル）。脚で決まる分と置きかえる（ほかの動きの drop に、腰かけている度合いで混ぜる） */
   drop: number;
   /** 腰かけている度合い（0〜1）。ほかの動きの、脚で決まる分（rise・shift）を、この分だけ消す */
@@ -128,6 +130,11 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
   }
   // 腰が下がる量：腰かけた（お尻がふちにのる）としゃがんだ（足がふちにのる）を混ぜる
   const drop = (seatHeight + (squat.drop - seatHeight) * s.tuck) * s.k + squat.drop * s.tuck * (1 - s.k);
+  // 太ももとすねが傾いて足首が前に出る分、腰を後ろへ引く。ふちに体重を預けたら脚を前へ下ろす
+  const tucked = THREE.MathUtils.clamp(s.tuck, 0, 1);
+  const thigh = THREE.MathUtils.lerp(SEAT.thigh, TUCK.thigh, tucked) * tucked;
+  const shin = THREE.MathUtils.lerp(SEAT.knee - SEAT.thigh, TUCK.shin, tucked) * tucked;
+  const backAtFeet = (rig.thigh * Math.sin(thigh) - rig.shin * Math.sin(shin)) * (1 - s.k);
 
   // ---- 上半身 ----
   const seated = s.k;
@@ -167,7 +174,7 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
   }
   // 場所を譲る（scoot）：腰を少し浮かせる
   const hover = act === "scoot" ? 0.035 * (gestureState(m)?.touch ?? 0) : 0;
-  return { drop: before + (drop - before) * k - hover, k, turn: -facing * 0.75 };
+  return { drop: before + (drop - before) * k - hover, back: backAtFeet, k, turn: -facing * 0.75 };
 }
 
 /** 腰かけた脚を、ぶらぶら振る（待機の swing）。じっと座っているあいだも、ゆっくり小さく振る */

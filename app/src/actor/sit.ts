@@ -69,6 +69,12 @@ export class SitClock {
   private shown: Shape | null = null;
   private gap: Shape | null = null;
   private gapT = 0;
+  private gapTime = SHAPE_TIME;
+  /** いまの形の変わる速さ（1 秒あたり）と、切り替えた瞬間の速さの差。切り替えても、沈む勢いなどが急に逆へ変わらないように */
+  private rate: Shape | null = null;
+  private kick: Shape | null = null;
+  /** 切り替えた直後の、次の形（次のコマとの差から、次の動きの速さを測る） */
+  private start: Shape | null = null;
   /** 立ち上がったら呼ぶ */
   private onUp?: () => void;
   /** 斜めに向く側（Sit.face） */
@@ -133,7 +139,7 @@ export class SitClock {
     this.phase = null;
     this.ledge = null;
     this.onUp = undefined;
-    this.shown = this.gap = null;
+    this.shown = this.gap = this.rate = this.kick = this.start = null;
   }
 
   /** 座る・立つを途中で切り替えた：いまの形から、次の形へなめらかに移る */
@@ -142,17 +148,29 @@ export class SitClock {
     const to = from && this.step(0);
     this.gap = from && to ? mix(from, to, 1, -1) : null;
     this.gapT = 0;
+    // 浅く腰を落としたところから立ち直すときも、立ちきるまでに前の形とのずれを解消する
+    this.gapTime = this.phase === "up" ? Math.min(SHAPE_TIME, STAND_UP - this.t) : SHAPE_TIME;
+    this.start = this.rate && to;
+    this.kick = null;
   }
 
   /** 1 コマ進めて、いまの様子を返す。座っていなければ null */
   update(dt: number): Sit | null {
     let sit = this.step(dt);
+    if (sit && this.start && this.rate && dt > 0) this.kick = mix(this.rate, mix(sit, this.start, 1, -1), 1, -1 / dt);
+    this.start = null;
     if (sit && this.gap) {
       this.gapT += dt;
-      const left = 1 - smooth(Math.min(1, this.gapT / SHAPE_TIME));
+      const u = Math.min(1, this.gapT / this.gapTime);
+      const left = 1 - smooth(u);
       sit = mix(sit, this.gap, 1, left);
-      if (left === 0) this.gap = null;
+      if (this.kick) {
+        sit = mix(sit, this.kick, 1, this.gapT * (1 - u) ** 2);
+        sit.k = clamp(sit.k, 0, 1);
+      }
+      if (left === 0) this.gap = this.kick = null;
     }
+    this.rate = sit && this.shown && dt > 0 ? mix(sit, this.shown, 1 / dt, -1 / dt) : null;
     this.shown = sit;
     return sit && { ...sit, face: this.face };
   }

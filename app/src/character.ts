@@ -598,6 +598,12 @@ export interface CharacterBody {
   readonly poseObjects?: readonly THREE.Object3D[];
   /** poseObjects のうち、脚の関節（動きを切り替えるときの混ぜ方を、ほかの関節と分ける） */
   readonly legObjects?: ReadonlySet<THREE.Object3D>;
+  /** 足首の、画面の中での位置（左・右の順）。動きを切り替えるとき、足を滑らせずに踏みかえるのに使う */
+  feet?(): THREE.Vector3[];
+  /** 立っているときの足首の高さ（メートル） */
+  readonly ankle?: number;
+  /** 足首を targets（画面の中での位置。null の足はそのまま）に置く。weight は、いまのポーズから寄せる度合い */
+  putFeet?(targets: (THREE.Vector3 | null)[], weight: number): void;
   /** 割り込まれた動きの足運びなどを、次のポーズの計算に持ち越さない */
   resetMotion?(): void;
   /** この体が見せられる待機の動き。入っていない動きは、アプリが選ばない */

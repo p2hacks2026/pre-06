@@ -12,7 +12,7 @@ import {
   soleOf,
   tiptoe,
 } from "./motion";
-import { CLASP_OUT, GAZING } from "../idle";
+import { CLASP_OUT } from "../idle";
 
 // 人型の待機の動き（何も指示がないあいだ）。どの動きをいつするかはアプリ（idle.ts）が決め、ここは骨の角度だけを決める。
 // 骨の決まりは motion.ts（右腕は T ポーズで -x、z をプラスに回すと下がる。x をマイナスに回すと前へ振れる。
@@ -446,13 +446,12 @@ export function keys(t: number, frames: [number, number][]): number {
 /**
  * 待機の動きの、入りと終わりをなめらかにする重み（0〜1）。ほかの動きが来たら、w で消える。
  * 手を組んだまま前の動きから続くとき（i.clasped）は、入りの分を付けない（前の動きの重みが 1 のまま替わるので、0 から始めると手が 1 コマで飛ぶ）。
- * その場で眺める動き（idle.ts の GAZING）は、w で消えるときも動き出しと止まり際をなめらかにする（上体を倒した形から直線で戻すと、頭が急に動いて急に止まる）
+ * w は、消え始めと消え終わりをゆっくりにしてある（idle.ts の IdleClock）
  */
 export function idleWeight(m: Motion): number {
   const i = m.idle;
   if (!i) return 0;
-  const w = GAZING.includes(i.act) ? smooth(i.w) : i.w;
-  return w * smooth(Math.min(i.clasped ? 1 : i.t / 0.45, (i.time - i.t) / 0.45));
+  return i.w * smooth(Math.min(i.clasped ? 1 : i.t / 0.45, (i.time - i.t) / 0.45));
 }
 
 /** 居眠りでしゃがみこんでいる度合い（0〜1） */
@@ -634,7 +633,7 @@ export function gestureState(m: Motion) {
       break;
     case "sleeves":
       // 片方ずつ袖を整え、最後に手を作業の位置へ運ぶ
-      g.second = i.t > 2.3 ? 1 : 0;
+      g.second = keys(i.t, [[1.9, 0], [2.6, 1]]);
       g.other = at([0.1, 0], [0.5, 1], [end - 0.6, 1], [end, 0]);
       g.main = at([0.3, 0], [0.8, 1], [1.6, 1], [2.0, 0.3], [2.3, 0.6], [2.7, 1], [end - 0.6, 1], [end, 0]);
       g.pull = keys(i.t, [[0.9, 0], [1.4, 1], [2, 0], [2.6, 0], [3.1, 1], [3.5, 0]]);
@@ -863,7 +862,7 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
    * ほかの動きが来たら、w で下ろす（idle.ts の GAZING_FADE_OUT）
    */
   const clasp = () => {
-    const fade = smooth(i.w);
+    const fade = i.w;
     const end = i.time - CLASP_OUT;
     const into = BEHIND.in - BEHIND.lag;
     const out = CLASP_OUT - BEHIND.lag - 0.05;

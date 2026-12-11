@@ -91,6 +91,7 @@ pub fn run() {
             photo::chat_attach,
             place::nemu_place,
             place::set_nemu_place,
+            place::desktop_character,
             settings::show_effect,
             memory::set_memory_dreaming,
             routine::routine_list,

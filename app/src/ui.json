@@ -37,6 +37,7 @@
   "tray": [
     {"id": "house", "kind": "user", "label": "家を開く"},
     {"id": "place", "kind": "user", "label": "ネムをデスクトップに出す・部屋に戻す"},
+    {"id": "place-nelka", "kind": "user", "label": "ネルカをデスクトップに出す・部屋に戻す"},
     {"id": "ai", "kind": "user", "label": "AI に任せる"},
     {"id": "ai-claude", "kind": "debug", "in": "ai", "label": "Claude Code で決まった頼みごとを任せる"},
     {"id": "ai-codex", "kind": "debug", "in": "ai", "label": "Codex で決まった頼みごとを任せる"},

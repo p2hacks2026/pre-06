@@ -40,6 +40,7 @@ fn main() {
             "chat_attach",
             "nemu_place",
             "set_nemu_place",
+            "desktop_character",
             "show_effect",
             "routine_list",
             "routine_save",

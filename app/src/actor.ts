@@ -1884,8 +1884,12 @@ export class Actor extends FollowActor {
       this.chase.phase === "idle" && this.floating <= 0.01 && this.held <= 0.01;
     if (!patOk) this.patClock.stop();
     // 腰かける・立ち上がる途中は、撫でられない（腰かけきったら、座ったまま撫でられる）
-    // 腰かけたら、画面の真ん中のほうへ少し斜めに向く
-    if (!this.sitClock.active) this.sitClock.face = this.x > this.stage.width / 2 ? -1 : 1;
+    // 腰かけたら、いま向いている側（後ろ向きなら、回るのが近い側）へ少し斜めに向く（反対側へ向き直らない。決定 027）。正面を向いていたら、画面の真ん中のほうへ
+    if (!this.sitClock.active) {
+      const facing = this.body.facing ?? 0;
+      const side = Math.atan2(Math.sin(facing), Math.cos(facing));
+      this.sitClock.face = Math.abs(side) >= FACING_SIDE_MIN ? (side > 0 ? 1 : -1) : this.x > this.stage.width / 2 ? -1 : 1;
+    }
     const sit = this.sitClock.update(dt) ?? this.seatJumpSit(jump);
     this.sitMotion = sit;
     const sitMoving = this.sitClock.active && !this.sitClock.seated;

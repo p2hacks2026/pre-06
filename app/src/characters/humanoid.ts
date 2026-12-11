@@ -920,7 +920,7 @@ export class HumanoidBody implements CharacterBody {
     this.cueFront += ((m.cue ? 1 : 0) - this.cueFront) * Math.min(1, dt * 6);
     let stand = frontYaw + rest * (1 - sitK) * (m.fly ? 0 : 1) * (1 - m.floating) * (1 - this.cueFront);
     stand += (screenYaw - stand) * this.facingScreen;
-    stand += idle.yaw * (1 - sitK) + (m.sit ? SIT_YAW * m.sit.face * m.sit.k * (1 - m.sit.tuck) : 0);
+    stand += idle.yaw * (1 - sitK) + (m.sit ? SIT_YAW * m.sit.face * sitK : 0);
     // 歩くときは進む向きへ（近い場所へは、向きを変えずに横へ足を運ぶ）。歩き出しと止まるときは、なめらかに向きを移す
     const walkK = THREE.MathUtils.smoothstep(this.walkWeight, 0, 1);
     const walkYaw = this.stopYaw;
@@ -3201,6 +3201,12 @@ export class HumanoidBody implements CharacterBody {
     if (m.jump?.side) {
       // 横へ跳ぶ：跳ぶ側へ向いて、着地したあともその向きのまま立つ（#532）
       this.restYaw = this.restTarget = closest(m.jump.side * JUMP_SIDE_TURN, this.yaw);
+      return this.restYaw;
+    }
+    if (m.sit && m.sit.k >= 1) {
+      // 腰かけた：立ち上がったあとも、腰かけた向きのまま立つ（腰かける前の向きへ戻らない）
+      this.restYaw = this.restTarget = closest(SIT_YAW * m.sit.face, this.restYaw);
+      this.restPending = false;
       return this.restYaw;
     }
     if (this.walkWeight > 0) {

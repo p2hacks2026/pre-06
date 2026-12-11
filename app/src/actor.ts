@@ -143,6 +143,8 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   findLine: "findLine",
   nodOff: "nodOff",
   sitSwingBack: "ani_後ろに手をついてぶらぶら",
+  claspBehind: "claspBehind",
+  gazeUp: "gazeUp",
   peekDown: "ani_かがんでのぞきこむ",
   lookUpHigh: "ani_上を見上げる",
   crossLookUp: "ani_腕を組んで見上げる",

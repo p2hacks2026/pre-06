@@ -15,7 +15,7 @@ after(() => vite.close());
 
 const { IdleClock, CLASP_OUT } = await vite.ssrLoadModule("/src/idle.ts");
 
-const CLASPED = ["peekDown", "lookUpHigh"];
+const CLASPED = ["claspBehind", "peekDown", "lookUpHigh"];
 const DT = 1 / 60;
 /** 段階 1（あくび・のびなどが出る待ち時間）まで待たせた時計。random は毎回 value を返す */
 function clockAt(value) {
@@ -104,7 +104,7 @@ test("ほかの動きが来たら、その場で眺める動きは 0.6 秒かけ
     while (clock.update(DT, false, [act])) t += DT;
     return t;
   };
-  assert.ok(Math.abs(fade("peekDown") - 0.6) < 3 * DT);
+  assert.ok(Math.abs(fade("claspBehind") - 0.6) < 3 * DT);
   assert.ok(Math.abs(fade("crossLookUp") - 0.6) < 3 * DT);
   assert.ok(Math.abs(fade("yawn") - 0.25) < 3 * DT);
 });

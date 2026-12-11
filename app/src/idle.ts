@@ -56,8 +56,10 @@ const TIMES: Record<IdleAct, number> = {
   nodOff: 10,
   // 撮った動きの長さ。後ろへ手をつく・戻る時刻は characters/sit-pose.ts の LEAN_BACK
   sitSwingBack: 12.3,
-  // 撮った動き（大本.MOV）の長さ。入り・中身・抜けの時刻は characters/idle-pose.ts の PEEK・LOOK_HIGH・CROSS_LOOK。
-  // 手を後ろで組む 2 つは、最後の CLASP_OUT 秒が、手をほどいて下ろす時間
+  // 撮った動き（大本.MOV）の長さ。入り・中身・抜けの時刻は characters/idle-pose.ts の CLASP・PEEK・LOOK_HIGH・CROSS_LOOK。
+  // 手を後ろで組む 3 つは、最後の CLASP_OUT 秒が、手をほどいて下ろす時間
+  claspBehind: 8.2,
+  gazeUp: 10,
   peekDown: 5.65,
   lookUpHigh: 10.75,
   crossLookUp: 10,
@@ -73,7 +75,7 @@ const LIE_FADE_OUT = 0.7;
  * 手を腰のうしろで組む動き。続けて選ばれたら、手を組んだまま次の動きへつなぐ（いったん下ろしてまた組むと、機械のように見える）。
  * どれも、最後の CLASP_OUT 秒は手をほどいて下ろすだけ（体と頭は、その前に元へ戻っている）。つなぐときは、そこで次の動きに替える
  */
-const CLASPED: readonly IdleAct[] = ["peekDown", "lookUpHigh"];
+const CLASPED: readonly IdleAct[] = ["claspBehind", "peekDown", "lookUpHigh"];
 /** 手をほどいて下ろすのにかける時間（秒）。腕の動きは characters/idle-pose.ts の BEHIND */
 export const CLASP_OUT = 1.25;
 /** 手を組んだまま次の動きへつなぐ割合と、つなぐ回数の上限（続けて 3 つまで） */
@@ -84,7 +86,7 @@ const CLASP_LINKS = 2;
  * そのあいだは立つ向きを新しく変えない（characters/humanoid.ts の updateRest。動きの途中で体ごと回って足を踏みかえると、ひねりと重なって体ぜんたいがぶれて見える）。
  * ほかの動きが来たら、ほかの待機の動きより長くかけ、動き出しと止まり際をなめらかにして戻す（characters/idle-pose.ts の idleWeight）
  */
-export const GAZING: readonly IdleAct[] = [...CLASPED, "crossLookUp"];
+export const GAZING: readonly IdleAct[] = [...CLASPED, "gazeUp", "crossLookUp"];
 /** ほかの動きが来たとき、眺める動きを消すまでの時間（秒）。後ろで組んだ手は、腰のうしろから体の横まで回して下ろす */
 const GAZING_FADE_OUT = 0.6;
 /** 考え中・作業中のあいだ、待ち時間をこれより進めない（秒）。終わってから、あくびなどが出るまで 10 秒ほどあく */
@@ -114,7 +116,7 @@ function choices(stage: number): [IdleAct, number][] {
       ["sigh", 0.7], ["deepBreath", 0.6], ["heelTap", 0.6], ["cough", 0.3],
       ["earScratch", 0.4], ["eyeRub", 0.4], ["fingerPlay", 0.5],
       // 撮った動画から作った、その場で眺める動き（大本.MOV）
-      ["peekDown", 0.6], ["lookUpHigh", 0.8], ["crossLookUp", 0.6],
+      ["claspBehind", 0.9], ["gazeUp", 0.8], ["peekDown", 0.6], ["lookUpHigh", 0.8], ["crossLookUp", 0.6],
     );
   }
   if (stage >= 2) list.push(["phone", 4], ["lieDown", 1.5]);

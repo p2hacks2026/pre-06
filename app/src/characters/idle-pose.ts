@@ -65,6 +65,8 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "findLine",
   "nodOff",
   "sitSwingBack",
+  "claspBehind",
+  "gazeUp",
   "peekDown",
   "lookUpHigh",
   "crossLookUp",
@@ -160,25 +162,39 @@ const BEHIND: { under: readonly ArmShape[]; over: readonly ArmShape[]; in: numbe
 };
 /**
  * 腕を組む（crossLookUp）：下ろした形から、体の前の外を回して、胸の前で組むまでに通る形。under は先に置く腕（右）、over はその上に重ねる腕（左）。
- * 両ひじをほぼ直角（92°・89°）に曲げ、前腕を横にして胸の前で重ねる（撮影の形。タコ山田さんの「肘をもっと直角に曲げていい」、2026年12月11日）。
- * 手首を置く場所（腰の骨から見て、体のまん中から 0.5〜3 cm・上 17〜19 cm・前 11〜12.5 cm）とひじの場所から角度を解いた。
- * 上の手は反対の前腕（ひじの近く）に乗せ、下の手は反対の腕の内側へ入れる。正面から光線を飛ばして、腕より先に体・コートに当たらないことを確かめた。
- * CROSS（armsCrossed）は、左右の前腕が同じ高さ・同じ奥行きで重なり、手が体の横へ突き出るので使わない。形は、手首が進む長さ（39 cm・36 cm）が同じになるように並べてある
+ * 両ひじをほぼ直角（下の腕 81°・上の腕 95°）に曲げ、前腕を横にして、左の前腕を右の前腕の上に重ねる
+ * （タコ山田さんの「肘をもっと直角に曲げていい」「腕組は左右どちらかの腕を上側にするといいかも」、2026年12月11日）。
+ * 手首を置く場所（腰の骨から見て、下の腕は体のまん中から 1 cm・上 15 cm・前 11 cm、上の腕は 2.5 cm・上 20 cm・前 13 cm。高さの差 5.5 cm）と
+ * ひじの場所から角度を解いた。上の手は反対の前腕に乗せ、下の手は上の腕のそでの下へ入れる。
+ * 正面から光線を飛ばして、腕より先に体・コートに当たらないことを確かめた（下の手の指先だけは、上の腕のそでに隠れる）。
+ * CROSS（armsCrossed）は、左右の前腕が同じ高さ・同じ奥行きで重なり、手が体の横へ突き出るので使わない。形は、手首が進む長さ（39 cm・40 cm）が同じになるように並べてある
  */
 const CROSS_PATH: { under: readonly ArmShape[]; over: readonly ArmShape[] } = {
   under: [
-    [0.055, -0.166, 0.555, 0, 0.123, -0.003, 0.001, 0.208],
-    [0.021, -0.181, 1.037, 0, 0.241, -0.117, 0.021, 0.389],
-    [0.002, -0.179, 1.398, 0, 0.531, -0.289, 0.098, 0.613],
-    [0.009, -0.174, 1.6, 0, 0.997, -0.503, 0.231, 0.871],
+    [0.055, -0.168, 0.553, 0, 0.122, -0.003, 0.001, 0.206],
+    [0.016, -0.183, 1.036, 0, 0.229, -0.121, 0.008, 0.384],
+    [0.025, -0.185, 1.354, 0, 0.56, -0.262, 0.142, 0.614],
+    [0.101, -0.19, 1.41, 0, 1.078, -0.384, 0.393, 0.855],
   ],
   over: [
-    [0.057, -0.161, 0.519, 0, 0.111, 0.004, -0.003, 0.191],
-    [-0.065, -0.145, 0.775, 0, 0.268, -0.178, 0.112, 0.433],
-    [-0.091, -0.151, 1.11, 0, 0.504, -0.318, 0.232, 0.667],
-    [0.11, -0.243, 1.55, 0, 0.792, -0.283, 0.291, 0.798],
+    [0.052, -0.168, 0.553, 0, 0.122, -0.005, 0.003, 0.21],
+    [-0.101, -0.159, 0.872, 0, 0.227, -0.181, 0.12, 0.439],
+    [-0.18, -0.137, 1.243, 0, 0.422, -0.333, 0.223, 0.677],
+    [-0.065, -0.131, 1.665, 0, 0.743, -0.367, 0.253, 0.87],
   ],
 };
+/**
+ * 手を後ろで組んで立つ（claspBehind。大本.MOV の 4.268〜13.851 秒、120.900〜126.768 秒）：手を腰のうしろで組んで片足に体重を預け、
+ * 横をちらっと見て（頭を 20〜27°、0.9 秒かけて向け、2 秒ほど見る）、反対側も短く見て（8〜15°、0.7 秒）、正面へ戻る。
+ * 見ているあいだ、頭は 3 秒ほどの周期で数度ゆれ、少し上を向く。look で向き始め、hold で向き終わり、other で反対側へ、back から done で正面へ戻る
+ */
+const CLASP = { time: 8.2, look: 1.5, hold: 2.4, other: 4.5, back: 5.9, done: 6.7, side: 0.4, far: 0.2, up: 0.1, drift: 0.07, driftTime: 3.1 };
+/**
+ * ぼんやり見上げる（gazeUp。大本.MOV の 13.851〜25.947 秒）：腕を下ろしたまま、上をゆっくり見上げて眺める。
+ * 撮影では、1.3 秒で頭を 17〜19° 上げ、そのまま 9 秒ほど見ている。視線は横（14°）から正面へ 4 秒かけてゆっくり流れ、
+ * 終わりに反対側（8〜19°）をちらっと見てから下ろす。NEMU. はフードが大きいので、上向きは 22° にする（上を見上げる と同じ理由）
+ */
+const GAZE_UP = { time: 10, up: 0.38, side: 0.24, far: 0.26 };
 /**
  * かがんでのぞきこむ（peekDown。大本.MOV の 116.930〜120.900 秒、232.092〜239.795 秒）：手を後ろで組んだまま、上体を前へ倒して足もとをのぞきこみ、ゆっくり起きる。
  * 撮影では、倒し始めてから 1.1 秒でいちばん倒れ（上体 31°）、0.4 秒止まって、1.8 秒かけて起きる（入りより抜けが長い）。
@@ -1232,6 +1248,38 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       const look = keys(k, [[0.4, 0], [0.48, 1], [0.64, 1], [0.72, 0]]) * a;
       addRotation(pose, "head", 0.05 * r.body, -side * (0.12 * r.body + 0.28 * look), side * 0.07 * r.body);
       settle(1);
+      break;
+    }
+    case "claspBehind": {
+      // 手を腰のうしろで組んで片足に体重を預け、横をちらっと見て、反対側も短く見て、正面へ戻る（CLASP）
+      clasp();
+      const t = i.t;
+      const far = -CLASP.far / CLASP.side;
+      const side = keys(t, [[CLASP.look, 0], [CLASP.hold, 1], [CLASP.other, 1], [CLASP.other + 0.7, far], [CLASP.back, far], [CLASP.done, 0]]) * s * a;
+      const up = keys(t, [[CLASP.look + 0.2, 0], [CLASP.hold + 0.1, 1], [CLASP.other, 1], [CLASP.other + 0.6, 0.4], [CLASP.back, 0.4], [CLASP.done, 0]]) * a;
+      // 見ているあいだ、視線がゆっくり動く
+      const drift = Math.sin((2 * Math.PI * (t - CLASP.hold)) / CLASP.driftTime) * keys(t, [[CLASP.hold, 0], [CLASP.hold + 0.6, 1], [CLASP.other - 0.5, 1], [CLASP.other, 0]]) * s * a;
+      // 体は頭より小さく、少し遅れて向く
+      const body = keys(t, [[CLASP.look + 0.25, 0], [CLASP.hold + 0.4, 1], [CLASP.other + 0.2, 1], [CLASP.other + 1, 0.5 * far], [CLASP.back + 0.1, 0.5 * far], [CLASP.done + 0.2, 0]]) * s * a;
+      // 手を組んでいるあいだは、胸を少し張って、片足に体重を預ける。手を下ろし始める前に戻す（次の動きへ、手を組んだままつなげるように）
+      const on = keys(t, [[0.4, 0], [1.5, 1], [CLASP.back, 1], [i.time - CLASP_OUT - 0.1, 0]]) * a;
+      addRotation(pose, "spine", -0.03 * on, 0.25 * CLASP.side * body, 0);
+      addRotation(pose, "head", -CLASP.up * up * headFree, (CLASP.side * side + CLASP.drift * drift) * headFree, 0.08 * CLASP.side * side * headFree);
+      stand(s, 0.55 * on);
+      break;
+    }
+    case "gazeUp": {
+      // 腕を下ろしたまま、上をゆっくり見上げて眺める（GAZE_UP）。見上げる → 視線が横から正面へ流れる → 反対側をちらっと見る → 下ろす
+      const t = i.t;
+      const up = keys(t, [[0.4, 0], [1.5, 1], [7.2, 1], [7.9, 0.7], [8.5, 0.7], [9.5, 0]]) * a;
+      const far = -GAZE_UP.far / GAZE_UP.side;
+      const side = keys(t, [[0.4, 0], [1.5, 1], [5.4, 0.15], [7, 0.2], [7.9, far], [8.5, far], [9.5, 0]]) * s * a;
+      // 見上げているあいだ、頭がゆっくり小さくゆれる（止まった絵にしない）
+      const float = 0.03 * Math.sin((2 * Math.PI * t) / 4.3) * up;
+      // 見上げる分だけ、背中を少し反らせる。体は頭より小さく向く
+      addRotation(pose, "spine", -0.12 * GAZE_UP.up * up, 0.2 * GAZE_UP.side * side, 0);
+      addRotation(pose, "head", (-GAZE_UP.up * up + float) * headFree, GAZE_UP.side * side * headFree, 0.2 * GAZE_UP.side * side * headFree);
+      stand(s, 0.45 * keys(t, [[0.2, 0], [1.4, 1], [8.2, 1], [9.4, 0]]) * a);
       break;
     }
     case "peekDown": {

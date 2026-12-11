@@ -121,6 +121,8 @@
 
 | 用語 | 資料での使われ方 | 出どころ |
 | --- | --- | --- |
+| ani_ぼんやり見上げる | 名前の案（AI が出した案で、人はまだ決めていない）。立っているときの待機の動きで、腕を下ろしたまま上をゆっくり見上げて眺め、しばらくして視線を下ろす。コードでの名前は `gazeUp`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く | Claude、2026年12月11日（撮った動画「大本.MOV」から作った動き。[Claude のプロジェクトのスレッド](https://claude.ai/code/project/chan_01Btc54GtwFx8SqU879QSR1J?thread=cmsg_01Btc54GtwFx8SqU879QSR1JBz5xHoUJzh23tHTbXEfBdW)） |
+| ani_手を後ろで組んで立つ | 名前の案（AI が出した案で、人はまだ決めていない）。立っているときの待機の動きで、手を腰のうしろで組んで片足に体重を預け、横をちらっと見てから手を下ろす。コードでの名前は `claspBehind`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く | Claude、2026年12月11日（撮った動画「大本.MOV」から作った動き。[Claude のプロジェクトのスレッド](https://claude.ai/code/project/chan_01Btc54GtwFx8SqU879QSR1J?thread=cmsg_01Btc54GtwFx8SqU879QSR1JBz5xHoUJzh23tHTbXEfBdW)） |
 | ani_ウィンドウに隠れる | 名前の案（AI が出した案で、人はまだ決めていない。ほかの案：ani_かくれんぼ、ani_のぞく）。NEMU. がウィンドウの後ろへ歩いて入って隠れ、端から顔を出してから出てくる動き。コードでの名前は `hideBehind`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く。 | [Issue #329](https://github.com/p2hacks2026/pre-06/issues/329)（ウィンドウの後ろに隠れる動きを足したときに、AI が案を足した） |
 | ani_曲に乗る | 名前の案（AI が出した案で、人はまだ決めていない）。使う人が曲を聞いているあいだ、NEMU. が曲に合わせて体を揺らす動き。コードでの名前は `groove`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く。 | [Issue #204](https://github.com/p2hacks2026/pre-06/issues/204)（曲に合わせて揺れる動きを足したときに、AI が案を足した） |
 | ani_撫でられる | 名前の案（AI が出した案で、人はまだ決めていない）。使う人がマウスカーソルで NEMU. の頭を撫でているあいだの動き。コードでの名前は `pat`（[`docs/motions.md`](motions.md) の「名前のない動き」）。決まるまでは、コードでの名前で書く。 | [Issue #268](https://github.com/p2hacks2026/pre-06/issues/268)（頭を撫でられる動きを足したときに、AI が案を足した） |

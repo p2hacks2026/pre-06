@@ -242,7 +242,7 @@ export interface Motion {
  * findLine（居眠りから起きたあと、スマホで読んでいた行を探して、続きを読む）、
  * nodOff（座って居眠りし、上体が支えから外れかけて、はっと起きる。座っているときだけ）、
  * sitSwingBack（足をぶらぶらさせたまま、後ろに手をついて体を倒し、また戻る。人の動きを撮って測った振り。swing とは別の動き。座っているときだけ）
- * 撮った動画（大本.MOV）から測った、眺める動き：peekDown（上体を前へ倒して足もとをのぞきこむ）、
+ * 撮った動画（大本.MOV）から測った、眺める動き：gazeUp（腕を下ろしたまま、上をぼんやり見上げる）、claspBehind（手を腰のうしろで組んで立ち、横をちらっと見る）、peekDown（上体を前へ倒して足もとをのぞきこむ）、
  * lookUpHigh（上半身を片側へ向けて高いところを見上げる）、crossLookUp（腕を組み、首をかしげて上を見て考える）。立っているときだけ
  */
 export type IdleAct =
@@ -291,6 +291,8 @@ export type IdleAct =
   | "findLine"
   | "nodOff"
   | "sitSwingBack"
+  | "claspBehind"
+  | "gazeUp"
   | "peekDown"
   | "lookUpHigh"
   | "crossLookUp";

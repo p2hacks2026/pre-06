@@ -367,6 +367,8 @@ export class HumanoidBody implements CharacterBody {
   private readonly armLength: number;
   private readonly shoulderX: number;
   /** 歩いている度合い（0〜1）と、足の運びの進み（ラジアン）、進む向き */
+  /** 指さしている側（画面の右がプラス。していなければ 0） */
+  private pointSide = 0;
   private walkWeight = 0;
   private stepPhase = 0;
   private walkDir = 0;
@@ -800,6 +802,12 @@ export class HumanoidBody implements CharacterBody {
   pose(m: Motion) {
     // 見比べる・指さす相手の向きを、体の正面から見た向きに直す（立つ向きは 360° のどこでもよい）
     if (m.sights) m = { ...m, sights: m.sights.map((v) => clamp(wrap(v * 1.4 - this.yaw) / 1.4, -1, 1)) as [number, number] };
+    // 指さす手は、途中で左右を入れかえない（体の向きが変わって、相手が反対側へ回っても、始めた側の手のまま）
+    if (m.idle?.act !== "pointOut") this.pointSide = 0;
+    else if (m.sights) {
+      this.pointSide ||= Math.sign(m.sights[0]) || -1;
+      m = { ...m, sights: [this.pointSide * Math.max(0.2, this.pointSide * m.sights[0]), m.sights[1]] };
+    }
     const pose = this.pose_;
     const dt = m.dt;
     this.spin = m.spin;
@@ -1014,7 +1022,7 @@ export class HumanoidBody implements CharacterBody {
             : Math.abs(heading - this.yaw) > 0.05 ? feetYaw + (heading - this.yaw) : null,
         // しゃがむときは、足を置いたまま（向きを変えるなら踏みかえて）ひざを曲げるので、働かせたままにする
         enabled:
-          !m.leap && !tapFeet && (!m.low || m.low.kind === "squat") && !m.jump && !m.climb && !m.fly && !m.over && m.idle?.act !== "lieDown" && !this.kindGait && !m.sit && !m.pocket &&
+          !m.leap && !tapFeet && (!m.low || m.low.kind === "squat") && !m.jump && !m.climb && !(m.fly && (m.fly.air > 0 || m.lift > 0)) && !m.over && m.idle?.act !== "lieDown" && !this.kindGait && !m.sit && !m.pocket &&
           m.held < 0.01 && m.floating < 0.01 && !scrollFeet && !m.cue && m.lift === 0 && m.hop === 0 && wander.w === 0,
       });
     }

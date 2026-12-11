@@ -62,6 +62,18 @@ test("starting to walk while facing away: the knees do not jump sideways", () =>
   }
 });
 
+test("crouching to press right after a slow walk: the feet stay on the floor", () => {
+  const { actor, body } = stand(-0.98);
+  const floor = body.rig.bones.leftFoot.getWorldPosition(new Vector3()).y;
+  let lowest = Infinity;
+  actor.walkTo(actor.x + 60, () => actor.pressForAction(actor.x + 60, actor.groundY - 12, () => actor.release(1), () => {}, 1), true);
+  for (let i = 0; i < 4 / DT; i++) {
+    actor.update(DT);
+    for (const foot of ["leftFoot", "rightFoot"]) lowest = Math.min(lowest, body.rig.bones[foot].getWorldPosition(new Vector3()).y);
+  }
+  assert.ok(floor - lowest < 0.1, `${((floor - lowest) * 100).toFixed(1)} cm`);
+});
+
 test("changing one idle motion to another does not make the hands jump", () => {
   const scene = stand();
   scene.actor.playIdle("stretch");

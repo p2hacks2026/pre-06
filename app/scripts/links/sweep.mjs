@@ -107,9 +107,6 @@ async function main() {
   record.rows.forEach((row, r) => {
     for (const link of candidates(row)) groups.push({ row: r, situation: row.situation, link, scenes: scenes(row, quick) });
   });
-  for (let cut = 0.5; cut <= 14.75; cut += 0.25) {
-    groups.push({ row: "wander-cut", situation: "free", link: { id: "wander-cut", cut, for: 1000 }, scenes: [0, 1.6, 3.1, -1.6].flatMap((turn) => [1, 2, 3, 4].map((seed) => ({ turn, distance: 0, dir: 1, seed }))) });
-  }
   for (const rate of [0.6, 0.8, 1, 1.2, 1.6, 2.2]) {
     groups.push({ row: "slow-turn", situation: "free", link: { id: "slow-turn", rate }, scenes: [0.35, 0.6, 0.9, 1.3, 1.6].flatMap((by) => [0, 1.5, 3].flatMap((turn) => [1, -1].map((dir) => ({ by, turn, distance: 0, dir, seed: 1 })))) });
   }
@@ -158,22 +155,14 @@ async function main() {
     });
     row.links = links;
   });
-  const cuts = scored.filter((s) => s.row === "wander-cut").sort((a, b) => a.link.cut - b.link.cut);
   const turns = scored.filter((s) => s.row === "slow-turn").sort(order);
-  result.cuts = cuts.map((s) => [s.link.cut, s.m.slide, s.m.jump, s.m.sink, s.m.headAccel, s.rejected]);
   result.turns = turns.map((s) => [s.link.rate, s.m.slide, s.m.turned, s.m.jump, s.cost]);
-  // wander を止めるのは、足の滑りがいちばん小さい 12 の時刻のどれか
-  const good = cuts.filter((s) => !s.rejected && s.link.cut >= 2 && s.link.cut <= 13).sort((a, b) => a.cost - b.cost).slice(0, 12).map((s) => s.link.cut).sort((a, b) => a - b);
-  result.goodCuts = good;
-  for (const row of record.rows) for (const link of row.links) if (link.id === "wander-cut" && link.human == null && good.length) link.at = good;
   record.measured = { sims: jobs.length, quick };
   writeFileSync(join(APP, "node_modules", ".nemu-links", "result.json"), JSON.stringify(result, null, 1));
   for (const r of result.rows) {
     console.log(`${r.situation} 向き ${r.turn.join("〜")} 距離 ${r.distance.join("〜")}：${r.tried} 通り（落ちた ${r.rejected}）`);
     for (const t of [...r.top, r.worst]) console.log(`   ${t === r.worst ? "最下位 " : ""}${JSON.stringify(t.link)} ${JSON.stringify(t.m)} cost ${t.cost}${t.rejected ? " ×" : ""}`);
   }
-  console.log("wander を止める時刻 [秒, 滑り, 飛び, 沈み, 頭, ×]:", JSON.stringify(result.cuts));
-  console.log("よい時刻:", JSON.stringify(good));
   console.log("ゆっくり向きを変える速さ [速さ, 滑り, 回った角度, 飛び, cost]:", JSON.stringify(result.turns));
   console.log(`${result.took.toFixed(0)} 秒、${jobs.length} 回、失敗 ${errors}`);
   if (args.includes("--write")) {

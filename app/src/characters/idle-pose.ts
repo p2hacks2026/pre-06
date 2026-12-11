@@ -31,36 +31,17 @@ export const HUMANOID_IDLE_ACTS: readonly IdleAct[] = [
   "doze",
   "startle",
   "swing",
-  "wander",
   "reachFront",
-  "armsCrossed",
-  "handsLow",
-  "handsBelly",
-  "chestOpen",
   "sigh",
   "deepBreath",
   "heelTap",
   "cough",
-  "earScratch",
-  "eyeRub",
-  "holdLaugh",
   "fingerPlay",
-  "lieDown",
   "wallLean",
-  "wallDoze",
-  "chinRest",
   "handsBack",
-  "deskNap",
-  "tidy",
-  "sleeves",
-  "hairSweep",
-  "wristLoosen",
   "kneeHug",
-  "heelFix",
   "compare",
-  "pointOut",
   "footTest",
-  "scoot",
   "palmWait",
   "findLine",
   "nodOff",
@@ -156,7 +137,7 @@ const BEHIND: { under: readonly ArmShape[]; over: readonly ArmShape[]; in: numbe
   curl: 0.5,
 };
 /**
- * 腕を胸の前で組む（crossLookUp・armsCrossed・wallLean・wallDoze）：下ろした形から、体の前の外を回して、胸の前で組むまでに通る形。
+ * 腕を胸の前で組む（crossLookUp・wallLean）：下ろした形から、体の前の外を回して、胸の前で組むまでに通る形。
  * under は先に置く腕、over はその上に重ねる腕。両ひじをほぼ直角（下の腕 81°・上の腕 95°）に曲げ、前腕を横にして、上の前腕を下の前腕の上に重ねる
  * （タコ山田さんの「肘をもっと直角に曲げていい」「腕組は左右どちらかの腕を上側にするといいかも」「腕を前に組む系も全部この修正を適用」、2026年12月11日）。
  * 手首を置く場所（腰の骨から見て、下の腕は体のまん中から 1 cm・上 15 cm・前 11 cm、上の腕は 2.5 cm・上 20 cm・前 13 cm。高さの差 5.5 cm）と
@@ -211,22 +192,11 @@ const LOOK_HIGH = { time: 10.75, turn: 0.42, up: 0.55, arch: 0.1, drift: 0.26, d
  * 首を 12〜15° かしげたまま 8 秒ほどほぼ止まる（小さく 0.3 秒ずつゆれる）
  */
 const CROSS_LOOK = { time: 10, turn: 0.3, up: 0.17, side: 0.4, roll: 0.22 };
-/** 腕を下へ伸ばして手を合わせる：ひじはほぼ伸ばし、手が腰のポーチの前を通るよう、少し前へ出してから内へ寄せる */
-const LOW = { fwd: 0.35, in: 0.27, elbow: 0.12 };
 /** おなかの前で手を合わせる：ひじを曲げて少し外へ張り（体とひじのあいだに空間ができる）、前腕を内へ向けて手を重ねる */
 const BELLY = {
   under: { fwd: 0.2, in: -0.1, elbow: 1.45, twist: 0.8 },
   over: { fwd: 0.27, in: -0.08, elbow: 1.4, twist: 0.92 },
 };
-/** 胸を開く伸び：わきを閉じてひじを曲げ、後ろへ引く（x をプラス）。前腕は外へひらく（twist をマイナス） */
-const OPEN = { in: -0.08, back: 0.5, elbow: 1.5, twist: -0.35 };
-/**
- * 反対側の手で耳をかく（I5）：手は、あくびで口をおさえる形（YAWN_ARM）で体の前を通ってから、頬の外側を回って反対の耳へ行く。
- * 耳の形は、口の形から、さらに内へ寄せ（z）、高く上げ（x）、ひじを曲げた目安。モーション検証で見て直す
- */
-const EAR_ARM: ArmShape = [-1.2, 0.2, 1.95, 0.3, 0.75, -0.2, 0.42, 0.22];
-/** 目元をかく（I6）：指先を同じ側の目尻へ。口をおさえる形（YAWN_ARM）とおでこにかざす形（SHADE_ARM）のあいだの目安 */
-const EYE_AT = 0.45;
 /** かかとトントン：かかとを上げる角度（ラジアン）と、トントンする回数 */
 const HEEL = { lift: 0.22, taps: 4 };
 /** 咳：出る時刻（秒）と強さ。2 回目は side が 1 のときだけ出る（強さと間隔を変える） */
@@ -251,24 +221,6 @@ const NOD_OFF = {
     [9.3, 0],
   ] as [number, number][],
 };
-
-/**
- * 笑いをこらえるとき（holdLaugh）に、肩と頬へ漏れる度合い（0〜1 くらい）。k は動きの進み（0〜1）。
- * こらえ始めに 2 回（強さを変えて）、顔をそらして見直したあとに、もう 1 回いちばん大きく
- */
-export function holdLaughLeak(k: number): number {
-  const bursts = [
-    { at: 0.2, amp: 0.7, len: 0.07 },
-    { at: 0.29, amp: 0.45, len: 0.05 },
-    { at: 0.66, amp: 1, len: 0.1 },
-  ];
-  let v = 0;
-  for (const b of bursts) {
-    const u = (k - b.at) / b.len;
-    if (u > 0 && u < 1) v = Math.max(v, b.amp * Math.sin(Math.PI * u));
-  }
-  return v;
-}
 
 /** 咳で胸が縮んでいる度合い（0〜1 くらい）。速く縮んで、ゆっくり戻る */
 function coughHit(i: IdleMotion): number {
@@ -560,31 +512,13 @@ export function palmAmount(m: Motion): number {
 }
 
 /**
- * 寝っ転がる（lieDown）の進み（どれも 0〜1）：crouch しゃがむ、sit 床に腰を下ろす、hand 床に手をつく、
- * hips 腰が横に倒れる、body 上体が横に倒れる
- */
-export function lieState(m: Motion) {
-  const i = m.idle;
-  if (!i || i.act !== "lieDown") return { crouch: 0, sit: 0, hand: 0, hips: 0, body: 0 };
-  const k = i.t / i.time;
-  const at = (frames: [number, number][]) => keys(k, frames) * i.w;
-  return {
-    crouch: at([[0, 0], [0.12, 1], [0.88, 1], [1, 0]]),
-    sit: at([[0.08, 0], [0.18, 1], [0.83, 1], [0.92, 0]]),
-    hand: at([[0.12, 0], [0.2, 1], [0.8, 1], [0.87, 0]]),
-    hips: at([[0.2, 0], [0.34, 1], [0.75, 1], [0.85, 0]]),
-    body: at([[0.25, 0], [0.4, 1], [0.69, 1], [0.8, 0]]),
-  };
-}
-
-/**
  * 体重を預ける姿勢（指示書 J）の進み（どれも 0〜1）。手や肩が面に着いてから体を預け、戻るときは体を起こしてから離す。
  * right・left：片手ずつ面に着く、body：体を預ける、settle：落ち着く（頬・頭を預ける、腕を組む）、late：少し遅れて落ち着く
  */
 export function restState(m: Motion) {
   const i = m.idle;
   const none = { right: 0, left: 0, body: 0, settle: 0, late: 0 };
-  if (!i || !["wallLean", "wallDoze", "chinRest", "handsBack", "deskNap"].includes(i.act)) return none;
+  if (!i || !["wallLean", "handsBack"].includes(i.act)) return none;
   const at = (inFrom: number, inTo: number, outFrom: number, outTo: number) =>
     keys(i.t, [[inFrom, 0], [inTo, 1]]) * keys(i.time - i.t, [[outTo, 0], [outFrom, 1]]) * i.w;
   return {
@@ -593,23 +527,6 @@ export function restState(m: Motion) {
     body: at(1.1, 2.1, 1.7, 0.7),
     settle: at(1.9, 2.9, 2.4, 1.5),
     late: at(2.3, 3.2, 2, 1.2),
-  };
-}
-
-/**
- * 壁にもたれた居眠り（wallDoze。要望40）：heavy はまぶた、chin は落ちた顎、slip は肩が壁からずり落ちた度合い（起きるときに少し行き過ぎて戻る）、
- * brace は足と肩で支え直している度合い
- */
-export function wallDoze(m: Motion) {
-  const i = m.idle;
-  if (i?.act !== "wallDoze") return { heavy: 0, chin: 0, slip: 0, brace: 0, recall: 0 };
-  const at = (...f: [number, number][]) => keys(i.t, f) * i.w;
-  return {
-    heavy: at([2.6, 0], [4.6, 1], [7.5, 1], [7.56, 0]),
-    chin: at([4.2, 0], [5.6, 1], [7.4, 1.15], [7.65, -0.2], [8.2, 0]),
-    slip: at([6.1, 0], [6.9, 0.35], [7.5, 1], [7.75, -0.25], [8.3, 0]),
-    brace: at([7.5, 0], [7.7, 1], [8.4, 1], [9.4, 0]),
-    recall: at([8.5, 0], [8.9, 1], [10, 1], [10.6, 0]),
   };
 }
 
@@ -626,36 +543,6 @@ export function gestureState(m: Motion) {
   const g = { main: 0, other: 0, pull: 0, turn: 0, nod: 0, tilt: 0, lean: 0, step: 0, touch: 0, second: 0 };
   const [A, B] = (m.sights ?? [-0.5, 0.5]).map((v) => Math.sign(v) * Math.max(0.35, Math.min(0.65, Math.abs(v))));
   switch (i.act) {
-    case "tidy":
-      // 目が先に袖口を見つけ、一度だけ引いて直し、手を離してから顔を上げる
-      g.other = at([0.35, 0], [0.95, 1], [2.8, 1], [end, 0]);
-      g.main = at([0.6, 0], [1.2, 1], [2.1, 1], [2.8, 0]);
-      g.pull = at([1.3, 0], [1.65, 1], [1.95, 1], [2.1, 0.8]);
-      g.nod = at([0, 0], [0.4, 0.32], [2.6, 0.32], [3.2, 0]);
-      g.turn = -s * at([0, 0], [0.4, 0.25], [2.6, 0.25], [3.2, 0]);
-      break;
-    case "sleeves":
-      // 片方ずつ袖を整え、最後に手を作業の位置へ運ぶ
-      g.second = keys(i.t, [[1.9, 0], [2.6, 1]]);
-      g.other = at([0.1, 0], [0.5, 1], [end - 0.6, 1], [end, 0]);
-      g.main = at([0.3, 0], [0.8, 1], [1.6, 1], [2.0, 0.3], [2.3, 0.6], [2.7, 1], [end - 0.6, 1], [end, 0]);
-      g.pull = keys(i.t, [[0.9, 0], [1.4, 1], [2, 0], [2.6, 0], [3.1, 1], [3.5, 0]]);
-      g.nod = at([0, 0], [0.3, 0.28], [3.4, 0.28], [4.0, 0.08], [end, 0]);
-      break;
-    case "hairSweep":
-      g.main = at([0.1, 0], [0.75, 1], [1.7, 1], [2.5, 0]);
-      g.pull = keys(i.t, [[0.75, 0], [1.4, 1]]);
-      g.nod = at([0, 0.14], [0.4, 0.1], [1.4, -0.08], [2.2, 0]);
-      g.tilt = -s * at([0.5, 0], [1, 0.07], [1.5, -0.05], [2.2, 0]);
-      break;
-    case "wristLoosen":
-      g.main = at([0.1, 0], [0.7, 1], [3.2, 1], [end, 0]);
-      g.other = at([0.3, 0], [1, 0.8], [3, 0.8], [end - 0.2, 0]);
-      g.pull = keys(i.t, [[2.2, 0], [2.6, 1], [3, 1], [3.3, 0]]);
-      g.touch = keys(i.t, [[0.8, 0], [1, 1], [1.5, 0.8], [2.1, 0]]);
-      g.nod = at([0.2, 0], [0.8, 0.22], [2.6, 0.22], [3.4, 0]);
-      g.turn = -s * at([0.2, 0], [0.8, 0.2], [2.6, 0.2], [3.4, 0]);
-      break;
     case "kneeHug":
       g.step = 0;
       g.second = at([0.3, 0], [1.3, 1], [end - 1.4, 1], [end - 0.4, 0]);
@@ -665,34 +552,11 @@ export function gestureState(m: Motion) {
       g.nod = at([1.6, 0], [2.6, 0.02], [end - 2, 0.02], [end - 1.4, 0]);
       g.tilt = s * at([2, 0], [3, 0.12], [end - 2.4, 0.12], [end - 1.6, 0]);
       break;
-    case "heelFix":
-      g.second = at([0.5, 0], [1.3, 1], [4.1, 1], [4.9, 0]);
-      g.main = at([0.9, 0], [1.6, 1], [3.4, 1], [4, 0]);
-      g.other = at([0.7, 0], [1.4, 1], [3.8, 1], [4.4, 0]);
-      g.pull = keys(i.t, [[1.8, 0], [2.1, 1], [2.4, 0], [2.6, 1], [2.9, 0]]);
-      g.lean = at([0.6, 0], [1.4, 0.42], [3.5, 0.42], [4.4, 0]);
-      g.nod = at([0, 0], [0.5, 0.25], [3.4, 0.25], [4.2, 0]);
-      break;
     case "compare":
       // A の全体 → B の全体 → 最後に A の気になった一点（首をかしげて、狭く見る）
       g.turn = at([0.1, 0], [0.7, A * 1.1], [1.6, A * 0.9], [2.2, B * 1.1], [3, B * 0.95], [3.5, A * 0.85], [4.7, A * 0.85], [end, 0]);
       g.nod = at([3.4, 0], [3.8, 0.06], [4.7, 0.06], [end, 0]);
       g.tilt = -Math.sign(A) * at([3.5, 0], [4, 0.1], [4.7, 0.1], [end, 0]);
-      break;
-    case "pointOut":
-      // 対象を見る → 指さす → 指したまま、こちらへ短く目配せ → 同じ対象へ顔を戻す
-      g.main = at([0.5, 0], [1.1, 1], [3.7, 1], [end - 0.1, 0]);
-      g.turn = A * at([0, 0], [0.5, 0.7], [1.6, 0.7], [1.95, 0], [2.6, 0], [3, 0.7], [3.8, 0.7], [end, 0]);
-      g.nod = at([1.7, 0], [1.95, 0.05], [2.5, 0.05], [2.8, 0]);
-      break;
-    case "scoot":
-      // 空ける側を確かめる → そちらの縁に手をつく → 腰を少し浮かせて横へ運ぶ → 座り直して手を離す（動かすのは actor）
-      g.turn = s * at([0, 0], [0.35, 0.5], [1.2, 0.4], [2, 0]);
-      g.nod = at([0, 0], [0.35, 0.12], [1.2, 0.1], [1.8, 0]);
-      g.main = at([0.3, 0], [0.8, 1], [1.9, 1], [2.6, 0]);
-      g.touch = at([0.8, 0], [1.05, 1], [1.5, 1], [1.8, 0]);
-      g.lean = at([0.6, 0], [1, 0.18], [1.5, 0.15], [2.2, 0]);
-      g.tilt = -s * 0.05 * at([0.7, 0], [1.1, 1], [1.6, 1], [2, 0]);
       break;
     case "footTest":
       g.nod = at([0, 0], [0.5, 0.3], [2.9, 0.3], [3.6, 0]);
@@ -1156,9 +1020,6 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
     case "sitSwingBack":
       // 足ぶらぶら・後ろに手をついてぶらぶらは、腰かけた脚と上半身で見せる（sit-pose.ts）
       break;
-    case "wander":
-      // 全身を、撮った動きに置きかえる（wander-pose.ts。humanoid.ts で、ここで作った形のあとに重ねる）
-      break;
     case "reachFront": {
       // 正面へ腕を伸ばす（I1）：頭が先に手もとを見る → 胸の前で両手を合わせる → ひじを前へ送って押し出し、
       // 背中が丸まって肩が前へ出たところで一息止まる（呼吸も止める）→ ひじをゆるめて手をほどき、下ろす
@@ -1179,15 +1040,8 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       settle(clasp);
       break;
     }
-    case "tidy":
-    case "sleeves":
-    case "hairSweep":
-    case "wristLoosen":
     case "kneeHug":
-    case "heelFix":
     case "compare":
-    case "pointOut":
-    case "scoot":
     case "footTest": {
       const g = gestureState(m)!;
       addRotation(pose, "spine", g.lean, 0, 0);
@@ -1204,14 +1058,6 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       settle(Math.max(g.main, g.other));
       break;
     }
-    case "chinRest": {
-      // 座って両手で顔を支える（J2）：前へ倒れてひじをひざへ → 最後に頬を手のひらへ下ろす（手は humanoid.ts の reachRest）
-      const r = restState(m);
-      addRotation(pose, "spine", 0.7 * r.body, 0, 0);
-      addRotation(pose, "chest", 0.26 * r.body, 0, 0);
-      addRotation(pose, "head", (-0.8 + 0.12 * r.settle) * r.body, 0, 0.1 * s * r.settle);
-      break;
-    }
     case "handsBack": {
       // 後ろの手で支える（J3）：片手ずつ後ろへつき、手が着いてから胴を倒し、顔を上げてゆっくり見回す
       const r = restState(m);
@@ -1220,25 +1066,6 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       addRotation(pose, "chest", -0.12 * r.body, 0, 0);
       const look = keys(k, [[0.42, 0], [0.52, 1], [0.6, 1], [0.72, -0.8], [0.78, -0.8], [0.84, 0]]) * a;
       addRotation(pose, "head", -0.02 * r.body, 0.4 * s * look, 0);
-      break;
-    }
-    case "deskNap": {
-      // 机にうつぶせになる（J4）：前腕を机へ → ひじを曲げながら頭を腕へ預ける。起きるときは頭・上体・腕の順
-      const r = restState(m);
-      const breath = Math.sin(i.t * 1.3) * 0.02 * r.settle;
-      addRotation(pose, "spine", 0.5 * r.body + 0.16 * r.settle + breath, 0, 0);
-      addRotation(pose, "chest", 0.26 * r.body + 0.1 * r.settle, 0, 0);
-      addRotation(pose, "head", 0.06 * r.body + 0.25 * r.settle, 0.3 * s * r.settle, 0.16 * s * r.settle);
-      break;
-    }
-    case "wallDoze": {
-      const r = restState(m);
-      const d = wallDoze(m);
-      const wallSide = m.wall?.side ?? 1;
-      cross(R, r.settle * (1 - d.brace), r.late * (1 - d.brace));
-      addRotation(pose, "head", 0.5 * d.chin, 0.25 * -wallSide * d.recall, -0.12 * wallSide * d.chin);
-      addRotation(pose, "spine", 0.2 * d.slip, 0, -0.04 * wallSide * d.slip);
-      addRotation(pose, "chest", 0.08 * d.chin, 0, 0);
       break;
     }
     case "wallLean": {
@@ -1339,77 +1166,6 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       settle(second);
       break;
     }
-    case "armsCrossed": {
-      // 前で腕を組む（I2）：頭が少しかしげる → 片腕を先に胸の前へ置き、その上へもう片方を重ねる →
-      // ひじが落ち着いたところで肩が少し下がって静止 → 解くときは上の腕から離す。
-      // 組むのに 1.0 秒、解くのに 1.05 秒かける（解くほうを短くすると、手が急に下りて見える）
-      const tilt = keys(k, [[0, 0], [0.14, 1], [0.82, 1], [0.96, 0]]) * a;
-      const first = keys(k, [[0.04, 0], [0.22, 1], [0.78, 1], [0.97, 0]]) * a;
-      const second = keys(k, [[0.15, 0], [0.33, 1], [0.65, 1], [0.84, 0]]) * a;
-      cross(R, first, second);
-      // 組み終わると、肩の力が抜けて少し下がる
-      shrug(-0.03 * Math.min(first, second));
-      addRotation(pose, "head", -0.02 * tilt, 0, 0.05 * s * tilt);
-      // 片足に体重を預けて、組んだまま立つ
-      stand(-s, 0.5 * first);
-      settle(second);
-      break;
-    }
-    case "handsLow": {
-      // 腕を下へ伸ばして手を合わせる（I3）：肩が先に落ちる → 腕は前へ出てから内へ寄り、骨盤の前の低いところで両手がそっと触れる →
-      // 縦長の輪郭で静止 → 戻る。頭は手を迎えて少し下を見てから、正面へ戻る
-      const drop = keys(k, [[0.02, 0], [0.2, 1], [0.84, 1], [0.98, 0]]) * a;
-      const fwd = keys(k, [[0.04, 0], [0.26, 1], [0.8, 1], [0.96, 0]]) * a;
-      const inward = keys(k, [[0.12, 0], [0.32, 1], [0.72, 1], [0.9, 0]]) * a;
-      for (const side of ["right", "left"] as const) {
-        arm(side, -LOW.fwd * fwd, (plumb + LOW.in) * inward, LOW.elbow * fwd);
-        around(side, fwd, 0);
-      }
-      shrug(-0.07 * drop);
-      const glance = keys(k, [[0.08, 0], [0.26, 1], [0.42, 0.3], [0.8, 0.3], [0.92, 0]]) * a;
-      addRotation(pose, "head", 0.12 * glance, 0, 0);
-      // 両足に均等に立つ（縦にまっすぐな輪郭）
-      stand(0, 0.6 * inward);
-      break;
-    }
-    case "handsBelly": {
-      // おなかの前で手を合わせる（I4）：ひじを軽く曲げて、片手をおなかの前へ置き、もう片方をその上に重ねる。
-      // I3 より手が高く、ひじが外へ張って体とのあいだに空間ができる
-      const under = keys(k, [[0.05, 0], [0.28, 1], [0.8, 1], [0.96, 0]]) * a;
-      const over = keys(k, [[0.12, 0], [0.34, 1], [0.74, 1], [0.9, 0]]) * a;
-      armTo(L, shapeOf(BELLY.under), under);
-      around(L, under);
-      armTo(R, shapeOf(BELLY.over), over);
-      around(R, over);
-      relaxFingers(L, 0.4 * under);
-      relaxFingers(R, 0.4 * over);
-      // 重ねた手を一度見て、正面へ戻る
-      const glance = keys(k, [[0.06, 0], [0.22, 1], [0.38, 0]]) * a;
-      addRotation(pose, "head", 0.08 * glance, 0, 0.03 * s * over);
-      settle(over);
-      break;
-    }
-    case "chestOpen": {
-      // 胸を開く伸び（I7）：わきを閉じてひじを曲げる → ひじを背中側へゆっくり引く → 少し遅れて胸が開く（腰ではなく胸を張る）→
-      // 胸が開いてから顔を少し上へ → ひと呼吸して肩を落とす
-      const bend = keys(k, [[0.04, 0], [0.22, 1], [0.8, 1], [0.95, 0]]) * a;
-      const close = keys(k, [[0.1, 0], [0.26, 1], [0.78, 1], [0.92, 0]]) * a;
-      const pull = keys(k, [[0.22, 0], [0.46, 1], [0.64, 1], [0.8, 0]]) * a;
-      const open = keys(k, [[0.3, 0], [0.5, 1], [0.66, 1], [0.8, 0]]) * a;
-      const up = keys(k, [[0.42, 0], [0.56, 1], [0.66, 1], [0.8, 0]]) * a;
-      const fall = keys(k, [[0.64, 0], [0.74, 1], [0.9, 0]]) * a;
-      for (const side of ["right", "left"] as const) {
-        arm(side, OPEN.back * pull, (plumb + OPEN.in) * close, OPEN.elbow * bend, 0, OPEN.twist * pull);
-        around(side, bend, 0);
-      }
-      addRotation(pose, "chest", -0.12 * open, 0, 0);
-      addRotation(pose, "spine", -0.03 * open, 0, 0);
-      addRotation(pose, "head", -0.15 * up, 0, 0);
-      shrug(0.06 * open - 0.08 * fall);
-      holdBreath(up);
-      settle(bend);
-      break;
-    }
     case "sigh": {
       // 溜息（I8）：小さく息をためる → 長く吐くにつれて肩が落ち、胸がしぼむ。頭は少し遅れて下がる →
       // 吐ききった低い姿勢で間を置く → 戻る
@@ -1469,82 +1225,6 @@ export function poseIdle(pose: Pose, rig: Rig, m: Motion, armDown: number, hip: 
       shrug(0.04 * calm);
       holdBreath(hand);
       settle(hand);
-      break;
-    }
-    case "earScratch": {
-      // 反対側の手で耳をかく（I5）：顔を少し向けて指を迎える → 腕は体の前から頬の外側を通って反対の耳へ（顔を横切って埋まらないよう、
-      // 口の前を通ってから外へ回す）→ 指先だけで短くかく → 一度耳から離してから、腕を下ろす
-      const reach = keys(k, [[0.04, 0], [0.3, 1], [0.7, 1], [0.78, 0.82], [0.96, 0]]) * a;
-      const meet = keys(k, [[0, 0], [0.18, 1], [0.74, 1], [0.9, 0]]) * a;
-      const rub = Math.sin(i.t * 18) * 0.06 * keys(k, [[0.3, 0], [0.35, 1], [0.66, 1], [0.7, 0]]) * a;
-      armAlong(R, [YAWN_ARM, EAR_ARM], reach);
-      arm(R, 0, 0, rub);
-      around(R, reach);
-      // 耳を手のほうへ差し出す（頭を手の側へ向け、かく耳を少し下げる）
-      addRotation(pose, "head", 0.04 * meet, -0.1 * s * meet, 0.1 * s * meet);
-      settle(reach);
-      break;
-    }
-    case "eyeRub": {
-      // 目元をかく（I6）：あごを少し引き、目を細める → 指先を目尻へそっと運ぶ → 小さく 2 回触れて離れる →
-      // 手を下ろしてから視線を戻す。耳をかくより腕の移動が短く、触れ方が軽い
-      const reach = keys(k, [[0.06, 0], [0.32, 1], [0.62, 1], [0.84, 0]]) * a;
-      const touch = Math.max(0, Math.sin(i.t * 12)) * 0.04 * keys(k, [[0.32, 0], [0.36, 1], [0.56, 1], [0.6, 0]]) * a;
-      const tuck = keys(k, [[0, 0], [0.2, 1], [0.84, 1], [0.98, 0]]) * a;
-      armTo(R, mixArm(YAWN_ARM, SHADE_ARM, EYE_AT), reach);
-      arm(R, 0, 0, touch);
-      around(R, reach, ARM_AROUND * 0.5);
-      relaxFingers(R, 0.3 * reach);
-      addRotation(pose, "head", 0.07 * tuck, 0, -0.05 * s * tuck);
-      settle(reach);
-      break;
-    }
-    case "holdLaugh": {
-      // 笑いをこらえる（要望48）：見つける（顔が少し前へ）→ 口元に手を寄せてこらえる。それでも肩と頬に少し漏れる（不規則に 2 回）→
-      // 一度だけ顔をそらす → 落ち着いたふりで見直す → また少し崩れる（ここがいちばん見せたい瞬間）→ 息を整えて手を下ろす。
-      // 肩を一定の間隔で振り続けない
-      const find = keys(k, [[0, 0], [0.08, 1], [0.3, 0.4], [0.56, 0.6], [0.66, 0.6], [0.9, 0]]) * a;
-      const hand = keys(k, [[0.06, 0], [0.18, 1], [0.84, 1], [0.97, 0]]) * a;
-      const away = keys(k, [[0.32, 0], [0.4, 1], [0.5, 1], [0.58, 0]]) * a;
-      const leak = holdLaughLeak(k) * a;
-      armTo(R, YAWN_ARM, hand * 0.85);
-      around(R, hand);
-      // 漏れる笑い：速く小さく、強さが毎回違う（同じ角度で揺らし続けない）
-      const shake = Math.sin(i.t * 27) * Math.sin(i.t * 11 + 0.7) * leak;
-      shrug(0.05 * leak + 0.025 * shake);
-      addRotation(pose, "chest", 0.05 * leak + 0.02 * shake, 0, 0);
-      addRotation(pose, "head", 0.06 * find + 0.06 * leak, -0.32 * s * away, 0.05 * s * away);
-      holdBreath(hand);
-      settle(hand);
-      break;
-    }
-    case "lieDown": {
-      // 寝っ転がる（要望37）：しゃがむ → 床に腰を下ろす → 片手をつく → 腰から先に倒れ、上体は手と肘で支えて遅れて倒れる →
-      // 下になる腕を枕にし、上の手は胸の前の床に置く → 目だけで周りを見る → 上の手で押して、上体、腰の順に起きる → 立つ。
-      // 体を床に乗せる高さと腕は、骨にポーズを当てたあとに解く（humanoid.ts の reachLie）
-      const l = lieState(m);
-      out.drop += bendLegs(pose, rig, 0.9 * l.crouch, true);
-      weight.loose *= 1 - l.crouch;
-      weight.on *= 1 - l.crouch;
-      weight.free *= 1 - l.crouch;
-      hang.left *= 1 - l.crouch;
-      hang.right *= 1 - l.crouch;
-      // 腰を床に下ろす：ひざを立てて座る形。横になったら、ひざを少し伸ばして楽にする（上の脚を多めに曲げ、左右をそろえない）
-      for (const side of ["left", "right"] as const) {
-        const more = side === L ? 0.25 : -0.1;
-        addRotation(pose, `${side}UpperLeg`, -0.85 * l.sit + (0.75 - more) * l.hips, 0, 0);
-        addRotation(pose, `${side}LowerLeg`, 0.3 * l.sit + (more - 0.45) * l.hips, 0, 0);
-        addRotation(pose, `${side}Foot`, 0.45 * l.sit * (1 - l.hips) + 0.5 * l.hips, 0, 0);
-      }
-      // 腰が先に倒れ、上体は遅れてついてくる（起きるときは上体が先）
-      addRotation(pose, "hips", 0, 0, s * (Math.PI / 2) * l.hips);
-      const lag = (l.hips - l.body) * s;
-      addRotation(pose, "spine", 0.12 * l.sit * (1 - l.hips) + Math.sin(i.t * 1.3) * 0.02 * l.body, 0, -0.45 * lag);
-      addRotation(pose, "chest", 0, 0, -0.35 * lag);
-      // 起きているあいだは頭をまっすぐに近く保ち、横になったら腕に預ける
-      addRotation(pose, "head", 0.06 * l.body, 0, -s * (0.3 * l.hips * (1 - l.body) + 0.28 * l.body));
-      holdBreath(l.hips);
-      settle(l.crouch);
       break;
     }
     case "palmWait": {
@@ -1682,31 +1362,11 @@ export function idleFace(m: Motion): { expression: string | null; closed: number
     case "deepBreath":
       // 頂点から吐き始めまで、目を軽く閉じる
       return k > 0.3 && k < 0.62 ? { expression: null, closed: 0.8 } : none;
-    case "chestOpen":
-      return k > 0.5 && k < 0.7 ? { expression: null, closed: 0.6 } : none;
     case "cough":
       return coughHit(i) > 0.35 ? { expression: "squeeze", closed: 1 } : none;
-    case "holdLaugh":
-      // ふだんは目を少し細めてこらえ、漏れたときだけ笑い顔がのぞく
-      if (holdLaughLeak(k) > 0.35) return { expression: "laugh", closed: 0 };
-      return k > 0.08 && k < 0.88 ? { expression: null, closed: 0.25 } : none;
-    case "deskNap":
-      return restState(m).settle > 0.5 ? { expression: null, closed: 1 } : none;
-    case "lieDown":
-      // 横になっているあいだは、楽な顔で目を半分伏せる
-      return k > 0.4 && k < 0.7 ? { expression: "sleepy", closed: 0.4 } : none;
     case "fingerPlay":
       // 手もとを見る（目を少し伏せる）
       return k > 0.16 && k < 0.86 ? { expression: null, closed: 0.3 } : none;
-    case "eyeRub":
-      // 目尻に触れているあいだ、目を細める
-      return k > 0.18 && k < 0.66 ? { expression: null, closed: 0.6 } : none;
-    case "wallDoze": {
-      const d = wallDoze(m);
-      if (d.brace > 0.2) return { expression: "surprised", closed: 0 };
-      if (d.heavy > 0.95) return { expression: null, closed: 1 };
-      return d.heavy > 0.05 ? { expression: "drowsy", closed: 0.8 * d.heavy } : none;
-    }
     case "nodOff": {
       if (!m.sit) return none;
       // まぶたが重くなって閉じる → 寝ている → はっと目を開ける → 思い出すあいだは、ふだんの顔

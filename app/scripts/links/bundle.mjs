@@ -20,7 +20,6 @@ export async function bundle() {
 export { createPlaceholderBody } from ${from("characters/placeholder.ts")};
 export { PX_PER_METER } from ${from("stage.ts")};
 export { BehaviorRecord } from ${from("behavior-record.ts")};
-export { WANDER_TIME } from ${from("characters/wander-pose.ts")};
 `,
   );
   const b = await rolldown({

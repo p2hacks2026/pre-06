@@ -76,7 +76,7 @@ function sitSwing(m: Motion): { a: number; back: number; t: number } {
 const LEGS: BoneName[] = ["leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg", "rightFoot"];
 
 /** 座っているあいだ、腕を使う待機の動き（ふちから手を離す） */
-const ARM_ACTS = new Set(["look", "yawn", "stretch", "scratch", "phone", "doze", "startle", "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "chinRest", "handsBack", "deskNap", "kneeHug", "heelFix", "hairSweep", "tidy", "pointOut"]);
+const ARM_ACTS = new Set(["look", "yawn", "stretch", "scratch", "phone", "doze", "startle", "fingerPlay", "handsBack", "kneeHug"]);
 
 export interface SitResult {
   /** 足をふちに置いて腰を落とすあいだ、腰を後ろへ引く量（メートル） */
@@ -105,15 +105,13 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
     addRotation(seat, `${side}Foot`, SEAT.foot, 0, 0);
   }
   swingLegs(seat, m, mocap);
-  // 片膝を抱える・靴のかかとを直す：片足を、手の届くところへ引き上げる
+  // 片膝を抱える：片足を、手の届くところへ引き上げる
   const act = m.idle?.act;
-  if (act === "kneeHug" || act === "heelFix") {
+  if (act === "kneeHug") {
     const side = m.idle!.side > 0 ? "right" : "left";
-    const sign = side === "right" ? 1 : -1;
     const up = gestureState(m)?.second ?? 0;
-    const hug = act === "kneeHug";
-    addRotation(seat, `${side}UpperLeg`, (hug ? -0.95 : -0.9) * up, hug ? 0 : sign * 0.35 * up, 0);
-    addRotation(seat, `${side}LowerLeg`, (hug ? 0.75 : 0.8) * up, 0, hug ? 0 : sign * 0.35 * up);
+    addRotation(seat, `${side}UpperLeg`, -0.95 * up, 0, 0);
+    addRotation(seat, `${side}LowerLeg`, 0.75 * up, 0, 0);
     addRotation(seat, `${side}Foot`, -0.3 * up, 0, 0);
   }
   const tuck: Pose = {};
@@ -173,9 +171,7 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
       addRotation(pose, `${side}Hand`, 0, 0, sign * LEAN_BACK.wrist * back * h);
     }
   }
-  // 場所を譲る（scoot）：腰を少し浮かせる
-  const hover = act === "scoot" ? 0.035 * (gestureState(m)?.touch ?? 0) : 0;
-  return { drop: before + (drop - before) * k - hover, back: backAtFeet, k, turn: -facing * 0.75 };
+  return { drop: before + (drop - before) * k, back: backAtFeet, k, turn: -facing * 0.75 };
 }
 
 /** 腰かけた脚を、ぶらぶら振る（待機の swing）。じっと座っているあいだも、ゆっくり小さく振る */

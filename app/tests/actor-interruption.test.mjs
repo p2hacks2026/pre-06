@@ -422,15 +422,9 @@ test("turning off dynamic idle stops an autonomous walk and still allows command
   assert.equal(actor.canStroll, true);
 });
 
-test("turning off dynamic idle cuts wander and keeps stationary idle poses available", () => {
+test("turning off dynamic idle keeps stationary idle poses available", () => {
   const actor = makeActor(createPlaceholderBody());
-  actor.playIdle("wander");
-  advance(actor, 50);
-  assert.equal(actor.idleMotion?.act, "wander");
-
   actor.setDynamicIdle(false);
-  advance(actor, 30);
-  assert.notEqual(actor.idleMotion?.act, "wander");
   actor.playIdle("yawn");
   advance(actor, 30);
   assert.equal(actor.idleMotion?.act, "yawn");

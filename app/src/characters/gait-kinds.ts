@@ -1,27 +1,14 @@
 import type { GaitKind } from "../character";
 import { clamp } from "../stage";
 
-// 移動する 5 つの歩き方（指示書 H）の、足の置き場所と体の向き。骨に当てるのは humanoid.ts の poseGait。
+// 音楽に乗りながら進む歩き方（指示書 G）の、足の置き場所と体の向き。骨に当てるのは humanoid.ts の poseGait。
 // 足は床に置いた場所に残し、体のほうが進む（足が滑らない）。長さはメートル、角度はラジアン。x は進む向き（dir）をかけた画面の右、z は手前。
 
 /** 1 歩の長さと、進む速さ（メートル/秒） */
 export const GAITS: Record<GaitKind, { step: number; speed: number; face: number }> = {
-  /** 後ろ重心の蹴り歩き */
-  kickBack: { step: 0.25, speed: 0.4, face: 1.15 },
-  /** 足元を見ながらの蹴り歩き（腕は後ろで組む） */
-  pebble: { step: 0.17, speed: 0.25, face: 1.0 },
-  /** 周囲を眺めながら歩く */
-  gaze: { step: 0.24, speed: 0.38, face: 1.1 },
-  /** 足をクロスしてくねくね進む */
-  cross: { step: 0.17, speed: 0.24, face: 0.22 },
-  /** 回転しながら進む */
-  twirl: { step: 0.2, speed: 0.34, face: 1.0 },
   /** 音楽に乗って、拍に合わせて進む（指示書 G。速さは曲のテンポで決める） */
   beat: { step: 0.12, speed: 0.2, face: 0.4 },
 };
-/** 回り始める歩・回り終わる歩と、次に回るまでの歩 */
-const TWIRL: [number, number] = [1.4, 5];
-const TWIRL_EVERY = 9;
 /** 1 歩のうち、足が浮いているところ */
 const LIFT = 0.14;
 const LAND = 0.92;
@@ -65,32 +52,10 @@ const ease = (t: number) => {
   const u = clamp(t, 0, 1);
   return u * u * (3 - 2 * u);
 };
-const bump = (u: number, at: number, width: number) => Math.max(0, 1 - Math.abs(u - at) / width);
 
 /** 歩きの種類と進みで決まる、体の正面の向き */
-export function gaitYaw(kind: GaitKind, dir: 1 | -1, phase: number): number {
-  const face = GAITS[kind].face * dir;
-  if (kind !== "twirl") return face;
-  const turns = Math.floor(phase / TWIRL_EVERY);
-  const k = (phase - turns * TWIRL_EVERY - TWIRL[0]) / (TWIRL[1] - TWIRL[0]);
-  return face + dir * Math.PI * 2 * (turns + ease(k));
-}
-
-/** 歩きながら見る場所：首の横・縦の向き（体の正面から）。目は look.eyes、首は look.head だけ遅れる */
-export function gaitLook(phase: number): { yaw: number; pitch: number; eyes: number; head: number } {
-  // 一か所を見つけて、しばらく目を留め、正面へ戻る。等間隔の往復にはしない
-  const spots = [
-    { from: 1.2, to: 4.6, yaw: -0.75, pitch: -0.1 },
-    { from: 6.4, to: 8.0, yaw: 0.35, pitch: -0.35 },
-    { from: 11, to: 15.2, yaw: -0.5, pitch: 0.12 },
-  ];
-  const p = phase % 17;
-  for (const s of spots) {
-    if (p < s.from || p > s.to + 0.7) continue;
-    const off = 1 - ease((p - s.to) / 0.6);
-    return { yaw: s.yaw, pitch: s.pitch, eyes: ease((p - s.from) / 0.25) * off, head: ease((p - s.from - 0.35) / 0.8) * off };
-  }
-  return { yaw: 0, pitch: 0, eyes: 0, head: 0 };
+export function gaitYaw(kind: GaitKind, dir: 1 | -1, _phase: number): number {
+  return GAITS[kind].face * dir;
 }
 
 export class GaitWalker {
@@ -181,36 +146,19 @@ export class GaitWalker {
     const bodyX = Math.min(g.total, (n + 1) * step) ;
     const ahead = Math.min(g.total, bodyX + step / 2) * g.dir;
     const yaw = gaitYaw(g.kind, g.dir, Math.min(steps, n + 1.5));
-    let x = ahead + this.rest(side) * Math.cos(yaw);
-    let z = -this.rest(side) * Math.sin(yaw);
-    const trailing = n % 2 === 1;
+    const x = ahead + this.rest(side) * Math.cos(yaw);
+    const z = -this.rest(side) * Math.sin(yaw);
     let up = 0.045;
     let pitch = 0;
     let kick = 0;
-    let out = 0;
-    if (g.kind === "cross") {
-      // 後ろの足は、前の足の手前を通って、その先に着く。前の足は奥から抜いて、横へ開く
-      x = ahead + g.dir * (trailing ? this.half * 1.1 : this.half * 0.5);
-      z = trailing ? 0.075 : -0.03;
-      out = trailing ? 0.07 * Math.sin(Math.PI * u) : -0.03 * Math.sin(Math.PI * u);
-      up = 0.05;
-    } else if (g.kind === "kickBack") {
-      kick = bump(u, 0.6, 0.35);
-    } else if (g.kind === "pebble") {
-      up = 0.03;
-      if (n % 3 === 2) kick = 0.7 * bump(u, 0.55, 0.3);
-    } else if (g.kind === "beat") {
-      up = 0.035;
-    } else if (g.kind === "twirl") {
-      up = 0.035;
-    }
+    if (g.kind === "beat") up = 0.035;
     const k = ease(u);
     const swing = Math.sin(Math.PI * u);
     kick = ease(kick);
     pitch = u <= 0 || u >= 1 ? 0 : 0.35 * Math.sin(Math.PI * Math.min(1, u * 2)) * (u < 0.5 ? 1 : 0) - 0.25 * swing * (u > 0.5 ? 1 : 0) - 0.35 * kick;
     feet[side] = {
       x: from.x + (x - from.x) * k + g.dir * 0.13 * kick,
-      z: from.z + (z - from.z) * k + out,
+      z: from.z + (z - from.z) * k,
       yaw: from.yaw + (yaw - from.yaw) * k,
       up: up * swing + 0.075 * kick,
       pitch,

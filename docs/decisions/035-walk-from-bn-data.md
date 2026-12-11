@@ -6,10 +6,10 @@
 
 ## 決めたこと
 
-- 進む向きを向いて歩くとき（ani_歩く・ani_ゆっくり歩く）は、[Bandai-Namco-Research-Motiondataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset) のデータセット 2 の歩き（normal）を、NEMU. の骨に変換した 1 周期で、脚・腰・腕・頭を動かす（`app/src/characters/walk-clip.ts`、データは `app/src/characters/clips/bn-walk-*.json`、変換は `tools/bn-walk/retarget.py`）。
+- 進む向きを向いて歩くとき（ani_歩く・`ani_ゆっくり歩く`）は、[Bandai-Namco-Research-Motiondataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset) のデータセット 2 の歩き（normal）を、NEMU. の骨に変換した 1 周期で、脚・腰・腕・頭を動かす（`app/src/characters/walk-clip.ts`、データは `app/src/characters/clips/bn-walk-*.json`、変換は `tools/bn-walk/retarget.py`）。
   - 1 歩の長さは、データの歩幅を NEMU. の脚の長さに合わせたもの。足の運びは、進んだ距離で進める。
   - 歩いているあいだは、027 の足を床に置く運び（`gait.ts`）を止める。止まると、立っている形へ戻ってから `gait.ts` に戻る。
-  - ani_ゆっくり歩く は、同じ歩きを、進む速さに合わせてゆっくり回す（`slow-walk.ts` の形は使わない）。
+  - `ani_ゆっくり歩く` は、同じ歩きを、進む速さに合わせてゆっくり回す（`slow-walk.ts` の形は使わない）。
   - すぐそばへ横・後ろへ足を運ぶとき、変わった歩き方（指示書 H）は、いままでどおり `gait.ts`。
   - 歩き方は 7 通り（normal・active・youthful・feminine・masculine・elderly・exhausted）を入れてある。ふだんは normal。デバッグ用に `localStorage` の `nemu.walkClip` で切りかえられ、`off` で前の式に戻る。
 - ライセンスは CC BY-NC 4.0。非営利の作品として使う。設定の画面のいちばん下にクレジットを出す。アプリを売る・有料にするときは、別の素材に替える。

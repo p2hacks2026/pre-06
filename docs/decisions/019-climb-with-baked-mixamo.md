@@ -1,4 +1,4 @@
-# 019: ani_よじ上る は、Mixamo の動きから骨の角度だけを取り出したデータで動かす
+# 019: `ani_よじ上る` は、Mixamo の動きから骨の角度だけを取り出したデータで動かす
 
 - 日付：2026-12-09
 - 決めた人：タコ山田（`noriakiumei`）。AI の案に「全部おすすめでOK」（2026-12-09 1:10 JST、[Issue #286 の記録](https://github.com/p2hacks2026/pre-06/issues/286#issuecomment-7523160745)）
@@ -6,7 +6,7 @@
 
 ## 決めたこと
 
-- ani_よじ上る の 3 つの上り方は、Mixamo の動き（Climbing「Starting To Climb Onto A Box」、Climbing「Pulling Up To A Ledge」、Freehang Climb）を使う。
+- `ani_よじ上る` の 3 つの上り方は、Mixamo の動き（Climbing「Starting To Climb Onto A Box」、Climbing「Pulling Up To A Ledge」、Freehang Climb）を使う。
 - FBX そのものはリポジトリに入れない。`tools/mixamo-json/convert.mjs` で、VRM の正規化した骨の角度（1 秒 15 コマ）と腰の高さだけを取り出した JSON（`app/src/characters/clips/`）を入れる。
 - 体は、その角度をそのまま骨に当て、腰の高さだけを上る段の高さに合わせて直す（`app/src/characters/climb-pose.ts`）。上る場所・向き・前後のつなぎ（立った形から動きの最初の形へ、動きの最後の形から上に立つ形へ）はコードで決める。ほかの動き（008）はいままでどおり。
 

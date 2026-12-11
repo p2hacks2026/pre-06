@@ -16,7 +16,7 @@ const { Actor } = await vite.ssrLoadModule("/src/actor.ts");
 const { createPlaceholderBody } = await vite.ssrLoadModule("/src/characters/placeholder.ts");
 const { PX_PER_METER } = await vite.ssrLoadModule("/src/stage.ts");
 
-for (const motion of ["jump", "climb"]) {
+for (const motion of ["jump"]) {
   test(`opening the panel during ${motion} lets the motion finish before the first poke`, () => {
     const stage = {
       width: 3000, height: 1000, floorY: 950, scene: new Scene(), clipInside() {},
@@ -29,8 +29,7 @@ for (const motion of ["jump", "climb"]) {
       actor.update(1 / 60);
       const events = [];
       const done = (interrupted) => events.push(interrupted ? "interrupted" : "finished");
-      if (motion === "jump") actor.jump(done);
-      else actor.climbTo(actor.x, actor.groundY - 280, done);
+      actor.jump(done);
       actor.panel(true, () => events.push("poke"));
       for (let i = 0; i < 600 && !events.includes("poke"); i++) actor.update(1 / 60);
       assert.deepEqual(events, ["finished", "poke"]);

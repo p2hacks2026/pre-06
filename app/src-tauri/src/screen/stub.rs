@@ -150,19 +150,3 @@ impl Screen {
         Err(ONLY_WINDOWS.into())
     }
 }
-
-/// 電卓（`play.rs`）。Windows のほかでは使えない
-impl Screen {
-    pub fn calc_result(&self) -> Result<String, String> {
-        Err(ONLY_WINDOWS.into())
-    }
-    pub fn calc_button(&self, _id: &str) -> Result<Point, String> {
-        Err(ONLY_WINDOWS.into())
-    }
-    pub fn calc_in_front(&self) -> bool {
-        false
-    }
-    pub fn calc_press(&self, _id: &str) -> Result<(), String> {
-        Err(ONLY_WINDOWS.into())
-    }
-}

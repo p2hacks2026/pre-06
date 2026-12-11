@@ -210,22 +210,16 @@ class SlimeBody implements CharacterBody {
     if (j?.phase === "crouch") sy *= 1 - 0.3 * j.k;
     if (j?.phase === "air") sy *= 1 + 0.25 * Math.sin(j.k * Math.PI);
     if (j?.phase === "land") sy *= 1 - 0.3 * Math.sin((1 - j.k) * Math.PI * 0.5);
-    // 押す：押す場所に跳び乗り、乗ったらつぶれる
-    const p = m.press;
-    if (p) {
-      sy *= 1 - 0.25 * p.k * p.k;
-      lean -= clamp(p.dx * 0.5, -0.3, 0.3) * p.k;
-    }
     // ani_クリック：押す場所へ傾いて伸びる。場所がなければ（体の横をつつく）、つつく側へ傾いて、触れるたびにぺたんとつぶれる
     let front = 0;
     const t = m.tap;
-    if (t?.point && !p) {
+    if (t?.point) {
       const angle = Math.atan2(t.point.above - HEIGHT * 0.5, t.point.dx);
       lean -= Math.cos(angle) * 0.4 * t.k;
       sy *= 1 + 0.15 * t.k * Math.max(0, Math.sin(angle));
     }
     const poke = m.poke;
-    if (poke && !p && !t?.point) {
+    if (poke && !t?.point) {
       lean -= poke.side * 0.12 * poke.ready * (1 + Math.max(0, poke.push));
       sy *= 1 - 0.2 * Math.max(0, poke.push) * poke.ready;
       front = poke.ready;
@@ -321,7 +315,7 @@ class SlimeBody implements CharacterBody {
     this.front += (front - this.front) * Math.min(1, dt * 8);
     this.facingScreen += ((s ? s.k : 0) - this.facingScreen) * Math.min(1, dt * 6);
     const still = 1 - w;
-    const turn = j?.side ? j.side * FRONT_TURN : p ? 0 : this.walkDir * WALK_TURN * w + (FRONT_TURN * this.front + Math.PI * this.facingScreen) * still;
+    const turn = j?.side ? j.side * FRONT_TURN : this.walkDir * WALK_TURN * w + (FRONT_TURN * this.front + Math.PI * this.facingScreen) * still;
     this.yaw = t?.point
       ? t.point.side * Math.PI / 2 * t.point.turn
       : this.yaw + (turn - this.yaw) * Math.min(1, dt * 10);

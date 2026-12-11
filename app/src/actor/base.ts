@@ -1,7 +1,6 @@
-import type { Over } from "../characters/over-pose";
 import * as THREE from "three";
 import { BehaviorRecord, linkNumber, SETTINGS, type Link } from "../behavior-record";
-import type { CharacterBody, GaitKind, ClimbStyle, Sit, IdleMotion, SlowGait } from "../character";
+import type { CharacterBody, GaitKind, Sit, IdleMotion } from "../character";
 import { IdleClock } from "../idle";
 import type { AgentState, Emotion, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, Stage } from "../stage";
@@ -11,22 +10,8 @@ import { type LowPress, type WalkPlan, castShadow, planWalk } from "./curves";
 import { PatClock } from "./pat";
 import { type Ledge, SitClock } from "./sit";
 
-/** 指示があっても、これより近いところへは急がない（CSS ピクセル） */
-export const HURRY_DISTANCE = 2 * PX_PER_METER;
-
-/**
- * どちらの歩きで歩くか。true なら ani_ゆっくり歩く。
- * 指示があって遠いときだけ、なるべく早く着くよう ani_歩く。指示がないとき、指示があっても近いときは ani_ゆっくり歩く（タコ山田さん、2026-12-10）。
- */
-export function walkPace(instructed: boolean, distance: number): boolean {
-  return !instructed || distance <= HURRY_DISTANCE;
-}
-
-/**
- * walkTo の歩き方。"instructed"（指示で歩く）と "free"（指示なしで歩く）は、距離を見て walkPace で決める。
- * false は必ず ani_歩く、true は必ず ani_ゆっくり歩く（速さと形の一部を渡すと、その値に変える）。「動きを見る」のように歩き方を見せたいときに使う
- */
-export type WalkPace = boolean | Partial<SlowGait> | "instructed" | "free";
+/** walkTo の歩き方。"instructed"（指示で歩く）と "free"（指示なしで歩く）。どちらも ani_歩く で歩く */
+export type WalkPace = "instructed" | "free";
 import { ThinkClock } from "./think";
 
 /** 関節が before から now へ 1 コマ（dt 秒）で回ったときの速さ（ラジアン/秒、回る軸の向き）。速すぎるものは抑える */
@@ -56,8 +41,6 @@ export class ActorBase {
     time: number;
     /** 速さの変わり方（歩き出してからの時間で、進んだ距離が決まる） */
     plan: WalkPlan;
-    /** ani_ゆっくり歩く で歩くときの、速さと形 */
-    slow?: SlowGait;
     onArrive?: (interrupted: boolean) => void;
     /** 歩き方（指示書 H）。なければ、ふつうに歩く */
     gait?: GaitKind;
@@ -106,39 +89,10 @@ export class ActorBase {
     onDone?: (interrupted: boolean) => void;
   } | null = null;
   /**
-   * よじ上る（climbTo）。t は上り始めてからの時間（秒。マイナスは壁のほうへ向きを変えているところ）、total は上りきるまでの時間、
-   * rise は上る高さ（メートル）、toY は上りきったあとの足もと（CSS ピクセル）
-   */
-  protected climbing: {
-    t: number;
-    style: ClimbStyle;
-    rise: number;
-    total: number;
-    toY: number;
-    /** 上る枠の左右の端（CSS ピクセル）。上りきったら standOn にする */
-    span: { left: number; right: number } | null;
-    onDone?: (interrupted: boolean) => void;
-  } | null = null;
-  /**
    * よじ上って立っている枠の左右の端（CSS ピクセル）。この中なら、いまの高さのまま歩ける。
    * 枠の外へ行くときは、先に床へ下りる（宙を歩かない）。ほかの動きで高さが変わったら null
    */
   standOn: { left: number; right: number } | null = null;
-  /**
-   * ジェットパックで飛ぶ（flyTo）。t は始めてからの時間（秒）。足もとの位置は (fromX, fromY) から (toX, toY) へ（CSS ピクセル）。
-   * cruise は横へ飛ぶ時間（秒）、arc は飛ぶ道をふくらませる高さ（メートル）
-   */
-  protected overing: (Over & { x: number; onDone?: (interrupted: boolean) => void }) | null = null;
-  protected flying: {
-    t: number;
-    fromX: number;
-    fromY: number;
-    toX: number;
-    toY: number;
-    cruise: number;
-    arc: number;
-    onDone?: (interrupted: boolean) => void;
-  } | null = null;
   /** 立っている高さ（足もと。ウィンドウの上からの CSS ピクセル）。null なら床（タスクバーの上） */
   protected ground: number | null = null;
   /** つかまれている（ドラッグされている）とき：つかんだ場所と足もとの差（CSS ピクセル）と、動かした量 */
@@ -177,8 +131,6 @@ export class ActorBase {
     touched: boolean;
     onTouch?: () => void;
     onDone?: (interrupted: boolean) => void;
-    /** 押す途中でやめた（cancelPress）。止めた時刻（t）と、引き方（actor/press-cancel.ts） */
-    cancel?: { at: number; plan: import("./press-cancel").CancelPlan };
   } | null = null;
   /** 見本の ani_クリック で、次に押す側（交互に替える） */
   protected tapSide: 1 | -1 = 1;
@@ -387,48 +339,19 @@ export class ActorBase {
     this.body.resetMotion?.();
   }
 
-  /**
-   * 待機の動き wander（ふらふら歩いて眺める）を途中で止めて、その場所・その向きのまま立つ
-   * （中間アニメーション：動的待機アニメーションを途中で止めて、つなぎにする）。
-   * 足もとを腰のある場所へ動かし、体の向きを動きの中の向きに合わせてから、ポーズだけをなめらかに混ぜる
-   */
-  protected cutIdle() {
-    const idle = this.idle;
-    if (!idle || idle.act !== "wander" || !this.body.cutIdle || this.time === 0) return;
-    this.beginTransition();
-    const cut = this.body.cutIdle(idle);
-    const first = this.transition?.pose[0];
-    if (cut && first) {
-      const before = this.x;
-      this.atHome = false;
-      this.x = this.clampX(this.x + cut.dx * PX_PER_METER);
-      // 足もとを動かした分だけ、覚えておいた体の位置を戻す（画面の上では、体が動かない）
-      first.position.x -= (this.x - before) / PX_PER_METER;
-    }
-    this.idleClock.cut();
-    this.idle = null;
-  }
-
   /** 状態を先に片づけ、次の動きを設定してから中断を通知する。 */
   protected interruptMotion(forceTransition = false): () => void {
-    // ふらふら歩いて眺めている途中なら、その場所・その向きのまま、次の動きへつなぐ
-    this.cutIdle();
-    if (this.transition?.elapsed === 0) {
-      // いま cutIdle がつなぎを始めた
-    } else if (forceTransition || this.busy || this.dodge || this.chase.phase !== "idle" ||
+    if (forceTransition || this.busy || this.dodge || this.chase.phase !== "idle" ||
       this.floating > 0 || this.held > 0 || this.idle || this.rest > 0 || this.patClock.motion || this.thinkClock.motion) {
       this.beginTransition();
     }
     this.patClock.stop();
     this.thinkClock.stop();
-    const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.climbing?.onDone ?? this.flying?.onDone ?? this.overing?.onDone ?? this.crouching?.onDone ??
+    const done = this.walk?.onArrive ?? this.press?.onDone ?? this.jumping?.onDone ?? this.crouching?.onDone ??
       this.scrolling?.onDone ?? this.tapping?.onDone ?? this.typing?.onDone ?? this.pocketing?.onDone;
     this.walk = null;
     this.press = null;
     this.jumping = null;
-    this.climbing = null;
-    this.flying = null;
-    this.overing = null;
     this.crouching = null;
     this.scrolling = null;
     this.tapping = null;
@@ -518,19 +441,16 @@ export class ActorBase {
   protected startWalk(x: number, onArrive?: (interrupted: boolean) => void, pace: WalkPace = "instructed", kind?: GaitKind, own?: { lead: number }) {
     this.atHome = false;
     const to = this.clampX(x);
-    const slow = kind ? false : pace === "instructed" || pace === "free" ? walkPace(pace === "instructed", Math.abs(to - this.x)) : pace;
     // 同じ向きへ歩いている途中なら、いまの速さのまま続ける（いったん止まらない）
     const going = Math.sign(this.walkV) === Math.sign(to - this.x) ? Math.abs(this.walkV) : 0;
-    // ani_ゆっくり歩く で歩けない体は、ani_歩く で歩く
-    const gait = slow && this.body.slowWalk ? { ...this.body.slowWalk, ...(slow === true ? {} : slow) } : undefined;
-    const cruise = kind === "beat" ? (GAITS.beat.step / this.beatSeconds) * PX_PER_METER : kind ? GAITS[kind].speed * PX_PER_METER : gait?.speed ?? WALK_SPEED;
+    const cruise = kind === "beat" ? (GAITS.beat.step / this.beatSeconds) * PX_PER_METER : WALK_SPEED;
     const plan = planWalk(Math.abs(to - this.x), cruise, going, WALK_ACCEL, WALK_DECEL);
     // しゃがんだところから歩き出すときは、立ち上がってから歩く（立ちながら足がすべらないように）
     const rise = this.transition ? Math.max(0, this.transition.heightTime - TRANSITION_TIME) : 0;
     // 立っているところから歩き出すときは、先に行き先を見て、体を向けはじめる
     const link = own || kind ? null : this.commandLink(to);
     const lead = going > 0 ? 0 : own ? own.lead : linkNumber(link, "lead", WALK_LEAD);
-    this.walk = { from: this.x, to, t: -rise - lead, time: plan.time, plan, slow: gait, onArrive, own: !!own, autonomous: pace === "free", link, gait: kind,
+    this.walk = { from: this.x, to, t: -rise - lead, time: plan.time, plan, onArrive, own: !!own, autonomous: pace === "free", link, gait: kind,
       face: link?.id === "side-step" ? false : link?.id === "turn-walk" ? true : undefined };
   }
 
@@ -558,9 +478,6 @@ export class ActorBase {
       this.scrolling !== null ||
       this.tapping !== null ||
       this.jumping !== null ||
-      this.climbing !== null ||
-      this.flying !== null ||
-      this.overing !== null ||
       this.crouching !== null ||
       this.hopT >= 0
     );

@@ -134,25 +134,6 @@ test("walk: a short move nearby keeps the current facing", () => {
   }
 });
 
-test("slow walk: takes its speed from SlowGait, and another walk can override it", () => {
-  const time = (slow) => {
-    const { actor } = stand();
-    let done;
-    const from = actor.x;
-    actor.walkTo(from - 600, (interrupted) => { done = interrupted; }, slow);
-    let frames = 0;
-    while (done === undefined && frames < 1200) {
-      actor.update(DT);
-      frames++;
-    }
-    assert.equal(done, false);
-    return frames * DT;
-  };
-  const slow = time(true);
-  assert.ok(slow > time(false) + 0.5);
-  assert.ok(time({ speed: 120 }) > slow + 1.5);
-});
-
 /** 歩いているあいだ、同じ側の手と足がいっしょに前へ出ているコマの数と、脚が開いているコマの数を数える */
 function watchLimbs({ actor, body }) {
   const at = (name) => body.rig.bones[name].getWorldPosition(new Vector3());
@@ -176,26 +157,24 @@ function watchLimbs({ actor, body }) {
   };
 }
 
-for (const [name, slow] of [["walk", false], ["slow walk", true], ["overridden slow walk", { speed: 73 }]]) {
-  for (const first of [-1, 1]) {
-    test(`${name}: the hand and foot on the same side never go forward together (starting toward ${first})`, () => {
-      const scene = stand();
-      const { actor } = scene;
-      actor.x = 800;
-      const limbs = watchLimbs(scene);
-      // 歩き出して止まる → 向きを変えて歩き出す → 歩いている途中で引き返す
-      const go = (x, stopEarly) => {
-        let done = false;
-        actor.walkTo(x, () => { done = true; }, slow);
-        for (let i = 0; i < (stopEarly ?? 1800) && !done; i++) limbs.step();
-        if (!stopEarly) for (let i = 0; i < 60; i++) limbs.step();
-      };
-      go(800 + first * 400);
-      go(800 - first * 300);
-      go(800 + first * 300, 90);
-      go(800 - first * 300);
-      assert.ok(limbs.open > 100, `feet apart in ${limbs.open} frames`);
-      assert.equal(limbs.same, 0);
-    });
-  }
+for (const first of [-1, 1]) {
+  test(`walk: the hand and foot on the same side never go forward together (starting toward ${first})`, () => {
+    const scene = stand();
+    const { actor } = scene;
+    actor.x = 800;
+    const limbs = watchLimbs(scene);
+    // 歩き出して止まる → 向きを変えて歩き出す → 歩いている途中で引き返す
+    const go = (x, stopEarly) => {
+      let done = false;
+      actor.walkTo(x, () => { done = true; });
+      for (let i = 0; i < (stopEarly ?? 1800) && !done; i++) limbs.step();
+      if (!stopEarly) for (let i = 0; i < 60; i++) limbs.step();
+    };
+    go(800 + first * 400);
+    go(800 - first * 300);
+    go(800 + first * 300, 90);
+    go(800 - first * 300);
+    assert.ok(limbs.open > 100, `feet apart in ${limbs.open} frames`);
+    assert.equal(limbs.same, 0);
+  });
 }

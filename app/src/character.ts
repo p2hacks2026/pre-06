@@ -1,5 +1,4 @@
 import type * as THREE from "three";
-import type { Over } from "./characters/over-pose";
 import type { CuePose } from "./cue-board";
 import type { Emotion } from "./messages";
 
@@ -16,26 +15,8 @@ import type { Emotion } from "./messages";
 /** キーを打った手が、はねて戻るまでの時間（秒） */
 export const KEY_BOUNCE = 0.1;
 
-/**
- * 枠のあるもの（アイコン・ラベル・ウィンドウなど）によじ上る形（climbTo）。高さで分ける：
- * step 低い（片足をかけて上がる）、ledge 中くらい（立ったまま手をかけ、壁に足をついて上がる）、hang 高い（跳んでぶら下がってから上がる）
- */
-export type ClimbStyle = "step" | "ledge" | "hang";
-
-/**
- * よじ上っているところ。t は上り始めてからの時間（秒。マイナスのあいだは、壁のほうへ向きを変えている）、
- * rise は上る高さ（メートル）、turn は壁のほう（画面の奥）を向いている度合い（0〜1）。
- * t が体の climbTime を越えたら、上りきって上に立ち、正面へ向き直っているところ
- */
-export interface Climb {
-  style: ClimbStyle;
-  t: number;
-  rise: number;
-  turn: number;
-}
-
-/** 移動する歩き方（指示書 H）：後ろ重心の蹴り歩き、足元を見ながらの蹴り歩き、周囲を眺めながら、足をクロス、回転しながら */
-export type GaitKind = "kickBack" | "pebble" | "gaze" | "cross" | "twirl" | "beat";
+/** 移動する歩き方（指示書 H）：曲に合わせて歩く */
+export type GaitKind = "beat";
 
 /** 首に掛けたヘッドホンの様子（指示書 G。actor/headphones.ts）。k は 0 = 首、1 = 耳。left・right は、その手がカップに触れている度合い */
 export interface Headphones {
@@ -68,12 +49,10 @@ export interface Motion {
    * 歩いて向かっている先（行き先を決めて歩いているあいだだけ。歩き出す前の、行き先を見ているあいだも入る）：
    * left は残りの距離（CSS ピクセル。プラスで右）、eta は着くまでの時間（秒）。
    * 体は、動き出す前に行き先を見て向きを変えはじめ、止まる場所に足をそろえて着く
-   * slow は ani_ゆっくり歩く で歩くときの、速さと形（ani_歩く なら null）
    */
   walk?: {
     left: number;
     eta: number;
-    slow: SlowGait | null;
     /** 進む向きへ向いて歩く（true）か、向きを変えずに足を運ぶ（false）か。省くと、体が距離と向きから決める */
     face?: boolean;
   } | null;
@@ -95,20 +74,6 @@ export interface Motion {
   crouch: number;
   /** ジャンプ：crouch（かがむ）→ air（跳んでいる）→ land（着地してひざで受けとめる）と、その段階の進み */
   jump: { opening?: boolean; mocap?: boolean; /** 横へ跳ぶ側（1 = 画面の右、-1 = 左） */ side?: 1 | -1; /** 腰かけたところから、ふちを押して跳ぶ */ seated?: boolean; phase: "crouch" | "air" | "land"; k: number } | null;
-  /** よじ上る（climbTo）。していなければ null */
-  climb: Climb | null;
-  /**
-   * ジェットパックで飛ぶ（flyTo）。していなければ null。どれも 0〜1（dir・tilt は向きつき）：
-   * pack ジェットパックを背負っている度合い（出し入れ）、flame 火の強さ、bend 床でひざを曲げる度合い（構える・受けとめる）、
-   * air 浮いている度合い（脚をぶらさげる）、face 進む向きへ体を向ける度合い、dir 進む向き（プラスで画面の右）、
-   * tilt 体を進む向きへ傾ける度合い（マイナスで後ろへ。止まるときにブレーキをかける）
-   */
-  fly: { pack: number; flame: number; bend: number; air: number; face: number; dir: number; tilt: number } | null;
-  /**
-   * 押す（pressAt）：手を伸ばしている度合い、押す場所が足もとの真ん中からどれだけ右（dx）・上（above）か。
-   * 届かない高さなら、アプリが reach との差だけ跳ばせる（lift に入っている）
-   */
-  press: { k: number; dx: number; above: number } | null;
   /** 後ろを向いてジャンプで押す（pressAt の style）。いまの段階と進み。体は後ろ（画面のほう）を向いて見せる */
   leap: Leap | null;
   /** 低いところを押す（pressAt で、押す場所が手を下ろした高さより低いとき）。していなければ null */
@@ -192,10 +157,6 @@ export interface Motion {
     tuck?: number;
   } | null;
   emotion: Emotion;
-  /** 片手に紙を持って読んでいる（actor/reading.ts）。押す動き・歩く動きと重なる。持っていなければ null か省く */
-  reading?: Reading | null;
-  /** 柵をまたぐ（stepOver。characters/over-pose.ts） */
-  over?: Over | null;
   /** 待機の動き（何も指示がないあいだ）。ほかの動きをしているあいだは null（重ねない。#146） */
   idle: IdleMotion | null;
   /** 使う人がマウスで頭を撫でている（`pat`）。撫でられていなければ null */
@@ -229,15 +190,10 @@ export interface Motion {
  * 待機の動きの種類。look（きょろきょろ）、shift（体重を乗せかえる）、yawn（あくび）、stretch（のび）、
  * neck（首を回す）、toeTap（つま先でトントン）、scratch（頭をかく）、phone（スマホをいじる）、
  * doze（こっくりこっくり → しゃがんで寝る。座っているときは、船をこいで → 背中を丸めて寝る。起こされるまで続く）、startle（はっと気づく）、
- * swing（座ったまま、足をぶらぶらさせる。座っているときだけ）、
-   * wander（ふらふら歩いて振り返り、画面の奥を眺めてから、正面へ戻る。人の動きを撮った動画から作った動き。立っていて、横に歩く場所があるときだけ）。
- * 立ったしぐさ：reachFront（胸の前で手を組んで、正面へ押し出す）、armsCrossed（前で腕を組む）、
- * handsLow（腕を下へ伸ばして、骨盤の前で手を合わせる）、handsBelly（おなかの前で手を重ねる）、chestOpen（ひじを後ろへ引いて胸を開く）、
+ * swing（座ったまま、足をぶらぶらさせる。座っているときだけ）。
+ * 立ったしぐさ：reachFront（胸の前で手を組んで、正面へ押し出す）、
  * sigh（溜息）、deepBreath（深呼吸）、heelTap（つま先を残して、かかとでトントン）、cough（口を覆って咳）、
- * earScratch（反対側の手で耳をかく）、eyeRub（目尻を指先で軽くかく）。
- * holdLaugh（何かを見て笑いをこらえる。肩に漏れ、一度顔をそらし、見直してまた少し崩れる）、
  * fingerPlay（指遊び。片方の親指で反対の手の指先を小指から順に触り、人差し指で少し止まる）、
- * lieDown（床に腰を下ろし、片手をついて横になり、腕を枕にする。起きるときは手で床を押す。床にいるときだけ）、
  * palmWait（空いた手で、小さく「ちょっと待って」と手のひらを見せる）、
  * findLine（居眠りから起きたあと、スマホで読んでいた行を探して、続きを読む）、
  * nodOff（座って居眠りし、上体が支えから外れかけて、はっと起きる。座っているときだけ）、
@@ -257,36 +213,17 @@ export type IdleAct =
   | "doze"
   | "startle"
   | "swing"
-  | "wander"
   | "reachFront"
-  | "armsCrossed"
-  | "handsLow"
-  | "handsBelly"
-  | "chestOpen"
   | "sigh"
   | "deepBreath"
   | "heelTap"
   | "cough"
-  | "earScratch"
-  | "eyeRub"
-  | "holdLaugh"
   | "fingerPlay"
-  | "lieDown"
   | "wallLean"
-  | "wallDoze"
-  | "chinRest"
   | "handsBack"
-  | "deskNap"
-  | "tidy"
-  | "sleeves"
-  | "hairSweep"
-  | "wristLoosen"
   | "kneeHug"
-  | "heelFix"
   | "compare"
-  | "pointOut"
   | "footTest"
-  | "scoot"
   | "palmWait"
   | "findLine"
   | "nodOff"
@@ -361,24 +298,6 @@ export interface Pat {
   after: number;
   /** 手（カーソル）の場所：足もとの真ん中から画面の右へ dx、上へ above（メートル）。髪を手でよけるのに使う。手が頭になければ null */
   hand: { dx: number; above: number } | null;
-}
-
-/** 片手に紙を持って読んでいる様子。いつ・どこを読むかはアプリ（actor/reading.ts）が決める */
-export interface Reading {
-  /** 紙を胸の前に出している度合い（0 = ポケット、1 = 読む場所） */
-  k: number;
-  /** 折ってある度合い（1 = 小さく折った形、0 = 開いた形）と、紙が見えている度合い */
-  fold: number;
-  show: number;
-  /** 目と顔を紙に向けている度合い（0〜1） */
-  eyes: number;
-  /** 読んでいるところ：紙の上から下（0〜1）と、行の左から右（-1〜1） */
-  line: number;
-  sweep: number;
-  /** 紙を持つ手（1 = 体の左手、-1 = 右手）と、反対の手から持ち替えた進み（0〜1。1 で持ち替え終わり） */
-  hand: 1 | -1;
-  pass: number;
-  title: string;
 }
 
 /** 考え中の様子（ani_考え中）。いつ・どのくらいかはアプリ（actor/think.ts）が決め、度合いで渡す */
@@ -493,53 +412,12 @@ export interface LowReach {
   dropMin: number;
 }
 
-/**
- * ani_ゆっくり歩く の速さと形。ほかの歩きは、Actor の startWalk・walkTo に値の一部を渡して上書きする。
- * 角度はラジアンで、揺れの大きさ（片側）。0 にすると、その動きをしない
- */
-export interface SlowGait {
-  /** 歩く速さ（CSS ピクセル/秒） */
-  speed: number;
-  /** 同じ速さの ani_歩く に対する歩幅の比 */
-  stride: number;
-  /** 腰の傾きと、逆へ傾けて肩を水平に残す背中の傾き */
-  hipRoll: number;
-  spineRoll: number;
-  /** 骨盤のひねりと、逆へひねる背中・胸 */
-  hipYaw: number;
-  spineYaw: number;
-  chestYaw: number;
-  /** 肩の前後 */
-  shoulder: number;
-  /** 腕の振り、ひじのふつうの曲げ、腕が前へ来たときに足す曲げ */
-  arm: number;
-  elbow: number;
-  elbowSwing: number;
-  /** 1 歩ごとに背中が前後に動く角度 */
-  nod: number;
-  /** 腰の左右・上下の揺れ（メートル） */
-  sway: number;
-  bob: number;
-}
-
 /** キャラの体。アプリは object を足もとの位置に置き、毎フレーム pose → （置く）→ settle の順に呼ぶ */
 export interface CharacterBody {
   /** その場で跳ぶモーションキャプチャの各段階の長さ（秒） */
   readonly mocapJump?: { crouch: number; air: number; land: number };
-  /** ani_ゆっくり歩く の速さと形。その動きがない体は省く（ani_歩く で歩く） */
-  readonly slowWalk?: SlowGait;
-  /**
-   * 待機の動き wander を side の側（1 か -1）でするとき、体が画面の左右へどこまで出るか（メートル。left は 0 以下、right は 0 以上）。
-   * 体がいま向いている向きで変わる。wander をしない体にはない
-   */
-  wanderSpan?(side: 1 | -1): { left: number; right: number };
   /** 立つ向き（ラジアン。0 が正面、プラスで画面の右、π で真後ろ）を置き直す。向きを持たない体は、なくてよい */
   setFacing?(yaw: number): void;
-  /**
-   * 待機の動き wander を途中で止める：いまの腰の場所と体の向きを、立つ場所と向きにする。
-   * 足もとを画面の右へずらす量（メートル）を返す（アプリがその分だけ足もとを動かす）。止められない体・動きなら null
-   */
-  cutIdle?(idle: IdleMotion): { dx: number } | null;
   /** いまの体の向き（ラジアン。0 が正面、プラスで画面の右） */
   readonly facing?: number;
   /** 立ったまま手で押すとき、対象からどれだけ横に離れて立てるか（メートル）。 */
@@ -560,11 +438,6 @@ export interface CharacterBody {
    */
   readonly leapOffset?: number;
   readonly leapReach?: number;
-  /**
-   * よじ上る形（style）にかかる時間（秒。向きを変える時間は除く）。その形でよじ上れない体（動きを読めていないときも）は null か、なくてよい。
-   * よじ上れないときは、アプリが ani_ジャンプ で跳び移らせる
-   */
-  climbTime?(style: ClimbStyle): number | null;
   /** 低いところを押す動き（しゃがむ・腹ばい・とびおりる）ができる体だけが持つ。なければ、低いところも立ったまま押す */
   readonly low?: LowReach;
   /** 「マウスカーソルになる」で、カーソルにつける点（足もとの真ん中から右・上） */

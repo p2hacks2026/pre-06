@@ -40,9 +40,6 @@ import {
   POP_TIME,
   PRESS_HOLD_MAX,
   PRESS_HOLD_MIN,
-  PRESS_LAND,
-  PRESS_LEAD,
-  PRESS_RISE,
   SAMPLE_ABOVE,
   SAMPLE_DROP_BELOW,
   SAMPLE_LOW_AWAY,
@@ -64,8 +61,7 @@ export class PressActor extends ActorBase {
     x: number, y: number, onTouch?: () => void, onDone?: (interrupted: boolean) => void, style?: PressStyle, id?: number,
     jump = false,
   ) {
-    // 跳んで押す動きは、いま立っているところから手が届かない高さのときだけ。届く高さなら、ふつうに押す
-    // （jump なら、少しだけ跳べば届く高さでも跳ぶ。クリックでは届かず、正面で腕を上げて押すと不自然なとき）
+    // 跳んで押す押し方を選んでいても、手が届く高さで、手を下ろした高さより低ければ、しゃがむ・腹ばいになる
     if (style && !jump && this.leapNeed(y) < LEAP_MIN) style = undefined;
     // 手を下ろした高さより低い場所は、しゃがむ・腹ばいになる・とびおりる（体がその動きを持っていれば）
     const reach = this.body.low;
@@ -73,79 +69,26 @@ export class PressActor extends ActorBase {
       this.pressLow(reach, x, y, onTouch, onDone, id);
       return;
     }
+    // 立ったまま正面で腕を上げて押す動きはないので、手が届く高さでも、背伸びジャンプで押す
+    style ??= "stretch";
     const start = (walked = false) => {
       // 歩いてきて後ろを向いて跳ぶときは、足をそろえて正面を向いてから跳ぶ（歩く形から 1 フレームで切り替わらないように）
       const settle = style && walked ? LEAP_SETTLE : 0;
       this.press = { x, y, id, style, phase: "rise", t: 0, released: false, onTouch, onDone, settle };
     };
-    this.gaze = style ? { x, y } : null;
+    this.gaze = { x, y };
     // 押す部分（人型なら左腕。画面の右の肩）が押す場所の真下に来るところまで歩く。
     // 後ろを向いて跳んで押すときは、斜めに伸ばした指先が押す場所に来るところまで
     const to = this.pressStandX(x, style);
     if (Math.abs(this.clampX(to) - this.x) > 4) {
-      // 立ち止まってから押しはじめると、つなぎ目で一度止まって見える。着く少し前から手を出しはじめる
-      // （手が届く onTouch は着いたあと：PRESS_RISE より短く重ねる）。
-      // 跳んで押すときは重ねない：歩きながら後ろを向くと、体の向きと足が 1 フレームで切り替わる
-      let started = false;
+      // 跳んで押すときは、着く前から手を出しはじめない：歩きながら後ろを向くと、体の向きと足が 1 フレームで切り替わる
       this.startWalk(to, (interrupted) => {
         if (interrupted) onDone?.(true);
-        else if (!started) start(true);
+        else start(true);
       });
-      if (this.walk && !style) {
-        this.walk.near = {
-          lead: PRESS_LEAD,
-          start: () => {
-            started = true;
-            start();
-          },
-        };
-      }
     } else {
       start();
     }
-  }
-
-  /**
-   * 押す動きを進め、届かない高さなら跳ぶ分を lift に足す。
-   * 動きの形は #85 のモック（desktop-motion.mjs）と同じ：伸ばすときは速く始まってゆっくり届き、戻るときはその逆
-   */
-  protected updatePress(dt: number): Motion["press"] {
-    const p = this.press;
-    if (!p) {
-      this.reach = 0;
-      return null;
-    }
-    p.t += dt;
-    if (p.phase === "rise") {
-      const k = Math.min(p.t / PRESS_RISE, 1);
-      this.reach = 1 - (1 - k) ** 2;
-      if (k >= 1) {
-        p.phase = "hold";
-        p.t = 0;
-        p.onTouch?.();
-      }
-    } else if (p.phase === "hold") {
-      this.reach = 1;
-      if ((p.released && p.t >= PRESS_HOLD_MIN) || p.t >= PRESS_HOLD_MAX) {
-        p.phase = "land";
-        p.t = 0;
-      }
-    } else {
-      const k = Math.min(p.t / PRESS_LAND, 1);
-      this.reach = 1 - k * k;
-      if (k >= 1) {
-        this.press = null;
-        this.reach = 0;
-        p.onDone?.(false);
-        return null;
-      }
-    }
-
-    // 押す場所の床からの高さ（メートル）。キャラが跳ばずに押せる高さ（reach）より上なら、足りない分だけ跳ぶ
-    const above = (this.groundY - p.y) / PX_PER_METER;
-    const jump = Math.max(0, above - this.body.reach);
-    this.lift += jump * this.reach;
-    return { k: this.reach, dx: (p.x - this.x) / PX_PER_METER, above };
   }
 
   /**
@@ -241,16 +184,6 @@ export class PressActor extends ActorBase {
   samplePress(style: PressStyle): { x: number; y: number } {
     const reach = this.body.leapReach ?? this.body.reach;
     return { x: this.stage.width / 2, y: this.groundY - (reach + SAMPLE_ABOVE[style]) * PX_PER_METER };
-  }
-
-  /**
-   * 見本で立ったまま押す場所（CSS ピクセル）：いま立っているところの横（画面のまん中の側）の、跳ばずに手が届く高さ。
-   * 低いところを押す動きにならないよう、下ろした手より上にする
-   */
-  sampleStand(): { x: number; y: number } {
-    const side = this.x < this.stage.width / 2 ? 1 : -1;
-    const above = Math.max(this.body.reach * 0.85, (this.body.low?.hand ?? 0) + 0.15, this.body.height * 0.5);
-    return { x: this.x + side * SAMPLE_LOW_AWAY, y: this.groundY - above * PX_PER_METER };
   }
 
   /**

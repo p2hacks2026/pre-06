@@ -26,11 +26,6 @@ export const TRANSITION_TURN = SETTINGS.switch.turn;
 export const TRANSITION_RISE = SETTINGS.switch.rise;
 // つかまれていたのを離してから、腕を下ろしきるまでの時間（秒）
 export const HELD_RELEASE = 0.45;
-/** 押すときの、手を伸ばす（ジャンプする）時間と着地する時間（秒）。#85 のモックと同じ */
-export const PRESS_RISE = 0.58;
-/** 押す場所へ歩いて着く何秒前から、押す動きを重ねて始めるか（PRESS_RISE より短く、手が届くのは着いたあとにする。跳んで押すときは重ねず、LEAP_SETTLE だけ待つ） */
-export const PRESS_LEAD = 0.35;
-export const PRESS_LAND = 0.49;
 /**
  * 後ろを向いてジャンプで押す（pressAt の style）。人の動きに合わせた時間（秒）と高さ（メートル）。
  * stretch：背伸び（つま先立ちを POP_COUNT 回すばやくくり返す）→ 届かない → かがんでジャンプ。leap：最初から深くかがんで大きく跳ぶ
@@ -115,24 +110,6 @@ export const JUMP_AIR = 0.5;
 export const JUMP_LAND = 0.24;
 export const JUMP_HEIGHT = 0.45;
 
-// ---- ジェットパックで飛ぶ（flyTo）。時間は秒、高さはメートル ----
-/** ジェットパックを背負い、ひざを曲げて構え、火がつくまで */
-export const FLY_READY = 0.55;
-/** 床から浮き上がるまで */
-export const FLY_RISE = 0.5;
-/** 浮き上がって止まる高さ（足もとから） */
-export const FLY_HOVER = 0.32;
-/** 横へ飛ぶ速さ（メートル/秒）の目安。遠いほど長く飛ぶが、FLY_CRUISE_MIN〜FLY_CRUISE_MAX 秒におさめる */
-export const FLY_SPEED = 2.4;
-export const FLY_CRUISE_MIN = 1.0;
-export const FLY_CRUISE_MAX = 3.2;
-/** 飛ぶ道の、まっすぐ結んだ線よりふくらませる高さ（遠いほど高く。いちばん高くて FLY_ARC_MAX） */
-export const FLY_ARC = 0.18;
-export const FLY_ARC_MAX = 0.7;
-/** 着く場所の上で止まってから、火を弱めて下りるまで */
-export const FLY_DESCEND = 0.6;
-/** 足がついてから、ひざで受けとめて立ち、正面へ向き直るまで */
-export const FLY_LAND = 0.7;
 /** しゃがむ：下がる時間と立ち上がる時間（秒）、しゃがんでいる長さを指定しなかったときの長さ（秒） */
 export const CROUCH_DOWN = 1.35;
 export const CROUCH_UP = 1.5;
@@ -258,19 +235,3 @@ export function scalePixels(size: number) {
   DODGE_CLEAR = BASE_PIXELS.DODGE_CLEAR * size;
   DODGE_SPEED = BASE_PIXELS.DODGE_SPEED * size;
 }
-
-// ---- よじ上る（climbTo） ----
-/**
- * 壁のほう（画面の奥）へ向きを変える時間と、上りきってから正面へ向き直る時間（秒）。
- * 半回りを左右3歩で踏むので、短いと足踏みがせかせかして見える（ふつうの振り向き YAW_SPEED と同じくらいの速さ）
- */
-export const CLIMB_TURN = 0.8;
-/**
- * 上る高さ（背の高さとの比）で、よじ上る形を分けるさかい。これより低ければ step（片足をかけて上がる）、
- * LEDGE までは ledge（立ったまま手をかけて上がる）、それより上は hang（跳んでぶら下がってから上がる）。
- * CLIMB_MIN より低い段は ani_ジャンプ で跳び乗り、CLIMB_MAX より高いところへは上らない
- */
-export const CLIMB_MIN = 0.12;
-export const CLIMB_STEP = 0.6;
-export const CLIMB_LEDGE = 1.2;
-export const CLIMB_MAX = 1.9;

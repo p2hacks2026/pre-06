@@ -14,28 +14,8 @@ export type Emotion = "neutral" | "happy" | "angry" | "sad" | "relaxed" | "surpr
  * id を付けると、終わったときに体が { type: "done", id, interrupted } を返す。
  */
 export type BodyCommand =
-  /** (x, y) の真下（真上）まで、いま立っている高さのまま歩く。y は使わない（高さを変えるのは moveTo）。slow を省くと距離で歩き方を決める（walkPace）。true・false なら必ずその歩き */
-  | { type: "walkTo"; id?: number; x: number; y: number; slow?: boolean }
-  /**
-   * 画面の中の (x, y) へ移動する：いまの高さのまま x の真下（真上）まで歩き、y の高さへ跳び移る。
-   * y は足もとの高さ。床（タスクバーの上）より下なら床に下りる。着いて立ったら done を返す
-   */
-  | { type: "moveTo"; id?: number; x: number; y: number }
-  /**
-   * 画面に見えている枠のあるもの（アイコン・ボタン・ラベルなど）から近くて上れるものを選び、その上へよじ上る（climbTo）。
-   * 上りきって立ったら done を返す。上れるものがなければ、すぐ done（interrupted）を返す
-   */
-  | { type: "climb"; id?: number }
-  /**
-   * 近くのウィンドウの横まで歩き、その後ろへ入って隠れ、端から顔を出してから出てくる（hideBehind）。
-   * 出てきたら done を返す。隠れられるウィンドウがなければ、すぐ done（interrupted）を返す
-   */
-  | { type: "hideBehind"; id?: number }
-  /**
-   * ジェットパックで画面の中の (x, y) へ飛んでいく（歩かずに、遠いところ・高いところへそのまま行く）。
-   * y は足もとの高さ。床（タスクバーの上）より下なら床に下りる。着いて立ったら done を返す
-   */
-  | { type: "flyTo"; id?: number; x: number; y: number }
+  /** (x, y) の真下（真上）まで、いま立っている高さのまま歩く。y は使わない */
+  | { type: "walkTo"; id?: number; x: number; y: number }
   /** その場でジャンプする。着地して立ったら done を返す */
   | { type: "jump"; id?: number }
   /** seconds 秒（省くと 1.5 秒）しゃがんで、立ち上がる。立ったら done を返す */
@@ -115,7 +95,7 @@ export type BodyCommand =
   | { type: "pressLowSample"; how: LowSample }
   /**
    * 見本：ふだんは決まった場面でしか出ない動きを、今すぐ見せる（設定の画面とタスクトレイの「動きを見る」から）。
-   * hop：その場で小さくはねる（NEMU. をクリックしたとき）。press：立ったまま横の高いところへ手を伸ばして押す（押すふりだけ）。
+   * hop：その場で小さくはねる（NEMU. をクリックしたとき）。
    * grab：マウスでつかんで持ち上げ、左右にゆらして、はなす。spin：Ctrl＋ドラッグのように後ろまで回して、正面へ戻す。
    * enter：起動したときの、下から出てくる動き。exit：終了のセリフを出して消え、また出てくる（アプリは終わらない）。
    * pat：マウスで頭を撫でられる（撫でる → わしゃわしゃ → 撫でつづける → 手が離れる）。
@@ -125,19 +105,13 @@ export type BodyCommand =
   | { type: "sample"; motion: SampleMotion }
   /** pressAt で押したまま待っている体を、着地させる（バックエンドがクリックを送り終えたとき） */
   | { type: "release"; id: number }
-  /** 押す相手が消えた・止められたので、pressAt の id をやめる。伸ばしかけた手を、いまの出具合のまま引いて done を返す（依頼文 A1） */
+  /** 押す相手が消えた・止められたので、pressAt の id をやめる。立つ形へ戻して done を返す */
   | { type: "cancelPress"; id: number }
-  /** 見本（デバッグ）：体の横を押しに行き、手の出具合が at（0〜1）になったところで相手が消えたことにする。at がなければ最後まで押す。本当にはクリックしない */
-  | { type: "pressCancelSample"; at?: number }
-  /** 見本（デバッグ）：変わった歩き方で歩く（指示書 H） */
-  | { type: "gait"; kind: "kickBack" | "pebble" | "gaze" | "cross" | "twirl" | "beat" }
+  /** 見本（デバッグ）：音楽に乗りながら進む（指示書 G） */
+  | { type: "gait"; kind: "beat" }
   | { type: "headphones"; action: "on" | "off" | "press" | "full" }
-  /** 見本（デバッグ）：片手で紙を読む → 押しに行く → 手の出具合が at で相手が消える（なければ押し終える）→ 続きを読む。lose なら紙もなくなる */
-  | { type: "readScene"; at?: number; lose?: boolean }
   /** デバッグ：待たずに今すぐ散歩して、気になるものを眺める（指示書 D） */
   | { type: "strollNow" }
-  /** 性格の出る短い場面を見せる（デバッグ。scenes.ts）。grumpyWake：起こされて、とげのある返事から謝る。softWake：やわらかく起きる。awkward：気まずく「あー、うん」 */
-  | { type: "scene"; name: "grumpyWake" | "softWake" | "awkward" | "busyGlance" | "talkWait" | "quarrel" | "yieldTalk" }
   /** 吹き出しにセリフを出し、そのあいだ表情を変える */
   | { type: "say"; id?: number; text: string; emotion?: Emotion }
   /** チャットの返事を吹き出しに出す（読み上げはチャットの側でするので、体は声を出さない） */
@@ -202,7 +176,7 @@ export type Reaction = "success" | "failure" | "waiting" | "search";
 export type PressStyle = "stretch" | "leap";
 
 /** 見本（sample）で見せる動き */
-export type SampleMotion = "hop" | "stepOver" | "press" | "grab" | "headBump" | "spin" | "enter" | "exit" | "pat" | "groove" | "grooveSlow";
+export type SampleMotion = "hop" | "grab" | "headBump" | "spin" | "enter" | "exit" | "pat" | "groove" | "grooveSlow";
 
 /** NEMU. の状態（#163）。idle：何もしていない、thinking：考え中、working：作業中、waiting：使う人の確認待ち、done：できた、trouble：困った */
 export type AgentState = "idle" | "thinking" | "working" | "waiting" | "done" | "trouble";

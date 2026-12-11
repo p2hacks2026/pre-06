@@ -5,7 +5,7 @@ import type { Stage } from "./stage";
 
 /**
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
- * ボタンかキー（W：歩く、8：ゆっくり歩く、J：ジャンプ、C：しゃがむ、N：はねる、P：クリック、A：立って押す、U：背伸びジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：飛び降りて押す、B：つかまれる、R：回される、D：撫でられる、0：曲に合わせて揺れる、9：ゆっくりの曲で揺れる、E：登場、Q：退場、S：スクロール、T：タイピング、O：透明なパネルを押す、F：マウスを追いかける、M：カーソルになる、G：画面の中を移動する、9：ジェットパックで飛ぶ、K：状態を順に出す）で、バックエンドと同じ指示を体に送る。
+ * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、N：はねる、P：クリック、U：背伸びジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：飛び降りて押す、B：つかまれる、R：回される、D：撫でられる、0：曲に合わせて揺れる、9：ゆっくりの曲で揺れる、E：登場、Q：退場、S：スクロール、T：タイピング、O：透明なパネルを押す、F：マウスを追いかける、M：カーソルになる、K：状態を順に出す）で、バックエンドと同じ指示を体に送る。
  * ふちに腰かける・立つは「,」のキーかボタン。ダミーのウィンドウ（腰かけるふち）は「/」のキーかボタンで出す・しまう。
  * ani_ポケットにしまう は「.」、ani_たたんでしまう は「;」のキーかボタンで仮のウィンドウを出し、その × で閉じると見られる。
  * 影は H のキーかボタンでつける・消す。動きの名前の札は Y のキーかボタンで出す・消す。
@@ -23,21 +23,6 @@ export function setupMotionDemo(
 ) {
   let scrollDown = false;
   let panelOn = false;
-  /** 「移動する」で回る場所（画面の幅・高さに対する割合。1 より下は床） */
-  const spots = [
-    [0.3, 0.45],
-    [0.55, 0.25],
-    [0.75, 0.6],
-    [0.6, 2],
-  ];
-  let spot = 0;
-  /** 「ジェットパックで飛ぶ」で回る場所（画面の幅・高さに対する割合。1 より下は床）。遠いところ・高いところを選ぶ */
-  const flySpots = [
-    [0.2, 0.3],
-    [0.8, 0.2],
-    [0.5, 2],
-  ];
-  let flySpot = 0;
   /** マウスとのかかわり方。同じボタンをもう一度押すとやめる */
   let follow: "chase" | "become" | "off" = "off";
   const words = ["明日の天気", "NEMU.", "おいしいプリン 近く"];
@@ -61,35 +46,7 @@ export function setupMotionDemo(
         return { type: "walkTo", x, y: 0 };
       },
     },
-    {
-      key: "8",
-      label: "ゆっくり歩く",
-      command: () => {
-        const x = nemuX() > stage.width / 2 ? stage.width * 0.3 : stage.width - 200;
-        return { type: "walkTo", x, y: 0, slow: true };
-      },
-    },
-    {
-      key: "g",
-      label: "移動する",
-      // 画面の中の3か所と床を順に回る
-      command: () => {
-        const [fx, fy] = spots[spot++ % spots.length];
-        return { type: "moveTo", x: stage.width * fx, y: stage.height * fy };
-      },
-    },
-    {
-      key: "9",
-      label: "ジェットパックで飛ぶ",
-      // 画面の上のほうの2か所と床を順に飛んで回る
-      command: () => {
-        const [fx, fy] = flySpots[flySpot++ % flySpots.length];
-        return { type: "flyTo", x: stage.width * fx, y: stage.height * fy };
-      },
-    },
     { key: "j", label: "ジャンプ", command: () => ({ type: "jump" }) },
-    { key: "b", label: "よじ上る", command: () => ({ type: "climb" }) },
-    { key: "]", label: "ウィンドウの後ろに隠れる", command: () => ({ type: "hideBehind" }) },
     { key: "c", label: "しゃがむ", command: () => ({ type: "crouch" }) },
     { key: "p", label: "クリック", command: () => ({ type: "tap" }) },
     // 裏操作モードのパネル（#187）。もう一度押すとしまう
@@ -105,7 +62,6 @@ export function setupMotionDemo(
     { key: "v", label: "飛び降りて押す", command: () => ({ type: "pressLowSample", how: "drop" }) },
     // ふだんは決まった場面でしか出ない動きの見本（設定の画面・タスクトレイと同じ）
     { key: "n", label: "はねる", command: () => ({ type: "sample", motion: "hop" }) },
-    { key: "a", label: "立って押す", command: () => ({ type: "sample", motion: "press" }) },
     { key: "b", label: "つかまれる", command: () => ({ type: "sample", motion: "grab" }) },
     { key: "r", label: "回される", command: () => ({ type: "sample", motion: "spin" }) },
     { key: "d", label: "撫でられる", command: () => ({ type: "sample", motion: "pat" }) },
@@ -260,7 +216,6 @@ const IDLE_LABELS: [IdleAct, string][] = [
   ["doze", "居眠り"],
   ["startle", "はっと気づく"],
   ["swing", "足ぶらぶら（座る）"],
-  ["wander", "ふらふら眺める"],
   ["sitSwingBack", "後ろに手をついてぶらぶら"],
   ["claspBehind", "手を後ろで組んで立つ"],
   ["gazeUp", "ぼんやり見上げる"],

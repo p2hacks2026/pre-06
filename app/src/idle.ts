@@ -25,40 +25,19 @@ const TIMES: Record<IdleAct, number> = {
   doze: Infinity,
   startle: 0.9,
   swing: 6.5,
-  // characters/clips/wander-mocap.json の長さ
-  wander: 15,
   reachFront: 4.2,
-  armsCrossed: 5.5,
-  handsLow: 4.6,
-  handsBelly: 4.6,
-  chestOpen: 4.4,
   sigh: 4.2,
   deepBreath: 5.4,
   heelTap: 3.4,
   cough: 3.4,
-  earScratch: 3.2,
-  eyeRub: 2.8,
-  holdLaugh: 5.6,
   fingerPlay: 5.2,
-  lieDown: 16,
   // 体重を預ける姿勢（指示書 J）
   wallLean: 10,
-  /** 壁にもたれて居眠りし、ずり落ちかけて起きる */
-  wallDoze: 14,
-  chinRest: 8.5,
   handsBack: 8.5,
-  deskNap: 12,
   // 用事の前後に出るしぐさ（依頼文 A6・A7、B1・B6〜B10・B12）
-  tidy: 3.8,
-  sleeves: 4.8,
-  hairSweep: 3.0,
-  wristLoosen: 4.2,
   kneeHug: 9,
-  heelFix: 5.5,
   compare: 5.5,
-  pointOut: 4.6,
   footTest: 4.2,
-  scoot: 3,
   palmWait: 2.6,
   findLine: 6,
   nodOff: 10,
@@ -78,7 +57,6 @@ const TIMES: Record<IdleAct, number> = {
 const STAGES = [20, 90, 180];
 /** ほかの動きが来たとき、待機の動きを消すまでの時間（秒） */
 const FADE_OUT = 0.25;
-const LIE_FADE_OUT = 0.7;
 /**
  * 手を腰のうしろで組む動き。続けて選ばれたら、手を組んだまま次の動きへつなぐ（いったん下ろしてまた組むと、機械のように見える）。
  * どれも、最後の CLASP_OUT 秒は手をほどいて下ろすだけ（体と頭は、その前に元へ戻っている）。つなぐときは、そこで次の動きに替える
@@ -115,19 +93,19 @@ function choices(stage: number): [IdleAct, number][] {
   ];
   if (stage >= 1) {
     // 体重を預ける姿勢（指示書 J）。場所が合うとき（画面の端・座っているとき）だけ、体が見せられる動きに残る
-    list.push(["wallLean", 2.5], ["chinRest", 1.2], ["handsBack", 1.2]);
-    list.push(["kneeHug", 1], ["heelFix", 0.5], ["compare", 0.6], ["pointOut", 0.5], ["footTest", 0.6]);
-    list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1], ["wander", 1.2]);
+    list.push(["wallLean", 2.5], ["handsBack", 1.2]);
+    list.push(["kneeHug", 1], ["compare", 0.6], ["footTest", 0.6]);
+    list.push(["yawn", 1], ["stretch", 1.5], ["neck", 1], ["toeTap", 1.2], ["scratch", 1]);
     // 立ったしぐさ（指示書 I）。座っているときは、上半身だけでできるもの（溜息・深呼吸）だけが残る
     list.push(
-      ["reachFront", 0.6], ["armsCrossed", 0.8], ["handsLow", 0.5], ["handsBelly", 0.5], ["chestOpen", 0.6],
+      ["reachFront", 0.6],
       ["sigh", 0.7], ["deepBreath", 0.6], ["heelTap", 0.6], ["cough", 0.3],
-      ["earScratch", 0.4], ["eyeRub", 0.4], ["fingerPlay", 0.5],
+      ["fingerPlay", 0.5],
       // 撮った動画から作った、その場で眺める動き（大本.MOV）
       ["claspBehind", 0.9], ["gazeUp", 0.8], ["peekDown", 0.6], ["lookUpHigh", 0.8], ["crossLookUp", 0.6],
     );
   }
-  if (stage >= 2) list.push(["phone", 4], ["lieDown", 1.5]);
+  if (stage >= 2) list.push(["phone", 4]);
   return list;
 }
 
@@ -202,7 +180,7 @@ export class IdleClock {
       // 確かめるために見せる動きは、選んだものだけを見せる（次の動きへつながない）
       this.linkTried = true;
       // あとで選ぶ動きが、見せた動きと同じ段階になるように
-      const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" || act === "lieDown" ? 2 : ["look", "shift", "swing", "sitSwingBack"].includes(act) ? 0 : 1;
+      const stage = act === "doze" || act === "nodOff" ? 3 : act === "phone" ? 2 : ["look", "shift", "swing", "sitSwingBack"].includes(act) ? 0 : 1;
       this.idleFor = Math.max(this.idleFor, stage > 0 ? STAGES[stage - 1] : 0);
       return;
     }
@@ -227,7 +205,7 @@ export class IdleClock {
       if (busy && this.current && this.current.act !== "startle") this.fading = true;
     }
     if (quiet) {
-      if (this.current && this.current.act !== "startle" && this.current.act !== "sleeves") this.fading = true;
+      if (this.current && this.current.act !== "startle") this.fading = true;
       // 考え中・作業中が長く続いても、終わってすぐ居眠りしないよう、待ち時間はここで止める（立って待つ体重の乗せかえは続く）。
       // 終わってすぐ次の動きを始めないよう、あいだもあける
       this.idleFor = Math.min(this.idleFor, QUIET_MAX);
@@ -236,8 +214,7 @@ export class IdleClock {
     const c = this.current;
     if (!this.fading) this.left = 1;
     if (c && this.fading) {
-      // 寝っ転がった体を一瞬で立たせない
-      this.left -= dt / (c.act === "lieDown" ? LIE_FADE_OUT : GAZING.includes(c.act) ? GAZING_FADE_OUT : FADE_OUT);
+      this.left -= dt / (GAZING.includes(c.act) ? GAZING_FADE_OUT : FADE_OUT);
       c.w = smooth(this.left);
       if (this.left <= 0) this.end();
       return this.current;
@@ -303,8 +280,6 @@ export class IdleClock {
         this.wasReading = false;
         return "findLine";
       }
-      // 壁ぎわに立っていれば、もたれたままうとうとして、ずり落ちかけて起きる（要望40）
-      if (acts.includes("wallDoze") && this.last !== "wallDoze") return "wallDoze";
       if (acts.includes("nodOff") && this.last !== "nodOff" && this.last !== "findLine") return "nodOff";
       if (acts.includes("doze")) return "doze";
     }

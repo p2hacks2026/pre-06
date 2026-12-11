@@ -1,6 +1,5 @@
 import { Actor } from "../actor";
 import type { IdleAct } from "../character";
-import { FENCE_HEIGHT, placeFence } from "../fence";
 import catalog from "../motions.json";
 import { PX_PER_METER } from "../stage";
 import type { Scene } from "three";
@@ -11,44 +10,22 @@ type Clip = { seconds: number; start(actor: Actor): void };
 const clip = (seconds: number, start: Clip["start"]): Clip => ({ seconds, start });
 /** 外すところの見本：すぐ着けた状態にしてから外す */
 const setHeadphonesOff = (a: Actor) => a.wearHeadphones();
-let previewScene: Scene | null = null;
 const samples: Record<string, Clip> = {
-  "motion-walk": clip(3, a => a.walkTo(a.x - 320, undefined, false)),
-  "motion-slow-walk": clip(5, a => a.walkTo(a.x - 480, undefined, true)),
+  "motion-walk": clip(3, a => a.walkTo(a.x - 320, undefined, "instructed")),
   "motion-jump": clip(2, a => a.jump()),
-  "motion-climb": clip(5, a => a.climbTo(a.x, a.groundY - 240)),
-  "motion-fly": clip(5, a => a.flyTo(a.x - 320, a.groundY - 120)),
   "motion-crouch": clip(4, a => a.crouch()),
-  "motion-over": clip(5, a => {
-    const x = a.stepOver(-1, FENCE_HEIGHT, 0.4);
-    placeFence(previewScene!, x / PX_PER_METER, previewFloorY);
-  }),
   "motion-hop": clip(1, a => a.hop()),
   "motion-tap": clip(2, a => a.tapInFront()),
-  "motion-press": clip(3, a => {
-    const p = a.sampleStand();
-    a.pressAt(p.x, p.y, () => a.release());
-  }),
   "motion-scroll": clip(3, a => a.scroll(true, 2)),
   "motion-type": clip(4, a => a.typeText("NEMU.")),
   "motion-panel": clip(4, a => a.panel(true)),
   "motion-pocket": clip(4, a => a.pocket(null, "NEMU.")),
   "motion-fold": clip(5, a => a.pocket(null, "NEMU.", undefined, "fold")),
-  "gait-kickBack": clip(14, a => a.sampleGait("kickBack")),
-  "gait-pebble": clip(14, a => a.sampleGait("pebble")),
-  "gait-gaze": clip(14, a => a.sampleGait("gaze")),
-  "gait-cross": clip(14, a => a.sampleGait("cross")),
   "headphones-on": clip(6, a => a.headphones("on")),
   "headphones-press": clip(10, a => a.headphones("press")),
   "headphones-off": clip(9, setHeadphonesOff),
   "headphones-full": clip(10, a => a.headphones("press")),
   "gait-beat": clip(14, a => a.sampleGait("beat")),
-  "gait-twirl": clip(14, a => a.sampleGait("twirl")),
-  "motion-read": clip(14, a => a.playReadScene(0.5)),
-  "read-scene-full": clip(14, a => a.playReadScene(null)),
-  "read-scene-early": clip(14, a => a.playReadScene(0)),
-  "read-scene-near": clip(14, a => a.playReadScene(0.9)),
-  "read-scene-lost": clip(14, a => a.playReadScene(0.5, true)),
   "motion-sit": clip(4, a => a.sit(true)),
 };
 for (const style of ["stretch", "leap"] as const) {
@@ -72,12 +49,12 @@ for (const state of ["thinking", "working", "waiting", "done", "trouble"] as con
   samples["state-" + state] = clip(5, a => a.setState(state));
 }
 const idleActs: IdleAct[] = [
-  "look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "swing", "wander",
-  "reachFront", "armsCrossed", "handsLow", "handsBelly", "chestOpen", "sigh", "deepBreath", "heelTap", "cough", "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "lieDown", "palmWait", "findLine", "wallLean", "chinRest", "handsBack", "deskNap", "tidy", "sleeves", "hairSweep", "wristLoosen", "kneeHug", "heelFix", "compare", "pointOut", "footTest", "scoot", "wallDoze", "nodOff", "sitSwingBack",
+  "look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "swing",
+  "reachFront", "sigh", "deepBreath", "heelTap", "cough", "fingerPlay", "palmWait", "findLine", "wallLean", "handsBack", "kneeHug", "compare", "footTest", "nodOff", "sitSwingBack",
   "claspBehind", "gazeUp", "peekDown", "lookUpHigh", "crossLookUp",
 ];
 /** 長い動きは、終わって戻るところまで入るように長めに撮る（nodOff は先に腰かける時間も入れる） */
-const IDLE_SECONDS: Partial<Record<IdleAct, number>> = { phone: 11, nodOff: 16, wander: 16, lieDown: 16, wallLean: 13, wallDoze: 17, chinRest: 12, handsBack: 12, deskNap: 15, kneeHug: 12, heelFix: 8, sitSwingBack: 16, claspBehind: 9.5, gazeUp: 11.5, lookUpHigh: 12, crossLookUp: 11.5 };
+const IDLE_SECONDS: Partial<Record<IdleAct, number>> = { phone: 11, nodOff: 16, wallLean: 13, handsBack: 12, kneeHug: 12, sitSwingBack: 16, claspBehind: 9.5, gazeUp: 11.5, lookUpHigh: 12, crossLookUp: 11.5 };
 for (const act of idleActs) {
   samples["idle-" + act] = clip(IDLE_SECONDS[act] ?? 7, a => a.playIdle(act));
 }
@@ -89,7 +66,6 @@ export const previewFloorY = (800 - 760) / PX_PER_METER;
 
 /** OS のウィンドウやカーソルに左右されず、同じ開始位置から本体の Actor を動かす。 */
 export function previewActor(scene: Scene, body: CharacterBody, random: () => number) {
-  previewScene = scene;
   const height = 800;
   return new Actor({
     scene, width: 1280, height, floorY: 760,

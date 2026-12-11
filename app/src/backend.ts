@@ -82,8 +82,6 @@ export interface Backend {
    * 調べられないときは空
    */
   findGrounds(): Promise<Ledge[]>;
-  /** 気になったアプリ（電卓）を開いて、短い操作をする（指示書 E） */
-  playApp(): Promise<void>;
   /** 使う人が聞いている曲の様子を受け取る（#204）。曲を聞いているあいだは 0.1 秒ごと、止まったときに 1 回届く */
   onMusic(handler: (music: Music) => void): Promise<void>;
   /** true でクリックを下のアプリに通し、false で NEMU. が受け取る */

@@ -99,9 +99,8 @@ const tour: [number, () => void][] = [
   [19, () => { actor.talking = true; $("say").textContent = "これ、読んでたの？"; }],
   [23, () => { actor.talking = false; $("say").textContent = ""; label("④ 目的なし：向きを保って、しばらくしてから、ゆっくり変える"); }],
   [26, () => choose({ id: "slow-turn", by: 1.3, rate: 1.2, front: 0 })],
-  [31, () => { label("④ 目的なし：ゆっくり歩く"); choose({ id: "stroll", far: 1.6, lead: 0.35 }); }],
+  [31, () => { label("④ 目的なし：少し歩く"); choose({ id: "stroll", far: 1.6, lead: 0.35 }); }],
   [38, () => { clear(); label("（まん中へ歩く）"); actor.walkTo(640); }],
-  [42.5, () => { label("④ 目的なし：ふらふら歩いて眺めるのを途中で止めて、その向きのまま立つ"); choose({ ...(base.rows.find((r) => r.situation === "free")?.links.find((l) => l.id === "wander-cut") ?? { id: "wander-cut" }), at: [3.75] }); }],
 ];
 const press3: [number, () => void][] = [
   [0, () => {
@@ -121,7 +120,7 @@ const notice: [number, () => void][] = [
   }],
 ];
 const script = scene === "press" ? press3 : scene === "notice" ? notice : tour;
-const TOTAL = scene === "press" ? 9 : scene === "notice" ? 7 : 51;
+const TOTAL = scene === "press" ? 9 : scene === "notice" ? 7 : 42;
 let t = 0;
 let at = 0;
 /** frames コマ（1/60 秒ずつ）進めて描く。終わったら false */

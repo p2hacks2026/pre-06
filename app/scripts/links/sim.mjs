@@ -42,18 +42,16 @@ export function simulate(app, job) {
     const actor = new Actor(stage, body, random);
     const any = { turn: [0, 3.15], distance: [0, null] };
     const hold = { situation: "free", ...any, links: [{ id: "hold", weight: 1, for: 1000 }] };
-    // 待機の動きは始めない（測るものに混ざらないように）。wander を途中で止めるのを測るときだけ、それを始める
+    // 待機の動きは始めない（測るものに混ざらないように）
     body.idleActs.length = 0;
-    if (job.link.id === "wander-cut") body.idleActs.push("wander");
     const rows = [{ situation: job.situation, ...any, links: [{ weight: 1, ...job.link }] }];
-    actor.record = new BehaviorRecord(job.link.id === "wander-cut" ? rows : [...rows.filter((r) => r.situation !== "free"), hold]);
+    actor.record = new BehaviorRecord([...rows.filter((r) => r.situation !== "free"), hold]);
     actor.x = WIDTH / 2;
     actor.atHome = false;
     // 体の向き：指示ありは歩く向き（dir の側の真横）から、目的ありは見るものの向きから、turn だけずらす
     const toward = job.situation === "command" ? (job.dir * Math.PI) / 2
       : job.situation === "purpose" ? Math.atan2(job.dir * job.distance, -0.6) : 0;
     body.setFacing(wrap(toward - job.dir * job.turn));
-    const cutting = job.link.id === "wander-cut";
     const bones = body.rig.bones;
     const feet = [bones.leftFoot, bones.rightFoot];
     const get = (o) => o.getWorldPosition(new Vector3());
@@ -79,7 +77,7 @@ export function simulate(app, job) {
       actor.links.notice(target);
       limit = 7;
     } else {
-      limit = (job.link.cut ?? 0) + 18;
+      limit = 18;
       if (job.link.id === "slow-turn") {
         actor.links.turn = { id: 1, by: job.dir * job.link.by, rate: job.link.rate };
         limit = 5;
@@ -92,23 +90,14 @@ export function simulate(app, job) {
     let prevHead = null;
     let prevW = null;
     let prevYaw = body.facing;
-    let began = !cutting;
-    let cutAt = null;
     const out = { touch: null, done: null, slide: 0, yaw: 0, turned: 0, hips: 0, sink: 0, headSpeed: 0, headAccel: 0, attend: null };
     const axis = new Vector3();
     for (; t < limit; t += DT) {
       actor.update(DT);
-      if (cutting) {
-        // 途中で止めたコマから 1.5 秒だけを測る
-        if (actor.idle?.act === "wander") began = true;
-        else if (began && cutAt === null) cutAt = t;
-        if (cutAt !== null && t - cutAt > 1.5) break;
-      }
-      const measuring = !cutting || cutAt !== null;
       const now = feet.map(get);
       const hip = get(bones.hips);
       const head = bones.head.getWorldQuaternion(new Quaternion());
-      if (prev && measuring) {
+      if (prev) {
         now.forEach((p, k) => {
           const planted = Math.abs(p.y - rest[k]) < 0.004 && Math.abs(prev[k].y - rest[k]) < 0.004;
           // 1 コマ 0.3mm より小さいずれ（立っているときの体の揺れ）は数えない
@@ -128,7 +117,7 @@ export function simulate(app, job) {
         if (prevW) out.headAccel = Math.max(out.headAccel, w.clone().sub(prevW).length() / DT);
         prevW = w;
         out.turned += Math.abs(body.facing - prevYaw);
-        if (!cutting) out.yaw = Math.max(out.yaw, Math.abs(body.facing - prevYaw));
+        out.yaw = Math.max(out.yaw, Math.abs(body.facing - prevYaw));
       }
       if (target && out.attend === null) {
         const p = get(bones.head);
@@ -144,7 +133,6 @@ export function simulate(app, job) {
     }
     out.touch = touch;
     out.done = done;
-    out.cut = cutAt !== null;
     body.dispose?.();
     return out;
   } finally {

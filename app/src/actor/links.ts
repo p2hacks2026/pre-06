@@ -44,17 +44,13 @@ export interface LinkBody {
   room(): { left: number; right: number };
   /** 指示のない歩き：lead 秒だけ行き先を見てから、x へ歩く。歩けなければ false。着いたら onArrive(false)、指示が来て止まったら onArrive(true) */
   stroll(x: number, lead: number, onArrive: (interrupted: boolean) => void): boolean;
-  /** ふらふら歩いて眺める動き（待機の動き wander）を始める。できなければ false */
-  wander(): boolean;
-  /** wander を途中で止めて、その場所・その向きのまま立つ */
-  cutWander(): void;
 }
 
 /** いまの体のようす（Actor が毎コマ知らせる） */
 export interface LinkState {
   /** 何もしていない：目的なしのルールで、次にすることを選んでよい */
   free: boolean;
-  /** 待機の動き（wander・あくびなど）の途中：次にすることは、終わってから選ぶ */
+  /** 待機の動き（あくびなど）の途中：次にすることは、終わってから選ぶ */
   acting: boolean;
   /** 見るものへ目・頭・体を向けてよい（指示された動き・つかまれている、などのあいだは向けない） */
   canLook: boolean;
@@ -66,8 +62,6 @@ export interface LinkState {
   talking: boolean;
   /** 使う人の返事を待っている（状態が waiting） */
   waiting: boolean;
-  /** 待機の動き wander をしている */
-  wandering: boolean;
 }
 
 /** 見るもの（Motion.look に入れる。feetX・groundY は Actor が足す） */
@@ -126,8 +120,6 @@ export class Links {
   /** 目的なしのルールで、次にすることを選ぶまでの時間（秒）。busy は、前のコマで何かしていたか */
   private next = AFTER[0];
   private busy = true;
-  /** wander を途中で止めるまでの時間（秒。止めないなら null） */
-  private cutIn: number | null = null;
   /** 最後に新しいウィンドウに気づいてからの時間（秒） */
   private sinceNotice = NOTICE_GAP;
   /** 話し終わってからの時間（秒） */
@@ -175,7 +167,6 @@ export class Links {
   forget() {
     this.interest = null;
     this.glance = 0;
-    this.cutIn = null;
   }
 
   /** 1 コマ進める。見るものがあれば返す */
@@ -185,12 +176,6 @@ export class Links {
     // 話すときは、見ていたものより先に、人間のほうを向く
     if (!s.canLook || s.talking) this.forget();
     this.sinceTalk = s.talking ? 0 : this.sinceTalk + dt;
-    // wander を途中で止める（その場所・その向きのまま立つ）
-    if (!s.wandering) this.cutIn = null;
-    else if (this.cutIn !== null && (this.cutIn -= dt) <= 0) {
-      this.cutIn = null;
-      this.body.cutWander();
-    }
     const look = this.updateInterest(dt, s) ?? this.updateHuman(dt, s);
     this.updateFree(dt, s);
     return look;
@@ -302,16 +287,6 @@ export class Links {
       }
       case "glance":
         this.glance = linkBetween(link, "watch", [1.2, 2.2], this.random);
-        break;
-      case "wander":
-        if (s.canMove) this.body.wander();
-        break;
-      case "wander-cut":
-        if (s.canMove && this.body.wander()) {
-          // 止めてよい時刻（足の滑りが小さいところ）が測ってあれば、その中から選ぶ
-          const at = Array.isArray(link.at) ? (link.at as number[]) : [];
-          this.cutIn = at[Math.floor(this.random() * at.length)] ?? linkBetween(link, "cut", [3.2, 12.5], this.random);
-        }
         break;
       case "stroll": {
         if (!s.canMove) break;

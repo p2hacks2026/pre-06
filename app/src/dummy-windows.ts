@@ -3,7 +3,7 @@ import type { DeskWindow } from "./desk";
 
 // ブラウザだけで開いたとき（npm run dev）の、ダミーのウィンドウ。NEMU. が上のふちに腰かけられるか確かめるのに使う。
 // Tauri のアプリでは、本物のウィンドウの上のふちをバックエンドが知らせる（src-tauri/src/ledges.rs）。
-// いちばん後ろのものは床まで下りていて、NEMU. がその後ろに隠れられる（hideBehind）。
+// いちばん後ろのものは床まで下りている。
 // タイトルバーをドラッグすると動かせる（腰かけた NEMU. がついてくるか見る）。× で閉じる（NEMU. が落ちるか見る）。
 
 interface Dummy {

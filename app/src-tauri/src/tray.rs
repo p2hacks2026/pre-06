@@ -7,7 +7,7 @@
 //! どちらに出すかは UI の一覧（`app/src/ui.json`、`ui.rs`）で決める。
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::{
@@ -24,14 +24,6 @@ use crate::ui::{ui_list, Kind};
 
 /// 「歩く」を選ぶたびに、左と右へ交互に歩く
 static WALK_LEFT: AtomicBool = AtomicBool::new(true);
-/// 「画面の中を移動する」で、次に行く場所の番号
-static NEXT_SPOT: AtomicUsize = AtomicUsize::new(0);
-/// 「画面の中を移動する」で回る場所（画面の幅・高さに対する割合。高さが 1 より大きいのは床）
-const SPOTS: [(f64, f64); 4] = [(0.3, 0.45), (0.55, 0.25), (0.75, 0.6), (0.6, 2.0)];
-/// 「ジェットパックで飛ぶ」で次に飛ぶ場所の番号と、回る場所（画面の幅・高さに対する割合。1 より下は床）。遠いところ・高いところを選ぶ
-static NEXT_FLY_SPOT: AtomicUsize = AtomicUsize::new(0);
-const FLY_SPOTS: [(f64, f64); 3] = [(0.2, 0.3), (0.8, 0.2), (0.5, 2.0)];
-
 /// 「キャラを替える」に出すキャラの一覧。フロントエンド（`app/src/characters/index.ts`）と同じファイルを読む
 const CHARACTER_LIST: &str = include_str!("../../src/characters/list.json");
 
@@ -445,13 +437,8 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         return false;
     }
     match id {
-        "motion-walk" => walk(app, false),
-        "motion-slow-walk" => walk(app, true),
-        "motion-move" => move_around(app),
-        "motion-fly" => fly_around(app),
+        "motion-walk" => walk(app),
         "motion-jump" => send_to_body(app, BodyCommand::Jump { id: None }),
-        "motion-climb" => send_to_body(app, BodyCommand::Climb { id: None }),
-        "motion-hide" => send_to_body(app, BodyCommand::HideBehind { id: None }),
         "motion-crouch" => send_to_body(
             app,
             BodyCommand::Crouch {
@@ -550,14 +537,11 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
                 style: Some(PocketStyle::Fold),
             },
         ),
-        "motion-calculator" => crate::play::start(app),
         "motion-panel" => {
             let on = !PANEL.fetch_xor(true, Ordering::Relaxed);
             send_to_body(app, BodyCommand::Panel { on });
         }
-        "motion-over" => sample(app, SampleMotion::StepOver),
         "motion-hop" => sample(app, SampleMotion::Hop),
-        "motion-press" => sample(app, SampleMotion::Press),
         "motion-grab" => sample(app, SampleMotion::Grab),
         "motion-head-bump" => sample(app, SampleMotion::HeadBump),
         "motion-spin" => sample(app, SampleMotion::Spin),
@@ -568,31 +552,12 @@ pub fn play_motion(app: &AppHandle, id: &str) -> bool {
         "motion-enter" => sample(app, SampleMotion::Enter),
         "motion-exit" => sample(app, SampleMotion::Exit),
         "motion-say" => send_to_body(app, BodyCommand::SaySample),
-        // デバッグの「押しに行く途中で、押す相手が消える」（依頼文 A1）：手が半分出たところで消える
-        "press-cancel-half" => send_to_body(app, BodyCommand::PressCancelSample { at: Some(0.5) }),
-        "motion-read" => send_to_body(app, BodyCommand::ReadScene { at: Some(0.5), lose: false }),
-        "read-scene-full" => send_to_body(app, BodyCommand::ReadScene { at: None, lose: false }),
-        "read-scene-early" => send_to_body(app, BodyCommand::ReadScene { at: Some(0.0), lose: false }),
-        "read-scene-near" => send_to_body(app, BodyCommand::ReadScene { at: Some(0.9), lose: false }),
-        "read-scene-lost" => send_to_body(app, BodyCommand::ReadScene { at: Some(0.5), lose: true }),
-        "scene-grumpy-wake" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::GrumpyWake }),
-        "scene-soft-wake" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::SoftWake }),
-        "scene-busy-glance" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::BusyGlance }),
-        "scene-talk-wait" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::TalkWait }),
-        "scene-quarrel" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::Quarrel }),
-        "scene-yield-talk" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::YieldTalk }),
-        "scene-awkward" => send_to_body(app, BodyCommand::Scene { name: crate::messages::SceneName::Awkward }),
         "motion-stroll" => send_to_body(app, BodyCommand::StrollNow),
-        "gait-kickBack" => send_to_body(app, BodyCommand::Gait { kind: "kickBack".to_string() }),
-        "gait-pebble" => send_to_body(app, BodyCommand::Gait { kind: "pebble".to_string() }),
-        "gait-gaze" => send_to_body(app, BodyCommand::Gait { kind: "gaze".to_string() }),
-        "gait-cross" => send_to_body(app, BodyCommand::Gait { kind: "cross".to_string() }),
         "gait-beat" => send_to_body(app, BodyCommand::Gait { kind: "beat".to_string() }),
         "headphones-on" => send_to_body(app, BodyCommand::Headphones { action: "on".to_string() }),
         "headphones-off" => send_to_body(app, BodyCommand::Headphones { action: "off".to_string() }),
         "headphones-press" => send_to_body(app, BodyCommand::Headphones { action: "press".to_string() }),
         "headphones-full" => send_to_body(app, BodyCommand::Headphones { action: "full".to_string() }),
-        "gait-twirl" => send_to_body(app, BodyCommand::Gait { kind: "twirl".to_string() }),
         id if id.starts_with("idle-") => {
             let act = &id["idle-".len()..];
             send_to_body(
@@ -628,38 +593,6 @@ fn follow(app: &AppHandle, mode: FollowMode) {
     send_to_body(app, BodyCommand::FollowCursor { mode });
 }
 
-/// 画面の中の決まった場所を、選ぶたびに順に回る（最後は床に下りる）
-fn move_around(app: &AppHandle) {
-    let Some((width, height)) = css_size(app) else {
-        return;
-    };
-    let (fx, fy) = SPOTS[NEXT_SPOT.fetch_add(1, Ordering::Relaxed) % SPOTS.len()];
-    send_to_body(
-        app,
-        BodyCommand::MoveTo {
-            id: None,
-            x: width * fx,
-            y: height * fy,
-        },
-    );
-}
-
-/// 画面の上のほうの 2 か所と床を、ジェットパックで順に飛んで回る
-fn fly_around(app: &AppHandle) {
-    let Some((width, height)) = css_size(app) else {
-        return;
-    };
-    let (fx, fy) = FLY_SPOTS[NEXT_FLY_SPOT.fetch_add(1, Ordering::Relaxed) % FLY_SPOTS.len()];
-    send_to_body(
-        app,
-        BodyCommand::FlyTo {
-            id: None,
-            x: width * fx,
-            y: height * fy,
-        },
-    );
-}
-
 /// NEMU. のウィンドウの大きさ（CSS ピクセル）
 fn css_size(app: &AppHandle) -> Option<(f64, f64)> {
     let window = app.get_webview_window("main")?;
@@ -672,7 +605,7 @@ fn css_size(app: &AppHandle) -> Option<(f64, f64)> {
 }
 
 /// 画面の左の 3 割のところと、右の端の近く（最初に立っている場所）へ、交互に歩く
-fn walk(app: &AppHandle, slow: bool) {
+fn walk(app: &AppHandle) {
     let Some((width, _)) = css_size(app) else {
         return;
     };
@@ -684,7 +617,6 @@ fn walk(app: &AppHandle, slow: bool) {
             id: None,
             x,
             y: 0.0,
-            slow: Some(slow),
         },
     );
 }

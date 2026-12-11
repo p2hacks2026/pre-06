@@ -27,11 +27,11 @@ const PAIR_COST = { pop: 40, hips: 20, yaw: 0.6, slide: 50, sink: 20 };
 const JOINT = 1.2;
 
 /** 座ってもできる待機の動き */
-const SEATED = ["swing", "sitSwingBack", "kneeHug", "heelFix", "scoot", "look", "yawn", "phone", "doze", "startle", "stretch", "handsBack", "chinRest"];
+const SEATED = ["swing", "sitSwingBack", "kneeHug", "look", "yawn", "phone", "doze", "startle", "stretch", "handsBack"];
 const STANDING = [
-  "look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "wander", "reachFront", "armsCrossed", "handsLow", "handsBelly",
-  "chestOpen", "sigh", "deepBreath", "heelTap", "cough", "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "lieDown", "wallLean", "wallDoze", "handsBack",
-  "tidy", "sleeves", "hairSweep", "wristLoosen", "compare", "pointOut", "footTest", "palmWait", "findLine", "nodOff",
+  "look", "shift", "yawn", "stretch", "neck", "toeTap", "scratch", "phone", "doze", "startle", "reachFront",
+  "sigh", "deepBreath", "heelTap", "cough", "fingerPlay", "wallLean", "handsBack",
+  "compare", "footTest", "palmWait", "findLine", "nodOff",
   "claspBehind", "gazeUp", "peekDown", "lookUpHigh", "crossLookUp",
 ];
 const COMMANDS = {
@@ -49,14 +49,11 @@ const COMMANDS = {
   jump: (a) => a.jump(),
   hop: (a) => a.hop(),
   moveUp: (a) => a.moveTo(a.x + 200, a.groundY - 250),
-  climb: (a) => a.climbTo(a.x, a.groundY - 280),
-  fly: (a) => a.flyTo(a.x + 400, a.groundY - 300),
   crouch: (a) => a.crouch(),
   sit: (a) => a.sit(true),
   sitStand: (a, at) => { a.sit(true); at(2, () => a.sit(false)); },
   // つかんだ所から、ポインターを少しずつ持ち上げる（毎回いまの足もとから測ると、はじめに 150px 飛んでしまうことがある）
   grabDrop: (a, at) => { const x = a.x, y = a.groundY - 150; a.grab(x, y); for (let i = 1; i <= 30; i++) at(i * DT * 2, () => a.dragTo(x + 3 * i, y - 2 * i)); at(1.2, () => a.letGo()); },
-  read: (a) => a.read("本", 4),
   headphones: (a) => a.wearHeadphones(),
   panel: (a, at) => { a.panel(true); at(2, () => a.panel(false)); },
   talk: (a, at) => { a.talking = true; at(2, () => { a.talking = false; }); },
@@ -73,8 +70,6 @@ const COMMANDS = {
 export const NAMES = [...Object.keys(COMMANDS), ...STANDING.map((n) => `idle:${n}`), ...SEATED.map((n) => `sit:${n}`)];
 
 function begin(actor, name, at) {
-  // 腰かけたまま寝転ぶことは、アプリでは起きない（床の広いところでだけ寝転ぶ）
-  if (name === "idle:lieDown" && actor.sitting) return;
   if (name.startsWith("idle:")) return void actor.playIdle(name.slice(5));
   if (name.startsWith("sit:")) {
     if (!actor.sitting) actor.sit(true);

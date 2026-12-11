@@ -10,7 +10,6 @@ fn main() {
             "stage_follow_cursor",
             "stage_neighbors",
             "stage_walk_over",
-            "play_app",
             "find_frames",
             "find_grounds",
             "window_ledges",

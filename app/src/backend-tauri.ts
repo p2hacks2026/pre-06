@@ -36,7 +36,6 @@ export function connect(): Backend {
       await listen<Music>("music", ({ payload }) => handler(payload));
     },
     setClickThrough: (through) => win.setIgnoreCursorEvents(through),
-    playApp: () => invoke("play_app"),
     findFrames: () => invoke<FrameRect[]>("find_frames"),
     // バックエンドがまだ知らない（古い版）ときは、ウィンドウの中の地面なし
     findGrounds: () => invoke<Ledge[]>("find_grounds").catch(() => []),

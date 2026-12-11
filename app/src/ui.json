@@ -18,7 +18,6 @@
     {"id": "graphics", "kind": "user", "label": "グラフィック"},
     {"id": "dynamic-idle", "kind": "user", "label": "動的待機アニメーション"},
     {"id": "stroll", "kind": "user", "label": "散歩"},
-    {"id": "play", "kind": "user", "label": "気になったアプリ"},
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},
     {"id": "motion-inspector", "kind": "debug", "label": "モーション検証"},
     {"id": "state-actions", "kind": "debug", "label": "状態ごとの動き"},

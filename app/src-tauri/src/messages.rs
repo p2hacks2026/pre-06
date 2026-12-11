@@ -24,38 +24,8 @@ pub enum Emotion {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum BodyCommand {
-    /// (x, y) の真下（真上）まで、いま立っている高さのまま歩く（`y` は使わない。高さを変えるのは `MoveTo`）。`slow` を省くと距離で歩き方を決め、`Some(true)` なら ani_ゆっくり歩く、`Some(false)` なら ani_歩く
+    /// (x, y) の真下（真上）まで、いま立っている高さのまま ani_歩く で歩く（`y` は使わない）
     WalkTo {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        id: Option<u32>,
-        x: f64,
-        y: f64,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        slow: Option<bool>,
-    },
-    /// 画面の中の (x, y) へ移動する：いまの高さのまま x まで歩き、y の高さへ跳び移る。
-    /// `y` は足もとの高さ。床より下なら床に下りる。着いて立ったら `Done` を返す
-    MoveTo {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        id: Option<u32>,
-        x: f64,
-        y: f64,
-    },
-    /// 画面に見えている枠のあるもの（アイコン・ボタン・ラベルなど）から近くて上れるものを選び、その上へよじ上る。
-    /// 枠は体が `find_frames` で探す。上りきって立ったら `Done` を返す（上れるものがなければ、途中で止めたときと同じ）
-    Climb {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        id: Option<u32>,
-    },
-    /// 近くのウィンドウの横まで歩き、その後ろへ入って隠れ、端から顔を出してから出てくる（`hideBehind`）。
-    /// 隠れているあいだ、前にあるウィンドウの形で NEMU. の絵を切り抜く。出てきたら `Done` を返す（隠れられるウィンドウがなければ、途中で止めたときと同じ）
-    HideBehind {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        id: Option<u32>,
-    },
-    /// ジェットパックで画面の中の (x, y) へ飛んでいく（歩かずに、遠いところ・高いところへそのまま行く）。
-    /// `y` は足もとの高さ。床より下なら床に下りる。着いて立ったら `Done` を返す
-    FlyTo {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<u32>,
         x: f64,
@@ -179,26 +149,12 @@ pub enum BodyCommand {
     /// 押す相手が消えた・止められたので、`PressAt` の id をやめる（依頼文 A1）。体は伸ばしかけた手を、いまの出具合のまま引いて `Done` を返す。
     /// 指がもう届いていたら `Release` と同じ。違う id なら何もしない
     CancelPress { id: u32 },
-    /// デバッグ：性格の出る短い場面を見せる（`app/src/scenes.ts`）
-    Scene { name: SceneName },
-    /// 見本（デバッグ）：体の横を押しに行き、手の出具合が `at`（0〜1）になったところで押す相手が消えたことにする（依頼文 A1）。
-    /// `at` を省くと最後まで押す。本当にはクリックしない
-    PressCancelSample {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        at: Option<f64>,
-    },
     /// デバッグ：待たずに今すぐ散歩して、気になるもの（画面に見えている枠のあるもの）を眺める（指示書 D）
     StrollNow,
-    /// 見本（デバッグ）：変わった歩き方で歩く（指示書 H）。`kind` は `kickBack`・`pebble`・`gaze`・`cross`・`twirl`
+    /// 見本（デバッグ）：変わった歩き方で歩く（指示書 H）。`kind` は `beat`
     Gait { kind: String },
     /// ヘッドホン（指示書 G）：on・off・press・full（着けてから外すまで通し）
     Headphones { action: String },
-    /// 見本（デバッグ）：片手で紙を読む → 押しに行く → 手の出具合が `at` で相手が消える（省くと押し終える）→ 続きを読む。`lose` なら紙もなくなる
-    ReadScene {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        at: Option<f64>,
-        lose: bool,
-    },
     /// 吹き出しにセリフを出し、そのあいだ表情を変える
     Say {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -352,10 +308,6 @@ fn settle(state: AgentState, text: Option<String>, ai: Option<AgentState>, think
 pub enum SampleMotion {
     /// その場で小さくはねる（NEMU. をクリックしたとき）
     Hop,
-    /// 柵（試験用に出す）をまたぐ
-    StepOver,
-    /// 立ったまま、横の跳ばずに届く高さを押す（押すふりだけ）
-    Press,
     /// マウスでつかまれて持ち上げられ、ゆらされて、はなされる
     Grab,
     /// 画面の上端まで持ち上げられ、頭をぶつける
@@ -381,26 +333,6 @@ pub enum SampleMotion {
 pub enum ScrollDirection {
     Up,
     Down,
-}
-
-/// 性格の出る短い場面（`Scene`。`app/src/scenes.ts` の SceneName と同じ）
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SceneName {
-    /// 居眠りを起こされて、少しとげのある返事 → 言い過ぎたと気づいて短く謝る（要望45）
-    GrumpyWake,
-    /// やわらかく起きる（続けて起こされたとき）
-    SoftWake,
-    /// 気まずく「あー、うん」（要望47）
-    Awkward,
-    /// 作業中に、目だけで気づいて仕事へ戻る（要望43）
-    BusyGlance,
-    /// 話し出しかけて、相手に譲る（依頼文 B15）
-    YieldTalk,
-    /// ほかの相手との会話中に、手で待ってもらい、一区切りしてから返事をする（要望44・提案4）
-    TalkWait,
-    /// 気になる投稿に返しかけて、読み返して言い直す（要望42。架空のやり取り）
-    Quarrel,
 }
 
 /// 跳んで押すときの動き方（`PressAt` の `style`、`PressSample`）

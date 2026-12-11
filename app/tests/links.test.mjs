@@ -78,7 +78,7 @@ test("without instructions: the facing a motion ended with stays at least six se
   assert.ok(Math.abs(s.body.facing - end) > 0.5, "never turned afterwards");
 });
 
-test("something new on the screen: eyes first, then the head, then the body, then walks there slowly", () => {
+test("something new on the screen: eyes first, then the head, then the body, then walks there", () => {
   const s = stand(0, 5, [
     ...free({ id: "hold", weight: 1, for: 100 }),
     { situation: "purpose", turn: [0, 3.15], distance: [0, null], links: [{ id: "look-turn-walk", weight: 1, head: 0.14, body: 0.45, walk: 1.3, near: 0.5, watch: 1 }] },
@@ -93,7 +93,7 @@ test("something new on the screen: eyes first, then the head, then the body, the
     if (at.body === undefined && Math.abs(s.body.facing - fromYaw) > 0.1) at.body = t;
     if (at.walk === undefined && Math.abs(s.actor.x - fromX) > 2) {
       at.walk = t;
-      assert.ok(s.actor.walk.own && s.actor.walk.slow, "walked fast without an instruction");
+      assert.ok(s.actor.walk.own, "walked as if instructed");
     }
   });
   assert.ok(at.body > 0.4 && at.walk > at.body, JSON.stringify(at));
@@ -109,31 +109,9 @@ test("an instruction stops a walk of its own at once and walks at the normal pac
   step(s, 0.8);
   let done;
   s.actor.walkTo(300, (interrupted) => { done = interrupted; });
-  assert.ok(!s.actor.walk.own && !s.actor.walk.slow);
+  assert.ok(!s.actor.walk.own);
   for (let i = 0; i < 900 && done === undefined; i++) s.actor.update(DT);
   assert.equal(done, false);
-});
-
-test("the wander cut midway stays where it was cut, facing that way, without a jump on the screen", () => {
-  for (const cut of [3.2, 5, 7.5, 10]) {
-    const s = stand(0, 5, free({ id: "wander-cut", weight: 1, cut, for: 100 }));
-    const hips = s.body.rig.bones.hips;
-    s.actor.x = 800;
-    s.actor.atHome = false;
-    let last = null;
-    let jump = 0;
-    let cutAt = null;
-    let started = false;
-    step(s, 40, (t) => {
-      const now = hips.getWorldPosition(new Vector3());
-      if (s.actor.idle?.act === "wander") started = true;
-      else if (started && cutAt === null) cutAt = t;
-      if (last && cutAt !== null && t - cutAt < 1.2) jump = Math.max(jump, Math.abs(now.x - last.x));
-      last = now;
-    });
-    assert.ok(cutAt !== null, "never started");
-    assert.ok(jump < 0.035, `cut at ${cut}s: the hips jumped ${(jump * 100).toFixed(1)} cm in one frame`);
-  }
 });
 
 test("only a window that was not there before is new", () => {
@@ -143,21 +121,6 @@ test("only a window that was not there before is new", () => {
   assert.equal(newcomer([w(1)], [w(2, "a", { taskbar: true }), w(1)]), null);
   assert.equal(newcomer([w(1, "a - Google Chrome")], [w(1, "b - Google Chrome")]).id, 1);
   assert.equal(newcomer([w(1, "a.txt - メモ帳")], [w(1, "*a.txt - メモ帳")]), null);
-});
-
-test("a press cancelled on the way turns to the pressing side and stays there", () => {
-  const s = stand(0);
-  let result = null;
-  const events = [];
-  s.actor.atHome = false;
-  s.actor.pressForAction(s.actor.x + 600, s.actor.groundY - PX_PER_METER, () => events.push("touch"), (interrupted) => { result = interrupted; }, 1);
-  step(s, 20, () => {
-    const p = s.actor.pressProgress(1);
-    if (p !== null && p > 0.2 && result === null) s.actor.cancelPress(1);
-  });
-  assert.equal(result, true);
-  assert.deepEqual(events, []);
-  assert.ok(Math.abs(wrap(s.body.facing)) > 0.3, "went back to the front");
 });
 
 test("speaking turns the face to the viewer quickly even from behind, and holds a little after", () => {

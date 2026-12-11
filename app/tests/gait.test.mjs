@@ -133,25 +133,6 @@ test("walk: a short move nearby keeps the current facing", () => {
   }
 });
 
-test("slow walk: takes its speed from SlowGait, and another walk can override it", () => {
-  const time = (slow) => {
-    const { actor } = stand();
-    let done;
-    const from = actor.x;
-    actor.walkTo(from - 600, (interrupted) => { done = interrupted; }, slow);
-    let frames = 0;
-    while (done === undefined && frames < 1200) {
-      actor.update(DT);
-      frames++;
-    }
-    assert.equal(done, false);
-    return frames * DT;
-  };
-  const slow = time(true);
-  assert.ok(slow > time(false) + 0.5);
-  assert.ok(time({ speed: 120 }) > slow + 1.5);
-});
-
 /** 歩いているあいだ、同じ側の手と足がいっしょに前へ出ているコマの数と、脚が開いているコマの数を数える */
 function watchLimbs({ actor, body }) {
   const at = (name) => body.rig.bones[name].getWorldPosition(new Vector3());

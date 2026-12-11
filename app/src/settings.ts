@@ -14,7 +14,6 @@ import { hydrateIcons, icon, type IconName } from "./icons";
 import { readTheme, setTheme, setupTheme, type ThemeChoice } from "./theme";
 import { setupSliders, setupToast, syncSlider } from "./ui";
 import UI_LIST from "./ui.json";
-import { PLAY_KEY, readPlayLevel } from "./play";
 import { readStrollLevel, STROLL_KEY } from "./stroll";
 
 setupTheme();
@@ -264,11 +263,6 @@ sizeSlider.addEventListener("input", () => {
   localStorage.setItem(SIZE_KEY, sizeSlider.value);
 });
 
-const playSelect = document.querySelector<HTMLSelectElement>("#play-level")!;
-playSelect.value = readPlayLevel(localStorage.getItem(PLAY_KEY));
-playSelect.addEventListener("change", () => {
-  localStorage.setItem(PLAY_KEY, playSelect.value);
-});
 // ---- グラフィック（#346）：アンチエイリアス。NEMU. のウィンドウと同じ localStorage を書きかえ、NEMU. は次に起動したときに読む（graphics.ts） ----
 const antialiasSwitch = document.querySelector<HTMLInputElement>("#antialias")!;
 const showAntialias = () => (antialiasSwitch.checked = readAntialias());

@@ -1,7 +1,6 @@
 //! `Screen` の Windows の中身。読む・撮る・押す・開くのそれぞれは、このフォルダの別のファイルにある
 
 mod act;
-mod calc;
 mod capture;
 mod cursor;
 mod frames;

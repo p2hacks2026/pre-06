@@ -22,7 +22,7 @@ node scripts/links/record.mjs find ひざ
 ```
 
 ```powershell
-node scripts/links/record.mjs switch idle:wander
+node scripts/links/record.mjs switch idle:look
 ```
 
 ```powershell

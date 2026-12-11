@@ -13,6 +13,11 @@ const BEND_CLEAR = [0.02, 0.1] as const;
 /** まっすぐに近い脚のひざを、体の前へ寄せる強さ（メートル） */
 const BEND_FORWARD = 0.08;
 
+/** 足を踏みかえる途中（0〜1）の、足の上がり方（0〜1）。床をはなれるときと着くときに、ひざがかくんと動かないよう、ゆっくりにする */
+function liftOf(step: number): number {
+  return Math.sin(Math.PI * step) ** 2;
+}
+
 /** 片脚：ももとすねの長さから、足首が target に届く形を解く（ジャンプ・方向転換・歩く足の運びで使う） */
 export class Leg {
   readonly rest: THREE.Vector3;
@@ -133,7 +138,26 @@ export class LeapFeet {
     const moved = Math.min(1, Math.abs(angle - from) / (Math.PI / 2));
     return this.solve(root, from + (angle - from) * turn, offsetY, weight, (leg) => {
       const step = THREE.MathUtils.clamp(turn * 2 - (leg.index === leading ? 0 : 1), 0, 1);
-      this.place(leg, from + (angle - from) * THREE.MathUtils.smoothstep(step, 0, 1), CLICK_STEP_HEIGHT * moved * Math.sin(Math.PI * step), pitch);
+      this.place(leg, from + (angle - from) * THREE.MathUtils.smoothstep(step, 0, 1), CLICK_STEP_HEIGHT * moved * liftOf(step), pitch);
+    });
+  }
+
+  /** 立っているときの足首の高さ（メートル） */
+  get ankle(): number {
+    return this.legs[0]?.rest.y ?? 0;
+  }
+
+  /** 足首の、画面の中での位置（左・右の順） */
+  feet(): THREE.Vector3[] {
+    return this.legs.map((leg) => leg.foot.getWorldPosition(new THREE.Vector3()));
+  }
+
+  /** 足首を targets（画面の中での位置。左・右の順。null の足はそのまま）に置く。足の向きは、いまのポーズのまま */
+  putFeet(targets: (THREE.Vector3 | null)[], yaw: number, root: THREE.Object3D, weight: number) {
+    const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()));
+    this.legs.forEach((leg, i) => {
+      const to = targets[i];
+      if (to) leg.solve(to, leg.foot.getWorldQuaternion(new THREE.Quaternion()), forward, weight);
     });
   }
 
@@ -178,7 +202,7 @@ export class LeapFeet {
     const first = THREE.MathUtils.clamp(step, 0, 1);
     const second = THREE.MathUtils.clamp(step - 2, 0, 1);
     const angle = from + (to - from) * (THREE.MathUtils.smoothstep(first, 0, 1) + THREE.MathUtils.smoothstep(second, 0, 1)) / 2;
-    const lift = STEP_HEIGHT * Math.min(1, Math.abs(to - from) / Math.PI + 0.25) * (Math.sin(Math.PI * first) + Math.sin(Math.PI * second));
+    const lift = STEP_HEIGHT * Math.min(1, Math.abs(to - from) / Math.PI + 0.25) * (liftOf(first) + liftOf(second));
     this.place(leg, angle, lift, 0);
   }
 

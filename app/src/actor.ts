@@ -220,6 +220,8 @@ function turnToward(q: THREE.Quaternion, to: THREE.Quaternion, t: number) {
   q.set(q.x * a + to.x * b, q.y * a + to.y * b, q.z * a + to.z * b, q.w * a + to.w * b).normalize();
 }
 
+/** 動きを切り替えるとき、足の置き場所がこれ（メートル）より変わるなら、滑らせずに踏みかえる */
+const STEP_FAR = 0.06;
 const NO_LEGS: ReadonlySet<THREE.Object3D> = new Set();
 
 export class Actor extends FollowActor {
@@ -2129,6 +2131,8 @@ export class Actor extends FollowActor {
       const legs = this.body.legObjects ?? NO_LEGS;
       const coast = blend.coast * (1 - Math.exp(-transition.elapsed / blend.coast));
       let done = heightK === 1 && k === 1;
+      const goal = (transition.feet && body.feet?.()) || [];
+      const goalY = this.lift - body.drop;
       transition.pose.forEach((p, i) => {
         const { object, position, scale, spin } = p;
         // 大きく変わる関節ほど、時間をかけて変える（体全体の向きと位置は、いっしょに動かす）
@@ -2148,6 +2152,31 @@ export class Actor extends FollowActor {
         turnToward(object.quaternion, rotation, 1 - own);
         object.scale.lerp(scale, 1 - own);
       });
+      // 歩いている途中などで切り替えて、足の置き場所が大きく変わるときは、両足を滑らせず、片足ずつ踏みかえる
+      if (transition.feet?.length === 2 && goal.length === 2) {
+        const base = this.root.position;
+        const from = transition.feet.map((p) => p.clone().sub(feet));
+        const to = goal.map((p) => p.clone().sub(base).setY(p.y - base.y + goalY));
+        const far = from.map((p, i) => Math.hypot(p.x - to[i].x, p.z - to[i].z));
+        if (transition.stepTime === undefined) {
+          const floor = (list: THREE.Vector3[]) => Math.min(...list.map((p) => p.y)) - body.ankle!;
+          const grounded = !jump && !climb && !fly && !over && !leap && !sit && !low && !hop && !this.dragging && idle?.act !== "lieDown" && Math.abs(floor(from)) < 0.03 && Math.abs(floor(to)) < 0.03;
+          transition.stepTime = grounded && Math.max(...far) > STEP_FAR ? Math.min(0.45, 0.2 + Math.max(...far)) : 0;
+        }
+        const time = transition.stepTime;
+        const u = time > 0 ? transition.elapsed / time : 1;
+        if (u < 1) {
+          done = false;
+          // 上がっているほう（前へ出していた足）から
+          const first = from[0].y >= from[1].y ? 0 : 1;
+          body.putFeet?.(from.map((p, i) => {
+            const step = THREE.MathUtils.clamp(u * 2 - (i === first ? 0 : 1), 0, 1);
+            const at = p.clone().lerp(to[i], smooth(step));
+            at.y += Math.min(0.06, far[i] * 0.3) * Math.sin(Math.PI * step) ** 2;
+            return at.add(base).setY(at.y - offsetY);
+          }), 1 - smooth((u - 0.8) / 0.2));
+        }
+      }
       if (done) this.transition = null;
     }
     // いま描くポーズの頭頂で判定する。

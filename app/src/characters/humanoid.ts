@@ -791,6 +791,18 @@ export class HumanoidBody implements CharacterBody {
     return this.climbs.time(style);
   }
 
+  get ankle(): number {
+    return this.leapFeet.ankle;
+  }
+
+  feet(): THREE.Vector3[] {
+    return this.leapFeet.feet();
+  }
+
+  putFeet(targets: (THREE.Vector3 | null)[], weight: number) {
+    if (this.object.parent) this.leapFeet.putFeet(targets, this.yaw, this.object.parent, weight);
+  }
+
   resetMotion() {
     this.walker = null;
     this.kindGait = null;
@@ -2910,7 +2922,7 @@ export class HumanoidBody implements CharacterBody {
     const h = s.high * k + (1 - k) * 0.5;
     // 腕は、体が後ろを向ききってから上げる（回っているあいだに腕を前に出さない）。
     // 体の向き（yaw）は facingScreen を追いかけて遅れて回るので、実際の向きで見る
-    const arms = k * clamp((Math.abs(wrap(this.yaw)) / SCROLL_TURN - 0.8) / 0.15, 0, 1);
+    const arms = k * THREE.MathUtils.smoothstep(Math.abs(wrap(this.yaw)) / SCROLL_TURN, 0.72, 0.98);
     // 両腕：手の間を肩幅のまま、体の前（画面のほう）をまっすぐ上下に動かす。
     // 腕を真下に下ろしてから、x で前へ振り上げる（低いときは腰の前、高いときは頭の上）
     const swing = -(0.75 + 2.35 * h);

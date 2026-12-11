@@ -71,6 +71,8 @@ const COMMANDS = {
 export const NAMES = [...Object.keys(COMMANDS), ...STANDING.map((n) => `idle:${n}`), ...SEATED.map((n) => `sit:${n}`)];
 
 function begin(actor, name, at) {
+  // 腰かけたまま寝転ぶことは、アプリでは起きない（床の広いところでだけ寝転ぶ）
+  if (name === "idle:lieDown" && actor.sitting) return;
   if (name.startsWith("idle:")) return void actor.playIdle(name.slice(5));
   if (name.startsWith("sit:")) {
     if (!actor.sitting) actor.sit(true);

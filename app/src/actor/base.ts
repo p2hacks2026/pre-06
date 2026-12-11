@@ -290,6 +290,10 @@ export class ActorBase {
     walking: boolean;
     offsetY: number;
     heightTime: number;
+    /** 切り替える前の足首の位置（床の真ん中の足もと（ワールド座標）から見て。左・右の順） */
+    feet: THREE.Vector3[] | null;
+    /** 足を踏みかえる秒（0 なら踏みかえない）。最初のフレームで、足がどれだけ離れているかから決める */
+    stepTime?: number;
     /** ポーズを切り替える秒。次のポーズが分かった最初のフレームで、向きの変わり方から決める */
     time?: number;
     pose: {
@@ -359,6 +363,7 @@ export class ActorBase {
       // 高いところで止めたときは、ポーズを切り替えながら元の高さへゆっくり下りる。
       // しゃがんだところから立つ（いまより上へ戻る）ときも、一瞬で伸び上がらないよう、高さに合わせてゆっくり
       heightTime: Math.max(TRANSITION_TIME, Math.sqrt((2 * Math.max(0, offsetY)) / GRAVITY), Math.max(0, -offsetY) / TRANSITION_RISE),
+      feet: this.body.feet?.() ?? null,
       pose: (this.body.poseObjects ?? [this.body.object]).map((object) => ({
         object,
         position: object.position.clone(),

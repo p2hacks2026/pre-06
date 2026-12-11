@@ -15,6 +15,7 @@ fn main() {
             "find_grounds",
             "window_ledges",
             "toggle_settings",
+            "compact_chat",
             "play_motion",
             "set_shadow",
             "configure_cue",

@@ -113,6 +113,11 @@
   {"id": "idle-lieDown", "group": "idle", "label": "寝っ転がる", "symbol": "⏤"},
   {"id": "idle-nodOff", "group": "idle", "label": "居眠りで倒れかけて起きる（座って）", "symbol": "⤵"},
   {"id": "idle-sitSwingBack", "group": "idle", "label": "後ろに手をついてぶらぶら", "symbol": "≁", "ani": "ani_後ろに手をついてぶらぶら"},
+  {"id": "idle-claspBehind", "group": "idle", "label": "手を後ろで組んで立つ", "symbol": "∩", "ani": "ani_手を後ろで組んで立つ"},
+  {"id": "idle-gazeUp", "group": "idle", "label": "ぼんやり見上げる", "symbol": "︿", "ani": "ani_ぼんやり見上げる"},
+  {"id": "idle-peekDown", "group": "idle", "label": "かがんでのぞきこむ", "symbol": "⌄", "ani": "ani_かがんでのぞきこむ"},
+  {"id": "idle-lookUpHigh", "group": "idle", "label": "上を見上げる", "symbol": "⌃", "ani": "ani_上を見上げる"},
+  {"id": "idle-crossLookUp", "group": "idle", "label": "腕を組んで見上げる", "symbol": "⤴", "ani": "ani_腕を組んで見上げる"},
   {"id": "follow-chase", "group": "pointer", "label": "マウスを追いかける", "symbol": "⇢"},
   {"id": "follow-become", "group": "pointer", "label": "カーソルになる", "symbol": "↖", "ani": "ani_カーソルになる"},
   {"id": "follow-off", "group": "pointer", "label": "マウスとあそぶのをやめる", "symbol": "■"}

@@ -61,6 +61,11 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | ani_居眠り | 待機の動き（`IdleAct`）の `"doze"` | `character.ts`、`idle.ts` | 「動きを見る」→「待機を見る」→「居眠り」 |
 | ani_はっと気づく | 待機の動き（`IdleAct`）の `"startle"` | `character.ts`、`idle.ts` | 「動きを見る」→「待機を見る」→「はっと気づく」 |
 | ani_後ろに手をついてぶらぶら | 待機の動き（`IdleAct`）の `"sitSwingBack"`（脚の振りは `SIT_SWING`、体を倒す時刻と角度は `LEAN_BACK`） | `character.ts`、`idle.ts`、`characters/sit-pose.ts` | 「動きを見る」→「待機を見る」→「後ろに手をついてぶらぶら」。立っているときに選ぶと、先に腰かける |
+| ani_かがんでのぞきこむ | 待機の動き（`IdleAct`）の `"peekDown"`（倒す時刻と角度は `PEEK`、手を後ろで組む腕の形は `BEHIND`） | `character.ts`、`idle.ts`、`characters/idle-pose.ts` | 「動きを見る」→「待機を見る」→「かがんでのぞきこむ」。立っているときだけ |
+| ani_上を見上げる | 待機の動き（`IdleAct`）の `"lookUpHigh"`（向く・見上げる角度は `LOOK_HIGH`、手を後ろで組む腕の形は `BEHIND`） | `character.ts`、`idle.ts`、`characters/idle-pose.ts` | 「動きを見る」→「待機を見る」→「上を見上げる」。立っているときだけ |
+| ani_腕を組んで見上げる | 待機の動き（`IdleAct`）の `"crossLookUp"`（向き・首のかしげは `CROSS_LOOK`、腕を組む形は `CROSS_PATH`） | `character.ts`、`idle.ts`、`characters/idle-pose.ts` | 「動きを見る」→「待機を見る」→「腕を組んで見上げる」。立っているときだけ |
+| ani_手を後ろで組んで立つ | 待機の動き（`IdleAct`）の `"claspBehind"`（見る時刻と角度は `CLASP`、手を後ろで組む腕の形は `BEHIND`） | `character.ts`、`idle.ts`、`characters/idle-pose.ts` | 「動きを見る」→「待機を見る」→「手を後ろで組んで立つ」。立っているときだけ。このあとに ani_かがんでのぞきこむ・ani_上を見上げる が続くときは、手を組んだまま次の動きへ入る（`idle.ts` の `CLASPED`） |
+| ani_ぼんやり見上げる | 待機の動き（`IdleAct`）の `"gazeUp"`（見上げる時刻と角度は `GAZE_UP`） | `character.ts`、`idle.ts`、`characters/idle-pose.ts` | 「動きを見る」→「待機を見る」→「ぼんやり見上げる」。立っているときだけ |
 
 ## 今ある名前で書くもの
 

@@ -18,6 +18,7 @@ mod folder;
 mod frames;
 mod front;
 mod hand;
+mod hear;
 mod ledges;
 mod life;
 mod mcp;
@@ -133,7 +134,7 @@ pub fn run() {
             // ふだんの Chrome に入れた NEMU. の拡張を待つ（`extension.rs`）
             extension::start(app.handle().clone());
             tray::setup(app)?;
-            // どのアプリからでも Ctrl+Alt+N でチャットを開く（#430）
+            // どのアプリからでも Ctrl+Alt+N でチャットを開く（#430）。Ctrl+Alt+M を押しているあいだは声で話しかけられる（#569）
             shortcut::register(app.handle());
             app_icon::setup(app.handle());
             tasks::start(app.handle());

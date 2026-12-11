@@ -12,7 +12,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 /// チャットを開くキー
 pub const KEY: &str = "Ctrl+Alt+N";
 
-fn shortcut() -> Shortcut {
+pub(crate) fn shortcut() -> Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyN)
 }
 
@@ -22,6 +22,9 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .with_handler(|app, pressed, event| {
             if *pressed == shortcut() && event.state() == ShortcutState::Pressed {
                 toggle_chat(app);
+            } else if *pressed == crate::hear::shortcut() {
+                // 押しているあいだ話を聞く（#569）
+                crate::hear::on_key(app, event.state());
             }
         })
         .build()
@@ -29,13 +32,15 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 /// キーを登録する。ほかのアプリが使っていて登録できなければ、NEMU. がそう言う
 pub fn register(app: &AppHandle) {
-    if let Err(e) = app.global_shortcut().register(shortcut()) {
-        eprintln!("ショートカットキー {KEY} を登録できなかった: {e}");
-        crate::messages::show_state(
-            app,
-            crate::messages::AgentState::Trouble,
-            Some(&format!("{KEY} はほかのアプリが使っていて、チャットを開くキーにできなかった")),
-        );
+    for (key, shortcut, what) in [(KEY, shortcut(), "チャットを開くキー"), (crate::hear::KEY, crate::hear::shortcut(), "声で話しかけるキー")] {
+        if let Err(e) = app.global_shortcut().register(shortcut) {
+            eprintln!("ショートカットキー {key} を登録できなかった: {e}");
+            crate::messages::show_state(
+                app,
+                crate::messages::AgentState::Trouble,
+                Some(&format!("{key} はほかのアプリが使っていて、{what}にできなかった")),
+            );
+        }
     }
 }
 

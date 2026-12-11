@@ -56,7 +56,16 @@ type Answer = {
   photo?: string | null;
 };
 /** chat/ の ChatStatus と同じ */
-type ChatStatus = { busy: boolean; room: Room | null; speaker: Speaker | null; partial: string; done: Answer[]; forgot: string[] };
+/** heard は、声で話しかけられたことば（#569）。使う人の発言として出す */
+type ChatStatus = {
+  busy: boolean;
+  room: Room | null;
+  speaker: Speaker | null;
+  partial: string;
+  done: Answer[];
+  forgot: string[];
+  heard: { room: Room; text: string }[];
+};
 
 const ROOMS: Room[] = ["nemu", "nelka", "group"];
 const NAMES: Record<Speaker, string> = { nemu: "ネム", nelka: "ネルカ" };
@@ -793,10 +802,14 @@ async function send(text: string, photo: string | null = null) {
 async function collect() {
   const status = await invoke<ChatStatus>("chat_status").catch((error) => {
     console.error(error);
-    return { busy: false, room: null, speaker: null, partial: "", done: [], forgot: [] } as ChatStatus;
+    return { busy: false, room: null, speaker: null, partial: "", done: [], forgot: [], heard: [] } as ChatStatus;
   });
   // 忘れたこと（閉じているあいだに忘れた分も）を先に記録から消す（外部監査⑬）
   if (status.forgot.length > 0) forgetTurns(status.forgot);
+  // 声で話しかけられたことばは、返事より先に出す
+  for (const heard of status.heard ?? []) {
+    push(ROOMS.includes(heard.room) ? heard.room : "nemu", { from: "user", text: heard.text });
+  }
   for (const answer of status.done) {
     const to = ROOMS.includes(answer.room) ? answer.room : "nemu";
     const from = answer.speaker ?? "nemu";

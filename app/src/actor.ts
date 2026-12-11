@@ -143,6 +143,9 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   findLine: "findLine",
   nodOff: "nodOff",
   sitSwingBack: "ani_後ろに手をついてぶらぶら",
+  peekDown: "ani_かがんでのぞきこむ",
+  lookUpHigh: "ani_上を見上げる",
+  crossLookUp: "ani_腕を組んで見上げる",
 };
 /**
  * 腰かけているあいだに見せる待機の動き（上半身だけの動きと、座り専用の動き）。脚で立つ動き（体重移動・つま先トントン・かかとトントン）と、

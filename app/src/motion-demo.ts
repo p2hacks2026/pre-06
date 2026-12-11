@@ -262,4 +262,7 @@ const IDLE_LABELS: [IdleAct, string][] = [
   ["swing", "足ぶらぶら（座る）"],
   ["wander", "ふらふら眺める"],
   ["sitSwingBack", "後ろに手をついてぶらぶら"],
+  ["peekDown", "かがんでのぞきこむ"],
+  ["lookUpHigh", "上を見上げる"],
+  ["crossLookUp", "腕を組んで見上げる"],
 ];

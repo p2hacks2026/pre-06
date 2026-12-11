@@ -242,6 +242,8 @@ export interface Motion {
  * findLine（居眠りから起きたあと、スマホで読んでいた行を探して、続きを読む）、
  * nodOff（座って居眠りし、上体が支えから外れかけて、はっと起きる。座っているときだけ）、
  * sitSwingBack（足をぶらぶらさせたまま、後ろに手をついて体を倒し、また戻る。人の動きを撮って測った振り。swing とは別の動き。座っているときだけ）
+ * 撮った動画（大本.MOV）から測った、眺める動き：peekDown（上体を前へ倒して足もとをのぞきこむ）、
+ * lookUpHigh（上半身を片側へ向けて高いところを見上げる）、crossLookUp（腕を組み、首をかしげて上を見て考える）。立っているときだけ
  */
 export type IdleAct =
   | "look"
@@ -288,7 +290,10 @@ export type IdleAct =
   | "palmWait"
   | "findLine"
   | "nodOff"
-  | "sitSwingBack";
+  | "sitSwingBack"
+  | "peekDown"
+  | "lookUpHigh"
+  | "crossLookUp";
 
 /** 待機の動きの、いまの様子 */
 export interface IdleMotion {
@@ -302,6 +307,8 @@ export interface IdleMotion {
   side: number;
   /** はっと気づく（startle）とき：その前にしていた動き。そこからなめらかに戻す */
   prev?: IdleMotion;
+  /** 前の動きから、手を腰のうしろで組んだまま始まる（idle.ts の CLASPED。いったん下ろしてまた組まない） */
+  clasped?: boolean;
 }
 
 /**

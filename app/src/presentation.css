@@ -1,0 +1,51 @@
+#controls {
+  display: grid;
+  gap: var(--space-md);
+  max-width: 32rem;
+  margin: var(--space-lg) auto;
+  padding: var(--space-lg);
+}
+
+#controls > .button { justify-self: start; }
+#controls h1 { font: var(--type-headline-md); }
+#controls p { color: var(--color-on-surface-variant); }
+
+#capture {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  cursor: none;
+}
+
+/* 撮影素材の背景色。昼と夜でも、選んだ色で撮影する。 */
+#capture[data-background="black"] { background: #000; }
+#capture canvas { display: block; width: 100%; height: 100%; }
+
+#attention {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 1.45em;
+  aspect-ratio: 1;
+  border-radius: var(--radius-full);
+  background: #fff;
+  color: var(--color-on-bubble);
+  font-weight: 800;
+  line-height: 1;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+#attention::after {
+  content: "";
+  position: absolute;
+  right: 0.18em;
+  bottom: -0.10em;
+  border-top: 0.28em solid #fff;
+  border-left: 0.20em solid transparent;
+}
+
+@media (width < 36rem) {
+  #controls { margin-inline: var(--space-md); }
+  #controls > .button { max-width: 100%; white-space: normal; }
+}

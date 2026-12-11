@@ -1,5 +1,6 @@
 {
   "pages": [
+    {"id": "presentation.html", "kind": "debug", "label": "発表用"},
     {"id": "motion-inspector.html", "kind": "debug", "label": "モーション検証"},
     {"id": "index.html", "kind": "user", "label": "NEMU. のウィンドウ（デスクトップの上の NEMU.）"},
     {"id": "settings.html", "kind": "user", "label": "家（箱庭）とチャットと設定の画面（デバッグ用の画面もこの中）"},
@@ -21,6 +22,7 @@
     {"id": "play", "kind": "user", "label": "気になったアプリ"},
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},
     {"id": "motion-inspector", "kind": "debug", "label": "モーション検証"},
+    {"id": "presentation", "kind": "debug", "label": "発表用"},
     {"id": "state-actions", "kind": "debug", "label": "状態ごとの動き"},
     {"id": "idle-actions", "kind": "debug", "label": "待機の動き"},
     {"id": "pointer", "kind": "debug", "label": "マウスとあそぶ"},

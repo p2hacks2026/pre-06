@@ -863,6 +863,16 @@ export class HumanoidBody implements CharacterBody {
       addRotation(pose, "head", CROUCH.head * k, 0, 0);
     }
     this.poseJump(m);
+    if (m.presentation) {
+      const { peek, wave, swing } = m.presentation;
+      addRotation(pose, "spine", 0, 0, 0.58 * peek);
+      addRotation(pose, "neck", 0, 0, -0.32 * peek);
+      addRotation(pose, "head", 0, -0.18 * peek, -0.1 * peek);
+      // 正面を向き、右ひじを肩の横に上げて、指先と前腕を左右に振る。
+      addRotation(pose, "rightUpperArm", -0.18 * wave, 0, -1.34 * wave);
+      addRotation(pose, "rightLowerArm", 0, 0.2 * wave, (-1.26 + 0.28 * swing) * wave);
+      addRotation(pose, "rightHand", -0.18 * wave, 0, 0.2 * swing * wave);
+    }
     // よじ上る：壁のほう（画面の奥）を向いて、Mixamo の動きで上る。腰の高さは段の高さに合わせる
     const climb = m.climb ? this.climbs.apply(pose, this.rig, m.climb) : null;
     if (climb) {

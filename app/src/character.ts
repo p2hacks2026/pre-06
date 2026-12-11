@@ -49,6 +49,8 @@ export interface Headphones {
 }
 
 export interface Motion {
+  /** 発表用の登場で、右端からのぞく度合いと、上げた手を振る形 */
+  presentation?: { peek: number; wave: number; swing: number };
   /** 見比べる・指さす相手のある向き（-1〜1。画面の右がプラス）。画面のウィンドウから決める */
   sights?: [number, number];
   /** 寄りかかれる壁（画面の端）：どちら側（1 = 画面の右）か、足もとの真ん中からの距離（メートル）。なければ省く */

@@ -23,6 +23,6 @@ export default defineConfig({
   },
   build: {
     target: "es2022",
-    rolldownOptions: { input: ["index.html", "settings.html", "preview.html", "motion-inspector.html"] },
+    rolldownOptions: { input: ["index.html", "settings.html", "preview.html", "motion-inspector.html", "presentation.html"] },
   },
 });

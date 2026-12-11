@@ -48,6 +48,7 @@
     "allow-task-stop",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "core:window:allow-set-fullscreen",
     "core:window:allow-set-theme"
   ]
 }

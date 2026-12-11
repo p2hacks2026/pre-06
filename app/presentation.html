@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>発表用 | NEMU.</title>
+  <link rel="stylesheet" href="./src/ui.css" />
+  <link rel="stylesheet" href="./src/presentation.css" />
+</head>
+<body>
+  <main id="controls" class="sheet">
+    <a class="button is-text" href="./settings.html#debug">‹ デバッグ</a>
+    <h1>発表用</h1>
+    <label class="field">
+      <span class="field-label">モーション</span>
+      <select id="motion" class="input"><option value="right-entrance">右端からの登場</option></select>
+    </label>
+    <label class="field">
+      <span class="field-label">背景</span>
+      <select id="background" class="input"><option value="black">黒</option></select>
+    </label>
+    <button id="play" class="button is-primary" type="button" disabled>全画面表示とアニメーションを実行</button>
+    <p>Space で再生し直す。Esc で戻る。</p>
+    <p id="status" role="status">モデルを読み込み中…</p>
+  </main>
+  <div id="capture" hidden>
+    <canvas aria-label="NEMU. の登場モーション"></canvas>
+    <span id="attention" aria-hidden="true" hidden>！</span>
+  </div>
+  <script type="module" src="./src/presentation.ts"></script>
+</body>
+</html>

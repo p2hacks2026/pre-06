@@ -40,4 +40,5 @@
 ## メッセージを変更するとき
 
 - 両言語の型と、[体の受け取り側](../../app/src/main.ts)、[バックエンドの受け取り側](../../app/src-tauri/src/brain.rs)、[ブラウザ用のバックエンド](../../app/src/backend-mock.ts) を確認する。「押す」メッセージの変更では共通の JSON 例も更新する。
+- 新しい指示が来たら、前の同じ種類の指示はそこで止めて `interrupted: true` の `done` を返す（待っている側が止まらないようにするため）。`walkTo` なら着いていないので、押す・触るなどの次の動きには進まない。
 - Windows の UI Automation が返す物理ピクセルは、バックエンドで CSS ピクセルに変換してから体に渡す。操作の仕組みは [007](007-press-with-ui-automation.md)、体の動きの作り方は [008](008-motion-by-code.md) に記録している。

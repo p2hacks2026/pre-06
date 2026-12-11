@@ -57,10 +57,6 @@ import {
   POKE_COCK,
   POKE_OVERSHOOT,
   TAP_HOLD,
-  TRANSITION_COAST,
-  TRANSITION_JOINT,
-  TRANSITION_JOINT_FROM,
-  TRANSITION_JOINT_MAX,
   TRANSITION_TIME,
   TRANSITION_TURN,
   TYPE_READY,
@@ -77,7 +73,7 @@ import { cancelPlan, cancelState, NOT_RAISED } from "./actor/press-cancel";
 import { GrooveClock } from "./actor/groove";
 import { HideBehind } from "./actor/hide";
 import { Links } from "./actor/links";
-import { linkNumber } from "./behavior-record";
+import { linkNumber, SETTINGS } from "./behavior-record";
 import type { DeskWindow } from "./desk";
 import { HeadphoneClock } from "./actor/headphones";
 import type { Music } from "./backend";
@@ -2118,14 +2114,15 @@ export class Actor extends FollowActor {
       const k = smooth(Math.min(1, transition.elapsed / transition.time));
       const heightK = smooth(transition.elapsed / transition.heightTime);
       offsetY = THREE.MathUtils.lerp(transition.offsetY, offsetY, heightK);
+      const blend = SETTINGS.switch;
       const legs = this.body.legObjects ?? NO_LEGS;
-      const coast = TRANSITION_COAST * (1 - Math.exp(-transition.elapsed / TRANSITION_COAST));
+      const coast = blend.coast * (1 - Math.exp(-transition.elapsed / blend.coast));
       let done = heightK === 1 && k === 1;
       transition.pose.forEach((p, i) => {
         const { object, position, scale, spin } = p;
         // 大きく変わる関節ほど、時間をかけて変える（体全体の向きと位置は、いっしょに動かす）
         // 脚は、床についた足が滑って見えないよう、体全体と同じ速さで変える
-        p.time ??= i === 0 || transition.walking || legs.has(object) ? transition.time! : Math.max(transition.time!, Math.min(TRANSITION_JOINT_MAX, TRANSITION_TIME + TRANSITION_JOINT * Math.max(0, p.rotation.angleTo(object.quaternion) - TRANSITION_JOINT_FROM)));
+        p.time ??= i === 0 || transition.walking || legs.has(object) ? transition.time! : Math.max(transition.time!, Math.min(blend.max, TRANSITION_TIME + blend.joint * Math.max(0, p.rotation.angleTo(object.quaternion) - blend.from)));
         const own = smooth(Math.min(1, transition.elapsed / p.time));
         if (own < 1) done = false;
         const speed = spin.length();

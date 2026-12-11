@@ -1,6 +1,27 @@
 {
- "version": 1,
- "about": "行動記録ファイル。動きと中間アニメーション（つなぎ）の組み合わせと、その評価の表。読み方は app/src/behavior-record.ts、測り方は app/scripts/links/README.md。",
+ "about": "アプリが読む、つなぎの数。読み方と書き方は、このフォルダの README.md。",
+ "settings": {
+  "switch": {
+   "time": 0.12,
+   "turn": 0.3,
+   "rise": 1.2,
+   "joint": 0.22,
+   "from": 0.5,
+   "max": 0.4,
+   "spin": 8,
+   "coast": 0.07
+  },
+  "links": {
+   "humanIn": 6,
+   "humanOut": 3,
+   "talkBody": 0.08,
+   "talkAfter": 1.5,
+   "waitBody": 0.8,
+   "eyesIn": 0.12,
+   "headIn": 0.35,
+   "noticeGap": 12
+  }
+ },
  "after": [6, 12],
  "measured": {
   "sims": 29572,
@@ -8,6 +29,7 @@
  },
  "rows": [
   {
+   "id": "command 向き0-0.6 距離0-0.05",
    "situation": "command",
    "turn": [0, 0.6],
    "distance": [0, 0.05],
@@ -22,6 +44,7 @@
    ]
   },
   {
+   "id": "command 向き0-0.6 距離0.05-0.45",
    "situation": "command",
    "turn": [0, 0.6],
    "distance": [0.05, 0.45],
@@ -59,6 +82,7 @@
    ]
   },
   {
+   "id": "command 向き0-0.6 距離0.45-1.5",
    "situation": "command",
    "turn": [0, 0.6],
    "distance": [0.45, 1.5],
@@ -81,6 +105,7 @@
    ]
   },
   {
+   "id": "command 向き0-0.6 距離1.5-",
    "situation": "command",
    "turn": [0, 0.6],
    "distance": [1.5, null],
@@ -103,6 +128,7 @@
    ]
   },
   {
+   "id": "command 向き0.6-1.8 距離0-0.05",
    "situation": "command",
    "turn": [0.6, 1.8],
    "distance": [0, 0.05],
@@ -117,6 +143,7 @@
    ]
   },
   {
+   "id": "command 向き0.6-1.8 距離0.05-0.45",
    "situation": "command",
    "turn": [0.6, 1.8],
    "distance": [0.05, 0.45],
@@ -154,6 +181,7 @@
    ]
   },
   {
+   "id": "command 向き0.6-1.8 距離0.45-1.5",
    "situation": "command",
    "turn": [0.6, 1.8],
    "distance": [0.45, 1.5],
@@ -176,6 +204,7 @@
    ]
   },
   {
+   "id": "command 向き0.6-1.8 距離1.5-",
    "situation": "command",
    "turn": [0.6, 1.8],
    "distance": [1.5, null],
@@ -198,6 +227,7 @@
    ]
   },
   {
+   "id": "command 向き1.8-3.15 距離0-0.05",
    "situation": "command",
    "turn": [1.8, 3.15],
    "distance": [0, 0.05],
@@ -212,6 +242,7 @@
    ]
   },
   {
+   "id": "command 向き1.8-3.15 距離0.05-0.45",
    "situation": "command",
    "turn": [1.8, 3.15],
    "distance": [0.05, 0.45],
@@ -249,6 +280,7 @@
    ]
   },
   {
+   "id": "command 向き1.8-3.15 距離0.45-1.5",
    "situation": "command",
    "turn": [1.8, 3.15],
    "distance": [0.45, 1.5],
@@ -271,6 +303,7 @@
    ]
   },
   {
+   "id": "command 向き1.8-3.15 距離1.5-",
    "situation": "command",
    "turn": [1.8, 3.15],
    "distance": [1.5, null],
@@ -293,6 +326,7 @@
    ]
   },
   {
+   "id": "purpose 向き0-0.6 距離0-0.6",
    "situation": "purpose",
    "turn": [0, 0.6],
    "distance": [0, 0.6],
@@ -315,6 +349,7 @@
    ]
   },
   {
+   "id": "purpose 向き0-0.6 距離0.6-2.5",
    "situation": "purpose",
    "turn": [0, 0.6],
    "distance": [0.6, 2.5],
@@ -355,6 +390,7 @@
    ]
   },
   {
+   "id": "purpose 向き0-0.6 距離2.5-",
    "situation": "purpose",
    "turn": [0, 0.6],
    "distance": [2.5, null],
@@ -395,6 +431,7 @@
    ]
   },
   {
+   "id": "purpose 向き0.6-1.8 距離0-0.6",
    "situation": "purpose",
    "turn": [0.6, 1.8],
    "distance": [0, 0.6],
@@ -418,6 +455,7 @@
    ]
   },
   {
+   "id": "purpose 向き0.6-1.8 距離0.6-2.5",
    "situation": "purpose",
    "turn": [0.6, 1.8],
    "distance": [0.6, 2.5],
@@ -459,6 +497,7 @@
    ]
   },
   {
+   "id": "purpose 向き0.6-1.8 距離2.5-",
    "situation": "purpose",
    "turn": [0.6, 1.8],
    "distance": [2.5, null],
@@ -500,6 +539,7 @@
    ]
   },
   {
+   "id": "purpose 向き1.8-3.15 距離0-0.6",
    "situation": "purpose",
    "turn": [1.8, 3.15],
    "distance": [0, 0.6],
@@ -523,6 +563,7 @@
    ]
   },
   {
+   "id": "purpose 向き1.8-3.15 距離0.6-2.5",
    "situation": "purpose",
    "turn": [1.8, 3.15],
    "distance": [0.6, 2.5],
@@ -564,6 +605,7 @@
    ]
   },
   {
+   "id": "purpose 向き1.8-3.15 距離2.5-",
    "situation": "purpose",
    "turn": [1.8, 3.15],
    "distance": [2.5, null],
@@ -605,6 +647,7 @@
    ]
   },
   {
+   "id": "free 向き0-0.9 距離0-",
    "situation": "free",
    "turn": [0, 0.9],
    "distance": [0, null],
@@ -655,6 +698,7 @@
    ]
   },
   {
+   "id": "free 向き0.9-2.2 距離0-",
    "situation": "free",
    "turn": [0.9, 2.2],
    "distance": [0, null],
@@ -705,6 +749,7 @@
    ]
   },
   {
+   "id": "free 向き2.2-3.15 距離0-",
    "situation": "free",
    "turn": [2.2, 3.15],
    "distance": [0, null],

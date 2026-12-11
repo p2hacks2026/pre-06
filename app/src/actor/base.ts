@@ -1,12 +1,12 @@
 import type { Over } from "../characters/over-pose";
 import * as THREE from "three";
-import { BehaviorRecord, linkNumber, type Link } from "../behavior-record";
+import { BehaviorRecord, linkNumber, SETTINGS, type Link } from "../behavior-record";
 import type { CharacterBody, GaitKind, ClimbStyle, Sit, IdleMotion, SlowGait } from "../character";
 import { IdleClock } from "../idle";
 import type { AgentState, Emotion, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, Stage } from "../stage";
 import { GAITS } from "../characters/gait-kinds";
-import { EDGE, GRAVITY, TRANSITION_RISE, TRANSITION_SPIN, TRANSITION_TIME, WALK_ACCEL, WALK_DECEL, WALK_LEAD, WALK_SPEED } from "./timing";
+import { EDGE, GRAVITY, TRANSITION_RISE, TRANSITION_TIME, WALK_ACCEL, WALK_DECEL, WALK_LEAD, WALK_SPEED } from "./timing";
 import { type LowPress, type WalkPlan, castShadow, planWalk } from "./curves";
 import { PatClock } from "./pat";
 import { type Ledge, SitClock } from "./sit";
@@ -37,7 +37,7 @@ function spinOf(now: THREE.Quaternion, before: THREE.Quaternion | undefined, dt:
   const axis = new THREE.Vector3(d.x, d.y, d.z);
   const sin = axis.length();
   if (sin < 1e-6) return new THREE.Vector3();
-  return axis.multiplyScalar(Math.min(TRANSITION_SPIN, (2 * Math.atan2(sin, d.w)) / dt) / sin);
+  return axis.multiplyScalar(Math.min(SETTINGS.switch.spin, (2 * Math.atan2(sin, d.w)) / dt) / sin);
 }
 
 // Actor の土台：いまの状態（どこにいて何をしているか）と、動きを始める・割りこむときの共通の手順。

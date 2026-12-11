@@ -6,13 +6,17 @@ use uiautomation::{UIAutomation, UIElement};
 
 use super::err;
 
-/// 全画面のアプリ（ゲーム・動画・スライドの発表など）が前にいるか。いれば NEMU. は見えていない
-pub fn fullscreen_app_running() -> bool {
+/// 全画面のアプリで NEMU. の体が見えないか。
+pub fn fullscreen_app_running(body: Option<isize>) -> bool {
     use windows::Win32::UI::Shell::{
         SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
     };
-    unsafe { SHQueryUserNotificationState() }
-        .is_ok_and(|state| [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&state))
+    match unsafe { SHQueryUserNotificationState() } {
+        Ok(QUNS_RUNNING_D3D_FULL_SCREEN) => true,
+        // ボーダーレス全画面は、体が手前なら見える。プレゼンテーション設定も重なり順と一緒に見る。
+        Ok(QUNS_BUSY | QUNS_PRESENTATION_MODE) => body.is_none_or(crate::topmost::foreground_covers_body),
+        _ => false,
+    }
 }
 
 /// UI Automation のクライアントを作る。パターンで押したときに相手にフォーカスを移さない設定にする
@@ -167,20 +171,27 @@ pub(super) fn top_windows_with(moved: &[isize]) -> Vec<TopWindow> {
         .collect()
 }
 
-/// 画面の点（物理ピクセル）にある、いちばん外のウィンドウの持ち主のプロセス
-pub(super) fn root_pid_at(x: i32, y: i32) -> Option<u32> {
+/// 画面の点（物理ピクセル）にある、いちばん外のウィンドウ
+pub(super) fn root_at(x: i32, y: i32) -> Option<windows::Win32::Foundation::HWND> {
     use windows::Win32::Foundation::POINT;
-    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetWindowThreadProcessId, WindowFromPoint, GA_ROOT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
     unsafe {
         let child = WindowFromPoint(POINT { x, y });
         if child.is_invalid() {
             return None;
         }
         let root = GetAncestor(child, GA_ROOT);
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(if root.is_invalid() { child } else { root }, Some(&mut pid));
-        (pid != 0).then_some(pid)
+        Some(if root.is_invalid() { child } else { root })
     }
+}
+
+/// 画面の点にあるウィンドウの持ち主のプロセス
+pub(super) fn root_pid_at(x: i32, y: i32) -> Option<u32> {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(root_at(x, y)?, Some(&mut pid)) };
+    (pid != 0).then_some(pid)
 }
 
 /// 最小化したウィンドウを、前に出さずに（フォーカスを取らずに）元の大きさに戻す。戻したら true

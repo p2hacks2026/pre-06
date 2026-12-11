@@ -16,6 +16,9 @@
 
 use crate::perform::Point;
 
+#[cfg(any(windows, test))]
+mod front_point;
+
 /// 画面の中の、押せるもの・入れられるもの
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Item {

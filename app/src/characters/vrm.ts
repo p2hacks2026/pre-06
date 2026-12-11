@@ -242,6 +242,7 @@ function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
   };
 
   clipIris(loaded.scene);
+  showEyesThroughHair(loaded.scene);
   /** コートの形を腕に合わせる。コートの形が入っていない VRM なら null */
   const coat = Coat.from(loaded);
   /** 顔が 2D の絵の切り替えでできている VRM か */
@@ -550,5 +551,50 @@ function clipIris(root: THREE.Object3D) {
     iris.stencilWrite = true;
     iris.stencilRef = 1;
     iris.stencilFunc = THREE.EqualStencilFunc;
+    iris.stencilFuncMask = 1;
   }
+}
+
+/** 「髪がいちばん手前にある画素」の印に使うステンシルのビット（瞳の切り抜きは 1 のビット） */
+const HAIR_BIT = 2;
+
+/**
+ * 髪ごしに、目の線（まつげ・まぶたの線・まゆ）をうっすら見せる。前髪が目にかかるキャラで、表情が髪に隠れないようにする。
+ * VRM に、目の線だけを半透明で描いた板（名前が M_EyeThru で始まる材質）があるときに働く。
+ * 髪（M_Hair で始まる材質）を描いた画素に印を付け、ほかの材質がその手前に描かれたら印を消す。
+ * 最後に、目の線の板を、奥行きを見ずに、印の残った画素にだけ描く。手やフードが顔の前に来たときは、その上には出ない。
+ * 板のない VRM でも、印を消す設定だけは入れる（ほかのキャラの髪の前に立ったとき、体の上に目の線が出ないように）
+ */
+function showEyesThroughHair(root: THREE.Object3D) {
+  const materials = new Set<THREE.Material>();
+  const plates: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const material of [mesh.material].flat()) {
+      materials.add(material);
+      if (material.name.startsWith("M_EyeThru")) plates.push(mesh);
+    }
+  });
+  for (const material of materials) {
+    if (material.name.startsWith("M_EyeThru")) {
+      material.depthTest = false;
+      material.depthWrite = false;
+      material.stencilWrite = true;
+      material.stencilFunc = THREE.EqualStencilFunc;
+      material.stencilRef = HAIR_BIT;
+      material.stencilFuncMask = HAIR_BIT;
+      material.stencilWriteMask = 0;
+    } else if (material.name !== "M_Iris" && material.colorWrite) {
+      // 色を出さない材質（瞳の切り抜きの印を描く板）には触らない。触ると印が付かなくなって、瞳が消える
+      const hair = plates.length > 0 && material.name.startsWith("M_Hair");
+      material.stencilWrite = true;
+      material.stencilFunc = THREE.AlwaysStencilFunc;
+      material.stencilRef = hair ? HAIR_BIT : 0;
+      material.stencilWriteMask = HAIR_BIT;
+      material.stencilZPass = THREE.ReplaceStencilOp;
+    }
+  }
+  // ほかの半透明の板（renderOrder は 20 台）より後に描く
+  for (const plate of plates) plate.renderOrder = 100;
 }

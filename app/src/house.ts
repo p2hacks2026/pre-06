@@ -39,7 +39,7 @@ type HouseData = {
   sprites: Record<Who, Record<string, Rect & { px?: number; py?: number }>>;
   scenes: Record<string, Scene>;
 };
-type Who = "nemu" | "nelka";
+export type Who = "nemu" | "nelka";
 
 // ---- キャラが行く場所。x・y は家の絵（1536x1024）の中の、足もと（座る・寝るときは体の下）の点 ----
 type Spot = { x: number; y: number; frame: string; flip?: boolean; node: string; room: string };
@@ -328,12 +328,15 @@ function loadImage(src: string) {
 // ---- 画面に置く ----
 export type HouseOptions = {
   chatPlaceButton: HTMLButtonElement;
+  /** チャットの「呼び出す・部屋に戻す」の相手（いま開いている部屋の相手）。null なら、出ているほう（いなければネム） */
+  chatPlaceWho: () => Who | null;
   /** ネムを押したとき（チャットの入力欄へ） */
   onNemuClick: () => void;
 };
 
-/** ネムがいるところ（place.rs）：家か、デスクトップか */
+/** ネムとネルカがいるところ（place.rs）：家か、デスクトップか */
 type Place = "room" | "desktop";
+const NAMES: Record<Who, string> = { nemu: "ネム", nelka: "ネルカ" };
 
 /** していることごとに、ときどき出すエフェクト（同じ重みで選ぶ。2 回書けば 2 倍出やすい） */
 const FX_BY_SCENE: Record<string, EffectKind[]> = {
@@ -485,7 +488,11 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     w.fx.play(list[Math.floor(Math.random() * list.length)]);
   }
 
-  let place: Place = "room";
+  /** デスクトップに出ているキャラ（place.rs）。デスクトップの体は 1 つなので、出られるのはどちらか一方だけ。null ならふたりとも家 */
+  let out: Who | null = null;
+  /** 家での居場所。デスクトップに出ているキャラは null（家にいない） */
+  const spotFor = (w: Walker, v: LifeView): Spot | null =>
+    out === w.who ? null : w === nemu ? nemuSpot(v.act) : nelkaSpot(v, hourNow());
   /** ネムをつかんで動かしているあいだ（家の絵の px のずれ） */
   /**
    * つまんでいるキャラ。頭のてっぺん（pivot）をつまみ、体はそこからぶら下がる振り子（angle：真下から右回りのラジアン）。
@@ -515,8 +522,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
 
   function apply(next: LifeView) {
     view = next;
-    const nemuTo = place === "desktop" ? null : nemuSpot(next.act);
-    const nelkaTo = nelkaSpot(next, hourNow());
+    const nemuTo = spotFor(nemu, next);
+    const nelkaTo = spotFor(nelka, next);
     if (!started) {
       // 開いたときは、歩かずにその場所にいる
       started = true;
@@ -527,16 +534,16 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
         if (s) placeAt(w, s);
       }
     } else {
-      if (place === "desktop") {
-        // デスクトップに出ているあいだは、家にいない（玄関へ歩かずに消える）
-        nemu.visible = false;
-        nemu.path = [];
-        nemu.spot = null;
-      } else if (held?.w !== nemu) goTo(nemu, nemuTo);
-      if (held?.w !== nelka) goTo(nelka, nelkaTo);
+      for (const [w, s] of [
+        [nemu, nemuTo],
+        [nelka, nelkaTo],
+      ] as const) {
+        if (out === w.who) leaveHouse(w);
+        else if (held?.w !== w) goTo(w, s);
+      }
     }
     nemu.label = next.label;
-    nelka.label = NELKA_LABELS.get(nelkaTo) ?? next.nelka;
+    nelka.label = NELKA_LABELS.get(nelkaTo) ?? (out === "nelka" ? "デスクトップに出てる" : next.nelka);
     showStatus();
   }
 
@@ -547,7 +554,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     }
     const h = hourNow();
     const parts = [`${Math.floor(h)}:${String(Math.floor((h % 1) * 60)).padStart(2, "0")}`];
-    if (place === "desktop") parts.push("ネムはデスクトップに出てる");
+    if (out) parts.push(`${NAMES[out]}はデスクトップに出てる`);
     if (view.act === "outing") parts.push(`ネムとネルカはお出かけ中（${hhmm(view.until)} ごろ帰る）`);
     else if (view.nelka === "学校") parts.push("ネルカは学校");
     else if (view.nelka === "出かけてる") parts.push("ネルカは出かけてる");
@@ -947,13 +954,14 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       return;
     }
     const outside = event.clientX < 0 || event.clientY < 0 || event.clientX >= innerWidth || event.clientY >= innerHeight;
-    if (w === nemu && outside && event.type === "pointerup") {
-      void setPlace("desktop", event.screenX, event.screenY);
+    if (outside && event.type === "pointerup") {
+      // ウィンドウの外で離した：デスクトップに出る（もう一方が出ていたら、入れ替わる）
+      void setPlace("desktop", w.who, event.screenX, event.screenY);
       return;
     }
     // 家の中で離した：ぽんっと元の場所へ
     puffAt(w);
-    const spot = view ? (w === nemu ? (place === "desktop" ? null : nemuSpot(view.act)) : nelkaSpot(view, hourNow())) : null;
+    const spot = view ? spotFor(w, view) : null;
     if (spot) placeAt(w, spot);
     else w.visible = false;
     if (w.visible) puffAt(w);
@@ -998,49 +1006,72 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     return (h.flail > 0 ? sprites["pinch-1"] : undefined) ?? sprites["pinch-0"] ?? sprites["walk-fr-0"];
   }
 
-  // ---- ネムを出す・戻す ----
+  // ---- ネム・ネルカを出す・戻す（デスクトップに出られるのはどちらか一方だけ） ----
   const { chatPlaceButton } = options;
+  const chatPlaceWho = (): Who => options.chatPlaceWho() ?? out ?? "nemu";
   chatPlaceButton.addEventListener("click", () => {
-    void setPlace(place === "room" ? "desktop" : "room");
+    const who = chatPlaceWho();
+    void setPlace(out === who ? "room" : "desktop", who);
   });
-  function showPlace(next: Place) {
-    const prev = place;
-    place = next;
-    chatPlaceButton.title = place === "room" ? "ネムをデスクトップに出す（ネムをウィンドウの外へドラッグしても出せる）" : "ネムを部屋に戻す（デスクトップのネムを表示中の家へドラッグしても戻せる）";
-    chatPlaceButton.textContent = place === "room" ? "呼び出す" : "部屋に戻す";
+  /** 家からいなくなる（デスクトップに出た） */
+  function leaveHouse(w: Walker) {
+    if (w.visible) puffAt(w);
+    w.visible = false;
+    w.path = [];
+    w.spot = null;
+  }
+  /** チャットの「呼び出す・部屋に戻す」を、いま開いている部屋の相手に合わせる */
+  function showPlaceButton() {
+    const who = chatPlaceWho();
+    const name = NAMES[who];
+    const other = out && out !== who ? NAMES[out] : null;
+    chatPlaceButton.title =
+      out === who
+        ? `${name}を部屋に戻す（デスクトップの${name}を表示中の家へドラッグしても戻せる）`
+        : `${name}をデスクトップに出す（${name}をウィンドウの外へドラッグしても出せる）` +
+          (other ? `。デスクトップの${other}は部屋に戻る` : "");
+    chatPlaceButton.textContent = out === who ? "部屋に戻す" : "呼び出す";
     chatPlaceButton.hidden = false;
+  }
+  function showOut(next: Who | null) {
+    const prev = out;
+    out = next;
+    showPlaceButton();
     if (prev === next) return;
-    if (next === "desktop") {
-      if (nemu.visible) puffAt(nemu);
-      nemu.visible = false;
-      nemu.path = [];
-      nemu.spot = null;
-    } else {
-      const spot = view ? nemuSpot(view.act) : null;
-      if (spot) {
-        placeAt(nemu, spot);
-        puffAt(nemu);
-        nemu.fx.play("sparkle");
+    for (const w of [nemu, nelka]) {
+      if (next === w.who) {
+        leaveHouse(w);
+      } else if (prev === w.who) {
+        // 家に戻ってきた
+        const spot = view ? spotFor(w, view) : null;
+        if (spot) {
+          placeAt(w, spot);
+          puffAt(w);
+          w.fx.play("sparkle");
+        }
       }
     }
+    if (view) nelka.label = NELKA_LABELS.get(spotFor(nelka, view)) ?? (out === "nelka" ? "デスクトップに出てる" : view.nelka);
     showStatus();
   }
-  async function setPlace(next: Place, screenX?: number, screenY?: number) {
+  async function setPlace(next: Place, who: Who, screenX?: number, screenY?: number) {
     if (desktop) {
-      // 結果は nemu-place の知らせで受け取る
-      await invoke("set_nemu_place", { place: next, screenX: screenX ?? null, screenY: screenY ?? null }).catch(console.error);
+      // 結果は desktop-character の知らせで受け取る
+      await invoke("set_nemu_place", { place: next, who, screenX: screenX ?? null, screenY: screenY ?? null }).catch(console.error);
     } else {
-      showPlace(next);
+      showOut(next === "desktop" ? who : out === who ? null : out);
     }
   }
-  showPlace("room");
+  showOut(null);
+  // チャットの部屋を替えたら、ボタンの相手も替える
+  addEventListener("chat-room", showPlaceButton);
   if (desktop) {
-    void invoke<Place>("nemu_place").then(showPlace).catch(console.error);
-    void listen<Place>("nemu-place", (event) => showPlace(event.payload));
+    void invoke<Who | null>("desktop_character").then(showOut).catch(console.error);
+    void listen<Who | null>("desktop-character", (event) => showOut(event.payload));
     // 家が表示されていて、離した位置が家の上にあるときだけ戻す。
     void listen<[number, number]>("nemu-drop", ({ payload: [x, y] }) => {
-      if (place === "desktop" && !document.hidden && container.contains(document.elementFromPoint(x, y))) {
-        void setPlace("room");
+      if (out && !document.hidden && container.contains(document.elementFromPoint(x, y))) {
+        void setPlace("room", out);
       }
     }).catch(console.error);
   }

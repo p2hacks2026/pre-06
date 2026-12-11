@@ -46,6 +46,31 @@ const BODIES: Record<string, Body> = {
       return body;
     }).catch(() => createPlaceholderBody()),
   },
+  // ネムの兄。中性的な見た目の優等生寄りで家事もこなすが、ネムには弱い。口調は src-tauri/src/chat/mod.rs の PERSONA_NELKA と合わせる。
+  // デスクトップに出られるのはネムかネルカのどちらか一方だけ（src-tauri/src/place.rs）
+  nelka: {
+    sampleLines: [
+      "ネムは？ ……また寝てるのか。",
+      "ちょっと休憩。レポートが終わらなくてさ。",
+      "あ、ここだね。",
+      "できたよ。ほかにやることある？",
+      "探してたページ、見つけたよ。開いたままにしておくね。",
+      "どうしたの？",
+    ],
+    farewellLines: ["またね。", "おつかれさま。", "ごはん作ってくるね。", "おやすみ。", "ネムのこと、よろしくね。"],
+    patLines: {
+      tickled: ["ちょ、くすぐったいって。", "もう、ネムみたいなことしないでよ。"],
+      sleepy: ["……ねむくなってきた。", "このまま寝たら、ネムに笑われるな……"],
+      more: ["……もう終わり？", "べつに、もうちょっとでもいいけど。"],
+      shy: ["……ありがと。", "なでられるのは、ネムのほうだと思ってた。", "ふふ、悪くないね。"],
+    },
+    // public/models/nelka.vrm を読む。ファイルを置きかえれば、モデルを差し替えられる。読めなければ仮の体
+    create: () => loadVrmBody(`${import.meta.env.BASE_URL}models/nelka.vrm`).then((body) => {
+      body.mocapJump = MOCAP_JUMP;
+      body.useMocapSwing = true;
+      return body;
+    }).catch(() => createPlaceholderBody()),
+  },
   dummy: {
     sampleLines: ["テスト中です。", "ここにいます。", "準備できました。"],
     farewellLines: ["テスト終了です。", "またお会いしましょう。", "おつかれさまでした。"],

@@ -4,7 +4,10 @@ import * as THREE from "three";
 import { Actor } from "../../../app/src/actor";
 import { loadVrmCharacter } from "../../../app/src/characters/vrm";
 import { FPS, record } from "../../../app/src/inspector/timeline";
-import { PX_PER_METER } from "../../../app/src/stage";
+import type { Ledge } from "../../../app/src/actor/sit";
+import { Shadow } from "../../../app/src/shadow";
+import { PX_PER_METER, type Stage } from "../../../app/src/stage";
+import { getGl } from "./gl";
 import vrmUrl from "../../../app/public/models/nemu.vrm";
 
 /** 体が動く舞台（CSS ピクセル）。動画では、これを拡大して写す */
@@ -42,6 +45,12 @@ export function seeded(seed = 365) {
   };
 }
 
+type ShadowArgs = [x: number, groundY: number, lift: number, seat: Ledge | null, front: number];
+type ShadowInner = { seatAmount: number; seat: unknown; drawnAt: number };
+type ShadowState = { args: ShadowArgs; seatAmount: number; seat: unknown };
+
+const SUBSTEPS = 2;
+
 export async function bake(seconds: number, cues: Cue[], options: BakeOptions = {}): Promise<Baked> {
   const startX = options.startX ?? STAGE.width / 2;
   const { body, vrm } = await loadVrmCharacter(vrmUrl, seeded());
@@ -52,16 +61,19 @@ export async function bake(seconds: number, cues: Cue[], options: BakeOptions = 
   light.position.set(1, 2, 2);
   scene.add(light);
   const { width, height, floorY } = STAGE;
-  const actor = new Actor({
-    scene, width, height, floorY,
-    toWorld: (x, y) => new THREE.Vector3(x / PX_PER_METER, (height - y) / PX_PER_METER, 0),
-    clipInside() {},
-  }, body, seeded(7));
+  const toWorld = (x: number, y: number) => new THREE.Vector3(x / PX_PER_METER, (height - y) / PX_PER_METER, 0);
+  const actor = new Actor({ scene, width, height, floorY, toWorld, clipInside() {} }, body, seeded(7));
+  // 影はアプリと同じ shadow.ts で落とす（うしろのデスクトップと、腰かけたウィンドウの前の面）
+  const shadow = new Shadow({ renderer: getGl().renderer, scene, width, height, floorY, toWorld } as unknown as Stage);
+  const shadowAt: ShadowState[] = [];
   actor.placeAt(startX);
   // 起動したばかりの体は「定位置（画面の右）」にいる扱いで、毎コマ右へ戻される。置いた場所に立たせる
   (actor as unknown as { atHome: boolean }).atHome = false;
   options.setup?.(actor);
   actor.update(0);
+  // 1 コマ（1/30 秒）を SUBSTEPS 回に分けて進める。服のゆれ（spring bone）は刻みが粗いと暴れて、すそがくずれた
+  const update = actor.update.bind(actor);
+  actor.update = (dt: number) => { for (let i = 0; i < SUBSTEPS; i++) update(dt / SUBSTEPS); };
   const events: BakeEvent[] = [];
   let now = 0;
   actor.onPat = (e) => {
@@ -82,8 +94,24 @@ export async function bake(seconds: number, cues: Cue[], options: BakeOptions = 
     const h = actor.headSpot;
     heads[frame] = { x: h.x, y: h.y, r: h.r, crown: actor.crownY };
     xs[frame] = h.x;
+    // 影の面がなめらかに動くように、焼き出しのあいだに毎コマ進めておき、写すときはそのコマの状態に戻す
+    const args: ShadowArgs = [actor.x, actor.groundY, actor.liftHeight, actor.seatWindow, actor.seatDepth];
+    shadow.update(...args, frame === 0 ? 0 : 1 / FPS);
+    const sh = shadow as unknown as ShadowInner;
+    shadowAt[frame] = { args, seatAmount: sh.seatAmount, seat: sh.seat };
     options.tick?.(actor, frame / FPS);
     for (const cue of byFrame.get(frame) ?? []) cue.run(actor);
   });
-  return { scene, pose, heads, xs, events, frames: heads.length };
+  shadow.enabled = true;
+  const poseWithShadow = (frame: number) => {
+    pose(frame);
+    const s = shadowAt[Math.min(frame, shadowAt.length - 1)];
+    if (!s) return;
+    const sh = shadow as unknown as ShadowInner;
+    sh.seatAmount = s.seatAmount;
+    sh.seat = s.seat;
+    sh.drawnAt = -Infinity;
+    shadow.update(...s.args, 0);
+  };
+  return { scene, pose: poseWithShadow, heads, xs, events, frames: heads.length };
 }

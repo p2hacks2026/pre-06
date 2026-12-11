@@ -20,6 +20,7 @@ import { PastelDesktop } from "./PastelDesktop";
 
 const FROM = PARTS.notice;
 const PRE = 2;
+const DEBUG = false;
 const START_X = 520;
 const T = {
   notice: 37.3,
@@ -27,14 +28,12 @@ const T = {
   click: 41.0,
   chatClose: 46.3,
   voice: 46.7,
-  think: 47.0,
-  explorer: 47.3,
-  work: 48.4,
-  walk: 48.6,
-  press1: 49.9,
-  press2: 51.0,
-  type: 52.0,
-  done: 53.6,
+  think: 46.8,
+  explorer: 47.0,
+  work: 47.3,
+  press1: 47.4,
+  type: 52.3,
+  done: 53.7,
   explorerClose: 57.5,
   toast: 58.4,
   memory: 60.0,
@@ -47,9 +46,16 @@ const T = {
 } as const;
 
 const CHAT: Rect = { x: 770, y: 100, w: 430, h: 480 };
-const EXPLORER: Rect = { x: 70, y: 300, w: 500, h: 330 };
+const EXPLORER: Rect = { x: 150, y: 170, w: 500, h: 460 };
 const MEMORY: Rect = { x: 70, y: 120, w: 360, h: 250 };
 const CALL: Rect = { x: 830, y: 110, w: 380, h: 270 };
+
+/** エクスプローラーのボタン（舞台の座標）。すべて選択はツールバー（高いところ）、新しいフォルダーは右の中ほど */
+const SELECT_ALL = { x: 470, y: 217 };
+const NEW_FOLDER = { x: 570, y: 478 };
+/** ボタンに指が届いた時刻（動画の秒）。焼き出しのときに体から届く。届かなかったら台本の時刻 */
+const hits: { leap: number | null; click: number | null; type: number | null; done: number | null } = { leap: null, click: null, type: null, done: null };
+let bakeNow = 0;
 
 const sec = (t: number) => PRE + t - FROM;
 const cues: Cue[] = [
@@ -60,12 +66,22 @@ const cues: Cue[] = [
   { at: sec(T.chatClose), run: (a) => { a.lookAt(null); a.setEmotion("neutral"); } },
   { at: sec(T.think), run: (a) => a.setState("thinking") },
   { at: sec(T.work), run: (a) => { a.setState("working"); a.setEmotion("happy"); } },
-  { at: sec(T.walk), run: (a) => a.walkTo(360) },
-  { at: sec(T.press1), run: (a) => a.pressAt(230, 430) },
-  { at: sec(T.press2), run: (a) => a.pressAt(430, 500) },
-  { at: sec(T.type), run: (a) => a.typeText("写真まとめ") },
-  { at: sec(T.done), run: (a) => { a.setState("done"); a.react("success"); } },
-  { at: sec(55.9), run: (a) => a.setEmotion("sad") },
+  // 高いところの「すべて選択」は大ジャンプで押し（ani_大ジャンプで押す）、届く高さの「新しいフォルダー」はクリック（ani_クリック）、
+  // 名前を打って（ani_タイピング）、できたらはねる。ひとつ終わってから次へ（終わった時刻は hits に控えて、画面の動きを合わせる）
+  { at: sec(T.press1), run: (a) => a.pressAt(SELECT_ALL.x, SELECT_ALL.y, () => { hits.leap = bakeNow + 1 / 30; }, (cut) => {
+    if (cut) return;
+    a.pressForAction(NEW_FOLDER.x, NEW_FOLDER.y, () => { hits.click = bakeNow + 1 / 30; a.release(); }, (cut2) => {
+      if (cut2) return;
+      hits.type = bakeNow + 1 / 30;
+      a.typeText("写真まとめ", undefined, undefined, (cut3) => {
+        if (cut3) return;
+        hits.done = bakeNow + 1 / 30;
+        a.setState("done");
+        a.react("success");
+      });
+    });
+  }, "leap") },
+  { at: sec(57.1), run: (a) => a.setEmotion("sad") },
   { at: sec(57.6), run: (a) => { a.setState("idle"); a.setEmotion("happy"); a.walkTo(640); } },
   { at: sec(T.oops), run: (a) => a.setEmotion("surprised") },
   { at: sec(67.6), run: (a) => a.setEmotion("neutral") },
@@ -92,6 +108,7 @@ function pointerAt(t: number, head: Head): Pointer {
 }
 function tick(a: Actor, bakeT: number) {
   const t = bakeT - PRE + FROM;
+  bakeNow = t;
   const h = a.headSpot;
   const p = pointerAt(t, { x: h.x, y: h.y, r: h.r, crown: a.crownY });
   a.setCursor(p ? { x: p.x, y: p.y } : null);
@@ -108,7 +125,7 @@ const CAM: CamKey[] = [
 const FX: { kind: EffectKind; at: number }[] = [
   { kind: "heart", at: 42.4 },
   { kind: "sparkle", at: T.done + 0.1 },
-  { kind: "sweat", at: 56.2 },
+  { kind: "sweat", at: 57.3 },
   { kind: "shock", at: T.oops + 0.15 },
   { kind: "sweat", at: T.oops + 1.2 },
 ];
@@ -157,6 +174,7 @@ export const SceneB: React.FC = () => {
       <Toast frame={frame - F(T.toast)} fps={fps} dur={F(61.3) - F(T.toast)} icon="🔔" title="ネム" text="15:00 から打ち合わせだよ〜。遅れないでね" />
       <Toast frame={frame - F(T.oops)} fps={fps} dur={F(68.4) - F(T.oops)} icon="⚠️" title="ネム（自分あて）" text="個人開発の締め切り：きのう" danger />
       <Logo frame={frame - F(T.logo)} fps={fps} />
+      {DEBUG && <div style={{ position: "absolute", left: 10, top: 10, font: "40px monospace", background: "#fff" }}>{JSON.stringify(hits)} {t.toFixed(2)}</div>}
     </AbsoluteFill>
   );
 };
@@ -177,38 +195,63 @@ const VoicePill: React.FC<{ frame: number; fps: number; dur: number }> = ({ fram
   );
 };
 
-/** エクスプローラー：写真がネムに押されると、フォルダへ吸いこまれていく */
+/** エクスプローラー：大ジャンプで「すべて選択」→ クリックで「新しいフォルダー」→ 名前を打つ → 写真がフォルダへ吸いこまれる */
 const Explorer: React.FC<{ k: number; t: number; fps: number }> = ({ k, t }) => {
   const files = ["🌸", "🍰", "🐱", "🌅", "🎮", "🍜"];
   const folderName = "写真まとめ";
-  const typed = Math.max(0, Math.min(folderName.length, Math.floor((t - T.type - 0.4) * 4.5)));
-  const folderOn = t >= T.press2 + 0.2;
+  const leap = hits.leap ?? T.press1 + 0.9;
+  const click = hits.click ?? T.type - 0.6;
+  const type = hits.type ?? T.type;
+  const done = hits.done ?? T.done;
+  const typed = Math.max(0, Math.min(folderName.length, Math.floor((t - type - 0.4) * 4.5)));
+  const selected = t >= leap;
+  const folderOn = t >= click + 0.1;
+  // 押したボタンは、押した瞬間に少しへこんで光る
+  const pushed = (at: number) => Math.max(0, 1 - Math.abs(t - at) / 0.25);
+  const btn = (on: number, active: boolean): React.CSSProperties => ({
+    position: "absolute", display: "flex", alignItems: "center", justifyContent: "center", gap: 4 * k, borderRadius: 8 * k,
+    font: `800 ${12 * k}px/1 var(--font-ui)`, color: active ? "#fff" : "var(--color-on-surface)",
+    background: active ? "var(--color-primary)" : "var(--color-surface-container-high)",
+    boxShadow: `0 0 0 ${on * 6 * k}px rgb(255 111 159 / ${on * 45}%)`, transform: `scale(${1 - on * 0.08})`,
+  });
+  // 舞台の座標 → 中身の座標（中身の左上は、ウィンドウの左上からタイトルバーの分だけ下）
+  const at = (x: number, y: number) => ({ left: (x - EXPLORER.x) * k, top: (y - EXPLORER.y - 30) * k });
+  const fly = (i: number) => {
+    const go = Math.min(1, Math.max(0, (t - (done - 0.5 + i * 0.1)) / 0.45));
+    return go * go;
+  };
+  const sa = at(SELECT_ALL.x, SELECT_ALL.y);
+  const nf = at(NEW_FOLDER.x, NEW_FOLDER.y);
   return (
-    <div style={{ position: "relative", height: "100%", padding: 14 * k, boxSizing: "border-box" }}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 * k }}>
+    <div style={{ position: "relative", height: "100%" }}>
+      <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: 34 * k, background: "var(--color-surface-container)", borderBottom: `${1 * k}px solid var(--color-outline-variant)` }} />
+      <div style={{ ...btn(pushed(leap), selected), left: sa.left - 52 * k, top: sa.top - 12 * k, width: 104 * k, height: 24 * k }}>☑ すべて選択</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 * k, position: "absolute", left: 14 * k, top: 46 * k, width: 300 * k }}>
         {files.map((e, i) => {
-          const go = Math.min(1, Math.max(0, (t - (T.press1 + 0.25 + i * 0.12)) / 0.45));
-          const g = go * go;
+          const g = fly(i);
           return (
-            <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 * k, transform: `translate(${g * (330 - (i % 4) * 100) * k}px, ${g * (170 - Math.floor(i / 4) * 100) * k}px) scale(${1 - g * 0.8})`, opacity: 1 - g * 0.9 }}>
+            <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 * k, padding: 4 * k, borderRadius: 8 * k,
+              background: selected && g < 0.05 ? "rgb(98 70 201 / 16%)" : "transparent", outline: selected && g < 0.05 ? `${2 * k}px solid rgb(98 70 201 / 50%)` : "none",
+              transform: `translate(${g * (330 - (i % 3) * 100) * k}px, ${g * (150 - Math.floor(i / 3) * 90) * k}px) scale(${1 - g * 0.8})`, opacity: 1 - g * 0.9 }}>
               <div style={{ width: 70 * k, height: 56 * k, borderRadius: 8 * k, background: "linear-gradient(135deg,#ffe0ef,#e6deff)", display: "grid", placeItems: "center", fontSize: 30 * k }}>{e}</div>
               <div style={{ font: `600 ${10 * k}px/1 var(--font-ui)`, color: "var(--color-on-surface-variant)" }}>IMG_0{41 + i}.jpg</div>
             </div>
           );
         })}
       </div>
+      <div style={{ ...btn(pushed(click), false), left: nf.left - 64 * k, top: nf.top - 15 * k, width: 128 * k, height: 30 * k }}>＋ 新しいフォルダー</div>
       {folderOn && (
-        <div style={{ position: "absolute", right: 30 * k, bottom: 26 * k, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 * k,
-          transform: `scale(${Math.min(1, (t - T.press2 - 0.2) * 5)})` }}>
-          <div style={{ fontSize: 64 * k, lineHeight: 1 }}>📁</div>
+        <div style={{ position: "absolute", right: 30 * k, bottom: 22 * k, display: "flex", flexDirection: "column", alignItems: "center", gap: 6 * k,
+          transform: `scale(${Math.min(1, (t - click - 0.1) * 5)})` }}>
+          <div style={{ fontSize: 56 * k, lineHeight: 1 }}>📁</div>
           <div style={{ font: `800 ${13 * k}px/1 var(--font-ui)`, color: "var(--color-on-surface)", background: "var(--color-primary-container)", padding: `${5 * k}px ${8 * k}px`, borderRadius: 6 * k, minWidth: 90 * k, textAlign: "center" }}>
             {typed > 0 ? folderName.slice(0, typed) : "新しいフォルダー"}
           </div>
         </div>
       )}
-      {t >= T.done && (
+      {t >= done + 0.3 && (
         <div style={{ position: "absolute", left: 16 * k, bottom: 16 * k, font: `800 ${14 * k}px/1 var(--font-ui)`, color: "#fff", background: "var(--color-success)", padding: `${8 * k}px ${12 * k}px`, borderRadius: 999,
-          transform: `scale(${Math.min(1, (t - T.done) * 6)})` }}>✓ 6 枚まとめたよ</div>
+          transform: `scale(${Math.min(1, (t - done - 0.3) * 6)})` }}>✓ 6 枚まとめたよ</div>
       )}
     </div>
   );

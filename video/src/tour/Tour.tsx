@@ -26,8 +26,14 @@ export const Tour: React.FC = () => {
   // かわいい雰囲気にそろえるため、アプリのライトテーマの色で描く
   document.documentElement.dataset.scheme = "light";
   const at = (s: number) => Math.round(s * fps);
-  // 曲は最後に少しずつ小さく
-  const bgmVolume = (f: number) => interpolate(f / fps, [0, 70.4, 71.44], [0.55, 0.55, 0], { extrapolateRight: "clamp" });
+  // 曲は声のあいだだけ下げ（ダッキング）、最後に少しずつ小さく。声は tools/voice_norm.py で -14 LUFS にそろえてある
+  const bgmVolume = (f: number) => {
+    const s = f / fps;
+    const duck = Math.max(0, ...LINES.filter((l) => VOICED.has(l.id)).map((l) =>
+      interpolate(s, [l.at - 0.15, l.at, l.at + l.dur, l.at + l.dur + 0.3], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })));
+    const end = interpolate(s, [70.4, 71.44], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+    return (0.5 - 0.22 * duck) * end;
+  };
   return (
     <AbsoluteFill style={{ background: "#e7dcff", overflow: "hidden" }}>
       <Audio src={staticFile("bgm.mp3")} volume={bgmVolume} />

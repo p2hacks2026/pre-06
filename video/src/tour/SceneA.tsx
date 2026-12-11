@@ -34,8 +34,8 @@ const T = {
   release: 16.7,
   player: 18.6,
   music: 18.9,
-  grab2: 20.9,
-  sit: 21.9,
+  grab2: 22.0,
+  sit: 23.0,
 } as const;
 
 type Pointer = { x: number; y: number; kind: CursorKind; press?: number } | null;

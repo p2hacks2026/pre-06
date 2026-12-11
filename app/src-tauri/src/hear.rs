@@ -36,9 +36,14 @@ pub fn on_key(app: &AppHandle, state: ShortcutState) {
     }
     match state {
         ShortcutState::Pressed => {
+            // NEMU. が話している途中でも、押したら読み上げを止めて聞く（#595）
+            crate::voice::send(app, crate::voice::VoiceRequest::Stop);
             // マイクが開くまで 0.4 秒ほどかかる。「聞いているよ」は、開いて音を取りはじめてから出す（それより前の声は入らないため）
             let listening = app.clone();
-            let ready = move || show_state(&listening, AgentState::Waiting, Some("聞いているよ（キーを離すと送るよ）"));
+            let ready = move || {
+                crate::voice::stage(&listening, "聞いている");
+                show_state(&listening, AgentState::Waiting, Some("聞いているよ（キーを離すと送るよ）"));
+            };
             if engine::start(ready) {
                 // 聞いているあいだに、文字起こしのモデルを読み込んでおく（はじめの 1 回だけ、数秒から十数秒かかる）
                 let app = app.clone();
@@ -51,6 +56,7 @@ pub fn on_key(app: &AppHandle, state: ShortcutState) {
         }
         ShortcutState::Released => {
             let Some(recording) = engine::stop() else { return };
+            crate::voice::stage(app, "文字にしている");
             let app = app.clone();
             std::thread::spawn(move || heard(&app, recording));
         }
@@ -65,12 +71,14 @@ fn heard(app: &AppHandle, recording: engine::Recording) {
             eprintln!("マイクの音を取れなかった: {e}");
             show_state(app, AgentState::Idle, None);
             say(app, "マイクが見つからなかった…", Emotion::Sad);
+            crate::voice::stage(app, "終わり");
             return;
         }
     };
     if audio.seconds() < SHORTEST {
         show_state(app, AgentState::Idle, None);
         say(app, &format!("{KEY} を押しているあいだに話してね"), Emotion::Neutral);
+        crate::voice::stage(app, "終わり");
         return;
     }
     if !engine::model_ready(app) {
@@ -78,6 +86,7 @@ fn heard(app: &AppHandle, recording: engine::Recording) {
         if let Err(e) = engine::download(app) {
             eprintln!("文字起こしのモデルをダウンロードできなかった: {e}");
             show_state(app, AgentState::Trouble, Some("声を聞きとる準備ができなかった（ネットにつながっているか見てね）"));
+            crate::voice::stage(app, "終わり");
             return;
         }
     }
@@ -86,17 +95,20 @@ fn heard(app: &AppHandle, recording: engine::Recording) {
         Err(e) => {
             eprintln!("文字にできなかった: {e}");
             show_state(app, AgentState::Trouble, Some("声を文字にできなかった"));
+            crate::voice::stage(app, "終わり");
             return;
         }
     };
     show_state(app, AgentState::Idle, None);
     if text.trim().is_empty() {
         say(app, "うまく聞きとれなかった…もう一回言って？", Emotion::Sad);
+        crate::voice::stage(app, "終わり");
         return;
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(e) = crate::chat::send_heard(app.clone(), text).await {
+            crate::voice::stage(&app, "終わり");
             say(&app, &e, Emotion::Neutral);
         }
     });

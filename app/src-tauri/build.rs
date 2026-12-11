@@ -56,6 +56,10 @@ fn main() {
             "task_mine",
             "task_close",
             "task_stop",
+            "voice_available",
+            "voice_request",
+            "voice_cloud_get",
+            "voice_cloud_set",
         ]),
     ))
     .expect("tauri-build に失敗した");

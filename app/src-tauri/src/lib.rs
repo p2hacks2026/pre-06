@@ -43,6 +43,7 @@ mod topmost;
 mod tray;
 mod ui;
 mod vdesk;
+mod voice;
 
 use tauri::Manager;
 
@@ -50,6 +51,7 @@ use tauri::Manager;
 pub fn run() {
     tauri::Builder::default()
         .manage(cue::Cue::default())
+        .manage(voice::Voice::default())
         .plugin(shortcut::plugin())
         // フロントエンドから呼べるコマンド。足すときは build.rs と capabilities/default.json にも足す
         .invoke_handler(tauri::generate_handler![
@@ -103,7 +105,11 @@ pub fn run() {
             tasks::task_again,
             tasks::task_mine,
             tasks::task_close,
-            tasks::task_stop
+            tasks::task_stop,
+            voice::voice_available,
+            voice::voice_request,
+            voice::voice_cloud_get,
+            voice::voice_cloud_set
         ])
         .setup(|app| {
             let window = app

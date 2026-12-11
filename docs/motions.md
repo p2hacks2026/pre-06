@@ -24,7 +24,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 | --- | --- | --- | --- |
 | ani_登場 | `opening` | `main.ts` | アプリを起動する。「動きを見る」→「登場」でも出る |
 | ani_退場 | `quit`（`fadeOut`）、`vanish`・`leave`（`puffAway`、けむりは `effects.ts` の `drawBodySmoke`） | `messages.ts`、`main.ts` | タスクトレイのメニューの「NEMU. を終了」はセリフを言ってから消える。家のウィンドウの × で終えるときと、部屋に戻すとき（`leave`）は、セリフなしで体を包むけむりの中にボフッと消える。「動きを見る」→「退場（また出てくる）」でも出る（アプリは終わらない） |
-| ani_歩く | `walkTo` | `actor.ts` | 「動きを見る」→「歩く」 |
+| ani_歩く | `walkTo`（形はバンダイナムコ研究所の撮った歩き：`characters/walk-clip.ts`、決定 035） | `actor.ts`、`characters/walk-clip.ts` | 「動きを見る」→「歩く」 |
 | ani_ジャンプ | `jump` | `actor.ts` | 「動きを見る」→「ジャンプ」 |
 | ani_画面上端に頭をぶつける | `headBump` | `actor.ts`、`characters/humanoid.ts` | NEMU. をつかんで頭を画面上端に当てる。「動きを見る」→「画面上端に頭をぶつける」でも出る |
 | ani_しゃがむ | `crouch` | `actor.ts` | 「動きを見る」→「しゃがむ」 |
@@ -130,7 +130,7 @@ NEMU. の動きの名前（ani_）が、コードのどこに当たり、どう�
 
 | コードでの名前 | 何をするか |
 | --- | --- |
-| `say`・`saySample`・`sayLines` | 吹き出しにセリフを出し、表情を変える（`sayLines` は 1 つずつ続けて出す。「！」の知らせを全部話すとき） |
+| `say`・`saySample`・`sayLines`・`chatReply` | 吹き出しにセリフを出し、表情を変える（`sayLines` は 1 つずつ続けて出す。「！」の知らせを全部話すとき） |
 | `release` | 押したまま待っている手を戻す合図 |
 | `cancelPress` | 押しに行く途中で押す相手が消えた・止められたので、その押す指示をやめる。体はふつうのつなぎで立つ形へ戻る（指がもう届いていたら `release` と同じ） |
 | `strollNow` | 待たずに今すぐ散歩する（「動きを見る」から。しばらく何も頼まないときは自分で始める） |

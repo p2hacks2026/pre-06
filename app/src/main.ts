@@ -34,6 +34,8 @@ import { deskWindows, setDesk, type DeskWindow } from "./desk";
 import { GroundView } from "./ground-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
+import { configureVoice, speakText, VOICE_ON_KEY, voiceOn } from "./voice";
+import { placeVoiceLabel, setupVoiceLabel } from "./voice-label";
 import { readStrollLevel, STROLL_KEY, StrollDirector } from "./stroll";
 
 declare global {
@@ -317,6 +319,15 @@ useSize(localStorage.getItem(SIZE_KEY));
 window.addEventListener("storage", (event) => {
   if (event.key === SIZE_KEY) useSize(event.newValue);
 });
+// ---- 声（#343）。オン・オフは設定の画面と同じ localStorage。声があるのはネムだけ ----
+void configureVoice(voiceOn());
+window.addEventListener("storage", (event) => {
+  if (event.key === VOICE_ON_KEY || event.key === null) void configureVoice(voiceOn());
+});
+function sayAloud(text: string, emotion?: Emotion) {
+  if (activeCharacter?.id === "nemu") void speakText(text, emotion);
+}
+
 // ---- バックエンドからの指示 ----
 /** 続けて話すとき、次の吹き出しを出すまでのあいだ（同じ吹き出しの文字が変わっただけに見えないように） */
 const NEXT_LINE_GAP_MS = 300;
@@ -324,7 +335,7 @@ const NEXT_LINE_GAP_MS = 300;
 let speech = 0;
 
 /** セリフを 1 つずつ吹き出しに出す。全部言い終えたら onEnd(false)、途中でほかのセリフに替わったら onEnd(true) */
-function speak(lines: string[], emotion: Emotion | undefined, onEnd: (interrupted: boolean) => void) {
+function speak(lines: string[], emotion: Emotion | undefined, onEnd: (interrupted: boolean) => void, aloud = true) {
   const turn = ++speech;
   const next = (i: number) => {
     // 前のセリフの終わりの処理（表情を戻す）が先に走るので、表情は show のあとで変える
@@ -343,6 +354,7 @@ function speak(lines: string[], emotion: Emotion | undefined, onEnd: (interrupte
     });
     nemu.setEmotion(emotion ?? "neutral");
     nemu.talking = true;
+    if (aloud) sayAloud(lines[i], emotion);
   };
   if (lines.length > 0) next(0);
   else onEnd(false);
@@ -497,8 +509,12 @@ function handle(command: BodyCommand) {
       if (nemu.panelAmount > 0.02) panel.step(command.text);
       speak([command.text], command.emotion, done);
       break;
+    case "chatReply":
+      if (nemu.panelAmount > 0.02) panel.step(command.text);
+      speak([command.text], "happy", done, false);
+      break;
     case "sayLines":
-      speak(command.lines, command.emotion, done);
+      speak(command.lines, command.emotion, done, !command.silent);
       break;
     case "status":
       if (nemu.panelAmount > 0.02) {
@@ -581,6 +597,7 @@ function handle(command: BodyCommand) {
       const line = chooseLine(activeCharacter?.farewellLines ?? GENERIC_FAREWELL_LINES, localStorage.getItem(FAREWELL_KEY));
       localStorage.setItem(FAREWELL_KEY, line);
       nemu.setEmotion("relaxed");
+      sayAloud(line, "relaxed");
       bubble.show(line, () => void fadeOut().catch(console.error));
       break;
     }
@@ -678,6 +695,7 @@ function showReactionLine(line: string, besideHead = false) {
     if (!interrupted) nemu.talking = false;
   });
   headBumpBubble = besideHead;
+  sayAloud(line, besideHead ? "surprised" : "relaxed");
 }
 
 nemu.onHeadBump = () => {
@@ -987,6 +1005,7 @@ function renderStatus(now: number) {
 // オン・オフは localStorage に残す。設定の画面は同じ localStorage を書きかえるので、storage のイベントで合わせる
 const MOTION_LABEL_KEY = "nemu.motionLabel";
 const motionLabel = document.querySelector<HTMLDivElement>("#motion-label")!;
+setupVoiceLabel();
 let motionLabelOn = localStorage.getItem(MOTION_LABEL_KEY) === "on";
 function useMotionLabel(on: boolean) {
   motionLabelOn = on;
@@ -1495,6 +1514,7 @@ function frame(now: number) {
   placeZzz();
   drawEffects(dt);
   placeMotionLabel();
+  placeVoiceLabel(nemu.x, motionLabel.hidden ? nemu.feetY + 4 : motionLabel.offsetTop + motionLabel.offsetHeight + 2);
   showHandCursor();
   const cueHeadY = bubble.shown ? Math.min(headY, bubbleElement.getBoundingClientRect().top + 6) : headY;
   cue.place(nemu.x + (bothShown ? 30 : 0), cueHeadY, nemu.cueBounds, cuePose);

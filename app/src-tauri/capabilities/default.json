@@ -18,6 +18,7 @@
     "allow-toggle-settings",
     "allow-cue-status",
     "allow-life-now",
-    "allow-nemu-place"
+    "allow-nemu-place",
+    "allow-voice-request"
   ]
 }

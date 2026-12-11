@@ -46,6 +46,10 @@
     "allow-task-mine",
     "allow-task-close",
     "allow-task-stop",
+    "allow-voice-available",
+    "allow-voice-request",
+    "allow-voice-cloud-get",
+    "allow-voice-cloud-set",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-set-theme"

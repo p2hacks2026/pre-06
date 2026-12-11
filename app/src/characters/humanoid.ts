@@ -36,6 +36,7 @@ import {
   squatLegs,
   walkPose,
 } from "./motion";
+import { clipPose, clipStep, walkClip } from "./walk-clip";
 
 // 人型のキャラの体：アプリから受け取った Motion を、VRM の humanoid と同じ決まりの骨の角度にする。
 // NEMU.（VRM）も仮の体も、この体で動く。骨の決まりと動きの部品は motion.ts。
@@ -343,6 +344,8 @@ export class HumanoidBody implements CharacterBody {
   /** 歩いている度合い（0〜1）と、足の運びの進み（ラジアン）、進む向き */
   private walkWeight = 0;
   private stepPhase = 0;
+  /** 撮った歩き（walk-clip）で歩いている。そのあいだ gait は足を運ばない */
+  private clipWalk = false;
   private walkDir = 0;
   /** 歩くあいだ進む向きへ向く度合い（0 = 向きを変えずに横へ足を運ぶ、1 = 進む向きへ向いて歩く）と、歩き出す前の立つ向き・止まったあとの立つ向き */
   private walkFace = 1;
@@ -852,7 +855,7 @@ export class HumanoidBody implements CharacterBody {
             : Math.abs(heading - this.yaw) > 0.05 ? feetYaw + (heading - this.yaw) : null,
         // しゃがむときは、足を置いたまま（向きを変えるなら踏みかえて）ひざを曲げるので、働かせたままにする
         enabled:
-          !m.leap && !tapFeet && (!m.low || m.low.kind === "squat") && !m.jump && !this.kindGait && !m.sit && !m.pocket &&
+          !m.leap && !tapFeet && (!m.low || m.low.kind === "squat") && !m.jump && !this.kindGait && !this.clipWalk && !m.sit && !m.pocket &&
           m.held < 0.01 && m.floating < 0.01 && !scrollFeet && !m.cue && m.lift === 0 && m.hop === 0,
       });
     }
@@ -1337,19 +1340,22 @@ export class HumanoidBody implements CharacterBody {
       this.aimYaw += lead * 0.65;
       this.eyeX = clamp((lead * 0.8) / EYE_YAW, -1, 1);
     }
-    if (!this.gait.available) {
+    // ani_歩く は、撮った歩き（walk-clip）で脚も腕も動かす。足の運びは進んだ距離で進める
+    const clip = !this.kindGait && this.walkFace === 1 ? walkClip() : null;
+    this.clipWalk = !!clip && this.walkWeight > 0;
+    if (!this.gait.available || clip) {
       if (this.walkWeight === 0) {
         this.stepPhase = 0;
         return;
       }
-      // 1歩（STEP メートル）進むごとに、足の運びを π 進める。止まりかけたら、足をそろえる位置へ
+      // 1歩進むごとに、足の運びを π 進める。止まりかけたら、足をそろえる位置へ
       if (speed > 0.15) {
-        this.stepPhase += (Math.PI * speed * dt) / STEP;
+        this.stepPhase += (Math.PI * speed * dt) / (clip ? clipStep(clip, this.rig) : STEP);
       } else {
         const rest = Math.round(this.stepPhase / Math.PI) * Math.PI;
         this.stepPhase += (rest - this.stepPhase) * Math.min(1, dt * 10);
       }
-      this.drop += walkPose(pose, this.stepPhase, this.walkWeight);
+      this.drop += clip ? clipPose(clip, pose, this.rig, this.stepPhase, this.walkWeight) : walkPose(pose, this.stepPhase, this.walkWeight);
       return;
     }
     const g = this.gait;

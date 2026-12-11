@@ -200,6 +200,14 @@ class CloudTests(unittest.TestCase):
         self.assertIsNone(self.reader.cloud)
 
 
+class NemuTagTests(unittest.TestCase):
+    def test_sleepy_before_every_clause(self):
+        self.assertEqual(
+            irodori_voice.nemu_tagged("ん…おはよう。まだちょっと、眠いかも"),
+            "[sleepy] ん…[sleepy] おはよう。[sleepy] まだちょっと、[sleepy] 眠いかも",
+        )
+
+
 class NelkaTests(unittest.TestCase):
     setUp = SpeechTests.setUp
     send = SpeechTests.send

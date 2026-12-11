@@ -70,15 +70,28 @@ CLOUD_PAUSE = {"network": 30, "busy": 60, "credits": 1800}
 # Eleven v4 has no speed setting, so the way of speaking is an audio tag in front of each sentence.
 CLOUD_STYLES = {
     # Higher stability for NEMU.: less breath and wobble ("息遣い多すぎ").
-    # Every NEMU. line gets [sleepy] and no other tag ("[sleepy]以外入れない").
-    "neutral": ({"stability": 0.7}, "[sleepy] "),
-    "sleepy": ({"stability": 0.7}, "[sleepy] "),
-    "happy": ({"stability": 0.4}, "[sleepy] "),
-    "awkward": ({"stability": 0.5}, "[sleepy] "),
+    # NEMU.'s tags come from nemu_tagged(), not from here.
+    "neutral": ({"stability": 0.7}, ""),
+    "sleepy": ({"stability": 0.7}, ""),
+    "happy": ({"stability": 0.4}, ""),
+    "awkward": ({"stability": 0.5}, ""),
     # Nelka's lines (#610): calm. Only ElevenLabs has a voice for her.
     "nelka": ({"stability": 0.6}, "[calm] "),
 }
 NELKA = "nelka"
+# NEMU. says every clause sleepily: [sleepy] goes in front of each one ("[sleepy]は1節1節でおく").
+NEMU_CLAUSE_TAG = "[sleepy] "
+NEMU_OPENER = ""  # tags once at the start of the line, after the first [sleepy]
+CLAUSE = re.compile(r"[^、。，,.!?！？…♪~〜]+[、。，,.!?！？…♪~〜]*")
+
+
+def nemu_tagged(text):
+    """The line with NEMU_CLAUSE_TAG before each clause, and NEMU_OPENER once at the start."""
+    clauses = [part.strip() for part in CLAUSE.findall(text) if part.strip()]
+    if not clauses:
+        return NEMU_CLAUSE_TAG + NEMU_OPENER + text
+    clauses[0] = NEMU_OPENER + clauses[0]
+    return "".join(NEMU_CLAUSE_TAG + part for part in clauses)
 
 
 class CloudError(Exception):
@@ -115,7 +128,7 @@ class Cloud:
     def render(self, text, style):
         settings, tag = CLOUD_STYLES[style]
         body = json.dumps({
-            "text": tag + text, "model_id": CLOUD_MODEL, "language_code": "ja",
+            "text": tag + text if style == NELKA else nemu_tagged(text), "model_id": CLOUD_MODEL, "language_code": "ja",
             "voice_settings": {"similarity_boost": 0.75, **settings},
         }, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(

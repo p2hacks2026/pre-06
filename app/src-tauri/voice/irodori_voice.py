@@ -13,6 +13,7 @@ import io
 import json
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import subprocess
@@ -82,15 +83,22 @@ NELKA = "nelka"
 # NEMU. says every clause sleepily: [sleepy] goes in front of each one ("[sleepy]は1節1節でおく").
 NEMU_CLAUSE_TAG = "[sleepy] "
 NEMU_OPENER = "[眠たそうな声] [疲れた様子で] "  # once at the start ("[sleepy],[眠たそうな声],[疲れた様子で]これらだけを使う")
+# Now and then a later clause also gets this ("たまに途中の文節でも[眠そうな様子で]を入れて").
+NEMU_SOMETIMES_TAG = "[眠そうな様子で] "
+NEMU_SOMETIMES = 0.3  # chance for each clause after the first
 CLAUSE = re.compile(r"[^、。，,.!?！？…♪~〜]+[、。，,.!?！？…♪~〜]*")
 
 
-def nemu_tagged(text):
-    """The line with NEMU_CLAUSE_TAG before each clause, and NEMU_OPENER once at the start."""
+def nemu_tagged(text, chance=random.random):
+    """The line with NEMU_CLAUSE_TAG before each clause, NEMU_OPENER once at the start,
+    and NEMU_SOMETIMES_TAG before some of the later clauses."""
     clauses = [part.strip() for part in CLAUSE.findall(text) if part.strip()]
     if not clauses:
         return NEMU_CLAUSE_TAG + NEMU_OPENER + text
     clauses[0] = NEMU_OPENER + clauses[0]
+    for index in range(1, len(clauses)):
+        if chance() < NEMU_SOMETIMES:
+            clauses[index] = NEMU_SOMETIMES_TAG + clauses[index]
     return "".join(NEMU_CLAUSE_TAG + part for part in clauses)
 
 

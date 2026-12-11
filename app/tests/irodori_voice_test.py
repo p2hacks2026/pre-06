@@ -203,8 +203,16 @@ class CloudTests(unittest.TestCase):
 class NemuTagTests(unittest.TestCase):
     def test_sleepy_before_every_clause(self):
         self.assertEqual(
-            voice.nemu_tagged("ん…おはよう。まだちょっと、眠いかも"),
+            voice.nemu_tagged("ん…おはよう。まだちょっと、眠いかも", chance=lambda: 1.0),
             "[sleepy] [眠たそうな声] [疲れた様子で] ん…[sleepy] おはよう。[sleepy] まだちょっと、[sleepy] 眠いかも",
+        )
+
+
+class NemuSometimesTests(unittest.TestCase):
+    def test_sometimes_a_later_clause_gets_the_extra_tag(self):
+        self.assertEqual(
+            voice.nemu_tagged("おはよう。まだ眠い", chance=lambda: 0.0),
+            "[sleepy] [眠たそうな声] [疲れた様子で] おはよう。[sleepy] [眠そうな様子で] まだ眠い",
         )
 
 

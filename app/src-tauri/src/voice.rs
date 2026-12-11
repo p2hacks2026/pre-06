@@ -229,13 +229,22 @@ fn write_line(stdin: &mut std::process::ChildStdin, request: &VoiceRequest) -> R
     stdin.write_all(&message).map_err(|error| error.to_string())
 }
 
-/// 声の ID を入れていないときの NEMU. の声（ElevenLabs の「NEMU.1」。Irodori の声のクローン）
-const DEFAULT_VOICE: &str = "MhrDlQMNapfxJL7Fwopy";
+/// 声の ID を入れていないときの NEMU. の声（Irodori の声の3分の見本から作ったクローン）
+const DEFAULT_VOICE: &str = "dDJKwqbMTcVaveToxEwj";
 /// ネルカの声の ID を入れていないときのネルカの声（チームが選んだ声）
 const DEFAULT_NELKA: &str = "eymz1ANTJnON6eFsgi2l";
 
-/// 空なら既定の声
+/// 前に既定だった NEMU. の声（「NEMU. P8-1」「NEMU.1」）。保存されていても、今の既定の声に読み替える
+const OLD_VOICES: [&str; 2] = ["wW8KIEcuJe4vydoWAPay", "MhrDlQMNapfxJL7Fwopy"];
+
+/// 保存しておく声の ID。既定の声（前の既定も）なら空にして、既定が変わったらそれに付いていく
+fn to_store(id: String, default: &str) -> String {
+    if id == default || OLD_VOICES.contains(&id.as_str()) { String::new() } else { id }
+}
+
+/// 空（または前の既定の声）なら既定の声
 fn or_default(id: String, default: &str) -> String {
+    let id = to_store(id, default);
     if id.is_empty() { default.to_string() } else { id }
 }
 
@@ -278,8 +287,8 @@ fn voice_id(id: &str) -> Result<String, String> {
 /// 設定の画面から：ElevenLabs のキー（None なら今のまま、空なら消す）と、NEMU. とネルカの声を保存し、動いているワーカーに渡す
 #[tauri::command]
 pub fn voice_cloud_set(voice_state: State<'_, Voice>, key: Option<String>, voice: String, nelka: Option<String>) -> Result<CloudVoice, String> {
-    let voice = voice_id(&voice)?;
-    let nelka = voice_id(nelka.as_deref().unwrap_or_default())?;
+    let voice = to_store(voice_id(&voice)?, DEFAULT_VOICE);
+    let nelka = to_store(voice_id(nelka.as_deref().unwrap_or_default())?, DEFAULT_NELKA);
     let key = match key {
         Some(key) => key.trim().to_string(),
         None => cloud::load().unwrap_or_default().0,

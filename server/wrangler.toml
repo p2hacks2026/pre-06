@@ -2,12 +2,14 @@
 name = "nemu-sync"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
+# こうのすけの Cloudflare（https://nemu-sync.konosuke0422.workers.dev）。自分のアカウントに立てるときは消すか書きかえる
+account_id = "3c4e1e853f3c1f459452293ca5cdbddc"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "nemu-sync"
-# `npx wrangler d1 create nemu-sync` で出た database_id に書きかえる
-database_id = "00000000-0000-0000-0000-000000000000"
+# `npx wrangler d1 create nemu-sync` で出た database_id（自分のアカウントに立てるときは書きかえる）
+database_id = "fcfe9375-796a-4405-b841-ec58d7cee101"
 migrations_dir = "migrations"
 
 [[r2_buckets]]

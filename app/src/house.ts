@@ -363,6 +363,33 @@ export type House = {
   play: (who: Who, kind: EffectKind) => void;
 };
 
+/** 朝夕だけ、同じ明るさの間は合成済みのアトラスを使い回す。 */
+function makeLitAtlas(night: HTMLImageElement, daylight: HTMLImageElement) {
+  let mix: CanvasRenderingContext2D | undefined;
+  let lastDay: number | undefined;
+  return (day: number) => {
+    if (day <= 0) return night;
+    if (day >= 1) return daylight;
+    if (!mix) {
+      const canvas = document.createElement("canvas");
+      canvas.width = night.naturalWidth;
+      canvas.height = night.naturalHeight;
+      mix = canvas.getContext("2d")!;
+      // 半透明のふちも元の濃さを保つよう、昼と夜を明るさの割合で足す。
+      mix.globalCompositeOperation = "lighter";
+    }
+    if (day !== lastDay) {
+      mix.clearRect(0, 0, mix.canvas.width, mix.canvas.height);
+      mix.globalAlpha = 1 - day;
+      mix.drawImage(night, 0, 0);
+      mix.globalAlpha = day;
+      mix.drawImage(daylight, 0, 0);
+      lastDay = day;
+    }
+    return mix.canvas;
+  };
+}
+
 export async function setupHouse(container: HTMLElement, options: HouseOptions): Promise<House> {
   const desktop = isTauri();
   const canvas = container.querySelector<HTMLCanvasElement>(".house-canvas")!;
@@ -675,33 +702,10 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     return [src, sx, sy];
   }
 
-  /**
-   * 昼と夜のアトラスの同じ場所を、明るさの分だけ混ぜて描く。
-   * ふちが半透明なので、夜の上に昼を重ねるとふちだけ 2 枚分濃くなって線が出る。
-   * 昼だけ・夜だけのときは 1 枚、あいだは別の canvas に "lighter" で足し合わせて（透明さは 1 枚分のまま）から描く
-   */
-  const mixc = document.createElement("canvas");
-  const mg = mixc.getContext("2d")!;
-  function drawPair(night: HTMLImageElement, dayAtlas: HTMLImageElement, p: Rect & { ax: number; ay: number }, day: number) {
-    if (day >= 1 || day <= 0) {
-      g.drawImage(day >= 1 ? dayAtlas : night, p.ax * R, p.ay * R, p.w * R, p.h * R, p.x, p.y, p.w, p.h);
-      return;
-    }
-    const [sx, sy, sw, sh] = [p.ax * R, p.ay * R, p.w * R, p.h * R];
-    // まわりに 2px の透明なすき間を取る（前に描いたかけらの残りを拾わないように、毎回ぜんぶ消す）
-    if (mixc.width < sw + 4 || mixc.height < sh + 4) {
-      mixc.width = Math.max(mixc.width, sw + 4);
-      mixc.height = Math.max(mixc.height, sh + 4);
-    }
-    mg.globalCompositeOperation = "source-over";
-    mg.globalAlpha = 1;
-    mg.clearRect(0, 0, mixc.width, mixc.height);
-    mg.globalCompositeOperation = "lighter";
-    mg.globalAlpha = 1 - day;
-    mg.drawImage(night, sx, sy, sw, sh, 2, 2, sw, sh);
-    mg.globalAlpha = day;
-    mg.drawImage(dayAtlas, sx, sy, sw, sh, 2, 2, sw, sh);
-    g.drawImage(mixc, 2, 2, sw, sh, p.x, p.y, p.w, p.h);
+  const frontAtlas = makeLitAtlas(frontNight, frontDay);
+  const sceneAtlas = makeLitAtlas(sceneNight, sceneDay);
+  function drawPart(atlas: CanvasImageSource, p: Rect & { ax: number; ay: number }) {
+    g.drawImage(atlas, p.ax * R, p.ay * R, p.w * R, p.h * R, p.x, p.y, p.w, p.h);
   }
 
   function draw() {
@@ -721,7 +725,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     }
     // 奥から順に：手前の家具のかたまりとキャラを、床の y（下のほうが手前）で並べて描く
     type Item = { y: number; draw: () => void };
-    const items: Item[] = data.front.map((p) => ({ y: p.baseY, draw: () => drawPair(frontNight, frontDay, p, day) }));
+    const front = frontAtlas(day);
+    const items: Item[] = data.front.map((p) => ({ y: p.baseY, draw: () => drawPart(front, p) }));
     // 座っている・寝ているところは、描き込んだ絵を重なる家具より手前に。2 人で 1 枚のときは 1 回だけ
     const drawn = new Set<string>();
     for (const w of [nemu, nelka]) {
@@ -744,8 +749,9 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       items.push({
         y: Math.max(w.y, sc.baseY),
         draw: () => {
-          drawPair(sceneNight, sceneDay, sc, day);
-          if (k > 0) drawPair(sceneNight, sceneDay, sc.frames[k - 1], day);
+          const scene = sceneAtlas(day);
+          drawPart(scene, sc);
+          if (k > 0) drawPart(scene, sc.frames[k - 1]);
         },
       });
     }

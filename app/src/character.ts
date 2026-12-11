@@ -596,6 +596,8 @@ export interface CharacterBody {
   readonly top: number;
   /** ポーズが直接変えるオブジェクト。割り込み時に表示中の形を保存するために使う */
   readonly poseObjects?: readonly THREE.Object3D[];
+  /** poseObjects のうち、脚の関節（動きを切り替えるときの混ぜ方を、ほかの関節と分ける） */
+  readonly legObjects?: ReadonlySet<THREE.Object3D>;
   /** 割り込まれた動きの足運びなどを、次のポーズの計算に持ち越さない */
   resetMotion?(): void;
   /** この体が見せられる待機の動き。入っていない動きは、アプリが選ばない */

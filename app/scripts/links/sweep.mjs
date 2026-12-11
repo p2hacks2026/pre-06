@@ -1,7 +1,7 @@
-// 行動記録ファイル（src/behavior-record.json）の、つなぎ方の候補をまとめて動かして測り、いちばんよい数を選ぶ。
+// 行動記録ファイル（src/behavior-record/play.json）の、つなぎ方の候補をまとめて動かして測り、いちばんよい数を選ぶ。
 // 使い方（app/ で）：
 //   node scripts/links/sweep.mjs              測って、結果を node_modules/.nemu-links/result.json に書く
-//   node scripts/links/sweep.mjs --write      さらに、選んだ数と点を src/behavior-record.json に書く
+//   node scripts/links/sweep.mjs --write      さらに、選んだ数と点を src/behavior-record/play.json に書く
 //   --threads 6（省くと、CPU のスレッドの数）、--quick（少ない組み合わせで試す）
 // 選び方：まず、足や体が飛んで見えるもの（REJECT）を落とす。残ったものの中で、cost がいちばん小さいものを選ぶ。
 // 人は、行ごとの top（よかった順の 3 つ）を見比べて、human に点を書き、weight を直す。--write は、人の点がある候補を書きかえない。
@@ -100,7 +100,7 @@ async function main() {
   const threads = Number(args[args.indexOf("--threads") + 1]) || availableParallelism();
   const began = Date.now();
   await bundle();
-  const file = join(APP, "src", "behavior-record.json");
+  const file = join(APP, "src", "behavior-record/play.json");
   const record = JSON.parse(readFileSync(file, "utf8"));
   // 測る組み合わせを並べる
   const groups = [];
@@ -178,7 +178,7 @@ async function main() {
   console.log(`${result.took.toFixed(0)} 秒、${jobs.length} 回、失敗 ${errors}`);
   if (args.includes("--write")) {
     writeFileSync(file, JSON.stringify(record, null, 1).replace(/\[\s+([^[\]{}]*?)\s+\]/g, (_, s) => `[${s.replace(/\s+/g, " ")}]`) + "\n");
-    console.log("src/behavior-record.json を書きかえた");
+    console.log("src/behavior-record/play.json を書きかえた");
   }
 }
 

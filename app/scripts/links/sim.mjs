@@ -27,7 +27,7 @@ export function seeded(seed) {
   };
 }
 
-/** job = { situation, link, turn, distance, dir, seed }。turn は状況ごとに behavior-record.json の行と同じ意味 */
+/** job = { situation, link, turn, distance, dir, seed }。turn は状況ごとに behavior-record/play.json の行と同じ意味 */
 export function simulate(app, job) {
   const { Actor, createPlaceholderBody, PX_PER_METER, BehaviorRecord } = app;
   const random = seeded(job.seed ?? 1);

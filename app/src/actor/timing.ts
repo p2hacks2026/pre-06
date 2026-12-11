@@ -1,3 +1,5 @@
+import { SETTINGS } from "../behavior-record";
+
 // 動きの時間・高さ・速さ（actor.ts とその下の actor/ のファイルで使う）。
 // CSS ピクセルで決めている長さ・速さのうち、体の大きさに合わせるもの（export let）は、NEMU. の大きさ 100% のときの値。
 // 大きさを変えると（stage.ts の Stage.setSize）、scalePixels で同じ倍率をかける。足すときは BASE_PIXELS にも足す
@@ -17,11 +19,11 @@ export const HOP_HEIGHT = 0.18;
 /** 歩いてきて、後ろを向いて跳んで押すとき、足をそろえて正面を向くまで待つ時間（秒） */
 export const LEAP_SETTLE = 0.35;
 /** 割り込み前の表示から次のポーズへ移る時間（秒） */
-export const TRANSITION_TIME = 0.12;
+export const TRANSITION_TIME = SETTINGS.switch.time;
 /** 動きを途中で切り替えるとき、体の向きが半回転（π）変わるなら、ポーズを切り替える時間をこれだけ足す（秒） */
-export const TRANSITION_TURN = 0.3;
+export const TRANSITION_TURN = SETTINGS.switch.turn;
 /** 動きを途中で切り替えて、しゃがんだところから立つときに、腰を上げる速さ（メートル/秒） */
-export const TRANSITION_RISE = 1.2;
+export const TRANSITION_RISE = SETTINGS.switch.rise;
 // つかまれていたのを離してから、腕を下ろしきるまでの時間（秒）
 export const HELD_RELEASE = 0.45;
 /** 押すときの、手を伸ばす（ジャンプする）時間と着地する時間（秒）。#85 のモックと同じ */

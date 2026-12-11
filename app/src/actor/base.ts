@@ -1,6 +1,6 @@
 import type { Over } from "../characters/over-pose";
 import * as THREE from "three";
-import { BehaviorRecord, linkNumber, type Link } from "../behavior-record";
+import { BehaviorRecord, linkNumber, SETTINGS, type Link } from "../behavior-record";
 import type { CharacterBody, GaitKind, ClimbStyle, Sit, IdleMotion, SlowGait } from "../character";
 import { IdleClock } from "../idle";
 import type { AgentState, Emotion, PressStyle } from "../messages";
@@ -28,6 +28,17 @@ export function walkPace(instructed: boolean, distance: number): boolean {
  */
 export type WalkPace = boolean | Partial<SlowGait> | "instructed" | "free";
 import { ThinkClock } from "./think";
+
+/** 関節が before から now へ 1 コマ（dt 秒）で回ったときの速さ（ラジアン/秒、回る軸の向き）。速すぎるものは抑える */
+function spinOf(now: THREE.Quaternion, before: THREE.Quaternion | undefined, dt: number): THREE.Vector3 {
+  if (!before || dt <= 0) return new THREE.Vector3();
+  const d = now.clone().multiply(before.clone().invert());
+  if (d.w < 0) d.set(-d.x, -d.y, -d.z, -d.w);
+  const axis = new THREE.Vector3(d.x, d.y, d.z);
+  const sin = axis.length();
+  if (sin < 1e-6) return new THREE.Vector3();
+  return axis.multiplyScalar(Math.min(SETTINGS.switch.spin, (2 * Math.atan2(sin, d.w)) / dt) / sin);
+}
 
 // Actor の土台：いまの状態（どこにいて何をしているか）と、動きを始める・割りこむときの共通の手順。
 export class ActorBase {
@@ -275,6 +286,8 @@ export class ActorBase {
   protected time = 0;
   protected transition: {
     elapsed: number;
+    /** 歩いている途中で切り替えた。歩く腕と足の組が崩れないよう、関節ごとに時間を変えず、勢いも残さない */
+    walking: boolean;
     offsetY: number;
     heightTime: number;
     /** ポーズを切り替える秒。次のポーズが分かった最初のフレームで、向きの変わり方から決める */
@@ -284,8 +297,15 @@ export class ActorBase {
       position: THREE.Vector3;
       rotation: THREE.Quaternion;
       scale: THREE.Vector3;
+      /** 切り替える前の回る速さ（ラジアン/秒、回る軸の向き）。切り替えても、腕などの勢いが急に止まらないように */
+      spin: THREE.Vector3;
+      /** この関節を切り替える秒。次のポーズが分かった最初のフレームで、変わる角度から決める */
+      time?: number;
     }[];
   } | null = null;
+  /** ひとつ前のコマの関節の向き（動きを切り替えるときの勢いを出すのに使う） */
+  protected readonly lastTurns = new Map<THREE.Object3D, THREE.Quaternion>();
+  protected lastDt = 0;
   /** 待機の動き（何も指示がないあいだ）の時間割 */
   protected readonly idleClock: IdleClock;
   protected idle: IdleMotion | null = null;
@@ -332,6 +352,7 @@ export class ActorBase {
     const offsetY = this.root.position.y - this.stage.toWorld(this.x, this.groundY).y;
     this.transition = {
       elapsed: 0,
+      walking: this.walk !== null,
       offsetY,
       // 高いところで止めたときは、ポーズを切り替えながら元の高さへゆっくり下りる。
       // しゃがんだところから立つ（いまより上へ戻る）ときも、一瞬で伸び上がらないよう、高さに合わせてゆっくり
@@ -341,6 +362,7 @@ export class ActorBase {
         position: object.position.clone(),
         rotation: object.quaternion.clone(),
         scale: object.scale.clone(),
+        spin: spinOf(object.quaternion, this.lastTurns.get(object), this.lastDt),
       })),
     };
     this.body.resetMotion?.();

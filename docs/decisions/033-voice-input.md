@@ -1,0 +1,37 @@
+# 033: 声で話しかけるのは「押して話す」にし、文字起こしは PC の中の sherpa-onnx と ReazonSpeech で行う
+
+- 日付：2026-12-11
+- 決めた人：タコ山田（`noriakiumei`）。Claude のプロジェクトのスレッドで、設計の推奨案を選んだ。作り方の細かいところは AI が選んだ
+- Issue：#569
+
+## 決めたこと
+
+- **Ctrl+Alt+Space を押しているあいだ**だけマイクで聞き、離したら文字にして、チャットで打ったのと同じように送る（`app/src-tauri/src/hear.rs`）。返事は今のチャットの流れのまま
+- 文字起こしは [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)（Rust の crate `sherpa-onnx`）と、日本語のモデル [ReazonSpeech k2 v2](https://huggingface.co/reazon-research/reazonspeech-k2-v2) の int8 版（Apache-2.0）。この PC の中で動かし、音声は外へ送らない・ファイルに残さない
+- モデル（約 150 MB）はインストーラーに入れず、初めて使うときに Hugging Face から、版を決めてダウンロードし、sha256 を確かめる（アプリのデータのフォルダの `hear\`）
+- sherpa-onnx の DLL（約 24 MB）は、`build.rs` がビルドのときに `sherpa-dlls/` にダウンロードし、`tauri.conf.json` の `bundle.resources` でインストーラーに入れる
+- マイクの音は cpal で、Windows の既定のマイクから取る
+
+## 理由
+
+- 押して話す形なら、NEMU. 自身の声やまわりの音で誤って送らず、マイクも押しているあいだしか開かない。常時待ち受けは次の段階にする
+- ReazonSpeech は日本語の放送の音声で学習したモデルで、ここで試したテストの文（ニュースの読み上げ）は一字一句正しかった。14 秒の文を CPU 2 本で 0.35 秒、1 本でも 0.4 秒で文字にできた
+- API キーもお金も要らない（チャットの頭脳と同じ方針）
+
+## 検討したほかの案
+
+| 案 | 見送った理由 |
+| --- | --- |
+| Whisper 系（faster-whisper・kotoba-whisper） | 精度は高いが、モデルが 1.5 GB 前後あり、空きの少ない PC には重い |
+| SenseVoice（sherpa-onnx） | 多言語でモデルは 230 MB。テストの日本語の文がほとんど中国語の字になった |
+| Windows に入っている音声認識 | 追加の容量はないが、精度が落ちる |
+| クラウドの音声認識 | 速くて正確だが、API キーとお金が要る |
+| チャットの画面（WebView2）の音声認識 | WebView2 では Web Speech API の音声認識が使えない |
+| sherpa-onnx を静的リンク | 配られている Windows 用の静的ライブラリは /MT で、Rust の既定（/MD）と合わない。DLL にした |
+
+## 影響（変わること・注意すること）
+
+- インストーラーが DLL の分（圧縮して約 9 MB）大きくなる
+- 声で話しかけたときの頭脳とモデルは、チャットの画面でそのアプリを起動してから最後に送ったときのもの。まだ送っていなければ、入っている頭脳の最初と、その既定のモデル
+- ビルドする PC は github.com（sherpa-onnx の DLL）に、使う PC は huggingface.co（モデル）につながる必要がある
+- 続き：「NEMU.」と呼ぶと「何～？」と返す常時待ち受け、話している途中の割り込み、聞いているときの動き

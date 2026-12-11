@@ -10,6 +10,10 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# 声で話しかける（#569）：sherpa-onnx の DLL をビルドのときにダウンロードする（sherpa-onnx-sys と同じもの）
+ureq = { version = "2.12", features = ["proxy-from-env"] }
+bzip2 = "0.4"
+tar = "0.4"
 
 [dependencies]
 # 操作するウィンドウの画像を AI に渡すため（#187）
@@ -36,6 +40,11 @@ uiautomation = "0.25"
 # Media_Audio は、操作したアプリが音を出しているかを測るため（#187）
 windows = { version = "0.62", features = ["Foundation", "Media_Control", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 enigo = "0.6"
+# 声で話しかける（#569）：マイクの音を取り（cpal）、この PC の中で文字にする（sherpa-onnx。DLL はインストーラーに入れる）。
+# モデルのダウンロードを sha256 で確かめる（sha2）
+cpal = "0.18"
+sherpa-onnx = { version = "=2.0.4", default-features = false, features = ["shared"] }
+sha2 = "0.11"
 # 裏で操作するとき、AI が操作するウィンドウを「NEMU.」の仮想デスクトップに移す（外部監査 差2。非公開の COM、Windows 11 24H2 以上）
 winvd = "0.0.49"
 # winvd が使う版の HWND・GUID を作るため

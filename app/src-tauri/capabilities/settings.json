@@ -28,6 +28,7 @@
     "allow-chat-attach",
     "allow-nemu-place",
     "allow-set-nemu-place",
+    "allow-desktop-character",
     "allow-show-effect",
     "allow-routine-list",
     "allow-routine-save",

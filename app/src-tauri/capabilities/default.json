@@ -20,6 +20,7 @@
     "allow-cue-status",
     "allow-life-now",
     "allow-nemu-place",
+    "allow-desktop-character",
     "allow-voice-request"
   ]
 }

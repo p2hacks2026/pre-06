@@ -70,8 +70,8 @@ fn motion_list() -> Vec<MotionEntry> {
 
 /// メニューの「影をつける」。体が影をつけた・消したと知らせてきたら、チェックを合わせる
 struct ShadowItem(CheckMenuItem<Wry>);
-/// メニューの「ネムを部屋に戻す／デスクトップに出す」。ネムのいるところが変わったら、文言を合わせる（`place.rs`）
-struct PlaceItem(MenuItem<Wry>);
+/// メニューの「ネムを部屋に戻す／デスクトップに出す」と「ネルカを〜」。デスクトップに出ているキャラが変わったら、文言を合わせる（`place.rs`）
+struct PlaceItems(Vec<(crate::place::Who, MenuItem<Wry>)>);
 /// メニューの「裏操作モード」。設定画面で変えたら、チェックを合わせる
 struct BackgroundItem(CheckMenuItem<Wry>);
 
@@ -209,11 +209,15 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     // ここではなく UI の一覧（`app/src/ui.json`）の種別で決まる（`place`）。項目を足したら、一覧にも足す（docs/ui.md）
     let mut made: Vec<(&str, Built)> = Vec::new();
     let quit = MenuItem::with_id(app, "quit", "NEMU. を終了", true, None::<&str>)?;
-    // 家（箱庭）を開く・ネムを出す・戻す（#337 の 3、`place.rs`）
+    // 家（箱庭）を開く・ネムとネルカを出す・戻す（#337 の 3、`place.rs`）。デスクトップに出られるのはどちらか一方だけ
     made.push(("house", Built::Item(MenuItem::with_id(app, "house", "家を開く", true, None::<&str>)?)));
-    let place_item = MenuItem::with_id(app, "place", place_label(crate::place::current()), true, None::<&str>)?;
-    app.manage(PlaceItem(place_item.clone()));
-    made.push(("place", Built::Item(place_item)));
+    use crate::place::Who;
+    let out = crate::place::out();
+    let place_nemu = MenuItem::with_id(app, "place", place_label(Who::Nemu, out), true, None::<&str>)?;
+    let place_nelka = MenuItem::with_id(app, "place-nelka", place_label(Who::Nelka, out), true, None::<&str>)?;
+    app.manage(PlaceItems(vec![(Who::Nemu, place_nemu.clone()), (Who::Nelka, place_nelka.clone())]));
+    made.push(("place", Built::Item(place_nemu)));
+    made.push(("place-nelka", Built::Item(place_nelka)));
     made.push((
         "demo",
         Built::Item(MenuItem::with_id(
@@ -353,7 +357,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
                     }
                 });
             }
-            "place" => crate::place::toggle(app),
+            "place" => crate::place::toggle(app, crate::place::Who::Nemu),
+            "place-nelka" => crate::place::toggle(app, crate::place::Who::Nelka),
             "ai-claude" => {
                 crate::ai::start(app, crate::cli::Brain::Claude, crate::ai::TASK, crate::ai::Report::Bubble);
             }
@@ -390,14 +395,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
             }
             id => {
                 if let Some(character) = id.strip_prefix("character-") {
-                    // 話す相手の記憶も、そのキャラのものにする（#358）
-                    crate::memory::set_character(character);
-                    send_to_body(
-                        app,
-                        BodyCommand::SetCharacter {
-                            character: character.into(),
-                        },
-                    );
+                    // ネムとネルカは、選んだほうをデスクトップに出す（一方だけ）。話す相手の記憶も、そのキャラのものにする（#358）
+                    crate::place::choose_character(app, character);
                 } else {
                     play_motion(app, id);
                 }
@@ -416,18 +415,22 @@ pub fn show_shadow(app: &AppHandle, on: bool) {
     }
 }
 
-fn place_label(place: crate::place::Place) -> &'static str {
-    match place {
-        crate::place::Place::Room => "ネムをデスクトップに出す",
-        crate::place::Place::Desktop => "ネムを部屋に戻す",
+/// `who` の項目の文言。`out` はデスクトップに出ているキャラ
+fn place_label(who: crate::place::Who, out: Option<crate::place::Who>) -> String {
+    if out == Some(who) {
+        format!("{}を部屋に戻す", who.name())
+    } else {
+        format!("{}をデスクトップに出す", who.name())
     }
 }
 
-/// メニューの「ネムを部屋に戻す／デスクトップに出す」の文言を合わせる
-pub fn show_place(app: &AppHandle, place: crate::place::Place) {
-    if let Some(item) = app.try_state::<PlaceItem>() {
-        if let Err(e) = item.0.set_text(place_label(place)) {
-            eprintln!("メニューの文言を変えられなかった: {e}");
+/// メニューの「ネム（ネルカ）を部屋に戻す／デスクトップに出す」の文言を合わせる
+pub fn show_place(app: &AppHandle, out: Option<crate::place::Who>) {
+    if let Some(items) = app.try_state::<PlaceItems>() {
+        for (who, item) in &items.0 {
+            if let Err(e) = item.set_text(place_label(*who, out)) {
+                eprintln!("メニューの文言を変えられなかった: {e}");
+            }
         }
     }
 }

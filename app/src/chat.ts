@@ -261,6 +261,13 @@ function openRoom(next: Room) {
   input.setAttribute("aria-label", PLACEHOLDERS[next]);
   showWaiting(waiting);
   render();
+  // 家の「呼び出す」ボタンの相手を合わせる（house.ts）
+  dispatchEvent(new Event("chat-room"));
+}
+
+/** いま開いている部屋 */
+export function currentRoom(): Room {
+  return room;
 }
 
 /** 上のタブ（ネム・ネルカ・グループ）。返事が来て、まだ開いていない部屋には印を出す */

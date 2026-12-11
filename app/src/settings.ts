@@ -2,7 +2,7 @@ import "./fonts";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { setupCueSettings } from "./cue-settings";
-import { chosenBrainId, clearChat, setupChat } from "./chat";
+import { chosenBrainId, clearChat, currentRoom, setupChat } from "./chat";
 import { ANTIALIAS_KEY, readAntialias } from "./graphics";
 import { DYNAMIC_IDLE_KEY, readDynamicIdle } from "./idle";
 import { setupCloudView } from "./cloud-view";
@@ -124,6 +124,11 @@ showChatButton.addEventListener("click", () => {
 const house = setupHouse(document.querySelector<HTMLElement>("#house")!, {
   onNemuClick: () => showNarrow("chat"),
   chatPlaceButton: document.querySelector<HTMLButtonElement>("#chat-place")!,
+  // ネムの部屋ならネムを、ネルカの部屋ならネルカを呼ぶ。グループは家が決める（出ているほう、いなければネム）
+  chatPlaceWho: () => {
+    const room = currentRoom();
+    return room === "group" ? null : room;
+  },
 });
 house.catch(console.error);
 // ショートカットキー（Ctrl+Alt+N、#430。src-tauri/src/shortcut.rs）で開いたら、設定や家を見ていてもチャットの入力欄へ

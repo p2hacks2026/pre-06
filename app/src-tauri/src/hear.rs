@@ -485,8 +485,8 @@ mod engine {
                 model: vad_path(app).map(|path| path.to_string_lossy().into_owned()),
                 // 小さな物音や、遠くの話し声では区切らない
                 threshold: 0.5,
-                // 1.2 秒黙ったら、話し終わったとみる（0.6 秒では、話の途中の間で切れていた）
-                min_silence_duration: 1.2,
+                // 2 秒黙ったら、話し終わったとみる（0.6 秒では、話の途中の間で切れていた）
+                min_silence_duration: 2.0,
                 // 0.3 秒より短い音（せき・キーの音）は声とみない
                 min_speech_duration: 0.3,
                 window_size: VAD_WINDOW as i32,

@@ -661,8 +661,8 @@ export class HumanoidBody implements CharacterBody {
     return this.leapFeet.feet();
   }
 
-  putFeet(targets: (THREE.Vector3 | null)[], weight: number) {
-    if (this.object.parent) this.leapFeet.putFeet(targets, this.yaw, this.object.parent, weight);
+  putFeet(targets: (THREE.Vector3 | null)[], weight: number, reversing = false) {
+    return this.object.parent ? this.leapFeet.putFeet(targets, this.yaw, this.object.parent, weight, reversing) : 0;
   }
 
   resetMotion() {

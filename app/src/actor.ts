@@ -179,6 +179,8 @@ const STATE_NAMES: Partial<Record<AgentState, string>> = {
 
 /** 動きを切り替えるとき、足の置き場所がこれ（メートル）より変わるなら、滑らせずに踏みかえる */
 const STEP_FAR = 0.06;
+/** 切り返しで下げた腰を元の高さへ戻す時間（秒） */
+const TURN_RISE_TIME = 0.2;
 const NO_LEGS: ReadonlySet<THREE.Object3D> = new Set();
 
 export class Actor extends FollowActor {
@@ -1783,15 +1785,16 @@ export class Actor extends FollowActor {
       let done = heightK === 1 && k === 1;
       const goal = (transition.feet && body.feet?.()) || [];
       const goalY = this.lift - body.drop;
+      const wasWalking = transition.walkDirection !== null;
       transition.pose.forEach((p, i) => {
         const { object, position, scale, spin } = p;
         // 大きく変わる関節ほど、時間をかけて変える（体全体の向きと位置は、いっしょに動かす）
         // 脚は、床についた足が滑って見えないよう、体全体と同じ速さで変える
-        p.time ??= i === 0 || transition.walking || legs.has(object) ? transition.time! : Math.max(transition.time!, Math.min(blend.max, TRANSITION_TIME + blend.joint * Math.max(0, p.rotation.angleTo(object.quaternion) - blend.from)));
+        p.time ??= i === 0 || wasWalking || legs.has(object) ? transition.time! : Math.max(transition.time!, Math.min(blend.max, TRANSITION_TIME + blend.joint * Math.max(0, p.rotation.angleTo(object.quaternion) - blend.from)));
         const own = smooth(Math.min(1, transition.elapsed / p.time));
         if (own < 1) done = false;
         const speed = spin.length();
-        const rotation = i > 0 && speed > 0.01 && !transition.walking && !legs.has(object)
+        const rotation = i > 0 && speed > 0.01 && !wasWalking && !legs.has(object)
           ? new THREE.Quaternion().setFromAxisAngle(spin.clone().divideScalar(speed), speed * coast).multiply(p.rotation)
           : p.rotation;
         object.position.lerp(position, 1 - own);
@@ -1814,10 +1817,14 @@ export class Actor extends FollowActor {
           const standing = !sit || (sit.k === 0 && sit.tuck === 0);
           const grounded = !jump && !leap && standing && !low && !hop && !this.dragging && Math.abs(floor(from)) < 0.03 && Math.abs(floor(to)) < 0.03;
           transition.stepTime = grounded && Math.max(...far) > STEP_FAR ? Math.min(0.45, 0.2 + Math.max(...far)) : 0;
-          transition.raised = transition.walking && this.walk && moved !== 0 ? smooth(Math.abs(from[0].y - from[1].y) / 0.06) : 0;
+          transition.raised = wasWalking && this.walk && moved !== 0 ? smooth(Math.abs(from[0].y - from[1].y) / 0.06) : 0;
         }
         const time = transition.stepTime;
         const u = time > 0 ? transition.elapsed / time : 1;
+        const lastDrop = transition.turnDrop;
+        const remaining = lastDrop ? lastDrop.depth * (1 - smooth((transition.elapsed - lastDrop.at) / TURN_RISE_TIME)) : 0;
+        offsetY -= remaining;
+        if (remaining > 0) done = false;
         if (u < 1) {
           done = false;
           // 上がっているほう（前へ出していた足）から
@@ -1825,7 +1832,7 @@ export class Actor extends FollowActor {
           // 歩き出すとき、すでに浮いている足は先に下ろし、床に残った足を振り出す時間をとる
           const raised = transition.raised ?? 0;
           const landing = 0.5 - 0.25 * raised;
-          body.putFeet?.(from.map((p, i) => {
+          const targets = from.map((p, i) => {
             const step = THREE.MathUtils.clamp(i === first ? u / landing : (u - landing) / (1 - landing), 0, 1);
             const alreadyRaised = i === first ? raised : 0;
             const travel = THREE.MathUtils.lerp(smooth(step), THREE.MathUtils.smootherstep(step, 0, 1), alreadyRaised);
@@ -1833,7 +1840,14 @@ export class Actor extends FollowActor {
             const lift = Math.min(0.06, far[i] * 0.3) * (1 - alreadyRaised);
             at.y += lift * Math.sin(Math.PI * step) ** 2;
             return at.add(base).setY(at.y - offsetY);
-          }), smooth(u / 0.2) * (1 - smooth((u - 0.8) / 0.2)));
+          });
+          const reversing = this.walk != null && this.walk.face !== false &&
+            (transition.walkDirection ?? 0) * (this.walk.to - this.walk.from) < 0;
+          const weight = smooth(u / 0.2) * (1 - smooth((u - 0.8) / 0.2));
+          // 残っている下げ幅を織り込んだ足の位置で解き、まだ届かない分だけ腰を下げ足す。
+          const extra = body.putFeet?.(targets, weight, reversing) ?? 0;
+          if (extra > 0) transition.turnDrop = { depth: remaining + extra, at: transition.elapsed };
+          offsetY -= extra;
         }
       }
       if (done) this.transition = null;

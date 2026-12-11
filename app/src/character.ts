@@ -475,8 +475,8 @@ export interface CharacterBody {
   feet?(): THREE.Vector3[];
   /** 立っているときの足首の高さ（メートル） */
   readonly ankle?: number;
-  /** 足首を targets（画面の中での位置。null の足はそのまま）に置く。weight は、いまのポーズから寄せる度合い */
-  putFeet?(targets: (THREE.Vector3 | null)[], weight: number): void;
+  /** 足首を targets（ワールド座標。null の足はそのまま）へ weight だけ寄せる。切り返しでは、足に届くように腰を下げる量（メートル）を返す */
+  putFeet?(targets: (THREE.Vector3 | null)[], weight: number, reversing?: boolean): number;
   /** 割り込まれた動きの足運びなどを、次のポーズの計算に持ち越さない */
   resetMotion?(): void;
   /** この体が見せられる待機の動き。入っていない動きは、アプリが選ばない */

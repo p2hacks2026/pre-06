@@ -8,6 +8,8 @@ const STEP_HEIGHT = 0.12;
 const CLICK_STEP_HEIGHT = 0.045;
 const AIR_BLEND = 0.15;
 const EPSILON = 0.00001;
+/** 歩きを切り返して足を踏みかえる間、ひざを伸ばし切らないために残す脚長の割合 */
+const TURN_KNEE_ROOM = 0.015;
 /** 元のポーズのひざの曲がり（メートル）：ここからここまでのあいだで、体の前へ曲げるのをやめて、元のポーズの向きに任せる */
 const BEND_CLEAR = [0.02, 0.1] as const;
 /** まっすぐに近い脚のひざを、体の前へ寄せる強さ（メートル） */
@@ -91,6 +93,13 @@ export class Leg {
     const to = joint.worldToLocal(target.clone()).normalize();
     joint.quaternion.multiply(new THREE.Quaternion().setFromUnitVectors(from, to));
   }
+
+  /** 足首をその場に置いたまま、ひざに余裕を残すのに必要な腰の下げ幅。同じ座標系で測る */
+  dropToReach(hip: THREE.Vector3, ankle: THREE.Vector3, kneeRoom: number): number {
+    const distance = (this.thigh + this.shin) * (1 - kneeRoom) - EPSILON;
+    const horizontal = (hip.x - ankle.x) ** 2 + (hip.z - ankle.z) ** 2;
+    return Math.max(0, hip.y - ankle.y - Math.sqrt(Math.max(0, distance ** 2 - horizontal)));
+  }
 }
 
 /** 体の両脚（左・右の順）。脚の骨がそろっていない体では、空の配列 */
@@ -161,12 +170,20 @@ export class LeapFeet {
   }
 
   /** 足首を targets（画面の中での位置。左・右の順。null の足はそのまま）に置く。足の向きは、いまのポーズのまま */
-  putFeet(targets: (THREE.Vector3 | null)[], yaw: number, root: THREE.Object3D, weight: number) {
+  putFeet(targets: (THREE.Vector3 | null)[], yaw: number, root: THREE.Object3D, weight: number, reversing = false): number {
     const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()));
+    let drop = 0;
+    if (reversing) {
+      this.legs.forEach((leg, i) => {
+        const to = targets[i];
+        if (to) drop = Math.max(drop, leg.dropToReach(leg.upper.getWorldPosition(new THREE.Vector3()), to, TURN_KNEE_ROOM));
+      });
+    }
     this.legs.forEach((leg, i) => {
       const to = targets[i];
-      if (to) leg.solve(to, leg.foot.getWorldQuaternion(new THREE.Quaternion()), forward, weight);
+      if (to) leg.solve(leg.target.copy(to).addScaledVector(UP, drop), leg.foot.getWorldQuaternion(new THREE.Quaternion()), forward, weight);
     });
+    return drop * weight;
   }
 
   private solve(root: THREE.Object3D, yaw: number, offsetY: number, weight: number, place: (leg: Leg) => void, kneeRoom = 0): number {
@@ -177,10 +194,7 @@ export class LeapFeet {
       place(leg);
       leg.target.y -= offsetY;
       const hip = root.worldToLocal(leg.upper.getWorldPosition(new THREE.Vector3()));
-      const distance = (leg.thigh + leg.shin) * (1 - kneeRoom) - EPSILON;
-      const horizontal = (hip.x - leg.target.x) ** 2 + (hip.z - leg.target.z) ** 2;
-      const reach = Math.sqrt(Math.max(0, distance ** 2 - horizontal));
-      drop = Math.max(drop, hip.y - leg.target.y - reach);
+      drop = Math.max(drop, leg.dropToReach(hip, leg.target, kneeRoom));
     }
     for (const leg of this.legs) {
       // Actor があとで腰を下げる分を、いま解く足首の座標に織り込む。

@@ -36,9 +36,11 @@ pub fn on_key(app: &AppHandle, state: ShortcutState) {
     }
     match state {
         ShortcutState::Pressed => {
-            if engine::start() {
-                show_state(app, AgentState::Waiting, Some("聞いているよ（キーを離すと送るよ）"));
-                // 聞いているあいだに、文字起こしのモデルを読み込んでおく（はじめの 1 回だけ 2 秒ほどかかる）
+            // マイクが開くまで 0.4 秒ほどかかる。「聞いているよ」は、開いて音を取りはじめてから出す（それより前の声は入らないため）
+            let listening = app.clone();
+            let ready = move || show_state(&listening, AgentState::Waiting, Some("聞いているよ（キーを離すと送るよ）"));
+            if engine::start(ready) {
+                // 聞いているあいだに、文字起こしのモデルを読み込んでおく（はじめの 1 回だけ、数秒から十数秒かかる）
                 let app = app.clone();
                 std::thread::spawn(move || {
                     if engine::model_ready(&app) {
@@ -152,14 +154,14 @@ mod engine {
     static DOWNLOADING: Mutex<()> = Mutex::new(());
 
     /// 録音を始める。もう録っていれば false（キーを押しっぱなしにすると、押したが何度も届くため）
-    pub fn start() -> bool {
+    pub fn start(ready: impl FnOnce() + Send + 'static) -> bool {
         let mut slot = RECORDING.lock().unwrap_or_else(|e| e.into_inner());
         if slot.is_some() {
             return false;
         }
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
-        let thread = std::thread::spawn(move || record(&flag));
+        let thread = std::thread::spawn(move || record(&flag, ready));
         *slot = Some(Recording { stop, thread });
         true
     }
@@ -169,7 +171,7 @@ mod engine {
     }
 
     /// 既定のマイクから、止めるまで取る（いくつかのチャンネルは平均して 1 つにする）。マイクは止めたら閉じる
-    fn record(stop: &AtomicBool) -> Result<Audio, String> {
+    fn record(stop: &AtomicBool, ready: impl FnOnce()) -> Result<Audio, String> {
         let device = cpal::default_host().default_input_device().ok_or("マイクがない")?;
         let supported = device.default_input_config().map_err(|e| e.to_string())?;
         let channels = supported.channels().max(1) as usize;
@@ -184,6 +186,7 @@ mod engine {
             other => return Err(format!("このマイクの形式（{other:?}）は読めない")),
         }?;
         stream.play().map_err(|e| e.to_string())?;
+        ready();
         let since = Instant::now();
         while !stop.load(Ordering::SeqCst) && since.elapsed() < LONGEST {
             std::thread::sleep(Duration::from_millis(20));
@@ -343,7 +346,7 @@ mod engine {
         fn records_from_the_default_microphone() {
             let stop = Arc::new(AtomicBool::new(false));
             let flag = stop.clone();
-            let thread = std::thread::spawn(move || record(&flag));
+            let thread = std::thread::spawn(move || record(&flag, || println!("マイクが開いた")));
             std::thread::sleep(Duration::from_secs(2));
             let audio = Recording { stop, thread }.finish().expect("録音");
             let peak = audio.samples.iter().fold(0f32, |m, s| m.max(s.abs()));
@@ -370,7 +373,7 @@ mod engine {
             Err("声で話しかけるのは Windows だけ".into())
         }
     }
-    pub fn start() -> bool {
+    pub fn start(_ready: impl FnOnce() + Send + 'static) -> bool {
         false
     }
     pub fn stop() -> Option<Recording> {

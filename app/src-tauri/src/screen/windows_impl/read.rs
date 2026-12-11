@@ -3,10 +3,14 @@
 use uiautomation::UIElement;
 use uiautomation::patterns::UIValuePattern;
 use uiautomation::types::{ControlType, Rect, TreeScope};
+use tauri::Manager;
+use windows::Win32::Foundation::{HWND, POINT};
 
+use crate::desk::{self, Rect as DeskRect};
+use crate::screen::front_point;
 use crate::screen::{Item, Point};
-use super::capture::capture;
-use super::system::{child_windows, find_window, restore};
+use super::capture::{capture, in_pixels};
+use super::system::{child_windows, find_window, restore, root_at};
 use super::{center, clip, err, inside, KINDS, MAX_ITEMS, Screen};
 
 impl Screen {
@@ -250,6 +254,68 @@ impl Screen {
         }
     }
 
+    /// 一部が隠れている選択先を前に出すために、押せる点を探す。
+    pub fn bring_up_point(&self, app: &tauri::AppHandle) -> Option<(isize, Point)> {
+        use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+        if self.tab.is_some() || !self.chosen || self.launcher {
+            return None;
+        }
+        let hwnd = self.hwnd().ok()?;
+        if hwnd == unsafe { GetForegroundWindow() } {
+            return None;
+        }
+        let monitors: Vec<_> = app.get_webview_window("main")?.available_monitors().ok()?
+            .iter()
+            .map(|monitor| {
+                let rect = crate::stage::rect_of(monitor);
+                DeskRect { left: rect.x, top: rect.y, right: rect.x + rect.width, bottom: rect.y + rect.height }
+            })
+            .collect();
+        in_pixels(|| {
+            let raw = hwnd.0 as isize;
+            let (rect, fronts) = window_and_fronts(raw, self.pid)?;
+            front_point::choose(rect, title_bar(hwnd), &fronts, &monitors).map(|at| (raw, at))
+        })
+    }
+
+    /// 押すまで、同じウィンドウの同じ点が見えているかを確かめる。
+    pub fn check_bring_up_point(&self, hwnd: isize, at: Point) -> Result<(), String> {
+        use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL};
+
+        let shown = in_pixels(|| {
+            let Some((rect, fronts)) = window_and_fronts(hwnd, self.pid) else { return false };
+            let on_monitor = unsafe { MonitorFromPoint(POINT { x: at.x, y: at.y }, MONITOR_DEFAULTTONULL) };
+            !on_monitor.is_invalid()
+                && rect.contains(at.x, at.y)
+                && !fronts.iter().any(|r| r.contains(at.x, at.y))
+                && root_at(at.x, at.y).is_some_and(|root| root.0 as isize == hwnd || desk::is_body(root.0 as isize))
+        });
+        if shown {
+            Ok(())
+        } else {
+            Err("前に出すウィンドウの、押す場所が見えなくなった".into())
+        }
+    }
+
+    /// 指が届いたら、マウスの入力を送らずに選択先を前に出す。
+    pub fn bring_up_at_touch(&self, hwnd: isize) -> Result<(), String> {
+        use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+
+        let target = HWND(hwnd as _);
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(target, Some(&mut pid)) };
+        if pid != self.pid || pid == 0 {
+            return Err("前に出すウィンドウがなくなった".into());
+        }
+        restore(target);
+        if unsafe { GetForegroundWindow() } == target || crate::front::win::force_front(hwnd) {
+            Ok(())
+        } else {
+            Err("ウィンドウを前に出せなかった".into())
+        }
+    }
+
     /// ふだんの Chrome のタブのページが、画面のどこに見えているか（物理ピクセル）。見えていなければ None。
     /// タブがそのウィンドウで選ばれていて、ウィンドウが最小化されておらず、ページの真ん中がほかのウィンドウに隠れていないときだけ
     fn tab_view(&self) -> Option<crate::tab::View> {
@@ -296,6 +362,29 @@ impl Screen {
             .and_then(|d| d.get_bounding_rectangle().ok())
             .filter(|r| r.get_width() > 0 && r.get_height() > 0)
     }
+}
+
+fn window_and_fronts(hwnd: isize, pid: u32) -> Option<(DeskRect, Vec<DeskRect>)> {
+    let mut fronts = Vec::new();
+    for window in desk::windows().into_iter().filter(|w| !w.minimized && !w.body) {
+        if window.hwnd == hwnd {
+            return (window.pid == pid).then_some((window.rect, fronts));
+        }
+        fronts.push(window.rect);
+    }
+    None
+}
+
+fn title_bar(hwnd: HWND) -> Option<DeskRect> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetTitleBarInfo, TITLEBARINFO};
+
+    // TITLEBARINFO の状態フラグ（STATE_SYSTEM_INVISIBLE と STATE_SYSTEM_OFFSCREEN）。
+    const HIDDEN: u32 = 0x8000 | 0x10000;
+
+    let mut info = TITLEBARINFO { cbSize: std::mem::size_of::<TITLEBARINFO>() as u32, ..Default::default() };
+    unsafe { GetTitleBarInfo(hwnd, &mut info) }.ok()?;
+    let rect = info.rcTitleBar;
+    (info.rgstate[0] & HIDDEN == 0).then_some(DeskRect { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom })
 }
 
 /// 画像を scale 倍に縮める（1 以上なら、そのまま）

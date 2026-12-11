@@ -78,7 +78,17 @@ pub fn is_running() -> bool {
 
 /// いま操作するなら裏で操作するか（#187）：裏操作モードのとき、NEMU. を隠しているとき、全画面のアプリが前にあって NEMU. が見えないとき
 pub fn backstage(app: &AppHandle) -> bool {
-    confirm::background(app) || crate::tray::nemu_hidden() || crate::screen::fullscreen_app_running()
+    if confirm::background(app) || crate::tray::nemu_hidden() {
+        return true;
+    }
+    #[cfg(windows)]
+    let body = {
+        use tauri::Manager;
+        app.get_webview_window("main").and_then(|window| window.hwnd().ok()).map(|hwnd| hwnd.0 as isize)
+    };
+    #[cfg(not(windows))]
+    let body = None;
+    crate::screen::fullscreen_app_running(body)
 }
 
 /// 任せている作業の、いまの状態：道具を行っているあいだは「作業中」、AI が次の手を考えているあいだは「考え中」
@@ -364,7 +374,7 @@ fn run(performer: &Performer, brain: Brain, setup: &Setup, task: &str, id: u64, 
                 }
                 set_phase(performer.app(), true);
                 let started = Instant::now();
-                let (name, result) = act(performer, &mut screen, job);
+                let (name, result) = act(performer, &mut screen, job, &mut log);
                 // ロボット確認（CAPTCHA）が出ていたら、AI に解かせずに使う人に頼む（#371）
                 let result = match result {
                     Ok(text) if captcha::found(&hand::without_image(&text)) => {

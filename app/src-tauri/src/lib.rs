@@ -133,7 +133,7 @@ pub fn run() {
             if place::current() == place::Place::Desktop {
                 window.show()?;
             }
-            // タスクバーが NEMU. の上へ回ってきたら、前に戻す（タスクバーに腰かけた脚が隠れないように）
+            // ほかのアプリの最前面ウィンドウが体の上へ回ってきたら、体を前に戻す
             topmost::keep(&window);
             // 使う人が曲を聞いていたら、テンポと拍を送る（#204）
             music::watch(window.clone());

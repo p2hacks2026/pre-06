@@ -1,5 +1,5 @@
 """Run with Python 3.12. Unit tests do not load the model or play sound."""
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
 import io
 import json
@@ -171,6 +171,15 @@ class CloudTests(unittest.TestCase):
             else:
                 self.assertIs(self.reader.cloud, cloud)
                 self.assertFalse(self.reader.cloud_ready())
+
+    def test_failure_reason_is_shown_without_the_key(self):
+        self.reader.cloud = voice.Cloud("secret", "voice1", fail(401, '{"detail":{"status":"missing_permissions","message":"secret"}}'))
+        shown = io.StringIO()
+        with redirect_stderr(io.StringIO()) as log, redirect_stdout(shown):
+            self.assertIsNone(self.reader.render_cloud(("ここだよ。", "neutral")))
+        self.assertIn("missing_permissions", shown.getvalue())
+        self.assertIn("401", log.getvalue())
+        self.assertNotIn("secret", shown.getvalue() + log.getvalue())
 
     def test_network_error_pauses_the_cloud(self):
         def opener(request, timeout):

@@ -82,9 +82,24 @@ NELKA = "nelka"
 class CloudError(Exception):
     """kind is "key" (the key or voice is wrong; stop until it changes) or a CLOUD_PAUSE key."""
 
-    def __init__(self, kind, status=None):
-        super().__init__(f"ElevenLabs {kind} {status or ''}".strip())
+    def __init__(self, kind, status=None, reason=""):
+        # reason is ElevenLabs' own error name (such as missing_permissions). It never holds the key.
+        super().__init__(" ".join(str(part) for part in ("ElevenLabs", kind, status, reason) if part))
         self.kind = kind
+        self.reason = " ".join(str(part) for part in (status, reason) if part)
+
+
+def error_name(detail):
+    """ElevenLabs' error name from an error body, such as voice_not_found. Only short ASCII names."""
+    try:
+        found = json.loads(detail).get("detail", {})
+        name = found.get("status") or found.get("code") or "" if isinstance(found, dict) else ""
+    except (ValueError, AttributeError):
+        return ""
+    return name if isinstance(name, str) and len(name) <= 60 and name.replace("_", "").isalnum() and name.isascii() else ""
+
+
+CLOUD_FAILURES = {"key": "キーか声の ID", "busy": "混んでいる", "credits": "使える量の超過", "network": "つながらない"}
 
 
 class Cloud:
@@ -110,11 +125,12 @@ class Cloud:
                 pcm = response.read()
         except urllib.error.HTTPError as error:
             detail = error.read(2000).decode("utf-8", "replace")
+            reason = error_name(detail)
             if error.code in (401, 403, 404, 422) and "quota" not in detail:
-                raise CloudError("key", error.code) from None
+                raise CloudError("key", error.code, reason) from None
             if error.code == 429 and "quota" not in detail:
-                raise CloudError("busy", error.code) from None
-            raise CloudError("credits" if "quota" in detail or error.code == 402 else "busy", error.code) from None
+                raise CloudError("busy", error.code, reason) from None
+            raise CloudError("credits" if "quota" in detail or error.code == 402 else "busy", error.code, reason) from None
         except (OSError, ValueError):
             raise CloudError("network") from None
         if len(pcm) < 2:
@@ -382,6 +398,8 @@ class Reader:
         except CloudError as error:
             print(error, file=sys.stderr, flush=True)
             timing("cloud_failed", kind=error.kind)
+            # Shown in the debug display, so that a fall back to Irodori has a visible reason.
+            stage(f"ElevenLabs 失敗：{CLOUD_FAILURES[error.kind]}（{error.reason or error.kind}）")
             with self.changed:
                 if self.cloud is cloud:
                     if error.kind == "key":
@@ -420,8 +438,8 @@ class Reader:
                 self.rendering = job
                 clip = self.get_clip(job.key) if job else None
             if job and not clip and job.turn == self.turn:
-                if self.output is None:  # while a clip plays, the next one is made ahead
-                    stage("声を作っている")
+                if self.output is None and self.cloud_ready():  # while a clip plays, the next one is made ahead
+                    stage("声を作っている（ElevenLabs）")
                 wave = self.render_cloud(job.key)
                 clip = (wave, "cloud") if wave else None
             # Irodori has no voice for Nelka: without ElevenLabs her line is skipped (counted as played).
@@ -432,7 +450,7 @@ class Reader:
                     engine = engine or SynthesisProcess(root, self.reference)
                     if job and not clip:
                         if self.output is None:  # while a clip plays, the next one is made ahead
-                            stage("声を作っている")
+                            stage("声を作っている（Irodori）")
                     if job and not clip:
                         with self.changed:
                             if job.turn != self.turn:

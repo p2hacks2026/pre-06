@@ -135,6 +135,12 @@ static NEXT_CONVERSATION: AtomicU64 = AtomicU64::new(1);
 static LIVE: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// ルーティン（#162）のひとことや、日記に残す頼み（`FLUSH_PROMPT`）を作っているあいだ true。途中の文字をチャットの画面に流さない
 static QUIET: AtomicBool = AtomicBool::new(false);
+/// いまの話しかけは声で来た（#595）。相づちを鳴らし、頭脳には短く答えるよう添える
+static VOICE_TURN: AtomicBool = AtomicBool::new(false);
+/// 声で話しかけられて、返事を待つあいだに鳴らす相づち（録音してある。src-tauri/voice/presets.json）
+const VOICE_ACK: &str = "んー……ちょっと考えてる。";
+/// 声で話しかけられたときに、頭脳への頼みに添える（チャットの記録には残さない）
+const VOICE_HINT: &str = "（声で話しかけられた。返事は声で読み上げるので、話し言葉で短く答えて。最初の一文はとくに短く。表・コード・箇条書きは使わない）";
 
 /// 任せた作業の結果を頭脳に渡す前に、チャットの返事が終わるのを待つ長さ（`follow_up`）
 const FOLLOW_UP_WAIT: Duration = Duration::from_secs(600);
@@ -355,6 +361,9 @@ pub async fn chat_send(
     *LAST_CHOICE.lock().unwrap_or_else(|e| e.into_inner()) = Some((brain, Setup { model: model.clone(), effort: effort.clone() }));
     if room.partner() != Some(Owner::Nelka) {
         voice::send(&app, VoiceRequest::ChatStart);
+        if VOICE_TURN.load(Ordering::SeqCst) {
+            voice::send(&app, VoiceRequest::Ack { text: VOICE_ACK.into() });
+        }
     }
     show_state(&app, AgentState::Thinking, Some("チャットの返事を考えているよ"));
     crate::routine::touch(brain);
@@ -494,7 +503,10 @@ fn answer(
     prepare(slot, owner, brain, exe, setup, light, crate::confirm::full_access(app))?;
     let agent = slot.as_mut().expect("直前に起動した");
     let (prompt, said, request) = match ask {
-        Ask::Direct { text, request } => (text.to_string(), text.to_string(), request),
+        Ask::Direct { text, request } => {
+            let prompt = if request.is_some() && VOICE_TURN.swap(false, Ordering::SeqCst) { format!("{text}\n\n{VOICE_HINT}") } else { text.to_string() };
+            (prompt, text.to_string(), request)
+        }
         Ask::Group { turn, request } => {
             let log = GROUP.lock().unwrap_or_else(|e| e.into_inner());
             let heard: Vec<(Speaker, String)> =
@@ -638,7 +650,10 @@ pub async fn send_heard(app: AppHandle, text: String) -> Result<(), String> {
     }
     // チャットの画面が開いていれば、すぐ使う人の発言として出してもらう
     let _ = app.emit_to("settings", "chat-done", ());
-    chat_send(app, Some(room), brain, setup.model, setup.effort, text, None).await
+    VOICE_TURN.store(true, Ordering::SeqCst);
+    let result = chat_send(app, Some(room), brain, setup.model, setup.effort, text, None).await;
+    VOICE_TURN.store(false, Ordering::SeqCst);
+    result
 }
 
 /// ルーティン（#162）から：使う人に見せずに、いまのキャラ（デスクトップにいる子）のルーティン用の軽い頭脳に話しかけ、返事の本文を返す。

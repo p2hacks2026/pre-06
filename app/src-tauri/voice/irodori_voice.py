@@ -150,6 +150,8 @@ class Job:
     key: tuple[str, str]
     queued: float
     expiry: float | None = None
+    # A filler such as "んー" is not one of the answer's sentences, so it does not count as read.
+    counted: bool = True
 
 
 class WaveFormat(ctypes.Structure):
@@ -311,6 +313,11 @@ class Reader:
                 self.partial = ""
                 self.finishing = True
                 self.maybe_end()
+            elif kind == "ack" and self.chat and not self.submitted and message["text"] in self.presets:
+                # Fill the wait for the answer with a recorded filler, before any of the answer.
+                key = (message["text"], "neutral")
+                job = Job(self.turn, key, time.monotonic(), counted=False)
+                self.clips.appendleft((job, self.presets[key[0]], "recorded"))
             elif kind == "cloud":
                 key, voice = message.get("key", ""), message.get("voice", "")
                 self.cloud = Cloud(key, voice) if key and voice else None
@@ -443,7 +450,7 @@ class Reader:
                         continue
                     output.start()
                     self.output = output
-                    self.played += 1
+                    self.played += job.counted
                     timing("play_start", source=source, queued=round(time.monotonic() - job.queued, 3), size=len(wave))
                     audible = False
                     while job.turn == self.turn and not (output.header.flags & 1):  # WHDR_DONE
@@ -455,7 +462,7 @@ class Reader:
                 print(error, file=sys.stderr, flush=True)
                 with self.changed:
                     if job.turn == self.turn and self.output is None:
-                        self.played += 1
+                        self.played += job.counted
             finally:
                 timing("play_end", source=source)
                 with self.changed:

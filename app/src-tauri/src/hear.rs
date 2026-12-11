@@ -36,6 +36,8 @@ pub fn on_key(app: &AppHandle, state: ShortcutState) {
     }
     match state {
         ShortcutState::Pressed => {
+            // NEMU. が話している途中でも、押したら読み上げを止めて聞く（#595）
+            crate::voice::send(app, crate::voice::VoiceRequest::Stop);
             // マイクが開くまで 0.4 秒ほどかかる。「聞いているよ」は、開いて音を取りはじめてから出す（それより前の声は入らないため）
             let listening = app.clone();
             let ready = move || show_state(&listening, AgentState::Waiting, Some("聞いているよ（キーを離すと送るよ）"));

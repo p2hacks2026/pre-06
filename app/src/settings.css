@@ -1,6 +1,13 @@
 /* 設定。タブで分け、広いときは左にタブ・右に中身、せまいときは上にタブ（DESIGN.md の Layout）。
    部品（カード・行・スイッチなど）は ui.css。ここには、この画面の並べ方と、設定だけの形を書く */
 
+/* HOME と設定内のスクロールは上下左右の端で止める。 */
+html,
+.messages,
+.model-menu,
+.settings-tabs,
+.settings-content { overscroll-behavior: none; }
+
 .settings {
   display: flex;
   flex-direction: column;

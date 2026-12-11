@@ -104,6 +104,15 @@ impl Screen {
     pub fn opens_new_tab(&self, _id: usize) -> bool {
         false
     }
+    pub fn new_tab_choice(&self) -> Option<usize> {
+        None
+    }
+    pub fn on_browser_tab(&self) -> bool {
+        false
+    }
+    pub fn close_tab(&mut self, _id: Option<usize>, _blocked: &[String]) -> Result<String, String> {
+        Err(ONLY_WINDOWS.into())
+    }
     pub fn new_tab_spot(&self, _scale: f64) -> Option<Point> {
         None
     }

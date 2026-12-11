@@ -76,7 +76,7 @@ function sitSwing(m: Motion): { a: number; back: number; t: number } {
 const LEGS: BoneName[] = ["leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg", "rightFoot"];
 
 /** 座っているあいだ、腕を使う待機の動き（ふちから手を離す） */
-const ARM_ACTS = new Set(["look", "yawn", "stretch", "scratch", "phone", "doze", "startle", "earScratch", "eyeRub", "holdLaugh", "fingerPlay", "chinRest", "handsBack", "deskNap", "kneeHug", "heelFix", "hairSweep", "tidy", "pointOut"]);
+const ARM_ACTS = new Set(["look", "yawn", "stretch", "scratch", "phone", "doze", "startle", "fingerPlay", "handsBack", "kneeHug"]);
 
 export interface SitResult {
   /** 足をふちに置いて腰を落とすあいだ、腰を後ろへ引く量（メートル） */
@@ -146,7 +146,8 @@ export function poseSit(pose: Pose, rig: Rig, m: Motion, seatHeight: number, bef
   addRotation(pose, "rightShoulder", 0, 0, -0.2 * s.alert);
   addRotation(pose, "leftShoulder", 0, 0, 0.2 * s.alert);
   // ふちに手をつく。腕を使う待機の動き・押す動き（パネル）のあいだは、手を離す
-  const idle = m.idle && ARM_ACTS.has(m.idle.act) ? idleWeight(m) : 0;
+  // はっと気づいたときも、それまでふちから離していた手はその位置から動かす
+  const idle = m.idle && ARM_ACTS.has(m.idle.act) ? idleWeight(m, true) : 0;
   const free = (1 - idle) * (1 - (m.tap?.k ?? 0));
   const h = s.hands * free;
   for (const side of ["right", "left"] as const) {

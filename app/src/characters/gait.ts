@@ -75,7 +75,7 @@ const SOFT_KNEE = 0.985;
 const FADE = 0.12;
 
 /** 振り出した足の高さの形 k^1.5 (1-k)^4 のいちばん大きい値（k = 1.5 / 5.5 のとき）。これで割って 0〜1 にする */
-const SWING_PEAK = Math.pow(1.5 / 5.5, 1.5) * Math.pow(4 / 5.5, 4);
+const SWING_PEAK = Math.pow(1 / 3, 2) * Math.pow(2 / 3, 4);
 
 const UP = new THREE.Vector3(0, 1, 0);
 const X = new THREE.Vector3(1, 0, 0);
@@ -335,8 +335,8 @@ export class Gait {
         foot.z += (at.z - foot.z) * k;
         foot.yaw += turnBy(f.yaw - foot.yaw) * k;
       });
-      // そろった（どの足もずれていない）ら、もとのポーズに任せる
-      if (this.settled(f.yaw) && this.dropSoft < 0.001) {
+      // そろって（どの足もずれていない）、歩きの腰の沈みも抜けたら、もとのポーズに任せる
+      if (this.settled(f.yaw) && this.dropSoft < 0.001 && this.stepping < 0.02) {
         this.engaged = false;
         this.weight = 0;
       }
@@ -594,7 +594,7 @@ export class Gait {
     out.z = sw.fromZ + (sw.toZ - sw.fromZ) * h;
     out.yaw = sw.fromYaw + (sw.toYaw - sw.fromYaw) * h;
     // 上げた直後（かかとが上がるところ）がいちばん高く、体の下を通るときは低く、置く前は床すれすれに運ぶ
-    out.up = sw.lift * (0.65 * (Math.pow(k, 1.5) * Math.pow(1 - k, 4)) / SWING_PEAK + 0.35 * Math.sin(Math.PI * k));
+    out.up = sw.lift * (0.65 * (k * k * Math.pow(1 - k, 4)) / SWING_PEAK + 0.35 * Math.sin(Math.PI * k) ** 1.5);
     // 置くときの足の傾き：前へ踏み出すときは、つま先を上げてかかとから。後ろへ下がるときは、かかとを上げてつま先から
     // （置いたあとの傾き pitchOf と同じ決め方にして、置いた瞬間に傾きが変わらないようにする）
     const end = (this.input ? this.heelOff(index, this.input.yaw, sw.toX, sw.toZ, sw.toYaw) : 0) - sw.strike;
@@ -611,7 +611,7 @@ export class Gait {
     if (!this.active) return 0;
     const rootFacing = root.getWorldQuaternion(rootQ_);
     const rootInverse = rootInverse_.copy(rootFacing).invert();
-    const walking = Math.min(1, this.speed / 0.5);
+    const walking = Math.max(Math.min(1, this.speed / 0.5), this.stepping);
     const soft = this.legLength * (1 - (1 - SOFT_KNEE) * walking);
     const hard = this.legLength - 0.0005;
     let needSoft = 0;

@@ -63,6 +63,7 @@ pub fn run() {
             frames::find_grounds,
             ledges::window_ledges,
             settings::toggle_settings,
+            settings::compact_chat,
             settings::play_motion,
             settings::set_shadow,
             cue::configure_cue,

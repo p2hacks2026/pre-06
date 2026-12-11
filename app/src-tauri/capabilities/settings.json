@@ -6,6 +6,7 @@
   ],
   "permissions": [
     "allow-play-motion",
+    "allow-compact-chat",
     "allow-set-shadow",
     "allow-configure-cue",
     "allow-cue-status",

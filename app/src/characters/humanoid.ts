@@ -341,6 +341,7 @@ export class HumanoidBody implements CharacterBody {
   readonly handHeight: number;
   readonly head?: { y: number; r: number };
   readonly poseObjects: readonly THREE.Object3D[];
+  readonly legObjects: ReadonlySet<THREE.Object3D>;
   readonly idleActs: readonly IdleAct[] = HUMANOID_IDLE_ACTS;
   drop = 0;
   rise = 0;
@@ -501,6 +502,7 @@ export class HumanoidBody implements CharacterBody {
     this.rig = model.rig;
     this.leapFeet = new LeapFeet(this.rig, this.object);
     this.gait = new Gait(this.rig, this.object);
+    this.legObjects = new Set(BONES.flatMap((name) => (/Leg|Foot|Toe/.test(name) && this.rig.bones[name]) || []));
     this.poseObjects = [this.object, ...BONES.flatMap((name) => this.rig.bones[name] ?? [])];
     this.height = model.height;
     this.shoulder = model.shoulder;

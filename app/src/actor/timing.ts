@@ -18,6 +18,13 @@ export const HOP_HEIGHT = 0.18;
 export const LEAP_SETTLE = 0.35;
 /** 割り込み前の表示から次のポーズへ移る時間（秒） */
 export const TRANSITION_TIME = 0.12;
+/** 動きを途中で切り替えるとき、関節が TRANSITION_JOINT_FROM ラジアンより 1 ラジアン多く変わるごとに、その関節を切り替える時間に足す秒と、その上限（秒） */
+export const TRANSITION_JOINT = 0.22;
+export const TRANSITION_JOINT_FROM = 0.5;
+export const TRANSITION_JOINT_MAX = 0.4;
+/** 切り替える前の関節の勢い：速さの上限（ラジアン/秒）と、止まるまでの長さ（秒） */
+export const TRANSITION_SPIN = 8;
+export const TRANSITION_COAST = 0.07;
 /** 動きを途中で切り替えるとき、体の向きが半回転（π）変わるなら、ポーズを切り替える時間をこれだけ足す（秒） */
 export const TRANSITION_TURN = 0.3;
 /** 動きを途中で切り替えて、しゃがんだところから立つときに、腰を上げる速さ（メートル/秒） */

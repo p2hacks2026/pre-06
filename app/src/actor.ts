@@ -57,6 +57,10 @@ import {
   POKE_COCK,
   POKE_OVERSHOOT,
   TAP_HOLD,
+  TRANSITION_COAST,
+  TRANSITION_JOINT,
+  TRANSITION_JOINT_FROM,
+  TRANSITION_JOINT_MAX,
   TRANSITION_TIME,
   TRANSITION_TURN,
   TYPE_READY,
@@ -211,6 +215,8 @@ const STATE_NAMES: Partial<Record<AgentState, string>> = {
   waiting: "ani_確認待ち",
   trouble: "ani_困った",
 };
+
+const NO_LEGS: ReadonlySet<THREE.Object3D> = new Set();
 
 export class Actor extends FollowActor {
   private readonly cueBoard = new CueBoard();
@@ -1957,7 +1963,12 @@ export class Actor extends FollowActor {
     // wander を始めるときに、歩く側を、場所があるほうにする（画面の外や、乗っている枠の外へ歩いて出ないように）
     if (idlePose?.act === "wander" && idlePose !== this.wanderStarted) idlePose.side = this.wanderSide(idlePose.side < 0 ? -1 : 1) || idlePose.side;
     this.wanderStarted = idlePose?.act === "wander" ? idlePose : null;
+    const idleBefore = this.idle;
     this.idle = this.commandActive || this.dragging || activeCue ? null : idlePose;
+    // 待機の動きの途中で、別の待機の動き（AI の操作のあとの動きなど）に変わったら、ポーズをなめらかにつなぐ
+    if (idleBefore && this.idle && this.idle !== idleBefore && !this.idle.prev && idleBefore.w > 0 && idleBefore.time - idleBefore.t > 0.05 && this.transition?.elapsed !== 0) {
+      this.beginTransition();
+    }
     // 立って待っている度合い。止まって少ししてからゆっくり上がり、何か始まったらすぐ下がる
     // 腰かけているあいだは、足に体重を乗せかえない
     if (idleBusy || seatedIdle) this.rest = Math.max(0, this.rest - dt / REST_OUT);
@@ -2083,6 +2094,12 @@ export class Actor extends FollowActor {
     const stateBob = this.updateState(dt, busy) * (this.sitClock.active ? 0 : 1);
     this.root.rotation.y = this.spin + cueFacing(activeCue);
     const body = this.body;
+    for (const object of body.poseObjects ?? []) {
+      const turn = this.lastTurns.get(object);
+      if (turn) turn.copy(object.quaternion);
+      else this.lastTurns.set(object, object.quaternion.clone());
+    }
+    this.lastDt = dt;
     body.pose(m);
     this.lift = this.lift + body.rise + hop + stateBob;
 
@@ -2101,12 +2118,25 @@ export class Actor extends FollowActor {
       const k = smooth(Math.min(1, transition.elapsed / transition.time));
       const heightK = smooth(transition.elapsed / transition.heightTime);
       offsetY = THREE.MathUtils.lerp(transition.offsetY, offsetY, heightK);
-      for (const { object, position, rotation, scale } of transition.pose) {
-        object.position.lerp(position, 1 - k);
-        object.quaternion.slerp(rotation, 1 - k);
-        object.scale.lerp(scale, 1 - k);
-      }
-      if (heightK === 1 && k === 1) this.transition = null;
+      const legs = this.body.legObjects ?? NO_LEGS;
+      const coast = TRANSITION_COAST * (1 - Math.exp(-transition.elapsed / TRANSITION_COAST));
+      let done = heightK === 1 && k === 1;
+      transition.pose.forEach((p, i) => {
+        const { object, position, scale, spin } = p;
+        // 大きく変わる関節ほど、時間をかけて変える（体全体の向きと位置は、いっしょに動かす）
+        // 脚は、床についた足が滑って見えないよう、体全体と同じ速さで変える
+        p.time ??= i === 0 || transition.walking || legs.has(object) ? transition.time! : Math.max(transition.time!, Math.min(TRANSITION_JOINT_MAX, TRANSITION_TIME + TRANSITION_JOINT * Math.max(0, p.rotation.angleTo(object.quaternion) - TRANSITION_JOINT_FROM)));
+        const own = smooth(Math.min(1, transition.elapsed / p.time));
+        if (own < 1) done = false;
+        const speed = spin.length();
+        const rotation = i > 0 && speed > 0.01 && !transition.walking && !legs.has(object)
+          ? new THREE.Quaternion().setFromAxisAngle(spin.clone().divideScalar(speed), speed * coast).multiply(p.rotation)
+          : p.rotation;
+        object.position.lerp(position, 1 - own);
+        object.quaternion.slerp(rotation, 1 - own);
+        object.scale.lerp(scale, 1 - own);
+      });
+      if (done) this.transition = null;
     }
     // いま描くポーズの頭頂で判定する。
     const approachesCeiling = !!(this.dragging || jump || climb || fly || hop);

@@ -118,12 +118,12 @@ export class LeapFeet {
     this.legs = legsOf(rig, body);
   }
 
-  /** from は向きを変える前の体の向き、to は後ろを向ききったときの向き（π か -π）。終わると from へ戻る */
-  apply(root: THREE.Object3D, leap: Leap, offsetY: number, pitch: number, from = 0, to = Math.PI): number {
+  /** from は向きを変える前の体の向き、to は後ろを向ききったときの向き（π か -π）。終わると from へ戻る。take は、歩いてきた足の運びから引き継いだ度合い（0〜1） */
+  apply(root: THREE.Object3D, leap: Leap, offsetY: number, pitch: number, from = 0, to = Math.PI, take = 1): number {
     if (leap.phase === "turn" || leap.phase === "turnBack") {
       const progress = leap.phase === "turn" ? leap.k : 1 - leap.k;
       const yaw = THREE.MathUtils.lerp(from, to, THREE.MathUtils.smoothstep(progress, 0, 1));
-      return this.applyTurn(root, yaw, offsetY, from, to, progress);
+      return this.applyTurn(root, yaw, offsetY, from, to, progress, take);
     }
     const air = leap.phase === "air";
     // 踏み切りと着地の直前だけ、空中のポーズを床側のポーズへつなぐ。
@@ -132,7 +132,7 @@ export class LeapFeet {
       : 1;
     if (weight === 0 || this.legs.length === 0) return 0;
     if (air) offsetY -= leap.height * 4 * leap.k * (1 - leap.k);
-    return this.solve(root, to, offsetY, weight, (leg) => this.place(leg, to, 0, pitch));
+    return this.solve(root, to, offsetY, weight * take, (leg) => this.place(leg, to, 0, pitch));
   }
 
   /**
@@ -191,10 +191,10 @@ export class LeapFeet {
   }
 
   /** 後ろを向く・向き直るときの足。片脚で体を支えるあいだは、ひざが伸びきらないよう腰を少し下げる */
-  applyTurn(root: THREE.Object3D, yaw: number, offsetY: number, from: number, to: number, step?: number): number {
+  applyTurn(root: THREE.Object3D, yaw: number, offsetY: number, from: number, to: number, step?: number, take = 1): number {
     const progress = step ?? (Math.abs(to - from) > 1e-4 ? THREE.MathUtils.clamp((yaw - from) / (to - from), 0, 1) : 1);
     const kneeRoom = 0.02 * Math.min(1, Math.abs(to - from)) * Math.sin(Math.PI * progress) ** 2;
-    return this.solve(root, yaw, offsetY, 1, leg => this.placeTurn(leg, progress, from, to), kneeRoom);
+    return this.solve(root, yaw, offsetY, take, leg => this.placeTurn(leg, progress, from, to), kneeRoom);
   }
 
   // 向き替え（from から to まで）を左右交互の4歩に分け、床にある足の位置と向きを保つ。回る角度が小さければ、足も小さく上げる

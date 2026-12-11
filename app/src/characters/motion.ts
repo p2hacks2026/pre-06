@@ -111,6 +111,14 @@ export function bendLegs(pose: Pose, rig: Rig, amount: number, flat = false): nu
   return rig.thigh * (Math.cos(front) - Math.cos(front + a)) + rig.shin * (Math.cos(back) - Math.cos(back + b));
 }
 
+/** q を to のほうへ t だけ回す（slerp と違い、近い回り道を選び直さない） */
+export function turnToward(q: THREE.Quaternion, to: THREE.Quaternion, t: number) {
+  const angle = Math.acos(Math.max(-1, Math.min(1, q.dot(to))));
+  const sin = Math.sin(angle);
+  const [a, b] = sin < 0.01 ? [1 - t, t] : [Math.sin((1 - t) * angle) / sin, Math.sin(t * angle) / sin];
+  q.set(q.x * a + to.x * b, q.y * a + to.y * b, q.z * a + to.z * b, q.w * a + to.w * b).normalize();
+}
+
 /** 靴の形の目安（脚の長さとの比）：足首からつま先の先まで、足首からかかとの後ろの端まで、足首の高さ */
 const TOE_PER_LEG = 0.25;
 const HEEL_PER_LEG = 0.14;

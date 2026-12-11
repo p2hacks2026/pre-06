@@ -611,7 +611,7 @@ export class Gait {
     if (!this.active) return 0;
     const rootFacing = root.getWorldQuaternion(rootQ_);
     const rootInverse = rootInverse_.copy(rootFacing).invert();
-    const walking = Math.min(1, this.speed / 0.5);
+    const walking = Math.max(Math.min(1, this.speed / 0.5), this.stepping);
     const soft = this.legLength * (1 - (1 - SOFT_KNEE) * walking);
     const hard = this.legLength - 0.0005;
     let needSoft = 0;

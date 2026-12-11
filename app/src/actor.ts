@@ -62,6 +62,7 @@ import {
   TYPE_READY,
 } from "./actor/timing";
 import { castShadow, easeClick, smooth } from "./actor/curves";
+import { turnToward } from "./characters/motion";
 import { POCKET_FOLD_TIME, FOLD_FLY, FOLD_JOIN_UNTIL, FOLD_STORED } from "./characters/pocket-fold-pose";
 import { OPEN_TIME, openTabTimeline, type OpenTabPop } from "./characters/open-tab-pose";
 import { POCKET_TIME, POCKET_JOIN_UNTIL, POCKET_STORED, popTimeline, type PocketPop } from "./characters/pocket-pose";
@@ -213,14 +214,6 @@ const STATE_NAMES: Partial<Record<AgentState, string>> = {
   waiting: "ani_確認待ち",
   trouble: "ani_困った",
 };
-
-/** q を to のほうへ t だけ回す（slerp と違い、近い回り道を選び直さない） */
-function turnToward(q: THREE.Quaternion, to: THREE.Quaternion, t: number) {
-  const angle = Math.acos(Math.max(-1, Math.min(1, q.dot(to))));
-  const sin = Math.sin(angle);
-  const [a, b] = sin < 0.01 ? [1 - t, t] : [Math.sin((1 - t) * angle) / sin, Math.sin(t * angle) / sin];
-  q.set(q.x * a + to.x * b, q.y * a + to.y * b, q.z * a + to.z * b, q.w * a + to.w * b).normalize();
-}
 
 /** 動きを切り替えるとき、足の置き場所がこれ（メートル）より変わるなら、滑らせずに踏みかえる */
 const STEP_FAR = 0.06;
@@ -1513,7 +1506,10 @@ export class Actor extends FollowActor {
     this.returnSeat = null;
     this.readScene = null;
     this.reading.close(true, CLOSE_GRAB);
+    const pointerX = d.offX + this.x;
     const notify = this.interruptMotion(true);
+    // ふらふら歩いている途中でつかむと、足もとがいまの場所へ移る。カーソルとの間隔も、そこから測る（動かしたとたんに体が横へ飛ばないように）
+    d.offX = pointerX - this.x;
     this.atHome = false;
     notify();
   }
@@ -2214,7 +2210,7 @@ export class Actor extends FollowActor {
             const lift = Math.min(0.06, far[i] * 0.3) * (1 - alreadyRaised);
             at.y += lift * Math.sin(Math.PI * step) ** 2;
             return at.add(base).setY(at.y - offsetY);
-          }), 1 - smooth((u - 0.8) / 0.2));
+          }), smooth(u / 0.2) * (1 - smooth((u - 0.8) / 0.2)));
         }
       }
       if (done) this.transition = null;

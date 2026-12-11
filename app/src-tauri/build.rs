@@ -26,6 +26,8 @@ fn main() {
             "chat_models",
             "chat_send",
             "chat_status",
+            "chat_history_load",
+            "chat_history_save",
             "chat_stop",
             "chat_forget",
             "memory_list",

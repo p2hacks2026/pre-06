@@ -16,6 +16,8 @@
     "allow-chat-models",
     "allow-chat-send",
     "allow-chat-status",
+    "allow-chat-history-load",
+    "allow-chat-history-save",
     "allow-chat-stop",
     "allow-chat-forget",
     "allow-memory-list",

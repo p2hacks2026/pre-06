@@ -43,6 +43,7 @@ mod antigravity;
 pub use antigravity::{last_result as agy_last_result, result_ok as agy_result_ok, user_line as agy_user_line};
 mod claude;
 mod codex;
+pub mod history;
 #[cfg(test)]
 pub(crate) mod eval;
 mod models;
@@ -340,6 +341,10 @@ pub async fn chat_send(
         return Err("ことばが空っぽだよ".into());
     }
     let room = room.unwrap_or_else(|| Room::with(memory::active()));
+    // ほかの PC で話した続きなら、最近のやりとりを前に付けて渡す（頭脳はこの PC で話したことしか覚えていない）
+    if let Some(context) = history::context_from_elsewhere(room) {
+        text = format!("{context}\n\n{text}");
+    }
     // 返事のあとに黙って日記に残してもらっているところなら、終わるのを待つ
     let since = std::time::Instant::now();
     while FLUSHING.load(Ordering::SeqCst) && since.elapsed() < QUIET_LIMIT {

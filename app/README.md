@@ -74,9 +74,10 @@ AI に任せた作業は `tasks.json` に残る（`src-tauri/src/tasks.rs`）。
 
 ふだんの NEMU. はこの PC の中だけで動く。同期サーバー（[`server/`](../server/README.md)）を立てた人と、その人に招待コードをもらった人だけが、設定の「クラウドにつなぐ」でつなぐ（`src-tauri/src/sync/`、決めた理由は [`docs/decisions/034-cloud-sync.md`](../docs/decisions/034-cloud-sync.md)）。
 
-- そろえるもの：`MEMORY.md`・`memory/`・`DREAMS.md`（ネルカの `nelka/` も）、`life/log/`・`life/state.json`、`photos/`、ルーティンの一覧。つないでいるあいだ 1 分ごと
+- そろえるもの：`MEMORY.md`・`memory/`・`DREAMS.md`（ネルカの `nelka/` も）、`life/log/`・`life/state.json`、`photos/`、ルーティンの一覧、チャットの記録。つないでいるあいだ 1 分ごと（チャットを送ったときはすぐ）
 - 2 台で同じ日記や長期記憶を書いたら、行ごとに混ぜる。片方で消した（忘れた）行は、もう片方でも消える
 - 箱庭を進めるのは 1 台だけ（はじめにつないだ PC）。ほかの PC は、その PC の箱庭を見せる
+- チャットの記録もそろえる。記録はドキュメント\NEMU\chat\（`nemu.jsonl`・`nelka.jsonl`・`group.jsonl`、1 行が 1 つの発言）にも残し、画面の記録と発言の id でくらべて混ぜる（`src-tauri/src/chat/history.rs`・`src/chat-history.ts`）。頭脳の CLI はこの PC で話したことしか覚えていないので、ほかの PC の発言が届いた部屋で次に話すときは、最近の 10 件を前に付けて渡す
 - つなぐ設定と進み具合は `%APPDATA%\dev.oyasumidopatec.nemu\sync`。消すとつないでいないことになる
 
 ## NEMU. の記憶（#284、OpenClaw と同じ形）

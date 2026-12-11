@@ -76,6 +76,8 @@ pub fn run() {
             chat::chat_models,
             chat::chat_send,
             chat::chat_status,
+            chat::history::chat_history_load,
+            chat::history::chat_history_save,
             chat::chat_stop,
             chat::chat_forget,
             chat::memory_list,

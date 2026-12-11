@@ -163,6 +163,13 @@ fn start(app: AppHandle) {
     });
 }
 
+/// ファイルが変わったので、待たずに同期する（つないでいなければ何もしない）
+pub fn soon() {
+    if config().is_some() {
+        wake();
+    }
+}
+
 fn wake() {
     let (lock, cvar) = &WAKE;
     *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
@@ -224,6 +231,7 @@ fn run_once(app: &AppHandle, config: &Config) -> Result<engine::Report, String> 
     if report.changed.iter().any(|p| p == "settings/routines.json") {
         crate::routine::reload(app);
     }
+    crate::chat::history::synced(app, &report.changed);
     if report.pulled + report.pushed + report.merged > 0 {
         eprintln!("同期した：取り込み {}・送った {}・混ぜた {}", report.pulled, report.pushed, report.merged);
     }

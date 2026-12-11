@@ -5,6 +5,7 @@ import { setupCueSettings } from "./cue-settings";
 import { chosenBrainId, clearChat, setupChat } from "./chat";
 import { ANTIALIAS_KEY, readAntialias } from "./graphics";
 import { DYNAMIC_IDLE_KEY, readDynamicIdle } from "./idle";
+import { setupCloudView } from "./cloud-view";
 import { setupMemoryView } from "./memory-view";
 import { setupHouse } from "./house";
 import { EFFECT_KINDS, EFFECT_LABELS } from "./effects";
@@ -438,6 +439,7 @@ void showAppIcons();
 void setupChat();
 void setupRoutines(status, chosenBrainId, debugStatus);
 void setupMemoryView(status);
+void setupCloudView(status);
 // クリックを試す（デバッグ用）：始めると、デスクトップで押した場所を NEMU. が押しに行く（src-tauri/src/ai/mod.rs の start_manual）
 for (const [selector, command, done] of [
   ["#manual-start", "ai_manual_start", "始めました。デスクトップの押してほしい場所をクリックしてください（右クリックで終わる）"],

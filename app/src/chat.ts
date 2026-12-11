@@ -6,9 +6,12 @@
 // 入力欄の右下のボタンで、頭脳・モデル・エフォート（考える深さ）を選べる（#159）。モデルの候補は CLI から取る（chat_models）。
 // 上のタブで、ネムとの個チャ・ネルカとの個チャ・3 人のグループを切り替える（#435）。記録は部屋ごとに残し、
 // ほかの部屋に返事が来たらタブに印を出す。グループでは、だれが言ったかを名前とアイコンで出す。
+// デスクトップでは、記録をドキュメント\NEMU\chat\ のファイルにも残す（chat/history.rs）。クラウドにつないでいれば、
+// ほかの PC の発言が同期で届き（chat-history）、こちらの記録と混ぜて出す。localStorage は、すぐ出すための写し。
 
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { rebase, same } from "./chat-history";
 import { mockBrains, mockModels, mockReply, mockStop } from "./chat-mock";
 import { icon, type IconName } from "./icons";
 import { renderMarkdown } from "./markdown";
@@ -35,6 +38,8 @@ type Reaction = { from: Speaker; emoji: string };
 /** at は送った・届いた時刻（ミリ秒）。scene は、兄妹が家で顔を合わせて話した会話の 1 行目に付く、何があったか（#501）。
  * photo は写真（写真のフォルダのファイル名。ブラウザのダミーでは data: の URL）。写真の発言は text が空（#505） */
 type Turn = {
+  /** 発言の id。ほかの PC の記録と混ぜるときに使う */
+  id?: string;
   from: "user" | Speaker;
   text: string;
   failed?: boolean;
@@ -84,6 +89,8 @@ const PLACEHOLDERS: Record<Room, string> = {
 const HISTORY_KEY = "nemu.chat.history";
 const ROOM_KEY = "nemu.chat.room";
 const UNREAD_KEY = "nemu.chat.unread";
+/** 記録をファイルに移したあとなら "1"（それからは、ファイルのほうを正しいものとして読む） */
+const FILED_KEY = "nemu.chat.filed";
 const BRAIN_KEY = "nemu.chat.brain";
 /** 頭脳ごとに選んだモデルとエフォート（後ろに頭脳の id を付ける） */
 const MODEL_KEY = "nemu.chat.model.";
@@ -167,8 +174,12 @@ function react(r: Room, from: Speaker, emoji: string) {
 }
 
 function push(r: Room, turn: Turn) {
-  turns(r).push({ ...turn, at: turn.at ?? Date.now() });
+  turns(r).push({ ...turn, id: newId(), at: turn.at ?? Date.now() });
   if (r !== room && turn.from !== "user") unread.add(r);
+}
+
+function newId(): string {
+  return crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 }
 
 function save() {
@@ -178,6 +189,65 @@ function save() {
     localStorage.setItem(historyKey(r), JSON.stringify(kept));
   }
   localStorage.setItem(UNREAD_KEY, JSON.stringify([...unread]));
+  if (fileReady) void saveToFile();
+}
+
+/** ファイルの記録を読み終えたら true（それまでは、古い写しでファイルを上書きしない） */
+let fileReady = false;
+
+/** ファイルに残すのは 1 つずつ（順に並べる） */
+let filing: Promise<void> = Promise.resolve();
+
+/** 記録をファイルに残し、同期で届いた発言と混ぜた記録に置き換える */
+function saveToFile(): Promise<void> {
+  filing = filing.then(async () => {
+    let changed = false;
+    for (const r of ROOMS) {
+      for (const turn of turns(r)) turn.id ??= newId();
+      const sent = snapshot(turns(r));
+      const merged = await invoke<Turn[]>("chat_history_save", { room: r, turns: sent }).catch((e) => {
+        console.warn("チャットの記録をファイルに残せなかった", e);
+        return null;
+      });
+      if (merged) changed = adopt(r, sent, merged) || changed;
+    }
+    localStorage.setItem(FILED_KEY, "1");
+    if (changed) {
+      for (const r of ROOMS) localStorage.setItem(historyKey(r), JSON.stringify(turns(r)));
+      localStorage.setItem(UNREAD_KEY, JSON.stringify([...unread]));
+      render();
+    }
+  });
+  return filing;
+}
+
+/** はじめに、ファイルの記録を読む（まだファイルに移していなければ、いまの記録を移す） */
+async function loadFromFile() {
+  if (localStorage.getItem(FILED_KEY) !== "1") {
+    fileReady = true;
+    return saveToFile();
+  }
+  for (const r of ROOMS) {
+    const filed = await invoke<Turn[]>("chat_history_load", { room: r }).catch(() => null);
+    if (filed) histories.set(r, filed);
+  }
+  for (const r of ROOMS) localStorage.setItem(historyKey(r), JSON.stringify(turns(r)));
+  fileReady = true;
+  render();
+}
+
+function snapshot(list: Turn[]): Turn[] {
+  return JSON.parse(JSON.stringify(list));
+}
+
+/** ファイルと混ぜた記録 merged を、部屋 r の記録にする。ほかの子の新しい発言が届いたら、その部屋に印を出す。記録が変わったら true */
+function adopt(r: Room, sent: Turn[], merged: Turn[]): boolean {
+  const now = turns(r);
+  const { next, arrived } = rebase(now, sent, merged, KEEP);
+  if (r !== room && arrived.some((t) => t.from !== "user")) unread.add(r);
+  if (same(next, now)) return false;
+  histories.set(r, next);
+  return true;
 }
 
 /** 部屋を切り替える（上のタブ） */
@@ -977,7 +1047,7 @@ function forgetTurns(words: string[]) {
     gone += turns(r).length - kept.length;
     histories.set(r, kept);
   }
-  turns().push({
+  push(room, {
     from: room === "group" ? "nemu" : room,
     text: `（忘れたよ。${gone > 0 ? `チャットの記録から ${gone} 件消して、` : ""}話の流れも新しくしたよ）`,
   });
@@ -1002,6 +1072,11 @@ export async function setupChat() {
     );
     await listen("chat-done", () => void collect());
     await listen("ai-confirm", () => void showConfirm());
+    // ほかの PC の発言が同期で届いた
+    await listen("chat-history", () => {
+      if (fileReady) void saveToFile();
+    });
+    await loadFromFile();
     await showConfirm();
     await setupTasks();
     // 閉じているあいだに届いた返事と、考えている途中なら、その続き

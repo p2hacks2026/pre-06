@@ -54,6 +54,8 @@ pub fn kind(path: &str) -> Option<Kind> {
         ["life", "state.json"] => Some(Kind::LifeState),
         ["photos", name] if is_image(name) => Some(Kind::Photo),
         ["settings", "routines.json"] => Some(Kind::Setting),
+        // チャットの記録。1 行が 1 つの発言なので、両方で話しても行を足し合わせれば混ざる
+        ["chat", _] if crate::chat::history::room_of(path).is_some() => Some(Kind::Text),
         _ => None,
     }
 }
@@ -98,7 +100,7 @@ impl Layout {
                 }
             }
         };
-        for dir in ["", "memory", "nelka", "nelka/memory", "life/log", "life", "photos", "settings"] {
+        for dir in ["", "memory", "nelka", "nelka/memory", "life/log", "life", "photos", "settings", "chat"] {
             add_dir(dir);
         }
         found
@@ -495,11 +497,13 @@ pub mod tests {
     #[test]
     fn only_the_listed_files_are_synced() {
         for ok in ["MEMORY.md", "DREAMS.md", "memory/2026-12-11.md", "memory/2026-12-11-0930.md", "nelka/MEMORY.md",
-            "nelka/memory/2026-12-11.md", "life/log/2026-12-11.md", "life/state.json", "photos/a.JPG", "settings/routines.json"] {
+            "nelka/memory/2026-12-11.md", "life/log/2026-12-11.md", "life/state.json", "photos/a.JPG", "settings/routines.json",
+            "chat/nemu.jsonl", "chat/group.jsonl"] {
             assert!(kind(ok).is_some(), "{ok}");
         }
         for no in ["tasks.json", "character.txt", "work/a.md", "logs/x.log", "memory/.dreams/state.json", "memory/x.json",
-            "photos/work/answer.txt", "photos/a.txt", "nelka/nelka/MEMORY.md", "settings/ai-settings.json", "../MEMORY.md", ".sync/x"] {
+            "photos/work/answer.txt", "photos/a.txt", "nelka/nelka/MEMORY.md", "settings/ai-settings.json", "../MEMORY.md", ".sync/x",
+            "chat/other.jsonl", "chat/nemu.json"] {
             assert!(kind(no).is_none(), "{no}");
         }
     }
@@ -538,6 +542,25 @@ pub mod tests {
         assert!(want.contains("デスクトップでゲーム") && want.contains("ノートで昼ごはん"), "{want}");
         assert_eq!(desk.read("memory/2026-12-11.md").unwrap(), want);
         assert_eq!(note.read("memory/2026-12-11.md").unwrap(), want);
+    }
+
+    #[test]
+    fn chatting_on_both_pcs_keeps_every_line() {
+        let server = FakeServer::default();
+        let mut desk = Pc::new("desk");
+        let mut note = Pc::new("note");
+        let first = "{\"id\":\"a\",\"from\":\"user\",\"text\":\"おはよ\",\"at\":1}\n";
+        desk.write("chat/nemu.jsonl", first);
+        desk.sync(&server);
+        note.sync(&server);
+        desk.write("chat/nemu.jsonl", &format!("{first}{{\"id\":\"b\",\"from\":\"nemu\",\"text\":\"デスクトップ\",\"at\":2}}\n"));
+        note.write("chat/nemu.jsonl", &format!("{first}{{\"id\":\"c\",\"from\":\"user\",\"text\":\"ノート\",\"at\":3}}\n"));
+        desk.sync(&server);
+        note.sync(&server);
+        desk.sync(&server);
+        let text = desk.read("chat/nemu.jsonl").unwrap();
+        assert!(text.contains("デスクトップ") && text.contains("ノート") && text.contains("おはよ"), "{text}");
+        assert_eq!(note.read("chat/nemu.jsonl").unwrap(), text);
     }
 
     #[test]

@@ -5,8 +5,11 @@ import type { Actor } from "../actor";
 export const FPS = 30;
 const STRIDE = 11; // position (3), quaternion (4), scale (3), visible
 
-/** 本体の物理とポーズを固定刻みで一度だけ計算する。逆送りや手動編集は計算済みの姿勢にだけ適用する。 */
-export async function record(actor: Actor, root: Object3D, vrm: VRM, seconds: number) {
+/**
+ * 本体の物理とポーズを固定刻みで一度だけ計算する。逆送りや手動編集は計算済みの姿勢にだけ適用する。
+ * onFrame は各コマを進めたあと・姿勢を記録する前に呼ぶ（動画づくり video/ が、そのコマで指示を送ったり頭の位置を控えたりする）
+ */
+export async function record(actor: Actor, root: Object3D, vrm: VRM, seconds: number, onFrame?: (frame: number) => void) {
   const nodes: Object3D[] = [];
   const known = new Set<Object3D>();
   const materials = new Set<Material>();
@@ -15,6 +18,7 @@ export async function record(actor: Actor, root: Object3D, vrm: VRM, seconds: nu
   const last = Math.round(seconds * FPS);
   for (let frame = 0; frame <= last; frame++) {
     if (frame) actor.update(1 / FPS);
+    onFrame?.(frame);
     // 小道具には、動きの途中で初めて作られるものもある。
     root.traverse(node => {
       if (known.has(node)) return;

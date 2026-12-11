@@ -49,13 +49,31 @@ test("上げた腕・横に広げた腕は変えない", () => {
   }
 });
 
-test("前やうしろへ大きく振った腕は変えない。少し振った腕（歩くとき）は寄る", () => {
-  const far = arms(-1.3, 1.2);
-  fitArms(far, FIT);
-  near(far.rightUpperArm.z, 1.2);
-  const walk = arms(0.3, 1.2);
+test("前やうしろへ大きく振った腕は変えない。前へ少し振った腕（歩くとき）は寄る", () => {
+  for (const x of [-1.3, 1.3]) {
+    const far = arms(x, 1.2);
+    fitArms(far, FIT);
+    near(far.rightUpperArm.z, 1.2);
+  }
+  const walk = arms(-0.3, 1.2);
   fitArms(walk, FIT);
   near(walk.rightUpperArm.z, 1.4);
+  near(walk.leftUpperArm.z, -1.4);
+});
+
+test("うしろへ振った腕は、手がお尻のうしろを通るので、寄せる量が減る（なくなりはしない）", () => {
+  const back = arms(0.3, 1.2);
+  fitArms(back, FIT);
+  near(back.rightUpperArm.z, 1.2 + FIT.tuck * 0.35);
+  near(back.leftUpperArm.z, -(1.2 + FIT.tuck * 0.35));
+  // 振るほど、なめらかに減る
+  let last = 1.4;
+  for (let x = 0; x <= 0.3001; x += 0.03) {
+    const pose = arms(x, 1.2);
+    fitArms(pose, FIT);
+    assert.ok(pose.rightUpperArm.z <= last + 1e-9, `x=${x} で寄せる量が増えた`);
+    last = pose.rightUpperArm.z;
+  }
 });
 
 test("下ろす途中は、なめらかに寄る（下ろすほど大きく寄る）", () => {

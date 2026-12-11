@@ -23,6 +23,11 @@ export interface ArmFit {
 /** 腕を下ろしているとみなす範囲：T ポーズから下げた角度（これより上げた腕は寄せない）と、前後へ振った角度（これより振った腕は寄せない） */
 const DOWN = { from: 0.55, full: 1.0 };
 const SWING = { full: 0.5, none: 1.1 };
+/**
+ * うしろへ振った腕（歩くときなど）は、手がお尻のうしろ（しっぽ）を通るので、寄せる量を減らす：
+ * うしろへ振った角度が from から full までで、寄せる量を keep 倍まで減らす
+ */
+const BACK = { from: 0.05, full: 0.27, keep: 0.35 };
 
 /** 動きを全部足し終わった形（pose）の、下ろしている腕を、体へ寄せる */
 export function fitArms(pose: Pose, fit: ArmFit) {
@@ -30,7 +35,10 @@ export function fitArms(pose: Pose, fit: ArmFit) {
     const r = pose[bone];
     if (!r) continue;
     const down = sign * r.z;
-    const hanging = THREE.MathUtils.smoothstep(down, DOWN.from, DOWN.full) * (1 - THREE.MathUtils.smoothstep(Math.abs(r.x), SWING.full, SWING.none));
+    const hanging =
+      THREE.MathUtils.smoothstep(down, DOWN.from, DOWN.full) *
+      (1 - THREE.MathUtils.smoothstep(Math.abs(r.x), SWING.full, SWING.none)) *
+      (1 - (1 - BACK.keep) * THREE.MathUtils.smoothstep(r.x, BACK.from, BACK.full));
     if (hanging <= 0) continue;
     // もう limit より体に寄っている腕（動きが自分で寄せた腕）は、そこから動かさない
     r.z = sign * Math.max(down, Math.min(down + fit.tuck * hanging, fit.limit));

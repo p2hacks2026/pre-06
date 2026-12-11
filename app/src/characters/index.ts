@@ -23,7 +23,7 @@ export const GENERIC_PAT_LINES: PatLines = {
 const NELKA_ARM_FIT: ArmFit = {
   tuck: 0.2,
   limit: 1.45,
-  seatHands: { back: 0.22, open: 0.02, elbow: 0.06, wrist: 0.4 },
+  seatHands: { back: 0.22, open: 0.13, elbow: 0.06, wrist: 0.4 },
 };
 
 // キャラの一覧（id と名前）は list.json に 1 か所だけ書く。タスクトレイのメニュー（src-tauri/src/tray.rs）も同じファイルを読む。

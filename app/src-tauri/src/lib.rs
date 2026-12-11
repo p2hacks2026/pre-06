@@ -25,6 +25,7 @@ mod mcp;
 mod memory;
 mod messages;
 mod music;
+mod notify;
 mod perform;
 mod photo;
 mod place;
@@ -119,7 +120,13 @@ pub fn run() {
             voice::voice_available,
             voice::voice_request,
             voice::voice_cloud_get,
-            voice::voice_cloud_set
+            voice::voice_cloud_set,
+            hear::hear_settings,
+            hear::hear_always_set,
+            hear::hear_key_set,
+            notify::notify_level,
+            notify::set_notify_level,
+            notify::notify_try
         ])
         .setup(|app| {
             let window = app
@@ -133,7 +140,7 @@ pub fn run() {
             if place::current() == place::Place::Desktop {
                 window.show()?;
             }
-            // タスクバーが NEMU. の上へ回ってきたら、前に戻す（タスクバーに腰かけた脚が隠れないように）
+            // ほかのアプリの最前面ウィンドウが体の上へ回ってきたら、体を前に戻す
             topmost::keep(&window);
             // 使う人が曲を聞いていたら、テンポと拍を送る（#204）
             music::watch(window.clone());
@@ -148,8 +155,10 @@ pub fn run() {
             // ふだんの Chrome に入れた NEMU. の拡張を待つ（`extension.rs`）
             extension::start(app.handle().clone());
             tray::setup(app)?;
-            // どのアプリからでも Ctrl+Alt+N でチャットを開く（#430）。Ctrl+Alt+M を押しているあいだは声で話しかけられる（#569）
+            // どのアプリからでも Ctrl+Alt+N でチャットを開く（#430）。Copilot キー（設定で替えられる）を押しているあいだは声で話しかけられる（#569、#624）
             shortcut::register(app.handle());
+            // 待ち受け（#624）をオンにしていれば始める
+            hear::setup(app.handle());
             app_icon::setup(app.handle());
             tasks::start(app.handle());
             routine::start(app.handle().clone());

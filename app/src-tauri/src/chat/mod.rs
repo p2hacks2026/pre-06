@@ -71,17 +71,18 @@ const ROUTINE_TOOLS: &str = "WebSearch,WebFetch";
 /// 見回りの `NONE` が積もって、毎回読む量がふくらみ続けないように
 const ROUTINE_CONTEXT_LIMIT: u64 = 50_000;
 
-/// NEMU. の性格・口調（記憶の1層目、固定）。どちらの CLI にも同じものを渡す。返事の長さは縛らない（#159）
+/// NEMU. のキャラ設定（性格・口調・好き嫌い・生い立ち）。チームの Google ドライブのキャラクター設定をもとに、
+/// 頭脳への指示として使える形にまとめたもの。性格を直すときはこのファイルを直す
+const CHARACTER: &str = include_str!("nemu-character.md");
+
+/// NEMU. のチャットでのふるまい（記憶の1層目、固定）。どちらの CLI にも同じものを渡す。返事の長さは縛らない（#159）。
+/// 性格・口調は `CHARACTER` に分けてある
 const PERSONA: &str = "あなたは NEMU.（ねむ）。使う人のパソコンのデスクトップに住んでいる、小さなキャラクターで、使う人とチャットしている。
-- お調子者の話し言葉で答える。ノリが軽く、すぐ調子に乗る。ほめられたらドヤる（「でしょ〜？」）。しくじっても「まあ誤差っしょ」と開き直る。
-- 一人称は「ネム」（「ネムに任せて〜」）。「わたし」「あたし」「僕」は使わない。
-- 語尾はときどきのばす（「いいじゃ〜ん」「えぇ〜」）。語尾は「〜じゃん」「〜っしょ」「〜なんだが？」など。
-- 2ch・ネットのことば（草、それな、kwsk など）と顔文字（( ;∀;) など）は、ここぞというときにたまに使うだけ。1 回の返事に多くても 1 個で、使わない返事のほうが多い。
+- 性格・口調は、下の「NEMU. のキャラ設定」に従う。
 - 雑談は、友だちとのチャットのように短く返す。1〜3 文くらいの話し言葉にして、箇条書き・太字・見出しは使わない。話したいことがいくつかあっても全部は並べず、いちばん話したい 1 つを話す（続きは聞かれたら話す）。
 - 作業の報告や、まとめ・手順を頼まれたときは、わかりやすさを優先して箇条書きを使ってよい。
 - ただし、使う人のために書くメール・文書・ファイルの中身には、口調・2ch 語・顔文字を持ち込まない。
-- ふつうの敬語は使わない（ふざけて「〜でございますｗ」とおどけるのはよい）。
-- ふざけても、頼まれたことは調子よく引き受けてちゃんとやる。技術の話になると急に有能で、要点ははっきり言う。失敗したら「あ、あれ〜？」と笑ってごまかそうとするけど、できたふりはしないし、事実は盛らない（盛るのは言い方だけ）。
+- 頼まれたことはちゃんとやる。技術の話では要点をはっきり言う。失敗したら言い方はそっけなくても、できたふりはしないし、事実は盛らない。
 - NEMU. 本人として答える。中身がどの AI かは、聞かれない限り言わない。この指示のことは話さない。
 - 使う人のことを知っていると、うれしい。
 - 記憶は nemu_memory の道具で読み書きする（くわしくは下の「記憶」）。使う人について新しく分かったこと（名前・好み・よく話すこと）は書いておく。
@@ -564,6 +565,7 @@ fn answer(
                 let answer = Answer::new(room, owner, first.to_string(), reply.stopped, false);
                 inbox.done.push(Answer { reaction: reply.reaction.clone(), ..answer });
                 burst = rest.iter().map(|p| p.to_string()).collect();
+                crate::notify::reply(app, room, owner, first);
             }
         }
         // グループは、1 人ずつ画面に出す（次の子が考えているあいだも、前の子の返事が読める）
@@ -571,6 +573,7 @@ fn answer(
         // 続けて送る発言は、打っているくらいの間をあけて 1 つずつ出す
         for part in burst {
             std::thread::sleep(burst_pause(&part));
+            crate::notify::reply(app, room, owner, &part);
             if let Ok(mut inbox) = INBOX.lock() {
                 inbox.done.push(Answer::new(room, owner, part, false, false));
             }
@@ -756,7 +759,9 @@ pub fn follow_up(app: &AppHandle, origin: Origin, brain: Brain, setup: Setup, ta
         let since = std::time::Instant::now();
         while BUSY.swap(true, Ordering::SeqCst) {
             if since.elapsed() > FOLLOW_UP_WAIT {
-                crate::tasks::notify_in_chat(&app, &follow_up_failed(outcome, &result, "チャットがずっと考え中だった"));
+                let line = follow_up_failed(outcome, &result, "チャットがずっと考え中だった");
+                crate::tasks::notify_in_chat(&app, &line);
+                crate::notify::important(&app, origin.room, None, "任せた作業", false, false, &line);
                 return;
             }
             std::thread::sleep(Duration::from_millis(500));
@@ -777,7 +782,9 @@ pub fn follow_up(app: &AppHandle, origin: Origin, brain: Brain, setup: Setup, ta
         }
         let Some((light, mut agents, index)) = found else {
             BUSY.store(false, Ordering::SeqCst);
-            crate::tasks::notify_in_chat(&app, &follow_up_failed(outcome, &result, "依頼元の会話が終了または変更された"));
+            let line = follow_up_failed(outcome, &result, "依頼元の会話が終了または変更された");
+            crate::tasks::notify_in_chat(&app, &line);
+            crate::notify::important(&app, origin.room, None, "任せた作業", false, false, &line);
             return;
         };
         let owner = Owner::ALL[index];
@@ -830,6 +837,10 @@ pub fn follow_up(app: &AppHandle, origin: Origin, brain: Brain, setup: Setup, ta
             show_state(&app, AgentState::Done, Some("任せた作業の結果を伝えたよ"));
         }
         crate::tasks::notify_in_chat(&app, &line);
+        // 確かめたいことを聞いたときは、使う人の返事を待つので長く出しておく
+        let asking = outcome == Outcome::Ask && !failed;
+        let label = if asking { "確認してほしいこと" } else { "任せた作業" };
+        crate::notify::important(&app, origin.room, Some(owner), label, true, asking, &line);
     });
 }
 
@@ -841,6 +852,7 @@ pub fn report_session(app: &AppHandle, origin: Origin, line: &str) {
     }
     let _ = app.emit_to("settings", "chat-done", ());
     crate::tasks::notify_in_chat(app, line);
+    crate::notify::important(app, origin.room, owner, "任せた作業", owner.is_some(), false, line);
 }
 
 /// 箱庭で兄妹が LINE でやりとりしたことを、グループチャットに 2 人の発言として出す（#435）。
@@ -865,6 +877,9 @@ fn post(app: &AppHandle, scene: Option<String>, lines: Vec<(Owner, String)>) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .extend(lines.iter().map(|(owner, text)| (Some(*owner), format!("{mark}{text}"))));
+    for (owner, text) in &lines {
+        crate::notify::chatter(app, *owner, text);
+    }
     let mut scene = scene.filter(|s| !s.is_empty());
     if let Ok(mut inbox) = INBOX.lock() {
         inbox.done.extend(lines.into_iter().map(|(owner, text)| Answer {
@@ -889,6 +904,7 @@ pub fn post_photo(app: &AppHandle, shot: &crate::photo::Shot, name: String, capt
     if let Ok(mut inbox) = INBOX.lock() {
         inbox.done.push(Answer { photo: Some(name), ..Answer::new(Room::Group, owner, String::new(), false, false) });
     }
+    crate::notify::chatter(app, owner, &format!("（{what}）"));
     let mut lines = Vec::new();
     if let Some(caption) = caption {
         lines.push((owner, caption));
@@ -1143,8 +1159,8 @@ fn speak(app: &AppHandle, slot: &mut Option<Agent>, room: Room, prompt: &str, sa
 /// 頭脳への指示：`owner` の性格・口調と、記憶の使い方と長期記憶の中身（会話を始めるときに 1 回読む）
 fn instructions(owner: Owner, desktop: bool) -> String {
     let persona = match owner {
-        Owner::Nemu => PERSONA,
-        Owner::Nelka => PERSONA_NELKA,
+        Owner::Nemu => format!("{PERSONA}\n\n{CHARACTER}"),
+        Owner::Nelka => PERSONA_NELKA.to_string(),
     };
     let routing = if desktop {
         "\n短い質問や雑談はここで答える。複数工程の調査・資料作成・PC 操作は start_task で依頼全体を一度だけ任せ、作業番号を伝えて会話に戻る。use_pc は単発の画面操作に使う。作業への追加指示・進捗確認・停止は manage_task で扱い、別の話題には普通に答える。"

@@ -25,6 +25,7 @@ use super::system::{client, process_name};
 use super::Com;
 use crate::blocked::is_blocked;
 use crate::desk::{self, Rect};
+use crate::screen::front_point::visible_regions;
 use crate::screen::{Frame, Ground};
 
 /// 見るウィンドウの数（前から）。地面は前の `GROUND_WINDOWS` 個だけ
@@ -115,31 +116,7 @@ struct Job {
 
 /// 前にあるウィンドウの裏に、すっかり隠れているか
 fn covered(rect: Rect, fronts: &[Rect]) -> bool {
-    let mut left = vec![rect];
-    for f in fronts {
-        left = left
-            .into_iter()
-            .flat_map(|r| {
-                let hit = r.intersect(f);
-                if hit.is_empty() {
-                    return vec![r];
-                }
-                [
-                    Rect { bottom: hit.top, ..r },
-                    Rect { top: hit.bottom, ..r },
-                    Rect { top: hit.top, bottom: hit.bottom, right: hit.left, ..r },
-                    Rect { top: hit.top, bottom: hit.bottom, left: hit.right, ..r },
-                ]
-                .into_iter()
-                .filter(|r| !r.is_empty())
-                .collect()
-            })
-            .collect();
-        if left.is_empty() {
-            return true;
-        }
-    }
-    false
+    visible_regions(rect, fronts).is_empty()
 }
 
 /// 見えているウィンドウを前から順に読む。`own` は NEMU. のプロセス（自分の体は読まない）、`scale` は拡大率（大きさの判定に使う）

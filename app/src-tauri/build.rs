@@ -54,6 +54,12 @@ fn main() {
             "task_mine",
             "task_close",
             "task_stop",
+            "sync_status",
+            "sync_connect",
+            "sync_disconnect",
+            "sync_now",
+            "sync_pair",
+            "sync_set_main",
         ]),
     ))
     .expect("tauri-build に失敗した");

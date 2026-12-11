@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{Datelike, Local, NaiveDate, NaiveTime, Timelike};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::chat;
 use crate::cli::Brain;
@@ -178,6 +178,23 @@ pub fn start(app: AppHandle) {
             });
         }
     });
+}
+
+/// ルーティンの一覧をファイルから読み直す（クラウドの同期で、ほかの PC で変えた一覧が届いたとき）
+pub fn reload(app: &AppHandle) {
+    let Some(routines) = file(app)
+        .and_then(|f| std::fs::read_to_string(f).map_err(|e| e.to_string()))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<Routine>>(&text).ok())
+    else {
+        return;
+    };
+    if let Ok(mut state) = STATE.lock() {
+        if let Some(state) = state.as_mut() {
+            state.routines = routines;
+        }
+    }
+    let _ = app.emit_to("settings", "routines", ());
 }
 
 /// 使う人と話した（チャットで話しかけた・「！」を読んだ）。話していないときのルーティンを数え直す

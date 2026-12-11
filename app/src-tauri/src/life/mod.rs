@@ -379,14 +379,17 @@ pub fn start(app: AppHandle) {
         Saved { state: State::new(midnight, seed), log: Vec::new() }
     });
     let mut rt = Runtime { saved, told: [first; 2] };
-    let stepped = step(&mut rt, first);
-    save(&rt.saved);
-    crate::chat::post_to_group(&app, stepped.chats);
-    for shot in stepped.shots {
-        crate::photo::request(&app, shot);
-    }
-    for scene in stepped.scenes {
-        talk_scene(&app, scene);
+    // クラウドにつないだ PC どうしでは、箱庭を進めるのは 1 台だけ（`sync::runs_life`）。ほかの PC は、届いた状態を見せるだけ
+    if crate::sync::runs_life() {
+        let stepped = step(&mut rt, first);
+        save(&rt.saved);
+        crate::chat::post_to_group(&app, stepped.chats);
+        for shot in stepped.shots {
+            crate::photo::request(&app, shot);
+        }
+        for scene in stepped.scenes {
+            talk_scene(&app, scene);
+        }
     }
     if let Ok(mut slot) = RUNTIME.lock() {
         *slot = Some(rt);
@@ -395,6 +398,10 @@ pub fn start(app: AppHandle) {
         std::thread::sleep(TICK);
         if crate::tray::is_quitting() {
             break;
+        }
+        if !crate::sync::runs_life() {
+            follow_synced(&app);
+            continue;
         }
         let (view, prompt, chats, shots, scenes) = {
             let Ok(mut slot) = RUNTIME.lock() else {
@@ -420,6 +427,22 @@ pub fn start(app: AppHandle) {
             generate(prompt);
         }
     });
+}
+
+/// 箱庭を進めていない PC：箱庭を進める PC から同期で届いた状態を読み直して、変わっていればフロントエンドに知らせる
+fn follow_synced(app: &AppHandle) {
+    let Some(saved) = load() else { return };
+    let view = {
+        let Ok(mut slot) = RUNTIME.lock() else { return };
+        let Some(rt) = slot.as_mut() else { return };
+        let before = rt.saved.state.view();
+        rt.saved = saved;
+        let after = rt.saved.state.view();
+        (after != before).then_some(after)
+    };
+    if let Some(view) = view {
+        let _ = app.emit("life", view);
+    }
 }
 
 /// いまネムが箱庭で何をしているか（フロントエンドから呼ぶ）

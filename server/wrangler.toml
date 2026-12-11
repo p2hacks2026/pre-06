@@ -1,0 +1,19 @@
+# NEMU. の同期サーバー。立て方は README.md
+name = "nemu-sync"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nemu-sync"
+# `npx wrangler d1 create nemu-sync` で出た database_id に書きかえる
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "BLOBS"
+# `npx wrangler r2 bucket create nemu-sync` で作る
+bucket_name = "nemu-sync"
+
+# ADMIN_TOKEN（招待コードを作る人だけが持つ合言葉）は `npx wrangler secret put ADMIN_TOKEN` で入れる。
+# 手元で動かすときは .dev.vars に ADMIN_TOKEN=... と書く（コミットしない）

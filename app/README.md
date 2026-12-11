@@ -69,6 +69,15 @@ AI に任せた作業は `tasks.json` に残る（`src-tauri/src/tasks.rs`）。
 - 作業中に NEMU. が終わる（落ちる・終了する）と、次の起動で頭に「！」が出る。クリックすると「続ける？」の確認カードが出て、OK なら続きから任せる。聞かずには続けない（送信や購入が済んでいたら二重になるため。こうのすけ 12/8 の選択）
 - 「！」は順番待ちで、読まないうちに終了しても次の起動でまた出る。クリックごとに古いものから 1 件話す。読んでいない「！」が 3 件たまったら、ルーティンは足さない
 
+## クラウドで同期する（ほかの PC とそろえる）
+
+ふだんの NEMU. はこの PC の中だけで動く。同期サーバー（[`server/`](../server/README.md)）を立てた人と、その人に招待コードをもらった人だけが、設定の「クラウドにつなぐ」でつなぐ（`src-tauri/src/sync/`、決めた理由は [`docs/decisions/033-cloud-sync.md`](../docs/decisions/033-cloud-sync.md)）。
+
+- そろえるもの：`MEMORY.md`・`memory/`・`DREAMS.md`（ネルカの `nelka/` も）、`life/log/`・`life/state.json`、`photos/`、ルーティンの一覧。つないでいるあいだ 1 分ごと
+- 2 台で同じ日記や長期記憶を書いたら、行ごとに混ぜる。片方で消した（忘れた）行は、もう片方でも消える
+- 箱庭を進めるのは 1 台だけ（はじめにつないだ PC）。ほかの PC は、その PC の箱庭を見せる
+- つなぐ設定と進み具合は `%APPDATA%\dev.oyasumidopatec.nemu\sync`。消すとつないでいないことになる
+
 ## NEMU. の記憶（#284、OpenClaw と同じ形）
 
 記憶は OpenClaw の Memory と同じ形で、ドキュメント\NEMU の Markdown に置く（`src-tauri/src/memory/`。決めた理由は [`docs/decisions/019-memory-openclaw.md`](../docs/decisions/019-memory-openclaw.md)）。

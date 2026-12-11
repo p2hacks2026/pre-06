@@ -1,5 +1,5 @@
 # PR ごとに、NEMU. の Windows 用インストーラーを作る。レビューする人は、Rust を入れずに PR を試せる。
-# - app/ が変わる PR と、main への push で動く（フロントエンドの型チェック、Rust のビルド・テスト・clippy も、この中で通る）
+# - app/ が変わる PR と、main への push で動く（フロントエンドのテスト・型チェック、Rust のビルド・テスト・clippy も、この中で通る）
 # - できたインストーラーは、Releases のプレリリースに置く（PR は pr-<番号>、main は main-latest）。
 #   ログインなしで、zip にせずダウンロードできる。URL は push しても変わらない。PR が閉じたら消す
 # - PR のときは、NEMU.ボットで、Discord の PR のスレッドにダウンロードのリンクを書く（スレッドが無ければ書かない）
@@ -70,6 +70,8 @@ jobs:
         with:
           workspaces: app/src-tauri
       - run: npm ci
+      - name: フロントエンドのテスト
+        run: npm test
       - run: npm run tauri build
       - name: モデルがアプリに入ったか確かめる
         shell: bash

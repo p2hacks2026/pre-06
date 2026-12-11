@@ -1285,7 +1285,7 @@ static SPEECH: Mutex<(String, usize)> = Mutex::new((String::new(), 0));
 /// `owner` の返事の読み上げを始める
 fn begin_speech(app: &AppHandle, owner: Owner) {
     *SPEECH.lock().unwrap_or_else(|e| e.into_inner()) = (String::new(), 0);
-    voice::chat(app, owner, VoiceRequest::ChatNext);
+    voice::chat(app, owner, VoiceRequest::ChatNext { nelka: false });
 }
 
 /// 返事の本文を渡して、残りを読み上げる。止めた・失敗したときは、読み上げもやめる

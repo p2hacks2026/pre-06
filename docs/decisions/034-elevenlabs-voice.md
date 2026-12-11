@@ -6,7 +6,7 @@
 
 ## 決めたこと
 
-- ElevenLabs の API キーと声の ID が設定にあれば、吹き出しのセリフとチャットの返事を ElevenLabs の Flash v2.5（`eleven_flash_v2_5`）で、文ごとに読む。録音したセリフ（`presets.json`）は今までどおり録音を鳴らす
+- ElevenLabs の API キーと声の ID が設定にあれば、吹き出しのセリフとチャットの返事を ElevenLabs の Flash v2.5（`eleven_flash_v2_5`）で、文ごとに読む（2026-12-11 追記：#610 で Eleven v4 Turbo（`eleven_v4_turbo`）に変えた。同じくリアルタイム向けで、音声タグで話し方を変えられるため。v4 には速さの設定がないので、話し方はタグで出す）。録音したセリフ（`presets.json`）は今までどおり録音を鳴らす
 - 読むのは #343 の声のワーカー（`irodori_voice.py`）のまま。文の区切り・待ち行列・止め方は Irodori と同じものを使い、声を作るところだけを ElevenLabs にする。音は 24 kHz の PCM で受け取り、WAV にして鳴らす
 - ElevenLabs が失敗したら、その文から Irodori で読む。キーか声が違う（401・403・404・422）ときはキーを入れ直すまで、使える量を超えたときは 30 分、混んでいる・ネットにつながらないときは 30〜60 秒、Irodori で読む
 - ElevenLabs を使えるあいだは、Irodori のモデルを前もって読み込まない（約 5 GB のメモリを使わない）。失敗したときにはじめて読み込む

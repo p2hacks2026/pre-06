@@ -1,5 +1,5 @@
 """Run with Python 3.12. Unit tests do not load the model or play sound."""
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
 import io
 import json
@@ -149,12 +149,14 @@ class CloudTests(unittest.TestCase):
             self.assertEqual((clip.getframerate(), clip.getnframes()), (24000, 240))
         self.assertIn("/voice1?output_format=pcm_24000", sent[0].full_url)
         body = json.loads(sent[0].data)
-        self.assertEqual((body["model_id"], body["voice_settings"]["speed"]), ("eleven_flash_v2_5", 0.85))
+        self.assertEqual((body["model_id"], body["text"]), ("eleven_v4_turbo", "[sleepy] [眠たそうな声] [疲れた様子で] ここだよ。"))
+        self.assertNotIn("speed", body["voice_settings"])
         self.assertEqual(sent[0].get_header("Xi-api-key"), "secret")
 
     def test_failures_fall_back_to_irodori(self):
         cases = [
             (fail(401, '{"detail":{"status":"invalid_api_key"}}'), None),
+            (fail(400, '{"detail":{"status":"invalid_request"}}'), None),
             (fail(401, '{"detail":{"status":"quota_exceeded"}}'), "credits"),
             (fail(429, '{"detail":{"status":"too_many_concurrent_requests"}}'), "busy"),
             (fail(500), "busy"),
@@ -170,6 +172,15 @@ class CloudTests(unittest.TestCase):
             else:
                 self.assertIs(self.reader.cloud, cloud)
                 self.assertFalse(self.reader.cloud_ready())
+
+    def test_failure_reason_is_shown_without_the_key(self):
+        self.reader.cloud = voice.Cloud("secret", "voice1", fail(401, '{"detail":{"status":"missing_permissions","message":"secret"}}'))
+        shown = io.StringIO()
+        with redirect_stderr(io.StringIO()) as log, redirect_stdout(shown):
+            self.assertIsNone(self.reader.render_cloud(("ここだよ。", "neutral")))
+        self.assertIn("missing_permissions", shown.getvalue())
+        self.assertIn("401", log.getvalue())
+        self.assertNotIn("secret", shown.getvalue() + log.getvalue())
 
     def test_network_error_pauses_the_cloud(self):
         def opener(request, timeout):
@@ -187,6 +198,105 @@ class CloudTests(unittest.TestCase):
         self.assertFalse(self.reader.cache)
         self.send("cloud", key="", voice="")
         self.assertIsNone(self.reader.cloud)
+
+
+class NemuTagTests(unittest.TestCase):
+    def test_sleepy_before_every_clause(self):
+        self.assertEqual(
+            voice.nemu_tagged("ん…おはよう。まだちょっと、眠いかも"),
+            "[sleepy] [眠たそうな声] [疲れた様子で] ん…[sleepy] おはよう。[sleepy] まだちょっと、[sleepy] 眠いかも",
+        )
+
+
+class NelkaTests(unittest.TestCase):
+    setUp = SpeechTests.setUp
+    send = SpeechTests.send
+
+    def test_nelka_answer_uses_her_style_and_does_not_load_irodori(self):
+        self.send("chatNext", nelka=True)
+        self.assertFalse(self.reader.preload)
+        self.send("chatFinish", text="いたっ！")
+        # NEMU.'s recording is not used for Nelka's line.
+        self.assertEqual([job.key for job in self.reader.jobs], [("いたっ！", "nelka")])
+        self.send("chatNext")
+        self.assertTrue(self.reader.preload)
+        self.send("chatFinish", text="ここだよ。")
+        self.assertEqual(self.reader.jobs[-1].key, ("ここだよ。", "neutral"))
+
+    def test_nelka_reads_with_her_own_voice_only(self):
+        sent = []
+
+        def opener(request, timeout):
+            sent.append(request)
+            return FakeResponse(b"\x01\x00" * 240)
+
+        self.send("cloud", key="secret", voice="voice1", nelka="voice2")
+        self.reader.cloud.opener = opener
+        self.assertIsNotNone(self.reader.render_cloud(("ここだよ。", "nelka")))
+        self.assertIn("/voice2?", sent[0].full_url)
+        self.assertEqual(json.loads(sent[0].data)["text"], "[calm] ここだよ。")
+        self.send("cloud", key="secret", voice="voice1")
+        self.reader.cloud.opener = opener
+        self.assertIsNone(self.reader.render_cloud(("ここだよ。", "nelka")))
+        self.assertEqual(len(sent), 1)
+        self.assertTrue(self.reader.cloud_ready())
+
+
+class MuffleTests(unittest.TestCase):
+    def tone(self, hz, seconds=1.0):
+        import math
+        out = io.BytesIO()
+        with voice.wav.open(out, "wb") as clip:
+            clip.setnchannels(1)
+            clip.setsampwidth(2)
+            clip.setframerate(24000)
+            clip.writeframes(voice.array("h", (int(8000 * math.sin(2 * math.pi * hz * i / 24000)) for i in range(int(24000 * seconds)))).tobytes())
+        return out.getvalue()
+
+    def test_muffle_raises_pitch_and_cuts_highs(self):
+        try:
+            import numpy as np
+            import librosa  # noqa: F401
+        except ImportError:
+            self.skipTest("librosa is not installed")
+
+        def spectrum(data):
+            with voice.wav.open(io.BytesIO(data)) as clip:
+                self.assertEqual((clip.getframerate(), clip.getnchannels()), (24000, 1))
+                sound = np.frombuffer(clip.readframes(clip.getnframes()), dtype="<i2").astype(float)
+            return np.abs(np.fft.rfft(sound)), len(sound), np.abs(sound).max()
+
+        low, frames, _ = spectrum(voice.muffle(self.tone(300)))
+        self.assertEqual(frames, 24000)  # same length: same speed
+        self.assertAlmostEqual(low.argmax() / 1.0, 300 * 2 ** (voice.MUFFLE_STEPS / 12), delta=6)
+        # A low and a high tone together: the high one gets much weaker than the low one.
+        low_tone, high_tone = self.tone(300), self.tone(6000)
+        with voice.wav.open(io.BytesIO(low_tone)) as a, voice.wav.open(io.BytesIO(high_tone)) as b:
+            both = (np.frombuffer(a.readframes(24000), "<i2").astype(int) // 2 + np.frombuffer(b.readframes(24000), "<i2") // 2)
+        mixed = io.BytesIO()
+        with voice.wav.open(mixed, "wb") as clip:
+            clip.setnchannels(1)
+            clip.setsampwidth(2)
+            clip.setframerate(24000)
+            clip.writeframes(both.astype("<i2").tobytes())
+        after, _, _ = spectrum(voice.muffle(mixed.getvalue()))
+        high = after[int(6000 * 2 ** (voice.MUFFLE_STEPS / 12)) - 50:int(6000 * 2 ** (voice.MUFFLE_STEPS / 12)) + 50].max()
+        self.assertLess(high, after.max() * 0.8)
+        _, _, peak = spectrum(voice.muffle(self.tone(300)))
+        self.assertAlmostEqual(peak, 8000, delta=200)
+        self.assertEqual(voice.muffle(b"not a wave" * 0 + self.tone(300, 0.01)), self.tone(300, 0.01))
+
+    def test_breaths_between_words_are_turned_down(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy is not installed")
+        t = np.arange(24000) / 24000
+        voice_part = np.sin(2 * np.pi * 200 * t) * (t < 0.5)
+        breath = np.random.default_rng(0).normal(0, 0.02, 24000) * (t >= 0.5)
+        out = voice.quiet_breaths(np, voice_part + breath, 24000)
+        self.assertLess(np.abs(out[15000:]).mean(), np.abs(breath[15000:]).mean() * 0.2)
+        self.assertAlmostEqual(np.abs(out[2000:10000]).max(), 1.0, delta=0.05)
 
 
 if __name__ == "__main__":

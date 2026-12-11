@@ -1,6 +1,6 @@
 """Speech worker. The app sends one JSON message per line on stdin.
 
-With an ElevenLabs key it reads with ElevenLabs Flash (#591) and falls back to the offline Irodori engine."""
+With an ElevenLabs key it reads with ElevenLabs v4 Turbo (#591, #610) and falls back to the offline Irodori engine."""
 
 from collections import OrderedDict, deque
 from array import array
@@ -60,40 +60,79 @@ TIMING = os.environ.get("NEMU_VOICE_TIMING") == "1"
 TIMING_OUTPUT = sys.stdout
 
 
-# ElevenLabs (#591). Flash starts speaking in about 0.1 s plus the network.
+# ElevenLabs (#591). v4 Turbo is made for real time (about 0.1 s plus the network) and reads audio tags (#610).
 CLOUD_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=pcm_24000"
-CLOUD_MODEL = "eleven_flash_v2_5"
+CLOUD_MODEL = "eleven_v4_turbo"
 CLOUD_RATE = 24000
 CLOUD_TIMEOUT = 8
 # How long to use Irodori after a failure: a network error, too many requests or no credits left.
 CLOUD_PAUSE = {"network": 30, "busy": 60, "credits": 1800}
+# Eleven v4 has no speed setting, so the way of speaking is an audio tag in front of each sentence.
 CLOUD_STYLES = {
-    "neutral": {"stability": 0.5, "speed": 1.0},
-    "sleepy": {"stability": 0.7, "speed": 0.85},
-    "happy": {"stability": 0.35, "speed": 1.08},
-    "awkward": {"stability": 0.55, "speed": 0.95},
+    # Higher stability for NEMU.: less breath and wobble ("息遣い多すぎ").
+    # NEMU.'s tags come from nemu_tagged(), not from here.
+    "neutral": ({"stability": 0.7}, ""),
+    "sleepy": ({"stability": 0.7}, ""),
+    "happy": ({"stability": 0.4}, ""),
+    "awkward": ({"stability": 0.5}, ""),
+    # Nelka's lines (#610): calm. Only ElevenLabs has a voice for her.
+    "nelka": ({"stability": 0.6}, "[calm] "),
 }
+NELKA = "nelka"
+# NEMU. says every clause sleepily: [sleepy] goes in front of each one ("[sleepy]は1節1節でおく").
+NEMU_CLAUSE_TAG = "[sleepy] "
+NEMU_OPENER = "[眠たそうな声] [疲れた様子で] "  # once at the start ("[sleepy],[眠たそうな声],[疲れた様子で]これらだけを使う")
+CLAUSE = re.compile(r"[^、。，,.!?！？…♪~〜]+[、。，,.!?！？…♪~〜]*")
+
+
+def nemu_tagged(text):
+    """The line with NEMU_CLAUSE_TAG before each clause, and NEMU_OPENER once at the start."""
+    clauses = [part.strip() for part in CLAUSE.findall(text) if part.strip()]
+    if not clauses:
+        return NEMU_CLAUSE_TAG + NEMU_OPENER + text
+    clauses[0] = NEMU_OPENER + clauses[0]
+    return "".join(NEMU_CLAUSE_TAG + part for part in clauses)
 
 
 class CloudError(Exception):
     """kind is "key" (the key or voice is wrong; stop until it changes) or a CLOUD_PAUSE key."""
 
-    def __init__(self, kind, status=None):
-        super().__init__(f"ElevenLabs {kind} {status or ''}".strip())
+    def __init__(self, kind, status=None, reason=""):
+        # reason is ElevenLabs' own error name (such as missing_permissions). It never holds the key.
+        super().__init__(" ".join(str(part) for part in ("ElevenLabs", kind, status, reason) if part))
         self.kind = kind
+        self.reason = " ".join(str(part) for part in (status, reason) if part)
+
+
+def error_name(detail):
+    """ElevenLabs' error name from an error body, such as voice_not_found. Only short ASCII names."""
+    try:
+        found = json.loads(detail).get("detail", {})
+        name = found.get("status") or found.get("code") or "" if isinstance(found, dict) else ""
+    except (ValueError, AttributeError):
+        return ""
+    return name if isinstance(name, str) and len(name) <= 60 and name.replace("_", "").isalnum() and name.isascii() else ""
+
+
+CLOUD_FAILURES = {"key": "キー・声の ID・モデルの設定", "busy": "混んでいる", "credits": "使える量の超過", "network": "つながらない"}
 
 
 class Cloud:
-    def __init__(self, key, voice, opener=urllib.request.urlopen):
-        self.key, self.voice, self.opener = key, voice, opener
+    def __init__(self, key, voice, opener=urllib.request.urlopen, nelka=""):
+        self.key, self.voice, self.opener, self.nelka = key, voice, opener, nelka
+
+    def voice_for(self, style):
+        """The voice ID for a style, or "" when there is none (Nelka without her own voice)."""
+        return self.nelka if style == NELKA else self.voice
 
     def render(self, text, style):
+        settings, tag = CLOUD_STYLES[style]
         body = json.dumps({
-            "text": text, "model_id": CLOUD_MODEL, "language_code": "ja",
-            "voice_settings": {"similarity_boost": 0.75, **CLOUD_STYLES[style]},
+            "text": tag + text if style == NELKA else nemu_tagged(text), "model_id": CLOUD_MODEL, "language_code": "ja",
+            "voice_settings": {"similarity_boost": 0.75, **settings},
         }, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
-            CLOUD_URL.format(voice=self.voice), data=body, method="POST",
+            CLOUD_URL.format(voice=self.voice_for(style)), data=body, method="POST",
             headers={"xi-api-key": self.key, "Content-Type": "application/json", "Accept": "audio/pcm"},
         )
         try:
@@ -101,11 +140,12 @@ class Cloud:
                 pcm = response.read()
         except urllib.error.HTTPError as error:
             detail = error.read(2000).decode("utf-8", "replace")
-            if error.code in (401, 403, 404, 422) and "quota" not in detail:
-                raise CloudError("key", error.code) from None
+            reason = error_name(detail)
+            if error.code in (400, 401, 403, 404, 422) and "quota" not in detail:
+                raise CloudError("key", error.code, reason) from None
             if error.code == 429 and "quota" not in detail:
-                raise CloudError("busy", error.code) from None
-            raise CloudError("credits" if "quota" in detail or error.code == 402 else "busy", error.code) from None
+                raise CloudError("busy", error.code, reason) from None
+            raise CloudError("credits" if "quota" in detail or error.code == 402 else "busy", error.code, reason) from None
         except (OSError, ValueError):
             raise CloudError("network") from None
         if len(pcm) < 2:
@@ -117,6 +157,78 @@ class Cloud:
             out.setframerate(CLOUD_RATE)
             out.writeframes(pcm[:len(pcm) // 2 * 2])
         return wave.getvalue()
+
+
+# NEMU.'s ElevenLabs voice is made a little higher and muffled (#610, chosen by ear).
+# Not for Nelka. Irodori's voice is already NEMU.'s own.
+# Matched to the Irodori sound the clone NEMU.1 was made from (pitch, spectrum and breath, 2026-12-12).
+MUFFLE_STEPS = 1  # semitones up, keeping the speed
+MUFFLE_CUTOFF = 5000  # Hz, Butterworth low-pass, order 2 run forward and back
+MUFFLE_DRY = 0.5  # share of the unfiltered (pitched) sound
+# Breaths and gaps (quiet 20 ms frames below this share of the loudest frame) are turned down.
+BREATH_LEVEL = 0.12
+BREATH_GAIN = 0.01  # -40 dB: almost no breath ("息遣いほぼゼロ")
+
+
+def quiet_breaths(np, sound, rate):
+    """Turn down the quiet parts between words (breaths), with 10 ms ramps so that it does not click."""
+    frame = max(rate // 50, 1)
+    count = len(sound) // frame
+    if count < 2:
+        return sound
+    rms = np.sqrt(np.mean(sound[:count * frame].reshape(count, frame) ** 2, axis=1))
+    gain = np.where(rms < rms.max() * BREATH_LEVEL, BREATH_GAIN, 1.0)
+    gain = np.append(gain, gain[-1])
+    # one gain per sample, smoothed over 10 ms
+    per_sample = np.repeat(gain, frame)[:len(sound)]
+    per_sample = np.pad(per_sample, (0, len(sound) - len(per_sample)), mode="edge")
+    ramp = max(rate // 100, 1)
+    per_sample = np.convolve(per_sample, np.ones(ramp) / ramp, mode="same")
+    return sound * per_sample
+
+
+def muffle(data):
+    """Pitch a 16-bit mono wave up and muffle it. Without librosa/scipy the wave is returned as it is."""
+    try:
+        import numpy as np
+        import librosa
+        from scipy.signal import butter, sosfiltfilt
+    except ImportError:
+        return data
+    with wav.open(io.BytesIO(data)) as clip:
+        rate = clip.getframerate()
+        if clip.getnchannels() != 1 or clip.getsampwidth() != 2:
+            return data
+        sound = np.frombuffer(clip.readframes(clip.getnframes()), dtype="<i2").astype(np.float32) / 32768
+    peak = float(np.abs(sound).max(initial=0.0))
+    if peak == 0 or len(sound) < 2048:
+        return data
+    pitched = librosa.effects.pitch_shift(sound, sr=rate, n_steps=MUFFLE_STEPS, n_fft=2048)
+    # After the pitch shift: before it, the shift smears the removed breath back in.
+    pitched = quiet_breaths(np, pitched, rate)
+    low = sosfiltfilt(butter(2, MUFFLE_CUTOFF, fs=rate, output="sos"), pitched)
+    mixed = (1 - MUFFLE_DRY) * low + MUFFLE_DRY * pitched
+    # Keep each sentence's own loudness: the same peak as before.
+    mixed *= peak / max(float(np.abs(mixed).max()), 1e-6)
+    out = io.BytesIO()
+    with wav.open(out, "wb") as clip:
+        clip.setnchannels(1)
+        clip.setsampwidth(2)
+        clip.setframerate(rate)
+        clip.writeframes((np.clip(mixed, -1, 1) * 32767).astype("<i2").tobytes())
+    return out.getvalue()
+
+
+def silence_wave():
+    """A quiet test wave (0.2 s of a soft tone) for warming up muffle()."""
+    import math
+    out = io.BytesIO()
+    with wav.open(out, "wb") as clip:
+        clip.setnchannels(1)
+        clip.setsampwidth(2)
+        clip.setframerate(CLOUD_RATE)
+        clip.writeframes(array("h", (int(300 * math.sin(i / 10)) for i in range(CLOUD_RATE // 5))).tobytes())
+    return out.getvalue()
 
 
 def stage(name):
@@ -240,6 +352,7 @@ class Reader:
         self.chat = False
         self.preload = False
         self.partial = ""
+        self.chat_style = "neutral"  # whose answer is being read: "neutral" (NEMU.) or NELKA
         self.submitted = []
         self.base = 0  # submitted[:base] belongs to earlier answers of the same chat
         self.played = 0
@@ -293,7 +406,10 @@ class Reader:
                 # Another answer in the same chat waits for the previous one to finish playing.
                 if not self.chat:
                     self.reset()
-                self.chat = self.preload = True
+                self.chat_style = NELKA if message.get("nelka") else "neutral"
+                self.chat = True
+                # Irodori has no voice for Nelka, so her answers do not load it.
+                self.preload = self.preload or self.chat_style != NELKA
                 self.finishing = False
                 self.partial = ""
                 self.base = len(self.submitted)
@@ -325,7 +441,10 @@ class Reader:
                 self.clips.appendleft((job, self.presets[key[0]], "recorded"))
             elif kind == "cloud":
                 key, voice = message.get("key", ""), message.get("voice", "")
-                self.cloud = Cloud(key, voice) if key and voice else None
+                self.cloud = Cloud(key, voice, nelka=message.get("nelka", "")) if key and voice else None
+                if self.cloud:
+                    # The first muffle loads librosa (a few seconds): do it now, not before the first sentence.
+                    Thread(target=muffle, args=(silence_wave(),), daemon=True).start()
                 self.cloud_paused_until = 0.0
                 # Clips made with the other voice would mix two voices.
                 self.cache.clear()
@@ -336,7 +455,7 @@ class Reader:
 
     def update_chat(self, parts):
         if parts[:len(self.submitted)] == self.submitted:
-            self.add(parts[len(self.submitted):], "neutral", direct=True)
+            self.add(parts[len(self.submitted):], self.chat_style, direct=True)
             self.submitted = parts
 
     def maybe_end(self):
@@ -346,7 +465,8 @@ class Reader:
             self.base = self.played = 0
 
     def get_clip(self, key):
-        if key[0] in self.presets:
+        # The recorded lines are NEMU.'s voice.
+        if key[0] in self.presets and key[1] != NELKA:
             return self.presets[key[0]], "recorded"
         if key in self.cache:
             self.cache.move_to_end(key)
@@ -360,7 +480,7 @@ class Reader:
         """Read with ElevenLabs. On failure, pause it and return None so that Irodori reads instead."""
         with self.changed:
             cloud = self.cloud if self.cloud_ready() else None
-        if cloud is None:
+        if cloud is None or not cloud.voice_for(key[1]):
             return None
         started = time.monotonic()
         try:
@@ -368,6 +488,8 @@ class Reader:
         except CloudError as error:
             print(error, file=sys.stderr, flush=True)
             timing("cloud_failed", kind=error.kind)
+            # Shown in the debug display, so that a fall back to Irodori has a visible reason.
+            stage(f"ElevenLabs 失敗：{CLOUD_FAILURES[error.kind]}（{error.reason or error.kind}）")
             with self.changed:
                 if self.cloud is cloud:
                     if error.kind == "key":
@@ -375,6 +497,11 @@ class Reader:
                     else:
                         self.cloud_paused_until = time.monotonic() + CLOUD_PAUSE[error.kind]
             return None
+        if key[1] != NELKA:
+            try:
+                wave = muffle(wave)
+            except Exception as error:  # the plain voice is better than none
+                print(f"muffle error: {type(error).__name__}", file=sys.stderr, flush=True)
         timing("rendered", source="cloud", seconds=round(time.monotonic() - started, 3))
         return wave
 
@@ -406,18 +533,19 @@ class Reader:
                 self.rendering = job
                 clip = self.get_clip(job.key) if job else None
             if job and not clip and job.turn == self.turn:
-                if self.output is None:  # while a clip plays, the next one is made ahead
-                    stage("声を作っている")
+                if self.output is None and self.cloud_ready():  # while a clip plays, the next one is made ahead
+                    stage("声を作っている（ElevenLabs）")
                 wave = self.render_cloud(job.key)
                 clip = (wave, "cloud") if wave else None
-            if preload or (job and not clip):
+            # Irodori has no voice for Nelka: without ElevenLabs her line is skipped (counted as played).
+            if preload or (job and not clip and job.key[1] != NELKA):
                 try:
                     if not engine and job:
                         stage("声のモデルを読み込み中")
                     engine = engine or SynthesisProcess(root, self.reference)
                     if job and not clip:
                         if self.output is None:  # while a clip plays, the next one is made ahead
-                            stage("声を作っている")
+                            stage("声を作っている（Irodori）")
                     if job and not clip:
                         with self.changed:
                             if job.turn != self.turn:

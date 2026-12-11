@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { Scene, Vector3 } from "three";
 import { createServer } from "vite";
 
 // 実行：app/ で `node --test tests/idle-clasp.test.mjs`
@@ -14,6 +15,9 @@ const vite = await createServer({
 after(() => vite.close());
 
 const { IdleClock, CLASP_OUT } = await vite.ssrLoadModule("/src/idle.ts");
+const { Actor } = await vite.ssrLoadModule("/src/actor.ts");
+const { createPlaceholderBody } = await vite.ssrLoadModule("/src/characters/placeholder.ts");
+const { PX_PER_METER } = await vite.ssrLoadModule("/src/stage.ts");
 
 const CLASPED = ["claspBehind", "peekDown", "lookUpHigh"];
 const DT = 1 / 60;
@@ -107,4 +111,39 @@ test("ほかの動きが来たら、その場で眺める動きは 0.6 秒かけ
   assert.ok(Math.abs(fade("claspBehind") - 0.6) < 3 * DT);
   assert.ok(Math.abs(fade("crossLookUp") - 0.6) < 3 * DT);
   assert.ok(Math.abs(fade("yawn") - 0.25) < 3 * DT);
+});
+
+test("眺める動きの途中ではねても、はねたあとに、消えかけのポーズが一瞬戻らない", () => {
+  const stage = {
+    width: 3000,
+    height: 1000,
+    floorY: 950,
+    scene: new Scene(),
+    clipInside() {},
+    toWorld: (x, y) => new Vector3(x / PX_PER_METER, (1000 - y) / PX_PER_METER, 0),
+  };
+  for (const act of ["lookUpHigh", "claspBehind", "peekDown", "crossLookUp"]) {
+    const body = createPlaceholderBody();
+    const actor = new Actor(stage, body, () => 0.5);
+    actor.x = 1500;
+    for (let i = 0; i < 40; i++) actor.update(DT);
+    actor.playIdle(act);
+    for (let i = 0; i < 2.1 / DT; i++) actor.update(DT);
+    actor.hop();
+    // はねているあいだ（0.5 秒ほど）と、そのあと。手（腰から見た場所）の速さが 1 コマで変わった大きさ（cm）
+    const at = (name) => body.rig.bones[name].getWorldPosition(new Vector3()).sub(body.rig.bones.hips.getWorldPosition(new Vector3()));
+    let last = ["leftHand", "rightHand"].map(at);
+    let speed = null;
+    let worst = 0;
+    for (let i = 0; i < 1.2 / DT; i++) {
+      actor.update(DT);
+      const now = ["leftHand", "rightHand"].map(at);
+      const next = now.map((p, k) => p.clone().sub(last[k]));
+      if (speed) next.forEach((v, k) => { worst = Math.max(worst, v.clone().sub(speed[k]).length() * 100); });
+      last = now;
+      speed = next;
+    }
+    // 直す前は 10〜13 cm（0.6 秒かけて消す途中のポーズが、はね終わったところで戻っていた）
+    assert.ok(worst < 5, `${act}: ${worst.toFixed(1)} cm`);
+  }
 });

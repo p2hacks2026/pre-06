@@ -1985,7 +1985,11 @@ export class Actor extends FollowActor {
     if (idlePose?.act === "wander" && idlePose !== this.wanderStarted) idlePose.side = this.wanderSide(idlePose.side < 0 ? -1 : 1) || idlePose.side;
     this.wanderStarted = idlePose?.act === "wander" ? idlePose : null;
     const idleBefore = this.idle;
-    this.idle = this.commandActive || this.dragging || activeCue ? null : idlePose;
+    const idleHidden = this.commandActive || this.dragging || activeCue !== null;
+    // 指示・ドラッグ・合図で隠れているあいだに消えかけていた待機の動きは、そこで終える
+    // （消えるのに時間をかける動きが、はねるなどの短い動きのあとで、消えかけのポーズのまま一瞬戻って見えないように）
+    if (idleHidden && idlePose && idlePose.w < 1) this.idleClock.cut();
+    this.idle = idleHidden ? null : idlePose;
     // 待機の動きの途中で、別の待機の動き（AI の操作のあとの動きなど）に変わったら、ポーズをなめらかにつなぐ
     if (idleBefore && this.idle && this.idle !== idleBefore && !this.idle.prev && idleBefore.w > 0 && idleBefore.time - idleBefore.t > 0.05 && this.transition?.elapsed !== 0) {
       this.beginTransition();

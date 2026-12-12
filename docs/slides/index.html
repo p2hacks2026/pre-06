@@ -222,6 +222,12 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 .talkbox{flex:0 0 1000px;border-radius:24px;overflow:hidden;box-shadow:0 18px 40px rgba(35,27,61,.25);background:#1d1838;}
 .talkbox{position:relative;}
 .talkbox iframe{display:block;position:absolute;left:0;top:0;width:76.92%;height:76.92%;border:0;transform:scale(1.3);transform-origin:0 0;}
+.talkbox-s{flex:0 0 720px;}
+.clilist{flex:1;display:flex;flex-direction:column;justify-content:center;gap:12px;}
+.clihead{margin:0 0 4px;font-size:34px;font-weight:800;color:#6246C9;}
+.cli{background:#fff;border:3px solid #231B3D;border-radius:22px;padding:12px 26px;font-size:26px;font-weight:700;line-height:1.35;color:#5A5275;}
+.cli b{display:block;font-size:34px;font-weight:800;color:#231B3D;margin-bottom:2px;}
+.cli:first-of-type{background:#FFCF7A;}
 .chain{flex:1;display:flex;flex-direction:column;justify-content:center;gap:4px;}
 .cbox{background:#fff;border:3px solid #231B3D;border-radius:24px;padding:18px 28px;}
 .cbox.nemu{background:#FFCF7A;}
@@ -445,20 +451,19 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div>
 <figure class="motvid r2"><video src="img/mocap-jumpmovie.mp4" poster="img/mocap-flight.webp" muted playsinline loop preload="auto" aria-label="撮影中のメンバーと、ネムのジャンプを並べた動画"></video><figcaption><span>撮影</span><span>ネムのジャンプ</span></figcaption></figure>
 </div></section>
-<section class="slide alt" id="talk" data-notes="（約 20 秒）そして、頼めば働きます。ネムの向こうには、Claude Code や Codex のような本物の AI エージェントがいます。チャットや声で頼めば、ネムが体で演じながら PC を操作して作業してくれます。ネムは、エージェントと僕らをつなぐ存在です。">
+<section class="slide alt" id="talk" data-notes="（約 30 秒）そして、ネムの頭脳は、いつもの CLI です。Claude Code、Codex、Antigravity。みなさんが普段使っているエージェントが、そのままネムの頭脳になります。API キーはいりません。いつものプランのログインのまま使えます。新しいモデルが出たら、CLI を更新するだけでネムも賢くなる。そして MCP で、ネムの体、記憶、PC の操作を道具として渡しています。エージェントの進化が、そのままネムの進化になる。だから、可能性は無限大です。">
 <p class="chap r1">そして</p>
-<h2 class="chaptitle r1" style="font-size:76px;margin-top:12px;">話しかけると、その先に<span class="bang">エージェント</span></h2>
+<h2 class="chaptitle r1" style="font-size:68px;margin-top:12px;">AI エージェントとつながるから、<span class="bang">可能性は無限大</span></h2>
 <div class="talkwrap r2">
-<div class="talkbox"><iframe data-src="../play/settings.html" title="NEMU. のチャット（本物の画面）" loading="lazy"></iframe></div>
-<div class="chain">
-<div class="cbox"><p class="k">あなた</p><p class="v">チャットや声で頼む</p></div>
-<p class="carr">↓</p>
-<div class="cbox nemu"><p class="k">ネム</p><p class="v">体で演じながら PC を操作</p></div>
-<p class="carr">↓</p>
-<div class="cbox"><p class="k">いつもの AI エージェント</p><p class="v">Claude Code・Codex</p></div>
+<div class="talkbox talkbox-s"><iframe data-src="../play/settings.html" title="NEMU. のチャット（本物の画面）" loading="lazy"></iframe></div>
+<div class="clilist">
+<p class="clihead">頭脳は、いつもの CLI</p>
+<div class="cli"><b>Claude Code・Codex・Antigravity</b>いつも使っているエージェントが、そのままネムの頭脳</div>
+<div class="cli"><b>API キーいらず</b>いつものプランのログインのまま使える</div>
+<div class="cli"><b>新しいモデルが出たら</b>CLI を更新するだけで、ネムも賢くなる</div>
+<div class="cli"><b>MCP で道具を渡す</b>体・記憶・PC の操作を、エージェントが使う</div>
 </div>
-</div>
-<p class="r3" style="font-size:44px;font-weight:800;margin:28px 0 0;">ネムが、エージェントと僕らを<span class="bang">つなぐ</span>。</p></section>
+</div></section>
 <section class="slide divider" id="d4" data-notes="（1〜2 秒、見出しだけ。すぐ次へ）">
 <div class="divwrap"><p class="divnum r1">04</p><h2 class="divtitle r1">開発</h2></div></section>
 <section class="slide" id="ai" data-notes="（約 25 秒）ここからは開発です。8 日でここまで作れたのは、5 人全員が AI エージェントと一緒に開発したからです。何を作るかと設計は人が決め、叩き台と実装は AI、確かめてマージするのは人。この分担で、PR は 369 本、Issue は 310 件になりました。">

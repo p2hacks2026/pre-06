@@ -132,7 +132,6 @@ pub fn copilot_replace_set(app: &AppHandle, on: bool) -> Result<(), String> {
 /// Windows の Copilot キーの設定を、置き換えのオン・オフに合わせる（何回呼んでも同じ）
 #[cfg(windows)]
 fn sync_windows_setting(app: &AppHandle, on: bool) -> Result<(), String> {
-    use tauri::Manager;
     let mut registry = copilot_key::Registry;
     if on {
         copilot_key::apply(&mut registry, &app.config().identifier)

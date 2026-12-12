@@ -200,7 +200,7 @@ mod tests {
     fn no_ai_command_starts_without_consent() {
         deny_in_this_thread();
         assert!(!ai_allowed());
-        let error = crate::cli::command("claude").err().expect("同意なしでも CLI を起こせてしまう");
+        let error = crate::cli::command("claude").expect_err("同意なしでも CLI を起こせてしまう");
         assert_eq!(error, NOT_AGREED);
     }
 

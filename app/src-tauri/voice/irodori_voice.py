@@ -310,14 +310,24 @@ class WavePosition(ctypes.Structure):
     _fields_ = [("unit", ctypes.c_uint), ("offset", ctypes.c_uint), ("padding", ctypes.c_uint)]
 
 
+def scaled(pcm, width, volume):
+    """16-bit PCM at `volume` (0-1) of its loudness (#347). Other sample widths are left as they are."""
+    if volume >= 1 or width != 2:
+        return pcm
+    samples = array("h", pcm)
+    for i, sample in enumerate(samples):
+        samples[i] = int(sample * volume)
+    return samples.tobytes()
+
+
 class WindowsOutput:
     """Keep PCM in memory and cancel the actual Windows buffer on stop."""
 
-    def __init__(self, data):
+    def __init__(self, data, volume=1.0):
         self.driver = ctypes.windll.winmm
         with wav.open(io.BytesIO(data), "rb") as wave:
             channels, width, rate = wave.getnchannels(), wave.getsampwidth(), wave.getframerate()
-            pcm = wave.readframes(wave.getnframes())
+            pcm = scaled(wave.readframes(wave.getnframes()), width, volume)
         self.align = channels * width
         self.rate = rate
         self.handle = ctypes.c_void_p()
@@ -399,6 +409,7 @@ class Reader:
         self.cloud_failed = None  # the (kind, reason) last told to the app, so that it is told once
         self.lips = OrderedDict()  # (text, style) -> (wave, mouth shapes of it) (lip_sync.track)
         self.lips_lock = Lock()  # the render and play threads both use self.lips
+        self.volume = 1.0  # 0-1, set by the app; the next clip that starts playing uses it (#347)
 
     def reset(self, forget=False):
         self.turn += 1
@@ -435,6 +446,8 @@ class Reader:
                 parts = [text] if text in self.presets else speech_parts(text, True)
                 # A newer utterance supersedes the next bubble. The deadline also drops cold results.
                 self.add(parts, style, time.monotonic() + 15, direct=True)
+            elif kind == "volume":
+                self.volume = min(1.0, max(0.0, float(message["volume"])))
             elif kind == "warm":
                 self.preload = self.preload or GPU
             elif kind == "chatStart":
@@ -654,7 +667,7 @@ class Reader:
             shapes = self.lip_for(job.key, wave)
             lips_shown = False
             try:
-                output = WindowsOutput(wave)
+                output = WindowsOutput(wave, self.volume)
                 with self.changed:
                     if job.turn != self.turn:
                         continue

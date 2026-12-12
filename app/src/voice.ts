@@ -2,10 +2,13 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Emotion } from "./messages";
+import { syncSlider } from "./ui";
 import { copilotSeenNote, copilotWindowsNote, type CopilotState } from "./consent";
 
 /** 声を出すか（"off" なら出さない）。NEMU. のウィンドウと設定の画面で同じものを使う */
 export const VOICE_ON_KEY = "nemu.voice.on";
+/** セリフの音量（0〜100 の %）。NEMU. のウィンドウと設定の画面で同じものを使う（#347） */
+export const VOICE_VOLUME_KEY = "nemu.voice.volume";
 /** 設定の画面の「聞く」で読むセリフ（録音してある。src-tauri/voice/presets.json） */
 const TRY_LINE = "さっきの作業、終わったよ。";
 
@@ -20,7 +23,7 @@ const STYLES: Record<Emotion, VoiceStyle> = {
 };
 
 type VoiceRequest =
-  | { type: "configure"; enabled: boolean }
+  | { type: "configure"; enabled: boolean; volume: number }
   | { type: "bubble"; text: string; style: VoiceStyle };
 
 async function request(request: VoiceRequest) {
@@ -31,8 +34,15 @@ export function voiceOn(): boolean {
   return localStorage.getItem(VOICE_ON_KEY) !== "off";
 }
 
-export function configureVoice(enabled: boolean) {
-  return request({ type: "configure", enabled });
+/** セリフの音量（0〜1）。保存していなければ 1 */
+export function voiceVolume(): number {
+  const percent = Number(localStorage.getItem(VOICE_VOLUME_KEY) ?? 100);
+  return Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) / 100 : 1;
+}
+
+/** 保存してある声のオン・オフと音量を、バックエンドに渡す */
+export function configureVoice() {
+  return request({ type: "configure", enabled: voiceOn(), volume: voiceVolume() });
 }
 
 /** 吹き出しのセリフを読み上げる */
@@ -44,20 +54,36 @@ export async function speakText(text: string, emotion: Emotion = "neutral") {
 export async function setupVoiceSettings() {
   const on = document.querySelector<HTMLInputElement>("#voice-on")!;
   const tryButton = document.querySelector<HTMLButtonElement>("#voice-try")!;
-  const show = () => (on.checked = voiceOn());
+  const volume = document.querySelector<HTMLInputElement>("#voice-volume")!;
+  const volumeValue = document.querySelector<HTMLOutputElement>("#voice-volume-value")!;
+  const showVolume = () => {
+    volumeValue.textContent = `${volume.value}%`;
+    syncSlider(volume);
+  };
+  const show = () => {
+    on.checked = voiceOn();
+    volume.value = String(Math.round(voiceVolume() * 100));
+    showVolume();
+  };
   show();
   window.addEventListener("storage", (event) => {
-    if (event.key === VOICE_ON_KEY || event.key === null) show();
+    if (event.key === VOICE_ON_KEY || event.key === VOICE_VOLUME_KEY || event.key === null) show();
   });
   on.addEventListener("change", () => {
     localStorage.setItem(VOICE_ON_KEY, on.checked ? "on" : "off");
-    void configureVoice(on.checked);
-    tryButton.disabled = !on.checked;
+    void configureVoice();
+    tryButton.disabled = volume.disabled = !on.checked;
+  });
+  // 動かしているあいだは数字だけ替え、離したら保存する。次のセリフからその音量で鳴る
+  volume.addEventListener("input", showVolume);
+  volume.addEventListener("change", () => {
+    localStorage.setItem(VOICE_VOLUME_KEY, volume.value);
+    void configureVoice();
   });
   tryButton.addEventListener("click", () => void speakText(TRY_LINE));
   const available = isTauri() && (await invoke<boolean>("voice_available").catch(() => false));
   on.disabled = !available;
-  tryButton.disabled = !available || !on.checked;
+  tryButton.disabled = volume.disabled = !available || !on.checked;
   setupCloudSettings(available);
   setupHearSettings();
   if (!available) document.querySelector("#voice-note")!.textContent = "この PC には、声を作るための Irodori-TTS が入っていません（入れ方は docs/voice.md）。";

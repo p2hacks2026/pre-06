@@ -360,6 +360,7 @@ class Reader:
         self.output = None
         self.rendering = None
         self.cloud = None
+        self.cloud_config = None  # the (key, voice, nelka) last sent by the app
         self.cloud_paused_until = 0.0
         self.cloud_failed = None  # the (kind, reason) last told to the app, so that it is told once
 
@@ -436,13 +437,17 @@ class Reader:
                 self.finishing = True
                 self.maybe_end()
             elif kind == "cloud":
-                key, voice = message.get("key", ""), message.get("voice", "")
-                self.cloud = Cloud(key, voice, nelka=message.get("nelka", "")) if key and voice else None
+                key, voice, nelka = message.get("key", ""), message.get("voice", ""), message.get("nelka", "")
+                same = self.cloud_config == (key, voice, nelka)
+                self.cloud_config = (key, voice, nelka)
+                # The app sends this at start, on save, and before every chat: a failure never lasts past the next chat
+                self.cloud = Cloud(key, voice, nelka=nelka) if key and voice else None
                 self.cloud_paused_until = 0.0
                 self.cloud_failed = None  # the app forgets the failure when the key or voice is saved again
-                # Clips made with the other voice would mix two voices.
-                self.cache.clear()
-                self.cache_bytes = 0
+                if not same:
+                    # Clips made with the other voice would mix two voices.
+                    self.cache.clear()
+                    self.cache_bytes = 0
             elif kind in ("stop", "forget") or (kind == "chatStop" and self.chat):
                 self.reset(forget=kind == "forget")
             self.changed.notify_all()

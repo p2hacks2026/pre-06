@@ -114,19 +114,24 @@ function setupCloudSettings(available: boolean) {
       status.textContent = String(error);
     }
   };
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
+  // 欄を書きかえたら、「保存する」を押さなくても保存する。入れ終わっていないあいだは黙って待つ
+  const submit = (quiet: boolean) => {
     const typed = key.value.trim();
     if (!typed && !key.placeholder) {
-      status.textContent = "API キーを入れてください。";
+      if (!quiet) status.textContent = "API キーを入れてください。";
       return;
     }
     if (!voice.value.trim()) {
-      status.textContent = "声の ID を入れてください。";
+      if (!quiet) status.textContent = "声の ID を入れてください。";
       return;
     }
     void save(typed || null, voice.value, nelka.value, "保存しました。次の返事から ElevenLabs で話します。");
+  };
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submit(false);
   });
+  for (const field of [key, voice, nelka]) field.addEventListener("change", () => submit(true));
   clear.addEventListener("click", () => void save("", "", "", "キーを消しました。この PC の声で話します。"));
 }
 

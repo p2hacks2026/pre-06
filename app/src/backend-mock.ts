@@ -22,7 +22,11 @@ export function connect(): Backend {
   let picking: number | null = null;
   return {
     name: "browser",
-    stageInfo: async () => ({ floorY: null }),
+    // 埋め込んだページ（発表スライドなど）は <html data-floor-inset="px"> で床を上げられる。座ったときの足が枠の下で切れないように
+    stageInfo: async () => {
+      const inset = Number(document.documentElement.dataset.floorInset);
+      return { floorY: inset > 0 ? window.innerHeight - inset : null };
+    },
     // ブラウザではモニターをまたげない
     followCursor: async () => null,
     neighbors: async () => [false, false],

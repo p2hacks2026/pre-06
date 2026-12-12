@@ -185,15 +185,6 @@ pub(super) fn root_at(x: i32, y: i32) -> Option<windows::Win32::Foundation::HWND
     }
 }
 
-/// 画面の点にあるウィンドウの持ち主のプロセス
-pub(super) fn root_pid_at(x: i32, y: i32) -> Option<u32> {
-    use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
-
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(root_at(x, y)?, Some(&mut pid)) };
-    (pid != 0).then_some(pid)
-}
-
 /// 最小化したウィンドウを、前に出さずに（フォーカスを取らずに）元の大きさに戻す。戻したら true
 pub(super) fn restore(hwnd: windows::Win32::Foundation::HWND) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{IsIconic, ShowWindow, SW_SHOWNOACTIVATE};

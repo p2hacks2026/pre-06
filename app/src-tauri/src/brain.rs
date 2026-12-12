@@ -71,6 +71,11 @@ pub fn body_event(app: AppHandle, event: BodyEvent) {
         place::left(&app);
         return;
     }
+    // 起動して体の準備ができたら、ネムがデスクトップに出てくる（#658）
+    if matches!(event, BodyEvent::Ready) {
+        place::body_ready(&app);
+        return;
+    }
     if perform::deliver(&event) {
         return;
     }

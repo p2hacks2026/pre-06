@@ -1,5 +1,6 @@
 //! ネムとネルカがいるところ：家（箱庭のウィンドウの中）か、デスクトップか（#337 の 3）。
-//! アプリの本体は家のウィンドウ（`settings.rs`）。起動したらふたりとも家にいて、デスクトップの体（main のウィンドウ）は隠しておく。
+//! アプリの本体は家のウィンドウ（`settings.rs`）。起動したら家のウィンドウを開き、体（main のウィンドウ）の準備ができたら
+//! ネムがデスクトップに出てくる（`body_ready`、#658）。それまで体は隠しておく。
 //! デスクトップの体は 1 つなので、デスクトップに出られるのはネムかネルカのどちらか一方だけ。
 //! もう一方が出ているときに出すと、出ていたほうはボフッと消えて家に戻り、替わりに出てくる（体のキャラを替える）。
 //! 出す：家の SD をウィンドウの外へドラッグ・チャットの「呼び出す」・タスクトレイ。体はドラッグを離したところ（なければ下から）に出る。
@@ -62,6 +63,8 @@ static BODY: Mutex<Option<String>> = Mutex::new(None);
 static SWAP: Mutex<Option<Sender<()>>> = Mutex::new(None);
 /// 操作を演じるために家から出てきたか（終わったら家に戻す）
 static OUT_FOR_WORK: AtomicBool = AtomicBool::new(false);
+/// 起動して最初に体の準備ができたか（`body_ready`。体を読み込み直しても、もう一度は出さない）
+static STARTED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -302,6 +305,14 @@ pub fn dropped(app: &AppHandle, x: f64, y: f64) {
     );
     if let Err(e) = app.emit_to(home.label(), "nemu-drop", point) {
         eprintln!("キャラを離した場所を HOME に送れなかった: {e}");
+    }
+}
+
+/// 体の準備ができた（`BodyEvent::Ready`）。起動して最初の 1 回だけ、だれも出ていなければネムをデスクトップに出す（#658）。
+/// 体は前に選んだキャラを自分で読むので、`to_desktop` でネムに替えてから下から出す
+pub fn body_ready(app: &AppHandle) {
+    if !STARTED.swap(true, Ordering::Relaxed) && out().is_none() {
+        to_desktop(app, Who::Nemu, None);
     }
 }
 

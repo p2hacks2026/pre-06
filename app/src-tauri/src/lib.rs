@@ -140,7 +140,7 @@ pub fn run() {
             // フロントエンドが読み込めなかったときも、下のアプリを操作できるようにするため
             window.set_ignore_cursor_events(true)?;
             stage::place(&window)?;
-            // ネムは家（箱庭のウィンドウ、`place.rs`）にいるところから始まる。体は隠したまま読み込んでおく
+            // 体は隠したまま読み込んでおき、準備ができたらネムがデスクトップに出てくる（`place::body_ready`、#658）
             if place::current() == place::Place::Desktop {
                 window.show()?;
             }

@@ -1,6 +1,6 @@
 // AI との接続の同意（src-tauri/src/consent.rs）と、Copilot キーの置き換え（src-tauri/src/hear.rs）。
 // はじめて起動したとき（または同意の文の版が上がったとき）に、設定のウィンドウの上にセットアップを重ねて出す。
-// 同意して接続するまで、バックエンドは AI の CLI も ElevenLabs も使わない。設定の「頭脳」の「AI との接続」から、取り消し・同意し直しができる
+// 同意して接続するまで、バックエンドは AI の CLI を起こさない。設定の「頭脳」の「AI との接続」から、取り消し・同意し直しができる
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -18,7 +18,7 @@ export type ConsentState = {
 
 /** Copilot キーがあるかは Windows から分からないので、押されたのを見たかを添える */
 export function copilotSeenNote(state: CopilotState): string {
-  return state.seen ? "" : "（この PC ではまだ Copilot キーが押されていません。Copilot キーのない PC では、オンにしても何も変わりません）";
+  return state.seen ? "" : "（この PC ではまだ Copilot キーが一度も押されていません。Copilot キーのない PC ではオンにしても何も変わらないので、設定の「声」でオフにしてください）";
 }
 
 /** セットアップで、同意して接続できるか（Copilot キーを置き換えるときは、その確認も要る） */
@@ -28,9 +28,9 @@ export function readyToAgree(checks: { read: boolean; cost: boolean; revoke: boo
 
 /** 設定の欄に出す、いまの同意の状態 */
 export function consentText(state: Pick<ConsentState, "ai" | "at">): string {
-  if (!state.ai) return "まだ同意していないので、AI にはつないでいません。チャットの返事・ルーティン・ElevenLabs の声は使えません。";
+  if (!state.ai) return "まだ同意していないので、AI にはつないでいません。チャットの返事・ルーティン・AI に任せる作業は使えません。";
   const when = state.at ? new Date(state.at * 1000).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" }) : "";
-  return `${when ? `${when} に` : ""}同意しました。選んだ頭脳と、設定した ElevenLabs にだけつなぎます。`;
+  return `${when ? `${when} に` : ""}同意しました。選んだ頭脳にだけつなぎます。`;
 }
 
 export function setupConsent() {

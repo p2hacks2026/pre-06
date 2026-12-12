@@ -1,9 +1,9 @@
-//! AI との接続の同意。返事の生成・PC の操作（Claude Code・Codex・Antigravity の CLI）と、ElevenLabs の声は、
-//! 使う人が「同意して接続」を押すまで起動も送信もしない。同意はアプリのデータの `consent.json` に残し、設定からいつでも取り消せる。
-//! 取り消したら、動いている頭脳と AI の作業を止め、声のワーカーから ElevenLabs のキーを外す。
+//! AI との接続の同意。返事の生成・PC の操作（Claude Code・Codex・Antigravity の CLI）は、
+//! 使う人が「同意して接続」を押すまで起動しない。同意はアプリのデータの `consent.json` に残し、設定からいつでも取り消せる。
+//! 取り消したら、動いている頭脳と AI の作業を止める。
 //!
-//! 外へつなぐ AI の入り口は 2 つだけ：AI の CLI を起こす `cli::command` と、声のワーカーに渡す ElevenLabs のキー（`voice::cloud_in_use`）。
-//! どちらも `ai_allowed` を見る。聞き取りのモデルのダウンロードと同期は AI とのやりとりではないので、ここでは止めない。
+//! 外へつなぐ AI の入り口は、AI の CLI を起こす `cli::command` の 1 つだけで、ここで `ai_allowed` を見る。
+//! ElevenLabs の声（設定の「声」で自分で API キーを入れたときだけ使う）・聞き取りのモデルのダウンロード・同期は、同意の対象にしない（タコ山田、2026-12-12）
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -169,9 +169,6 @@ pub fn consent_set(app: AppHandle, ai: bool, copilot: Option<bool>) -> Result<Co
     if was && !ai {
         revoked(&app);
     }
-    if was != ai {
-        crate::voice::refresh_cloud(&app);
-    }
     if let Some(on) = copilot {
         crate::hear::copilot_replace_set(&app, on)?;
     }
@@ -184,6 +181,7 @@ pub fn consent_set(app: AppHandle, ai: bool, copilot: Option<bool>) -> Result<Co
 fn revoked(app: &AppHandle) {
     crate::chat::shutdown();
     crate::ai::stop();
+    // 頭脳が止まるので、読みかけの返事の声も止める
     crate::voice::send(app, crate::voice::VoiceRequest::Stop);
 }
 

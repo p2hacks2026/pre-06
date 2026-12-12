@@ -344,7 +344,9 @@ body.in-browser {
 /* タイピングのとき、手もとに出る検索欄。left・top は NEMU. の手もとに合わせて main.ts が動かす */
 #typed {
   position: absolute;
-  transform: translate(-50%, 0);
+  /* NEMU. の大きさに合わせて大きくする（main.ts が --typed-scale を決める）。上の端の真ん中を手もとに合わせる */
+  transform: translate(-50%, 0) scale(var(--typed-scale, 1));
+  transform-origin: 50% 0;
   min-width: 120px;
   max-width: 300px;
   padding: 4px 12px 4px 30px;
@@ -880,8 +882,9 @@ body.picking, body.picking canvas { cursor: crosshair; }
   z-index: 10;
 }
 
-/* NEMU.（#stage-viewport）より手前に出すもの。頭の近くに出るので、体の後ろに隠れないように */
+/* NEMU.（#stage-viewport）より手前に出すもの。頭や手もとの近くに出るので、体の後ろに隠れないように */
 .speech-bubble,
+#typed,
 #notice,
 #zzz,
 #pat-hand,

@@ -103,9 +103,11 @@ export class Notice {
   }
 }
 
-/** タイピングのとき、NEMU. の手もとに出る検索欄。打った文字が1文字ずつ出る */
+/** タイピングのとき、NEMU. の手もと（体の手前）に出る検索欄。打った文字が1文字ずつ出る */
 export class Typed {
   private timer = 0;
+  /** 打っているあいだだけ手について動く。打ち終わって消えるまでは、その場に残す（手を下ろすのについていかない） */
+  private typing = false;
 
   constructor(private readonly el: HTMLElement) {}
 
@@ -113,17 +115,21 @@ export class Typed {
     window.clearTimeout(this.timer);
     this.el.textContent = text;
     this.el.hidden = false;
+    this.typing = true;
   }
 
   /** 打ち終わったら、少し見せてから消す */
   hide() {
     window.clearTimeout(this.timer);
+    this.typing = false;
     this.timer = window.setTimeout(() => (this.el.hidden = true), 1200);
   }
 
-  /** 上の端の真ん中を、画面の位置（CSS ピクセル）に合わせる */
-  place(x: number, y: number) {
+  /** 上の端の真ん中を、画面の位置（CSS ピクセル）に合わせる。scale は NEMU. の大きさに合わせた倍率 */
+  place(x: number, y: number, scale: number) {
+    if (!this.typing && !this.el.hidden) return;
     this.el.style.left = `${x}px`;
     this.el.style.top = `${y}px`;
+    this.el.style.setProperty("--typed-scale", String(scale));
   }
 }

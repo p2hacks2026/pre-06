@@ -566,11 +566,39 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
     <figure class="nelkaref r2"><img src="img/nelka-sheet.webp" alt="兄・ネルカの設定画（正面の立ち絵）"></figure>
   </div>
 </section>
-<section class="slide alt backup" id="demo2" data-notes="【予備】「今日、何かあった？」と聞くと、ネムが日記をもとに、箱庭で過ごした一日を話してくれます。朝のあいさつや作業の結果は頭の上の「！」にたまり、クリックすると聞けます。">
-<p class="chap r1">箱庭とチャット</p>
-<h2 class="chaptitle r1" style="font-size:80px;">暮らしの<span class="bang">「！」</span><small class="sub2">兄のネルカと箱庭の家で暮らす。チャットはネム・ネルカ・グループの 3 部屋</small></h2>
-<div class="homebox r2"><iframe data-src="../play/settings.html" title="NEMU. のチャットと箱庭の家（本物の画面）" loading="lazy"></iframe></div></section>
-<section class="slide backup" id="flow1" data-notes="【予備】12月5日から12日までの日本時間で、PRの作成は372本、マージは353本、Issueの作成は310件です。アピールシートは11日23時50分までの集計です。">
+<section class="slide alt backup" id="qa" data-notes="【予備】PC 操作の確認を見せるときは「全部任せる」をオフにしていることも伝えます。">
+<p class="eyebrow">質疑の予備</p>
+<h2>よく聞かれそうなこと</h2>
+<div class="qa">
+<div class="card"><h3>ネムは何を覚えている？</h3><p>箱庭での出来事をネム自身の日記に残し、次の会話で思い出せます。</p></div>
+<div class="card"><h3>可愛いだけじゃない？</h3><p>朝はネムから話しかけます。カレンダーに接続し「予定の前」をオンにすると、予定も知らせます。</p></div>
+<div class="card"><h3>話しかけてきて、うるさくない？</h3><p>「！」はクリックするまで待ちます。Windows の通知は設定でオフにできます。</p></div>
+<div class="card"><h3>送信前に確認できる？</h3><p>「全部任せる」は初期設定でオン。オフにすると、取り消せないと判定した操作の前に確認します。</p></div>
+</div>
+
+
+</section>
+<section class="slide backup" id="arch" data-notes="【予備：質疑で使う】（約 20 秒）システム構成です。NEMU. は Tauri のデスクトップアプリで、体と動きはフロントエンド、記憶や暮らし、声、PC 操作は Rust のバックエンドが受け持ちます。ポイントは MCP です。ネムの体で PC を操作する道具や記憶を MCP で、Claude Code や Codex にそのまま渡しています。だから頭脳は、使う人がいつも使っているエージェントのままです。">
+
+<div class="r1" style="margin-top:40px;"><svg viewBox="0 0 1664 600" class="archsvg" aria-label="システム構成図。使う人の PC の中に NEMU. アプリ（Tauri 2）があり、フロントエンド（TypeScript・three.js・VRM）がデスクトップのネムと家とチャットを描き、バックエンド（Rust）が記憶・箱庭の暮らし・声・ルーティン・同期・PC 操作を受け持つ。バックエンドは MCP で頭脳の CLI（Claude Code・Codex・Antigravity）に道具を渡し、PC 操作で Windows のアプリと Chrome を動かす。クラウドには AI のサブスク、ネムの声の ElevenLabs、PC どうしを同期する Cloudflare Workers・D1・R2 がある" font-family="LINE Seed JP, Arial, sans-serif"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6246C9"/></marker></defs><rect x="0" y="210" width="200" height="180" rx="24" fill="#CDE9FF"/><text x="100" y="275" font-size="30" font-weight="800" fill="#231B3D" text-anchor="middle">使う人</text><text x="100" y="318" font-size="22" fill="#5E5679" text-anchor="middle">話す・撫でる</text><text x="100" y="350" font-size="22" fill="#5E5679" text-anchor="middle">チャット</text><rect x="240" y="0" width="960" height="600" rx="28" fill="#F3EEF9" stroke="#DDD4EA" stroke-width="2"/><text x="268" y="42" font-size="26" font-weight="700" fill="#5E5679">使う人の PC（Windows）</text><rect x="268" y="62" width="904" height="420" rx="22" fill="#FCFAFF" stroke="#B9A4FF" stroke-width="3"/><text x="296" y="104" font-size="28" font-weight="800" fill="#6246C9">NEMU. アプリ（Tauri 2）</text><rect x="296" y="122" width="848" height="96" rx="16" fill="#E6DEFF"/><text x="320" y="162" font-size="26" font-weight="700" fill="#231B3D">フロントエンド（TypeScript・three.js・VRM）</text><text x="320" y="198" font-size="22" fill="#5E5679">デスクトップを歩くネムの体と動き、家とチャットのウィンドウ</text><rect x="296" y="234" width="848" height="236" rx="16" fill="#E6DEFF"/><text x="320" y="274" font-size="26" font-weight="700" fill="#231B3D">バックエンド（Rust）</text><rect x="320" y="292" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="336" y="323" font-size="24" font-weight="700" fill="#231B3D">記憶</text><text x="336" y="352" font-size="20" fill="#5E5679">MEMORY.md と日記</text><rect x="594" y="292" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="610" y="323" font-size="24" font-weight="700" fill="#231B3D">箱庭の暮らし</text><text x="610" y="352" font-size="20" fill="#5E5679">欲求で動いて暮らす</text><rect x="868" y="292" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="884" y="323" font-size="24" font-weight="700" fill="#231B3D">声</text><text x="884" y="352" font-size="20" fill="#5E5679">sherpa-onnx で聞き取る</text><rect x="320" y="380" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="336" y="411" font-size="24" font-weight="700" fill="#231B3D">PC 操作</text><text x="336" y="440" font-size="20" fill="#5E5679">UI Automation・CDP</text><rect x="594" y="380" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="610" y="411" font-size="24" font-weight="700" fill="#231B3D">ルーティン</text><text x="610" y="440" font-size="20" fill="#5E5679">自分から「！」を出す</text><rect x="868" y="380" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="884" y="411" font-size="24" font-weight="700" fill="#231B3D">同期</text><text x="884" y="440" font-size="20" fill="#5E5679">PC どうしをそろえる</text><rect x="268" y="504" width="400" height="80" rx="16" fill="#FCFAFF" stroke="#DDD4EA" stroke-width="2"/><text x="288" y="538" font-size="24" font-weight="700" fill="#231B3D">Windows のアプリ・Chrome</text><text x="288" y="568" font-size="20" fill="#5E5679">ネムが体で演じながら操作</text><rect x="692" y="504" width="480" height="80" rx="16" fill="#FFF0CF"/><text x="712" y="538" font-size="24" font-weight="700" fill="#231B3D">頭脳（AI の CLI）</text><text x="712" y="568" font-size="20" fill="#5E5679">Claude Code・Codex・Antigravity</text><line x1="200" y1="300" x2="268" y2="300" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/><line x1="447" y1="452" x2="447" y2="504" stroke="#6246C9" stroke-width="3" marker-end="url(#ah)"/><line x1="932" y1="470" x2="932" y2="504" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/><text x="944" y="494" font-size="20" font-weight="700" fill="#6246C9">MCP</text><text x="1268" y="262" font-size="26" font-weight="700" fill="#5E5679">クラウド</text><rect x="1268" y="290" width="396" height="84" rx="16" fill="#FCFAFF" stroke="#DDD4EA" stroke-width="2"/><text x="1288" y="324" font-size="24" font-weight="700" fill="#231B3D">ElevenLabs</text><text x="1288" y="354" font-size="20" fill="#5E5679">ネムの声を作る</text><rect x="1268" y="378" width="396" height="84" rx="16" fill="#FCFAFF" stroke="#DDD4EA" stroke-width="2"/><text x="1288" y="412" font-size="24" font-weight="700" fill="#231B3D">Cloudflare Workers・D1・R2</text><text x="1288" y="442" font-size="20" fill="#5E5679">記憶と暮らしをほかの PC と同期</text><rect x="1268" y="504" width="396" height="80" rx="16" fill="#FCFAFF" stroke="#DDD4EA" stroke-width="2"/><text x="1288" y="538" font-size="24" font-weight="700" fill="#231B3D">AI のサブスク</text><text x="1288" y="568" font-size="20" fill="#5E5679">使う人がログインしたもの</text><line x1="1122" y1="328" x2="1268" y2="328" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/><line x1="1122" y1="420" x2="1268" y2="420" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/><line x1="1172" y1="544" x2="1268" y2="544" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/></svg></div>
+
+
+</section>
+<section class="slide alt backup" id="tech" data-notes="【予備：質疑で使う】技術です。ネムを「生きている」ように見せるため、たくさんの技術に挑戦しました。動きは、mocopi でのモーションキャプチャ、Mixamo、バンダイナムコ研究所の歩きのデータ。絵は Nano Banana 3 と GPT Image。声は Irodori-TTS や ElevenLabs で話し、話しかけた声は PC の中で動く音声認識で聞き取ります。土台は Tauri 2 と Rust、体は three.js と VRM、頭脳は Claude Code と Codex です。">
+<p class="eyebrow">挑戦した技術</p>
+<h2 style="transform:translate(1px, 0)">ネムに「！」を持たせるために</h2>
+<div class="grid">
+<div class="card r1"><h3>体と動き</h3><p>three.js と VRM。mocopi・Mixamo・バンダイナムコ研究所の歩きのデータ</p></div>
+<div class="card r1"><h3>絵</h3><p>Nano Banana 3 と GPT Image で箱庭とキャラ。写真は Codex・Antigravity が描く</p></div>
+<div class="card r1"><h3>声</h3><p>音声認識は PC 内で処理。読み上げは Irodori-TTS。ElevenLabs も選べる</p></div>
+<div class="card r2"><h3>頭脳と記憶</h3><p>Claude Code・Codex・Antigravity をそのまま頭脳に。日記と Dreaming の記憶</p></div>
+<div class="card r2"><h3>PC 操作</h3><p>UI Automation と Chrome DevTools Protocol。MCP で操作の道具を渡す</p></div>
+<div class="card r2"><h3>土台とつなぐ</h3><p>Tauri 2・Rust。Cloudflare Workers・D1・R2 で PC どうしを同期</p></div>
+</div>
+
+
+</section>
+<section class="slide backup" id="flow1" data-notes="【予備】12月5日から12日までの日本時間で、PRの作成は372本、マージは353本、Issueの作成は310件です。">
 <p class="eyebrow">開発フロー ①</p>
 <h2>8 日間で、<span class="bang">PR 372 本</span></h2>
 <div class="stats">
@@ -632,64 +660,6 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 
 
 </section>
-<section class="slide backup" id="flowa" data-notes="【予備】チーム全員が、それぞれの機能を自分で試し、マージまで担当しました。数字は12月5日から12日まで、日本時間での集計です。">
-<p class="eyebrow r1">開発フロー</p>
-<h2 class="r1" style="font-size:92px;line-height:1.2;">5人全員が、自分の機能を<br><span class="bang">マージまで担当</span></h2>
-<div class="stats r2" style="margin-top:64px;">
-<div class="stat"><p class="big">372</p><p>作成した PR</p></div>
-<div class="stat"><p class="big">310</p><p>作成した Issue</p></div>
-<div class="stat"><p class="big">353</p><p>マージした PR</p></div>
-<div class="stat hl"><p class="big">5<small>人</small></p><p>マージを担当</p></div>
-<p class="note">12/5〜12/12の8日間（日本時間）</p></section>
-</div></section>
-<section class="slide alt backup" id="qa" data-notes="【予備】PC 操作の確認を見せるときは「全部任せる」をオフにしていることも伝えます。">
-<p class="eyebrow">質疑の予備</p>
-<h2>よく聞かれそうなこと</h2>
-<div class="qa">
-<div class="card"><h3>ネムは何を覚えている？</h3><p>箱庭での出来事をネム自身の日記に残し、次の会話で思い出せます。</p></div>
-<div class="card"><h3>可愛いだけじゃない？</h3><p>朝はネムから話しかけます。カレンダーに接続し「予定の前」をオンにすると、予定も知らせます。</p></div>
-<div class="card"><h3>話しかけてきて、うるさくない？</h3><p>「！」はクリックするまで待ちます。Windows の通知は設定でオフにできます。</p></div>
-<div class="card"><h3>送信前に確認できる？</h3><p>「全部任せる」は初期設定でオン。オフにすると、取り消せないと判定した操作の前に確認します。</p></div>
-</div>
-
-
-</section>
-<section class="slide alt backup" id="tech" data-notes="【予備：質疑で使う】技術です。ネムを「生きている」ように見せるため、たくさんの技術に挑戦しました。動きは、mocopi でのモーションキャプチャ、Mixamo、バンダイナムコ研究所の歩きのデータ。絵は Nano Banana 3 と GPT Image。声は Irodori-TTS や ElevenLabs で話し、話しかけた声は PC の中で動く音声認識で聞き取ります。土台は Tauri 2 と Rust、体は three.js と VRM、頭脳は Claude Code と Codex です。">
-<p class="eyebrow">挑戦した技術</p>
-<h2 style="transform:translate(1px, 0)">ネムに「！」を持たせるために</h2>
-<div class="grid">
-<div class="card r1"><h3>体と動き</h3><p>three.js と VRM。mocopi・Mixamo・バンダイナムコ研究所の歩きのデータ</p></div>
-<div class="card r1"><h3>絵</h3><p>Nano Banana 3 と GPT Image で箱庭とキャラ。写真は Codex・Antigravity が描く</p></div>
-<div class="card r1"><h3>声</h3><p>音声認識は PC 内で処理。読み上げは Irodori-TTS。ElevenLabs も選べる</p></div>
-<div class="card r2"><h3>頭脳と記憶</h3><p>Claude Code・Codex・Antigravity をそのまま頭脳に。日記と Dreaming の記憶</p></div>
-<div class="card r2"><h3>PC 操作</h3><p>UI Automation と Chrome DevTools Protocol。MCP で操作の道具を渡す</p></div>
-<div class="card r2"><h3>土台とつなぐ</h3><p>Tauri 2・Rust。Cloudflare Workers・D1・R2 で PC どうしを同期</p></div>
-</div>
-
-
-</section>
-<section class="slide backup" id="ai" data-notes="【予備】欲しい機能と仕様は人が決め、実装を AI に任せました。僕らは実際に動かして確かめ、意図と違えば具体的に伝えて直しました。">
-<p class="eyebrow r1">開発</p>
-<h2 class="r1" style="font-size:96px;line-height:1.2;">5 人全員が、<br><span class="bang">AI エージェントと</span>開発した</h2>
-<div class="wordflow r2" style="margin-top:56px;">
-<div class="wf"><p class="k">人</p><p class="v">何を作るか・設計</p></div>
-<p class="arr">→</p>
-<div class="wf"><p class="k">AI エージェント</p><p class="v">叩き台と実装</p></div>
-<p class="arr">→</p>
-<div class="wf hl"><p class="k">人</p><p class="v">動かして確かめる</p></div>
-</div>
-<p class="r3" style="font-size:42px;font-weight:700;margin-top:48px;">ネムを動かしてみて、ジャンプには僕らが跳んだデータを使うと決めました。</p></section>
-<section class="slide backup" id="cycle" data-notes="【予備】主な担当を持ちつつ、手が空いた人が次の Issue に取り組みました。曲に合わせて体を揺らす機能は、Discord での一言から生まれました。">
-<p class="eyebrow r1">開発</p>
-<h2 class="r1" style="font-size:84px;">「曲にノってほしい」が<span class="bang">動きになるまで</span></h2>
-<div class="botwrap big">
-<figure class="dcshot r1"><img src="img/discord-issue2.png" alt="Discord で、音楽に乗って踊ってほしい・日課を考えてほしいという感想に、NEMU. が「感想から Issue 立てたよ！ #204」「#205」と返している"><figcaption>感想から Issue に。#204 が「曲にノる」になった</figcaption></figure>
-<ol class="botlist big">
-<li class="r1"><h3>感想を Issue #204 に</h3></li>
-<li class="r2"><h3>曲の検出とネムの動きを<br>分担して実装</h3></li>
-<li class="r3"><h3>全員が試せるように<br>インストーラーを配布</h3></li>
-</ol>
-</div></section>
 <section class="slide backup" id="flowc" data-notes="【予備】たとえば「ani_クリック」は、ネムがボタンを押すしぐさを指します。実際のクリック操作とは別です。人が名前と意味を決めて、未定義の動きの名前や表記のずれは CI で検出しました。">
 <p class="eyebrow r1">工夫</p>
 <h2 class="r1" style="font-size:92px;line-height:1.2;">言葉は人が決め、<br>AI は<span class="bang">その言葉</span>で作る</h2>
@@ -701,12 +671,6 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 <div class="wf hl"><p class="k">ずれたら</p><p class="v">CI で検出</p></div>
 </div>
 <p class="r3" style="font-size:40px;font-weight:700;margin-top:32px;">提出版の用語辞書に <span style="font-size:72px;font-weight:800;color:#6246C9;">84</span> 項目を定義</p></section>
-<section class="slide backup" id="arch" data-notes="【予備：質疑で使う】（約 20 秒）システム構成です。NEMU. は Tauri のデスクトップアプリで、体と動きはフロントエンド、記憶や暮らし、声、PC 操作は Rust のバックエンドが受け持ちます。ポイントは MCP です。ネムの体で PC を操作する道具や記憶を MCP で、Claude Code や Codex にそのまま渡しています。だから頭脳は、使う人がいつも使っているエージェントのままです。">
-
-<div class="r1" style="margin-top:40px;"><svg viewBox="0 0 1664 600" class="archsvg" aria-label="システム構成図。使う人の PC の中に NEMU. アプリ（Tauri 2）があり、フロントエンド（TypeScript・three.js・VRM）がデスクトップのネムと家とチャットを描き、バックエンド（Rust）が記憶・箱庭の暮らし・声・ルーティン・同期・PC 操作を受け持つ。バックエンドは MCP で頭脳の CLI（Claude Code・Codex・Antigravity）に道具を渡し、PC 操作で Windows のアプリと Chrome を動かす。クラウドには AI のサブスク、ネムの声の ElevenLabs、PC どうしを同期する Cloudflare Workers・D1・R2 がある" font-family="LINE Seed JP, Arial, sans-serif"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6246C9"/></marker></defs><rect x="0" y="210" width="200" height="180" rx="24" fill="#CDE9FF"/><text x="100" y="275" font-size="30" font-weight="800" fill="#231B3D" text-anchor="middle">使う人</text><text x="100" y="318" font-size="22" fill="#5E5679" text-anchor="middle">話す・撫でる</text><text x="100" y="350" font-size="22" fill="#5E5679" text-anchor="middle">チャット</text><rect x="240" y="0" width="960" height="600" rx="28" fill="#F3EEF9" stroke="#DDD4EA" stroke-width="2"/><text x="268" y="42" font-size="26" font-weight="700" fill="#5E5679">使う人の PC（Windows）</text><rect x="268" y="62" width="904" height="420" rx="22" fill="#FCFAFF" stroke="#B9A4FF" stroke-width="3"/><text x="296" y="104" font-size="28" font-weight="800" fill="#6246C9">NEMU. アプリ（Tauri 2）</text><rect x="296" y="122" width="848" height="96" rx="16" fill="#E6DEFF"/><text x="320" y="162" font-size="26" font-weight="700" fill="#231B3D">フロントエンド（TypeScript・three.js・VRM）</text><text x="320" y="198" font-size="22" fill="#5E5679">デスクトップを歩くネムの体と動き、家とチャットのウィンドウ</text><rect x="296" y="234" width="848" height="236" rx="16" fill="#E6DEFF"/><text x="320" y="274" font-size="26" font-weight="700" fill="#231B3D">バックエンド（Rust）</text><rect x="320" y="292" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="336" y="323" font-size="24" font-weight="700" fill="#231B3D">記憶</text><text x="336" y="352" font-size="20" fill="#5E5679">MEMORY.md と日記</text><rect x="594" y="292" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="610" y="323" font-size="24" font-weight="700" fill="#231B3D">箱庭の暮らし</text><text x="610" y="352" font-size="20" fill="#5E5679">欲求で動いて暮らす</text><rect x="868" y="292" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="884" y="323" font-size="24" font-weight="700" fill="#231B3D">声</text><text x="884" y="352" font-size="20" fill="#5E5679">sherpa-onnx で聞き取る</text><rect x="320" y="380" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="336" y="411" font-size="24" font-weight="700" fill="#231B3D">PC 操作</text><text x="336" y="440" font-size="20" fill="#5E5679">UI Automation・CDP</text><rect x="594" y="380" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="610" y="411" font-size="24" font-weight="700" fill="#231B3D">ルーティン</text><text x="610" y="440" font-size="20" fill="#5E5679">自分から「！」を出す</text><rect x="868" y="380" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="884" y="411" font-size="24" font-weight="700" fill="#231B3D">同期</text><text x="884" y="440" font-size="20" fill="#5E5679">PC どうしをそろえる</text><rect x="268" y="504" width="400" height="80" rx="16" fill="#FCFAFF" stroke="#DDD4EA" stroke-width="2"/><text x="288" y="538" font-size="24" font-weight="700" fill="#231B3D">Windows のアプリ・Chrome</text><text x="288" y="568" font-size="20" fill="#5E5679">ネムが体で演じながら操作</text><rect x="692" y="504" width="480" height="80" rx="16" fill="#FFF0CF"/><text x="712" y="538" font-size="24" font-weight="700" fill="#231B3D">頭脳（AI の CLI）</text><text x="712" y="568" font-size="20" fill="#5E5679">Claude Code・Codex・Antigravity</text><line x1="200" y1="300" x2="268" y2="300" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/><line x1="447" y1="452" x2="447" y2="504" stroke="#6246C9" stroke-width="3" marker-end="url(#ah)"/><line x1="932" y1="470" x2="932" y2="504" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/><text x="944" y="494" font-size="20" font-weight="700" fill="#6246C9">MCP</text><text x="1268" y="262" font-size="26" font-weight="700" fill="#5E5679">クラウド</text><rect x="1268" y="290" width="396" height="84" rx="16" fill="#FCFAFF" stroke="#DDD4EA" stroke-width="2"/><text x="1288" y="324" font-size="24" font-weight="700" fill="#231B3D">ElevenLabs</text><text x="1288" y="354" font-size="20" fill="#5E5679">ネムの声を作る</text><rect x="1268" y="378" width="396" height="84" rx="16" fill="#FCFAFF" stroke="#DDD4EA" stroke-width="2"/><text x="1288" y="412" font-size="24" font-weight="700" fill="#231B3D">Cloudflare Workers・D1・R2</text><text x="1288" y="442" font-size="20" fill="#5E5679">記憶と暮らしをほかの PC と同期</text><rect x="1268" y="504" width="396" height="80" rx="16" fill="#FCFAFF" stroke="#DDD4EA" stroke-width="2"/><text x="1288" y="538" font-size="24" font-weight="700" fill="#231B3D">AI のサブスク</text><text x="1288" y="568" font-size="20" fill="#5E5679">使う人がログインしたもの</text><line x1="1122" y1="328" x2="1268" y2="328" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/><line x1="1122" y1="420" x2="1268" y2="420" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/><line x1="1172" y1="544" x2="1268" y2="544" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/></svg></div>
-
-
-</section>
 <iframe id="nemu" title="本物の NEMU.（アプリのフロントエンド）" allowtransparency="true"></iframe>
 </div></div>
 <div id="bar" role="toolbar" aria-label="スライドの操作"><button id="prev" aria-label="前へ">←</button><span id="count">1 / 16</span><button id="next" aria-label="次へ">→</button><button id="nbtn" aria-pressed="false">台本 N</button><button id="fbtn">全画面 F</button></div>

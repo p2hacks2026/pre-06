@@ -3,7 +3,8 @@
 //! 取り消したら、動いている頭脳と AI の作業を止める。
 //!
 //! 外へつなぐ AI の入り口は、AI の CLI を起こす `cli::command` の 1 つだけで、ここで `ai_allowed` を見る。
-//! ElevenLabs の声（設定の「声」で自分で API キーを入れたときだけ使う）・聞き取りのモデルのダウンロード・同期は、同意の対象にしない（タコ山田、2026-12-12）
+//! ElevenLabs の声（設定の「声」で自分で API キーを入れたときだけ使う）・聞き取りのモデルのダウンロード・同期は、同意の対象にしない（タコ山田、2026-12-12）。
+//! ほかの声のサービス（OpenAI・Google・Azure）は同意の対象で、同意するまでつながずに Irodori で読む（`voice::worker_config`）
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -168,6 +169,11 @@ pub fn consent_set(app: AppHandle, ai: bool, copilot: Option<bool>) -> Result<Co
     let was = AI.swap(ai, Ordering::SeqCst);
     if was && !ai {
         revoked(&app);
+    }
+    if was != ai {
+        // 同意の対象の声のサービスを、つなぐ・つながないに切りかえる
+        crate::voice::refresh(&app);
+        let _ = app.emit_to("settings", "voice-cloud", crate::voice::voice_service_get());
     }
     if let Some(on) = copilot {
         crate::hear::copilot_replace_set(&app, on)?;

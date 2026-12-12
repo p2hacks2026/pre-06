@@ -1,6 +1,14 @@
 fn main() {
     // 声で話しかける（#569）：sherpa-onnx の DLL を、インストーラーに入れる場所（tauri.conf.json の bundle.resources）に用意する
     sherpa_dlls();
+    // sherpa-onnx の DLL は、起動時ではなく初めて使うときに読む（遅延読み込み）。
+    // 起動時に読むと、exe の隣に DLL がないとき（cargo test など）に、依存の onnxruntime.dll が
+    // System32 の古い版（Windows 付属の 1.17）で読まれ、文字起こしでアクセス違反になる。
+    // 使う前に src/hear/runtime.rs が同梱の DLL をフルパスで読み込み、版を確かめる
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg=/DELAYLOAD:sherpa-onnx-c-api.dll");
+        println!("cargo:rustc-link-arg=delayimp.lib");
+    }
     // フロントエンドから呼べるコマンドを、ここに並べたものだけにする。
     // 並べたコマンドは、capabilities/default.json で allow-<コマンド名> として許可する
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(

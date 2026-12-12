@@ -162,6 +162,25 @@ class CloudTests(unittest.TestCase):
         self.assertIn("401", log.getvalue())
         self.assertNotIn("secret", shown.getvalue() + log.getvalue())
 
+    def test_failure_is_told_to_the_app_once_and_cleared_after_success(self):
+        def lines(text):
+            return [json.loads(line)["cloud"] for line in text.splitlines() if '"cloud"' in line]
+
+        shown = io.StringIO()
+        with redirect_stderr(io.StringIO()), redirect_stdout(shown):
+            for _ in range(2):
+                self.reader.cloud = voice.Cloud("secret", "voice1", fail(401, '{"detail":{"status":"invalid_api_key"}}'))
+                self.assertIsNone(self.reader.render_cloud(("ここだよ。", "neutral")))
+        self.assertEqual(lines(shown.getvalue()), [{"failed": "key", "reason": "401 invalid_api_key"}])
+        self.assertNotIn("secret", shown.getvalue())
+
+        shown = io.StringIO()
+        with redirect_stdout(shown):
+            self.reader.cloud = voice.Cloud("secret", "voice1", lambda request, timeout: FakeResponse(b"\x01\x00" * 240))
+            self.assertIsNotNone(self.reader.render_cloud(("ここだよ。", "neutral")))
+            self.assertIsNotNone(self.reader.render_cloud(("またね。", "neutral")))
+        self.assertEqual(lines(shown.getvalue()), [{"failed": None, "reason": ""}])
+
     def test_network_error_pauses_the_cloud(self):
         def opener(request, timeout):
             raise voice.urllib.error.URLError("offline")

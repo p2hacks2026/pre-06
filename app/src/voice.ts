@@ -1,5 +1,6 @@
 // NEMU. の声（#343）。読み上げるのはバックエンド（src-tauri/src/voice.rs）。ここは、頼むところと設定の欄。docs/voice.md
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { Emotion } from "./messages";
 
 /** 声を出すか（"off" なら出さない）。NEMU. のウィンドウと設定の画面で同じものを使う */
@@ -61,7 +62,20 @@ export async function setupVoiceSettings() {
   if (!available) document.querySelector("#voice-note")!.textContent = "この PC には、声を作るための Irodori-TTS が入っていません（入れ方は docs/voice.md）。";
 }
 
-type CloudVoice = { hasKey: boolean; voice: string; nelka: string };
+type CloudFailure = { kind: "key" | "network" | "busy" | "credits"; reason: string };
+type CloudVoice = { hasKey: boolean; voice: string; nelka: string; lastError: CloudFailure | null };
+
+/** ElevenLabs の最後の失敗を、使う人の言葉にする。失敗がなければ null */
+export function cloudFailureText(failure: CloudFailure | null): string | null {
+  if (!failure) return null;
+  const why = {
+    key: "キーか声の ID がちがうようです。キーと声の ID を確かめて、保存し直してください",
+    network: "ElevenLabs につながりませんでした。少しあとでまた試します",
+    busy: "ElevenLabs が混んでいます。少しあとでまた試します",
+    credits: "ElevenLabs の使える量を超えました。30 分ほどあとでまた試します",
+  }[failure.kind];
+  return `ElevenLabs で読めなかったので、この PC の声で話しています。${why}${failure.reason ? `（${failure.reason}）` : ""}。`;
+}
 
 /** 設定の画面の「ElevenLabs ですぐ話す」の欄（#591）。キーはバックエンドが Windows の資格情報に置き、画面には戻さない */
 function setupCloudSettings(available: boolean) {
@@ -77,12 +91,21 @@ function setupCloudSettings(available: boolean) {
     voice.value = state.voice;
     nelka.value = state.nelka;
     clear.disabled = !state.hasKey;
+    const failed = cloudFailureText(state.lastError);
+    if (failed) status.textContent = failed;
   };
   for (const element of [key, voice, nelka, clear, form.querySelector("button[type=submit]")!] as HTMLInputElement[]) {
     element.disabled = !available;
   }
   if (!available) return;
   void invoke<CloudVoice>("voice_cloud_get").then(show).catch(console.error);
+  // 読み上げの途中で ElevenLabs が失敗した・読めるようになったとき、バックエンドが知らせる
+  void listen<CloudVoice>("voice-cloud", (event) => {
+    // 入れかけのキーを消さないように、欄はそのままにして、知らせだけ替える
+    const failed = cloudFailureText(event.payload.lastError);
+    if (failed) status.textContent = failed;
+    else if (status.textContent?.startsWith("ElevenLabs で読めなかった")) status.textContent = "";
+  });
   const save = async (newKey: string | null, newVoice: string, newNelka: string, done: string) => {
     try {
       show(await invoke<CloudVoice>("voice_cloud_set", { key: newKey, voice: newVoice, nelka: newNelka }));
@@ -136,6 +159,11 @@ function setupHearSettings() {
     note.textContent = firstNote + (state.key === "Copilot" ? `Copilot キーがない PC では「キーを変える」で ${state.fallback} などにしてください。` : "");
   };
   void invoke<HearSettings>("hear_settings").then(show).catch(console.error);
+  // 待ち受けを始められなかった（モデルのダウンロードやマイクの失敗）とき、バックエンドがオフに戻して知らせる
+  void listen<HearSettings>("hear-settings", (event) => {
+    show(event.payload);
+    note.textContent = "待ち受けを始められなかったので、オフに戻しました（ネットとマイクを確かめて、もう一度オンにしてください）。";
+  });
   always.addEventListener("change", () => {
     void invoke<HearSettings>("hear_always_set", { on: always.checked }).then(show).catch((error) => {
       always.checked = !always.checked;

@@ -99,7 +99,7 @@ fn use_key(app: &AppHandle, key: Key) {
 }
 
 /// 設定の画面に返す、声で話しかける設定
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 pub struct HearSettings {
     always: bool,
     key: String,
@@ -178,6 +178,7 @@ fn start_listening(app: &AppHandle) {
             if let Err(e) = engine::download(&app) {
                 eprintln!("文字起こしのモデルをダウンロードできなかった: {e}");
                 show_state(&app, AgentState::Trouble, Some("声を聞きとる準備ができなかった（ネットにつながっているか見てね）"));
+                listening_failed(&app);
                 return;
             }
             show_state(&app, AgentState::Idle, None);
@@ -208,11 +209,26 @@ fn start_listening(app: &AppHandle) {
         };
         if let Err(e) = engine::listen(&app, on_voice, on_segment) {
             eprintln!("待ち受けを始められなかった: {e}");
-            ALWAYS.store(false, Ordering::SeqCst);
             say(&app, "マイクが見つからなかった…", Emotion::Sad);
+            listening_failed(&app);
         }
     });
 }
+
+/// 待ち受けを始められなかったとき：オフに戻し、設定の画面に知らせる（画面がオンのまま、何も聞いていない状態にしない）。
+/// 保存（hear/always）は "on" のまま残し、次に起動したときにもう一度試す（ネットやマイクが直っていれば、そのまま聞きはじめる）
+fn listening_failed(app: &AppHandle) {
+    use tauri::Emitter;
+    ALWAYS.store(false, Ordering::SeqCst);
+    crate::voice::stage(app, "終わり");
+    let _ = app.emit_to("settings", "hear-settings", hear_settings());
+}
+
+/// モデルのダウンロード（curl.exe）の時間の上限。全体の時間で切ると、遅い回線で約 150 MB が終わらないので、
+/// 「つながらない（20 秒）」と「1 KB/秒 より遅いまま 60 秒進まない」で切る。上限がないと、ネットが途中で止まったとき
+/// 「準備をしているよ」のまま固まり、ダウンロードのロックも放さない
+#[cfg_attr(not(windows), allow(dead_code))]
+const CURL_LIMITS: [&str; 6] = ["--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "60"];
 
 /// これより短い押し方は、押しまちがいとして何もしない（秒）
 const SHORTEST: f32 = 0.3;
@@ -583,7 +599,9 @@ mod engine {
         let part = path.with_file_name(format!("{name}.part"));
         let mut command = std::process::Command::new("curl.exe");
         command
-            .args(["--location", "--fail", "--silent", "--show-error", "--retry", "2", "--output"])
+            .args(["--location", "--fail", "--silent", "--show-error", "--retry", "2"])
+            .args(super::CURL_LIMITS)
+            .arg("--output")
             .arg(&part)
             .arg(url);
         {
@@ -761,6 +779,15 @@ mod key_tests {
 
     /// 表示するキーと、実際に登録するキーがずれないように（#569 で Ctrl+Alt+M に変えたとき、登録だけ古いままだった）。
     /// 声で話しかけるキーは、設定に書いた文字をそのまま読んで登録する（#624）
+    /// ダウンロードが止まったまま固まらないように、つながるまでと、進まないときの上限を curl.exe に渡す
+    #[test]
+    fn downloads_give_up_when_stalled() {
+        let value = |flag: &str| CURL_LIMITS.iter().position(|a| *a == flag).and_then(|i| CURL_LIMITS.get(i + 1)?.parse::<u32>().ok());
+        assert!(value("--connect-timeout").is_some_and(|s| (5..=60).contains(&s)));
+        assert!(value("--speed-limit").is_some_and(|b| b > 0));
+        assert!(value("--speed-time").is_some_and(|s| (10..=300).contains(&s)));
+    }
+
     #[test]
     fn registered_key_matches_the_shown_key() {
         assert_eq!(Key::parse(FALLBACK), Some(Key::Shortcut(FALLBACK.into(), Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyM))));

@@ -167,7 +167,12 @@ fn start_worker(app: &AppHandle, root: &Path) -> std::io::Result<Child> {
             use std::io::BufRead;
             let mut log = log;
             for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
-                match serde_json::from_str::<serde_json::Value>(&line).ok().and_then(|v| v.get("stage")?.as_str().map(String::from)) {
+                let value = serde_json::from_str::<serde_json::Value>(&line).ok();
+                if let Some(report) = value.as_ref().and_then(cloud_report) {
+                    cloud_failed(&app, report);
+                    continue;
+                }
+                match value.and_then(|v| v.get("stage")?.as_str().map(String::from)) {
                     Some(name) => stage(&app, &name),
                     None => {
                         let _ = writeln!(log, "{line}");
@@ -252,18 +257,67 @@ fn cloud_in_use() -> (String, String, String) {
     (key, or_default(voice, DEFAULT_VOICE), or_default(nelka, DEFAULT_NELKA))
 }
 
+/// ElevenLabs の最後の失敗（ワーカーが知らせる。読めたら消える）。設定の画面に出す
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudFailure {
+    /// "key"（キー・声の ID が違う）、"network"、"busy"、"credits"（irodori_voice.py の CloudError）
+    kind: String,
+    /// ElevenLabs のエラー名と状態（例：401 invalid_api_key）。キーは入らない
+    reason: String,
+}
+
+static CLOUD_FAILURE: Mutex<Option<CloudFailure>> = Mutex::new(None);
+/// キーが違うことを、吹き出しで言ったか（キーを保存し直すまで、くり返し言わない）
+static KEY_TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// ワーカーの行 `{"cloud": {"failed": 種類か null, "reason": …}}` を読む。Some(None) は「読めるようになった」
+fn cloud_report(value: &serde_json::Value) -> Option<Option<CloudFailure>> {
+    let report = value.get("cloud")?;
+    let kind = report.get("failed")?;
+    if kind.is_null() {
+        return Some(None);
+    }
+    let kind = kind.as_str().filter(|kind| ["key", "network", "busy", "credits"].contains(kind))?;
+    let reason = report.get("reason").and_then(|r| r.as_str()).unwrap_or_default().chars().take(80).collect();
+    Some(Some(CloudFailure { kind: kind.into(), reason }))
+}
+
+/// ElevenLabs の失敗を覚え、設定の画面に知らせる。キー・声の ID が違うときだけ、NEMU. が 1 回だけ言う
+/// （ほかの失敗は、この PC の声に切りかえて読むので、吹き出しにはしない）
+fn cloud_failed(app: &AppHandle, failure: Option<CloudFailure>) {
+    use std::sync::atomic::Ordering;
+    use tauri::Emitter;
+    let key = failure.as_ref().is_some_and(|f| f.kind == "key");
+    *CLOUD_FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = failure;
+    if key && !KEY_TOLD.swap(true, Ordering::SeqCst) {
+        crate::messages::send_to_body(
+            app,
+            crate::messages::BodyCommand::Say {
+                id: None,
+                text: "ElevenLabs のキーか声の ID がちがうみたい…設定を見てね".into(),
+                emotion: Some(crate::messages::Emotion::Sad),
+            },
+        );
+    }
+    let _ = app.emit_to("settings", "voice-cloud", voice_cloud_get());
+}
+
 /// 設定の画面に返す ElevenLabs の状態。キーそのものは返さない
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudVoice {
     has_key: bool,
     voice: String,
     nelka: String,
+    /// 最後の失敗。なければ null
+    last_error: Option<CloudFailure>,
 }
 
 impl CloudVoice {
     fn new(key: &str, voice: String, nelka: String) -> Self {
-        CloudVoice { has_key: !key.is_empty(), voice: or_default(voice, DEFAULT_VOICE), nelka: or_default(nelka, DEFAULT_NELKA) }
+        let last_error = if key.is_empty() { None } else { CLOUD_FAILURE.lock().unwrap_or_else(|e| e.into_inner()).clone() };
+        CloudVoice { has_key: !key.is_empty(), voice: or_default(voice, DEFAULT_VOICE), nelka: or_default(nelka, DEFAULT_NELKA), last_error }
     }
 }
 
@@ -295,6 +349,9 @@ pub fn voice_cloud_set(voice_state: State<'_, Voice>, key: Option<String>, voice
         return Err("API キーの形が正しくありません".into());
     }
     cloud::save(&key, &voice, &nelka)?;
+    // 保存し直したら、前の失敗は忘れる（新しいキーで読めなければ、ワーカーがまた知らせる）
+    *CLOUD_FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    KEY_TOLD.store(false, std::sync::atomic::Ordering::SeqCst);
     let mut state = voice_state.0.lock().map_err(|error| error.to_string())?;
     if let Some(stdin) = state.worker.as_mut().and_then(|child| child.stdin.as_mut()) {
         // ワーカーが止まっていても、次に起動したときに読み直すので、ここの失敗は無視する
@@ -387,4 +444,20 @@ pub fn chat(app: &AppHandle, owner: Owner, request: VoiceRequest) {
         other => other,
     };
     send(app, request);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn worker_reports_cloud_failures_and_recovery() {
+        let failed = cloud_report(&json!({"cloud": {"failed": "key", "reason": "401 invalid_api_key"}}));
+        assert_eq!(failed, Some(Some(CloudFailure { kind: "key".into(), reason: "401 invalid_api_key".into() })));
+        assert_eq!(cloud_report(&json!({"cloud": {"failed": null, "reason": ""}})), Some(None));
+        // 段階の行や、知らない種類は、失敗として読まない
+        assert_eq!(cloud_report(&json!({"stage": "読み上げ中"})), None);
+        assert_eq!(cloud_report(&json!({"cloud": {"failed": "other"}})), None);
+    }
 }

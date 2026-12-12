@@ -81,7 +81,7 @@ pub fn register_key(app: &AppHandle) {
     start_copilot(app);
 }
 
-/// Copilot キーを NEMU. の入力に置き換えるか（初回のセットアップか設定で選ぶ。初期値はオフ）。
+/// Copilot キーを NEMU. の入力に置き換えるか（インストーラーか設定で選ぶ。初期値はオフ）。
 /// オンにすると、変える前の値を残してから Windows の Copilot キーの設定を NEMU. に書きかえ（`copilot_key.rs`）、
 /// NEMU. が動いているあいだは、キーボードのフックでキーを受け取る。オフ・アンインストールで、残した値に戻す
 static REPLACE: AtomicBool = AtomicBool::new(false);
@@ -105,7 +105,7 @@ fn read_flag(app: &AppHandle, name: &str) -> bool {
     copilot_file(app, name).is_some_and(|path| std::fs::read_to_string(path).is_ok_and(|text| text.trim() == "on"))
 }
 
-/// Copilot キーの置き換えの状態（設定の画面と初回のセットアップに出す）
+/// Copilot キーの置き換えの状態（設定の画面とセットアップに出す）
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CopilotState {

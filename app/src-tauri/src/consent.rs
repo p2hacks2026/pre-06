@@ -51,7 +51,7 @@ pub const NOT_AGREED: &str = "AI との接続にまだ同意していないの�
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Record {
-    /// 同意した文の版。0 はまだ一度も決めていない（初回のセットアップを出す）
+    /// 同意した文の版。0 はまだ一度も決めていない（インストーラーでも設定でも）
     #[serde(default)]
     pub version: u32,
     /// AI との接続に同意しているか
@@ -180,8 +180,6 @@ pub fn connected(app: &AppHandle, service: &str) {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConsentState {
-    /// 初回のセットアップを出すか（まだ一度も決めていない、または同意の文の版が上がった）
-    pub needs_setup: bool,
     pub ai: bool,
     /// 同意した・取り消した時刻（UNIX 秒。0 はまだ）
     pub at: u64,
@@ -194,10 +192,10 @@ pub struct ConsentState {
 pub fn consent_get(app: AppHandle) -> ConsentState {
     let record = load(&app);
     let last_error = LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    ConsentState { needs_setup: record.version != VERSION, ai: record.agreed(), at: record.at, copilot: crate::hear::copilot_state(), last_error }
+    ConsentState { ai: record.agreed(), at: record.at, copilot: crate::hear::copilot_state(), last_error }
 }
 
-/// 初回のセットアップ・設定の画面から：AI との接続の同意を決める（false は取り消し）。
+/// 設定の画面のセットアップから：AI との接続の同意を決める（false は取り消し）。
 /// `copilot` があれば、Copilot キーの置き換えも一緒に決める
 #[tauri::command]
 pub fn consent_set(app: AppHandle, ai: bool, copilot: Option<bool>) -> Result<ConsentState, String> {

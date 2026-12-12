@@ -182,7 +182,7 @@ function setupHearSettings() {
       replaceNote.textContent = String(error);
     });
   });
-  // 初回のセットアップで選んだとき・この PC で Copilot キーが押されたと分かったとき
+  // インストーラーかセットアップで選んだとき・この PC で Copilot キーが押されたと分かったとき
   void listen<{ copilot: CopilotState }>("consent", () => void invoke<HearSettings>("hear_settings").then(show));
   void invoke<HearSettings>("hear_settings").then(show).catch(console.error);
   // 待ち受けを始められなかった（モデルのダウンロードやマイクの失敗）とき、バックエンドがオフに戻して知らせる

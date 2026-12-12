@@ -1,5 +1,6 @@
 // AI との接続の同意（src-tauri/src/consent.rs）と、Copilot キーの置き換え（src-tauri/src/hear.rs）。
-// はじめて起動したとき（または同意の文の版が上がったとき）に、設定のウィンドウの上にセットアップを重ねて出す。
+// 同意はアプリを起動する前に、インストーラーで確かめる（hooks.nsh）。アプリを起動したときには、セットアップを出さない。
+// そこで決めなかった人は、設定の「頭脳」の「AI との接続」から、設定のウィンドウの上にセットアップを重ねて出して同意する。
 // 同意して接続するまで、バックエンドは AI の CLI を起こさない。設定の「頭脳」の「AI との接続」から、取り消し・同意し直しができる
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -13,7 +14,6 @@ export type CopilotState = {
   windowsError: string | null;
 };
 export type ConsentState = {
-  needsSetup: boolean;
   ai: boolean;
   /** 同意した・取り消した時刻（UNIX 秒。0 はまだ） */
   at: number;
@@ -107,10 +107,7 @@ export function setupConsent() {
     show(state);
   };
   void invoke<ConsentState>("consent_get")
-    .then((state) => {
-      take(state);
-      if (state.needsSetup) showSetup(state);
-    })
+    .then(take)
     .catch(console.error);
   void listen<ConsentState>("consent", (event) => take(event.payload));
 

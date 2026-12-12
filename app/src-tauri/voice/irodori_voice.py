@@ -232,6 +232,12 @@ def stage(name):
     print(json.dumps({"stage": name}, ensure_ascii=False), flush=True)
 
 
+def cloud_status(kind=None, reason=""):
+    """Tell the app the last ElevenLabs failure (kind is a CloudError kind), or None after it reads again.
+    The app shows it on the settings screen. reason is ElevenLabs' error name and status; never the key."""
+    print(json.dumps({"cloud": {"failed": kind, "reason": reason}}, ensure_ascii=False), flush=True)
+
+
 def timing(event, **fields):
     if TIMING:
         print(json.dumps(dict(event=event, at=time.time(), **fields)), file=TIMING_OUTPUT, flush=True)
@@ -355,6 +361,7 @@ class Reader:
         self.rendering = None
         self.cloud = None
         self.cloud_paused_until = 0.0
+        self.cloud_failed = None  # the (kind, reason) last told to the app, so that it is told once
 
     def reset(self, forget=False):
         self.turn += 1
@@ -432,6 +439,7 @@ class Reader:
                 key, voice = message.get("key", ""), message.get("voice", "")
                 self.cloud = Cloud(key, voice, nelka=message.get("nelka", "")) if key and voice else None
                 self.cloud_paused_until = 0.0
+                self.cloud_failed = None  # the app forgets the failure when the key or voice is saved again
                 # Clips made with the other voice would mix two voices.
                 self.cache.clear()
                 self.cache_bytes = 0
@@ -482,7 +490,15 @@ class Reader:
                         self.cloud = None
                     else:
                         self.cloud_paused_until = time.monotonic() + CLOUD_PAUSE[error.kind]
+                tell = self.cloud_failed != (error.kind, error.reason)
+                self.cloud_failed = (error.kind, error.reason)
+            if tell:
+                cloud_status(error.kind, error.reason)
             return None
+        with self.changed:
+            recovered, self.cloud_failed = self.cloud_failed is not None, None
+        if recovered:
+            cloud_status()
         if key[1] != NELKA:
             wave = faster(wave)
         timing("rendered", source="cloud", seconds=round(time.monotonic() - started, 3))

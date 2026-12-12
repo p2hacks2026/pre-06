@@ -10,6 +10,10 @@ use tauri_plugin_global_shortcut::{Modifiers, Shortcut, ShortcutState};
 
 use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
 
+/// sherpa-onnx が使う ONNX Runtime を、Windows 付属の古い版ではなく同梱の版で読み込む
+#[cfg(windows)]
+mod runtime;
+
 /// 押しているあいだ話を聞くキーの既定（#624）。Copilot キーは Win+Shift+F23 として届くので、キーボードのフックで受ける（`copilot`）
 pub const COPILOT: &str = "Copilot";
 /// Copilot キーのない PC で使うキーの例（設定の画面で選べる）
@@ -99,7 +103,7 @@ fn use_key(app: &AppHandle, key: Key) {
 }
 
 /// 設定の画面に返す、声で話しかける設定
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 pub struct HearSettings {
     always: bool,
     key: String,
@@ -178,6 +182,7 @@ fn start_listening(app: &AppHandle) {
             if let Err(e) = engine::download(&app) {
                 eprintln!("文字起こしのモデルをダウンロードできなかった: {e}");
                 show_state(&app, AgentState::Trouble, Some("声を聞きとる準備ができなかった（ネットにつながっているか見てね）"));
+                listening_failed(&app);
                 return;
             }
             show_state(&app, AgentState::Idle, None);
@@ -208,11 +213,26 @@ fn start_listening(app: &AppHandle) {
         };
         if let Err(e) = engine::listen(&app, on_voice, on_segment) {
             eprintln!("待ち受けを始められなかった: {e}");
-            ALWAYS.store(false, Ordering::SeqCst);
             say(&app, "マイクが見つからなかった…", Emotion::Sad);
+            listening_failed(&app);
         }
     });
 }
+
+/// 待ち受けを始められなかったとき：オフに戻し、設定の画面に知らせる（画面がオンのまま、何も聞いていない状態にしない）。
+/// 保存（hear/always）は "on" のまま残し、次に起動したときにもう一度試す（ネットやマイクが直っていれば、そのまま聞きはじめる）
+fn listening_failed(app: &AppHandle) {
+    use tauri::Emitter;
+    ALWAYS.store(false, Ordering::SeqCst);
+    crate::voice::stage(app, "終わり");
+    let _ = app.emit_to("settings", "hear-settings", hear_settings());
+}
+
+/// モデルのダウンロード（curl.exe）の時間の上限。全体の時間で切ると、遅い回線で約 150 MB が終わらないので、
+/// 「つながらない（20 秒）」と「1 KB/秒 より遅いまま 60 秒進まない」で切る。上限がないと、ネットが途中で止まったとき
+/// 「準備をしているよ」のまま固まり、ダウンロードのロックも放さない
+#[cfg_attr(not(windows), allow(dead_code))]
+const CURL_LIMITS: [&str; 6] = ["--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "60"];
 
 /// これより短い押し方は、押しまちがいとして何もしない（秒）
 const SHORTEST: f32 = 0.3;
@@ -348,6 +368,10 @@ mod engine {
         ("joiner-epoch-99-avg-1.int8.onnx", "49cc7ea1d3d35a40a27442db5e89996da64bf0e683a903dce76e99e57a12e4de"),
         ("tokens.txt", "2c3ac659818a48a0c04010e0593bbc4d7c8a24a054340b01131499c05fd52def"),
     ];
+    /// 聞き取りで優先する言葉（キャラの名前）と、その強さ
+    const HOTWORDS: [&str; 2] = ["ネム", "ネルカ"];
+    const HOTWORDS_FILE: &str = "hotwords.txt";
+    const HOTWORDS_SCORE: f32 = 2.0;
     /// 押しっぱなしでも、これより長くは聞かない
     const LONGEST: Duration = Duration::from_secs(60);
 
@@ -476,6 +500,7 @@ mod engine {
     /// on_voice は、声が始まった（true）・終わった（false）とき
     pub fn listen(app: &AppHandle, on_voice: impl Fn(bool), on_segment: impl Fn(Audio)) -> Result<(), String> {
         use sherpa_onnx::{LinearResampler, SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
+        prepare_runtime(app)?;
         let stop = Arc::new(AtomicBool::new(false));
         if let Some(old) = LISTENING.lock().unwrap_or_else(|e| e.into_inner()).replace(stop.clone()) {
             old.store(true, Ordering::SeqCst);
@@ -583,7 +608,9 @@ mod engine {
         let part = path.with_file_name(format!("{name}.part"));
         let mut command = std::process::Command::new("curl.exe");
         command
-            .args(["--location", "--fail", "--silent", "--show-error", "--retry", "2", "--output"])
+            .args(["--location", "--fail", "--silent", "--show-error", "--retry", "2"])
+            .args(super::CURL_LIMITS)
+            .arg("--output")
             .arg(&part)
             .arg(url);
         {
@@ -604,10 +631,19 @@ mod engine {
 
     /// 文字起こしの道具（はじめの 1 回だけ読み込み、あとは使い回す）
     pub fn recognizer(app: &AppHandle) -> Result<Arc<OfflineRecognizer>, String> {
+        prepare_runtime(app)?;
         recognizer_at(&model_dir(app).ok_or("アプリのデータのフォルダがない")?)
     }
 
+    /// sherpa-onnx を初めて使う前に、同梱の ONNX Runtime を読み込む。
+    /// System32 の古い版（Windows 付属の 1.17 など）が読まれると、sherpa-onnx がアクセス違反でアプリごと落ちるので、その前にエラーにする
+    fn prepare_runtime(app: &AppHandle) -> Result<(), String> {
+        let resources = app.path().resource_dir().ok();
+        super::runtime::prepare(resources.as_deref()).map(|_| ()).map_err(|e| format!("音声入力の部品を読み込めなかった：{e}"))
+    }
+
     fn recognizer_at(dir: &Path) -> Result<Arc<OfflineRecognizer>, String> {
+        super::runtime::prepare(None).map_err(|e| format!("音声入力の部品を読み込めなかった：{e}"))?;
         let mut slot = RECOGNIZER.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(recognizer) = slot.as_ref() {
             return Ok(recognizer.clone());
@@ -625,6 +661,13 @@ mod engine {
         // 候補を 4 本ずつ残して選ぶ（1 本だけで決める greedy_search より、聞き間違いが減る）
         config.decoding_method = Some("modified_beam_search".into());
         config.max_active_paths = 4;
+        // キャラの名前を優先して聞き取る（「ネム」が「ねむ」「眠」になっていた）。モデルの文字は 1 字ずつなので cjkchar
+        let hotwords = dir.join(HOTWORDS_FILE);
+        if std::fs::write(&hotwords, HOTWORDS.join("\n") + "\n").is_ok() {
+            config.model_config.modeling_unit = Some("cjkchar".into());
+            config.hotwords_file = Some(hotwords.to_string_lossy().into_owned());
+            config.hotwords_score = HOTWORDS_SCORE;
+        }
         let recognizer = Arc::new(OfflineRecognizer::create(&config).ok_or("文字起こしのモデルを読み込めなかった")?);
         *slot = Some(recognizer.clone());
         Ok(recognizer)
@@ -761,6 +804,15 @@ mod key_tests {
 
     /// 表示するキーと、実際に登録するキーがずれないように（#569 で Ctrl+Alt+M に変えたとき、登録だけ古いままだった）。
     /// 声で話しかけるキーは、設定に書いた文字をそのまま読んで登録する（#624）
+    /// ダウンロードが止まったまま固まらないように、つながるまでと、進まないときの上限を curl.exe に渡す
+    #[test]
+    fn downloads_give_up_when_stalled() {
+        let value = |flag: &str| CURL_LIMITS.iter().position(|a| *a == flag).and_then(|i| CURL_LIMITS.get(i + 1)?.parse::<u32>().ok());
+        assert!(value("--connect-timeout").is_some_and(|s| (5..=60).contains(&s)));
+        assert!(value("--speed-limit").is_some_and(|b| b > 0));
+        assert!(value("--speed-time").is_some_and(|s| (10..=300).contains(&s)));
+    }
+
     #[test]
     fn registered_key_matches_the_shown_key() {
         assert_eq!(Key::parse(FALLBACK), Some(Key::Shortcut(FALLBACK.into(), Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyM))));

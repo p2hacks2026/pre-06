@@ -329,6 +329,19 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 .lifelist li::before{content:"";position:absolute;left:0;top:.42em;width:22px;height:22px;border-radius:50%;background:#FFCF7A;border:3px solid #231B3D;}
 .housebox{flex:0 0 820px;position:relative;border-radius:24px;overflow:hidden;background:#1d1838;box-shadow:0 18px 40px rgba(35,27,61,.25);}
 .housebox iframe{position:absolute;top:0;left:-590px;width:1620px;height:960px;border:0;transform:scale(.8);transform-origin:590px 0;pointer-events:none;}
+
+/* 「！」を増やす：ネルカの顔 */
+.housebox .nelka-face{position:absolute;left:20px;bottom:20px;width:120px;height:120px;border-radius:50%;border:5px solid #fff;box-shadow:0 8px 20px rgba(35,27,61,.3);background:#fff;}
+/* 「！」を届ける：デスクトップ（本物のネム）と箱庭 */
+.dlvwrap{display:flex;gap:40px;margin-top:32px;flex:1;min-height:0;}
+.dlv{flex:1;margin:0;display:flex;flex-direction:column;background:#fff;border-radius:28px;overflow:hidden;box-shadow:0 12px 30px rgba(35,27,61,.12);}
+.dlv-pic{flex:1;position:relative;overflow:hidden;}
+.dlv-desk{background:radial-gradient(ellipse 70% 80% at 70% 70%,#9EC5FA 0%,#C8DDF7 55%,#DCE8F6 100%);}
+.dlv-desk::after{content:"";position:absolute;left:0;right:0;bottom:0;height:34px;background:rgba(238,241,247,.92);border-top:1px solid #fff;}
+.dlv-house{background:#87C6F3;}
+.dlv-house iframe{position:absolute;top:-80px;left:-200px;width:1620px;height:960px;border:0;transform:scale(.56);transform-origin:0 0;pointer-events:none;}
+.dlv figcaption{padding:20px 32px 26px;font-size:32px;font-weight:800;line-height:1.4;color:#231B3D;}
+.dlv figcaption b{display:block;font-size:26px;color:#6246C9;margin-bottom:4px;}
 </style>
 </head>
 <body>
@@ -372,7 +385,7 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 <h1 class="r1" style="font-size:180px;line-height:1;margin:0;"><span class="pop">「！」</span><span style="font-size:96px;"> ＝ 心が動いた瞬間</span></h1>
 <h2 class="r2" style="font-size:96px;margin-top:72px;">ネムには、ネムの「！」がある。</h2>
 <div class="spacer"></div></section>
-<section class="slide alt" id="share" data-notes="（約 25 秒）その「！」は、ネムのほうから届きます。（チャットを指して）これは本物のチャット画面です。流れてきた曲がいいとか、兄のネルカがプリンを買ってきたとか、ネムは何気ないことを自分から話しかけてきます。だから僕たちも、何気ない会話をしたくなる。そして、なんだか癒される。この「癒し」を生むために、ネムを生きているように見せるこだわりを入れました。">
+<section class="slide alt" id="share" data-notes="（約 25 秒）その「！」は、ネムのほうから届きます。（チャットを指して）これは本物のチャット画面です。流れてきた曲がいいとか、兄のネルカがプリンを買ってきたとか、ネムは何気ないことを自分から話しかけてきます。だから僕たちも、何気ない会話をしたくなる。そして、なんだか癒される。この「！」を増やして、もっと届ける工夫をしました。">
 <div class="sharewrap">
 <div class="sharetxt">
 <p class="chap r1" style="align-self:flex-start;">ネムの「！」</p>
@@ -381,35 +394,32 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div>
 <div class="chatbox r2"><iframe data-src="../play/settings.html" title="NEMU. のチャット（本物の画面）" loading="lazy"></iframe></div>
 </div></section>
-<section class="slide alt" id="touch" data-nemu="1180,120,720,870" data-notes="（約 15 秒）その癒しのための、生きている感へのこだわりです。ネムには触れます。（撫でる）撫でると照れて、（曲にノる）PC で曲が流れればノってきます。このネムも、スライドの中で動いている本物のアプリです。">
-<p class="chap r1">生きている感 ①</p>
-<h2 class="chaptitle r1" style="font-size:120px;margin-top:24px;"><span class="bang">触れる</span></h2>
-<p class="r2" style="font-size:56px;font-weight:800;line-height:1.4;margin:40px 0 0;">撫でると照れる。<br>曲が流れればノってくる。</p>
-<div class="acts big r3">
-<button data-act="btn:撫でられる">撫でる</button>
-<button data-act="btn:曲に合わせて揺れる（">曲にノる</button>
-<button data-act="btn:つかまれる">つかむ</button>
-</div>
-<p class="live r3" style="font-size:34px;">右のネムは本物のアプリ。マウスで撫でてもいい</p></section>
-<section class="slide alt" id="life" data-notes="（約 20 秒）ネムは、ただ待っているだけではありません。兄のネルカと箱庭の家で暮らしていて、PC の時計と同じ 1 日を過ごします。昼はネルカが学校、ネムはゲーム。そこであった出来事は日記に残り、チャットの話のネタになります。だから、さっきのような何気ない話が生まれます。">
+<section class="slide alt" id="life" data-notes="（約 20 秒）だから、ネムの「！」を増やす工夫をしました。ネムには兄のネルカがいて、二人は箱庭の家で、PC の時計と同じ 1 日を過ごします。ネルカは学校や買い物から外の話を持ち帰ってきます。出来事が起きるたびに、ネムの「！」が生まれます。">
 <div class="sharewrap">
 <div class="sharetxt">
-<p class="chap r1" style="align-self:flex-start;">生きている感 ②</p>
-<h2 class="chaptitle r1" style="font-size:96px;line-height:1.2;margin-top:16px;"><span class="bang">暮らしている</span></h2>
+<p class="chap r1" style="align-self:flex-start;">「！」を増やす</p>
+<h2 class="chaptitle r1" style="font-size:88px;line-height:1.2;margin-top:16px;">兄の<span class="bang">ネルカ</span>と、<br>箱庭の家で暮らす</h2>
 <ul class="lifelist r2">
-<li>兄のネルカと、箱庭の家で</li>
 <li>PC の時計と同じ 1 日を過ごす</li>
-<li>あった出来事は日記に残り、<br>話のネタになる</li>
+<li>ネルカが外の話を持ち帰る</li>
+<li>出来事が起きるたび、<br>ネムの「！」が生まれる</li>
 </ul>
 </div>
-<div class="housebox r2"><iframe data-src="../play/settings.html" title="ネムとネルカの箱庭の家（本物の画面）" loading="lazy" tabindex="-1"></iframe></div>
+<div class="housebox r2"><iframe data-src="../play/settings.html" title="ネムとネルカの箱庭の家（本物の画面）" loading="lazy" tabindex="-1"></iframe><img class="nelka-face" src="../play/nelka-avatar.png" alt="兄のネルカ"></div>
 </div></section>
-<section class="slide alt" id="motion" data-notes="（約 15 秒）動きにもこだわりました。ジャンプはメンバーが自分で跳んでモーションキャプチャし、歩きはバンダイナムコ研究所のデータを使っています。ネムの動きは 73 種類。人の体から作った動きだから、生きているように見えます。">
-<p class="chap r1" style="align-self:flex-start;">生きている感 ③</p>
+<section class="slide alt" id="deliver" data-nemu="366,300,720,870,.45" data-notice="1" data-notes="（約 20 秒）そして、その「！」を効果的に届ける工夫です。ネムはデスクトップに住んでいて、何かあると頭の上に「！」が出ます。（「！」を押す）押せば話してくれます。チャットの横には箱庭があって、いま二人が何をしているかが、いつでも見えます。">
+<p class="chap r1" style="align-self:flex-start;">「！」を届ける</p>
+<h2 class="chaptitle r1" style="font-size:80px;margin-top:12px;">ネムの「！」を、<span class="bang">見逃さない</span></h2>
+<div class="dlvwrap r2">
+<figure class="dlv"><div class="dlv-pic dlv-desk"></div><figcaption><b>デスクトップ</b>いつも画面にいて、<br>気づいたら頭の上に「！」</figcaption></figure>
+<figure class="dlv"><div class="dlv-pic dlv-house"><iframe data-src="../play/settings.html" title="箱庭の家（本物の画面）" loading="lazy" tabindex="-1"></iframe></div><figcaption><b>箱庭</b>チャットの横で、<br>いま二人が何をしてるか見える</figcaption></figure>
+</div></section>
+<section class="slide alt" id="motion" data-notes="（約 15 秒）「！」は、体の動きでも伝わります。ジャンプはメンバーが自分で跳んでモーションキャプチャし、歩きはバンダイナムコ研究所のデータを使いました。本物の人の動きだから、ネムの「！」がまっすぐ届きます。動きは 73 種類です。">
+<p class="chap r1" style="align-self:flex-start;">「！」を届ける</p>
 <div class="motwrap">
 <div class="mottxt">
-<h2 class="r1" style="font-size:88px;line-height:1.2;">メンバーの<br>ジャンプを、<br><span class="bang">ネムの動きに</span></h2>
-<p class="r2" style="font-size:40px;font-weight:700;line-height:1.5;margin:40px 0 0;">モーションキャプチャで撮影。<br>歩きはバンダイナムコ研究所のデータ。</p>
+<h2 class="r1" style="font-size:88px;line-height:1.2;">人の動きで、<br><span class="bang">「！」が伝わる</span></h2>
+<p class="r2" style="font-size:40px;font-weight:700;line-height:1.5;margin:40px 0 0;">ジャンプはメンバーをモーキャプ。<br>歩きはバンダイナムコ研究所のデータ。</p>
 <p class="r3" style="font-size:44px;font-weight:800;margin:28px 0 0;">ネムの動き <span style="color:#6246C9;font-size:88px;">73</span> 種類</p>
 </div>
 <figure class="motvid r2"><video src="img/mocap-jumpmovie.mp4" poster="img/mocap-flight.webp" muted playsinline loop preload="auto" aria-label="撮影中のメンバーと、ネムのジャンプを並べた動画"></video><figcaption><span>撮影</span><span>ネムのジャンプ</span></figcaption></figure>
@@ -617,7 +627,7 @@ frame.addEventListener('load',()=>{
       const w=frame.contentWindow;
       if(w&&w.nemu&&w.document.querySelector('#motion-demo button')){
         const st=w.document.createElement('style');
-        st.textContent='#motion-demo{display:none!important}html,body{background:transparent!important}html.cover #notice{width:100px;height:100px;font-size:64px;border-width:4px}';
+        st.textContent='#motion-demo{display:none!important}html,body{background:transparent!important}html.bignotice #notice{width:100px;height:100px;font-size:64px;border-width:4px}';
         w.document.head.append(st);
         win=w;hookCover();frame.classList.add('ready');document.body.classList.add('nemu-ok');onSlide();return;
       }
@@ -630,7 +640,9 @@ frame.addEventListener('load',()=>{
 let pvBusy=false;
 function hookCover(){
   win.document.addEventListener('click',e=>{
-    if(!slides[i]||slides[i].id!=='cover'||!e.target.closest||!e.target.closest('#notice'))return;
+    if(!slides[i]||!e.target.closest||!e.target.closest('#notice'))return;
+    if(slides[i].id==='deliver'){e.stopImmediatePropagation();e.preventDefault();act('bang');return;}
+    if(slides[i].id!=='cover')return;
     e.stopImmediatePropagation();e.preventDefault();startPV();
   },true);
 }
@@ -732,7 +744,7 @@ function onSlide(){
     const sc=r.split(',')[4];
     Object.assign(frame.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px',transformOrigin:'0 0',transform:sc?`scale(${sc})`:''});
     /* 表紙：床をタスクバーの高さまで上げる（座ったネムの足が見えるように）。ほかのスライドでは床は枠の下 */
-    if(win){win.document.documentElement.classList.toggle('cover',s.id==='cover');if(s.id==='cover'&&!pvBusy)nemuSend({type:'notice',count:1});}
+    if(win){win.document.documentElement.classList.toggle('bignotice',s.id==='cover'||!!s.dataset.notice);if((s.id==='cover'&&!pvBusy)||s.dataset.notice)nemuSend({type:'notice',count:1});}
     if(win){const de=win.document.documentElement,v=s.dataset.lift||'';if((de.dataset.floorInset||'')!==v){de.dataset.floorInset=v;win.dispatchEvent(new Event('resize'));}}
     if(win){if(s.dataset.sit){setTimeout(()=>nemuSend({type:'sit',on:true}),900);sat=true;}else if(sat){nemuSend({type:'sit',on:false});sat=false;}}
     frame.classList.add('on');

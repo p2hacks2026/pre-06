@@ -417,6 +417,19 @@
               <div id="state-actions" class="actions"></div>
             </section>
 
+            <section class="card" data-ui="idle-frequency" aria-labelledby="idle-frequency-title">
+              <div class="slider-head">
+                <h3 id="idle-frequency-title" class="card-title"><label for="idle-frequency">待機の動きの頻度</label></h3>
+                <output id="idle-frequency-value" class="slider-value" for="idle-frequency">×1</output>
+              </div>
+              <input id="idle-frequency" class="slider" type="range" min="0" max="100" step="1" value="0" />
+              <div class="slider-scale" aria-hidden="true"><span>ふだん</span><span>とても多い</span></div>
+              <p class="card-note">待機中に、あくび・のび・きょろきょろなどの動きへ切り替わる頻度です。×1（いちばん左）がふだんの頻度です。</p>
+              <div class="button-row">
+                <button id="idle-frequency-reset" class="button is-tonal" type="button">ふだんに戻す</button>
+              </div>
+            </section>
+
             <section class="card" data-ui="idle-actions" aria-labelledby="idle-actions-title">
               <h3 id="idle-actions-title" class="card-title">待機の動き</h3>
               <div id="idle-actions" class="actions"></div>

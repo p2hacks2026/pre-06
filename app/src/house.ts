@@ -178,6 +178,8 @@ const SWING_LENGTH = 90;
 const SWING_DAMP = 1.8;
 const SWING_MAX = 1.1;
 const FLAIL_SPIN = 5;
+/** 家の絵の不透明度（0〜255）がこれより低いところを空とみなす（ふちの半透明は家に入れる） */
+const SKY_ALPHA = 32;
 /** 宙につまみ上げたときは、まわりが暗くてもこれより暗くしない（夜でも見えるように） */
 const HELD_LIGHT = 0.6;
 /**
@@ -404,6 +406,22 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     const i = (iy * light.w + ix) * 4;
     return [light.data[i] / 255, light.data[i + 1] / 255, light.data[i + 2] / 255];
   }
+  // 空（家の絵の透明なところ）。ここでキャラを離すと、家の外＝デスクトップに出る。家の絵の 1/4 の大きさで持つ
+  const sky = (() => {
+    const c = document.createElement("canvas");
+    c.width = Math.round(W / 4);
+    c.height = Math.round(H / 4);
+    const sg = c.getContext("2d", { willReadFrequently: true })!;
+    sg.drawImage(dayImg, 0, 0, c.width, c.height);
+    return { data: sg.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height, k: c.width / W };
+  })();
+  /** 家の絵の点が空（家の外）か。絵の外（ウィンドウの余白）も空 */
+  function isSky(x: number, y: number) {
+    if (x < 0 || y < 0 || x >= W || y >= H) return true;
+    const ix = Math.min(sky.w - 1, Math.floor(x * sky.k));
+    const iy = Math.min(sky.h - 1, Math.floor(y * sky.k));
+    return sky.data[(iy * sky.w + ix) * 4 + 3] < SKY_ALPHA;
+  }
   const tint = document.createElement("canvas");
   const tg = tint.getContext("2d")!;
 
@@ -513,6 +531,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     spin: number;
     /** じたばたを見せる残り秒 */
     flail: number;
+    /** いま空（家の外）の上にいる。離すとデスクトップに出る */
+    sky: boolean;
   } | null = null;
 
   let view: LifeView | null = null;
@@ -876,7 +896,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       const x = (w.x * scale + offX) / devicePixelRatio;
       // 頭の上はエフェクト（漫符）のために空けておく
       let y = ((top - HEAD_R * FX_SCALE * 1.4) * scale + offY) / devicePixelRatio;
-      const text = `${w.name}${w.path.length ? "" : `：${w.label}`}`;
+      const text = held?.w === w && held.sky ? `${w.name}：離すとデスクトップへ` : `${w.name}${w.path.length ? "" : `：${w.label}`}`;
       if (w.tag.textContent !== text) w.tag.textContent = text;
       // 2 人が近いときは、札が重ならないように後の札を上にずらす
       const width = w.tag.offsetWidth;
@@ -886,7 +906,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     }
   }
 
-  const toHouse = (event: MouseEvent): [number, number] => {
+  const toHouse = (event: { clientX: number; clientY: number }): [number, number] => {
     const rect = canvas.getBoundingClientRect();
     return [((event.clientX - rect.left) * devicePixelRatio - offX) / scale, ((event.clientY - rect.top) * devicePixelRatio - offY) / scale];
   };
@@ -910,7 +930,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     if (!f) return false;
     return Math.abs(hx - w.x) < f.w / 2 && hy < w.y && hy > w.y - f.h;
   }
-  // ---- ネム・ネルカをつまんで動かす。ネムはウィンドウの外で離すとデスクトップへ。家の中で離すと元の場所へ ----
+  // ---- ネム・ネルカをつまんで動かす。家のまわりの空かウィンドウの外で離すとデスクトップへ。家の中で離すと元の場所へ ----
   /** カーソルの位置（つまんだところが向かう先）。動かすのは毎フレームの stepHeld */
   let pinchTarget: [number, number] | null = null;
   const walkerAt = (event: MouseEvent) => (hitWalker(nemu, event) ? nemu : hitWalker(nelka, event) ? nelka : null);
@@ -919,7 +939,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     const w = walkerAt(event);
     if (!w) return;
     canvas.setPointerCapture(event.pointerId);
-    held = { w, moved: 0, sx: event.clientX, sy: event.clientY, px: 0, py: 0, vx: 0, vy: 0, angle: 0, spin: 0, flail: 0 };
+    held = { w, moved: 0, sx: event.clientX, sy: event.clientY, px: 0, py: 0, vx: 0, vy: 0, angle: 0, spin: 0, flail: 0, sky: false };
   });
   canvas.addEventListener("pointermove", (event) => {
     if (!held) {
@@ -940,6 +960,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       w.fx.play("sweat");
     }
     pinchTarget = [hx, hy];
+    held.sky = isSky(hx, hy);
   });
   const letGo = (event: PointerEvent) => {
     const h = held;
@@ -956,8 +977,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       return;
     }
     const outside = event.clientX < 0 || event.clientY < 0 || event.clientX >= innerWidth || event.clientY >= innerHeight;
-    if (outside && event.type === "pointerup") {
-      // ウィンドウの外で離した：デスクトップに出る（もう一方が出ていたら、入れ替わる）
+    if ((outside || isSky(...toHouse(event))) && event.type === "pointerup") {
+      // 家の外（まわりの空か、ウィンドウの外）で離した：デスクトップに出る（もう一方が出ていたら、入れ替わる）
       void setPlace("desktop", w.who, event.screenX, event.screenY);
       return;
     }
@@ -1030,7 +1051,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     chatPlaceButton.title =
       out === who
         ? `${name}を部屋に戻す（デスクトップの${name}を表示中の家へドラッグしても戻せる）`
-        : `${name}をデスクトップに出す（${name}をウィンドウの外へドラッグしても出せる）` +
+        : `${name}をデスクトップに出す（${name}を家の外の空へドラッグしても出せる）` +
           (other ? `。デスクトップの${other}は部屋に戻る` : "");
     chatPlaceButton.textContent = out === who ? "部屋に戻す" : "呼び出す";
     chatPlaceButton.hidden = false;
@@ -1070,9 +1091,9 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   if (desktop) {
     void invoke<Who | null>("desktop_character").then(showOut).catch(console.error);
     void listen<Who | null>("desktop-character", (event) => showOut(event.payload));
-    // 家が表示されていて、離した位置が家の上にあるときだけ戻す。
+    // 家が表示されていて、離した位置が家（の絵）の上にあるときだけ戻す。まわりの空は家の外なので戻さない
     void listen<[number, number]>("nemu-drop", ({ payload: [x, y] }) => {
-      if (out && !document.hidden && container.contains(document.elementFromPoint(x, y))) {
+      if (out && !document.hidden && container.contains(document.elementFromPoint(x, y)) && !isSky(...toHouse({ clientX: x, clientY: y }))) {
         void setPlace("room", out);
       }
     }).catch(console.error);
@@ -1102,7 +1123,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       const name = sceneName(w);
       const { frame: f, flip } = frameOf(w);
       parts.push(w.x.toFixed(1), w.y.toFixed(1), f, flip, name ?? "", name ? sceneFrame(name, data.scenes[name].frames.length, sec) : 0, w.label, w.path.length > 0);
-      if (held?.w === w && pinchTarget) parts.push(held.px.toFixed(1), held.py.toFixed(1), held.angle.toFixed(3), held.flail > 0);
+      if (held?.w === w && pinchTarget) parts.push(held.px.toFixed(1), held.py.toFixed(1), held.angle.toFixed(3), held.flail > 0, held.sky);
     }
     return parts.join("|");
   }

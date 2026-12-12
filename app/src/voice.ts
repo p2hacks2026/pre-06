@@ -64,71 +64,140 @@ export async function setupVoiceSettings() {
 }
 
 type CloudFailure = { kind: "key" | "network" | "busy" | "credits"; reason: string };
-type CloudVoice = { hasKey: boolean; voice: string; nelka: string; lastError: CloudFailure | null };
+type ServiceId = "irodori" | "elevenlabs" | "openai" | "google" | "azure";
+type ServiceState = { id: Exclude<ServiceId, "irodori">; hasKey: boolean; fields: Record<string, string> };
+type VoiceServices = { selected: ServiceId; services: ServiceState[]; lastError: CloudFailure | null; needsConsent: boolean };
 
-/** ElevenLabs の最後の失敗を、使う人の言葉にする。失敗がなければ null */
-export function cloudFailureText(failure: CloudFailure | null): string | null {
+/** 画面に出す声のサービスの名前 */
+export const SERVICE_NAMES: Record<ServiceId, string> = {
+  irodori: "この PC の声",
+  elevenlabs: "ElevenLabs",
+  openai: "OpenAI",
+  google: "Google",
+  azure: "Azure",
+};
+
+/** 声のサービスの最後の失敗を、使う人の言葉にする。失敗がなければ null */
+export function cloudFailureText(failure: CloudFailure | null, service: ServiceId = "elevenlabs"): string | null {
   if (!failure) return null;
+  const name = SERVICE_NAMES[service];
   const why = {
-    key: "キーか声の ID がちがうようです。キーと声の ID を確かめて、保存し直してください",
-    network: "ElevenLabs につながりませんでした。少しあとでまた試します",
-    busy: "ElevenLabs が混んでいます。少しあとでまた試します",
-    credits: "ElevenLabs の使える量を超えました。30 分ほどあとでまた試します",
+    key: "キーか声の設定がちがうようです。キー・声・モデルなどを確かめて、保存し直してください",
+    network: `${name} につながりませんでした。少しあとでまた試します`,
+    busy: `${name} が混んでいます。少しあとでまた試します`,
+    credits: `${name} の使える量を超えました。30 分ほどあとでまた試します`,
   }[failure.kind];
-  return `ElevenLabs で読めなかったので、この PC の声で話しています。${why}${failure.reason ? `（${failure.reason}）` : ""}。`;
+  return `${name} で読めなかったので、この PC の声で話しています。${why}${failure.reason ? `（${failure.reason}）` : ""}。`;
 }
 
-/** 設定の画面の「ElevenLabs ですぐ話す」の欄（#591）。キーはバックエンドが Windows の資格情報に置き、画面には戻さない */
+/** 同意が要るサービスを選んで、まだ同意していないときの知らせ */
+export function consentNeededText(service: ServiceId): string {
+  return `AI との接続にまだ同意していないので、${SERVICE_NAMES[service]} にはつながず、この PC の声で話しています。設定の「AI との接続」で同意すると使えます。`;
+}
+
+/** 状態から、欄の下に出す知らせ。何もなければ null */
+export function serviceStatusText(state: Pick<VoiceServices, "selected" | "lastError" | "needsConsent">): string | null {
+  if (state.needsConsent) return consentNeededText(state.selected);
+  return cloudFailureText(state.lastError, state.selected);
+}
+
+/** 設定の画面の「声のサービスですぐ話す」の欄（#591）。サービスごとに入れる項目を分ける。
+ *  キーはバックエンドが Windows の資格情報に置き、画面には戻さない */
 function setupCloudSettings(available: boolean) {
   const form = document.querySelector<HTMLFormElement>("#voice-cloud-form")!;
-  const key = document.querySelector<HTMLInputElement>("#voice-cloud-key")!;
-  const voice = document.querySelector<HTMLInputElement>("#voice-cloud-voice")!;
-  const nelka = document.querySelector<HTMLInputElement>("#voice-cloud-nelka")!;
+  const select = document.querySelector<HTMLSelectElement>("#voice-cloud-service")!;
   const clear = document.querySelector<HTMLButtonElement>("#voice-cloud-clear")!;
   const status = document.querySelector<HTMLElement>("#voice-cloud-status")!;
-  const show = (state: CloudVoice) => {
-    key.value = "";
-    key.placeholder = state.hasKey ? "保存済み（変えるときだけ入れる）" : "";
-    voice.value = state.voice;
-    nelka.value = state.nelka;
-    clear.disabled = !state.hasKey;
-    const failed = cloudFailureText(state.lastError);
-    if (failed) status.textContent = failed;
+  const groups = [...form.querySelectorAll<HTMLElement>("[data-service]")];
+  const group = (id: string) => groups.find((element) => element.dataset.service === id)!;
+  const inputs = (id: string) => [...group(id).querySelectorAll<HTMLInputElement>("input[data-field]")];
+  let current: VoiceServices | null = null;
+  // 知らせがサービスの状態から出したものか（保存の結果は消さない）
+  let shownState = false;
+  const showStatus = (state: VoiceServices) => {
+    const text = serviceStatusText(state);
+    if (text) status.textContent = text;
+    else if (shownState) status.textContent = "";
+    shownState = Boolean(text);
   };
-  for (const element of [key, voice, nelka, clear, form.querySelector("button[type=submit]")!] as HTMLInputElement[]) {
+  const showGroup = () => {
+    for (const element of groups) element.hidden = element.dataset.service !== select.value;
+    const state = current?.services.find((service) => service.id === select.value);
+    clear.hidden = select.value === "irodori";
+    clear.disabled = !available || !state?.hasKey;
+  };
+  const show = (state: VoiceServices) => {
+    current = state;
+    select.value = state.selected;
+    for (const service of state.services) {
+      for (const input of inputs(service.id)) {
+        const name = input.dataset.field!;
+        if (name === "key") {
+          input.value = "";
+          input.placeholder = service.hasKey ? "保存済み（変えるときだけ入れる）" : "";
+        } else {
+          input.value = service.fields[name] ?? "";
+        }
+      }
+    }
+    showGroup();
+    showStatus(state);
+  };
+  for (const element of [select, clear, ...form.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button")]) {
     element.disabled = !available;
   }
+  showGroup();
   if (!available) return;
-  void invoke<CloudVoice>("voice_cloud_get").then(show).catch(console.error);
-  // 読み上げの途中で ElevenLabs が失敗した・読めるようになったとき、バックエンドが知らせる
-  void listen<CloudVoice>("voice-cloud", (event) => {
+  select.addEventListener("change", showGroup);
+  void invoke<VoiceServices>("voice_service_get").then(show).catch(console.error);
+  // 読み上げの途中で失敗した・読めるようになった・同意が変わったとき、バックエンドが知らせる
+  void listen<VoiceServices>("voice-cloud", (event) => {
     // 入れかけのキーを消さないように、欄はそのままにして、知らせだけ替える
-    const failed = cloudFailureText(event.payload.lastError);
-    if (failed) status.textContent = failed;
-    else if (status.textContent?.startsWith("ElevenLabs で読めなかった")) status.textContent = "";
+    current = event.payload;
+    showStatus(event.payload);
   });
-  const save = async (newKey: string | null, newVoice: string, newNelka: string, done: string) => {
+  const save = async (service: string, key: string | null, fields: Record<string, string>, done: string) => {
     try {
-      show(await invoke<CloudVoice>("voice_cloud_set", { key: newKey, voice: newVoice, nelka: newNelka }));
-      status.textContent = done;
+      const state = await invoke<VoiceServices>("voice_service_set", { service, key, fields });
+      show(state);
+      if (!serviceStatusText(state)) status.textContent = done;
     } catch (error) {
       status.textContent = String(error);
     }
   };
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const typed = key.value.trim();
-    if (!typed && !key.placeholder) {
+    const service = select.value as ServiceId;
+    const name = SERVICE_NAMES[service];
+    if (service === "irodori") {
+      void save(service, null, {}, "保存しました。この PC の声で話します。");
+      return;
+    }
+    const fields: Record<string, string> = {};
+    let key: string | null = null;
+    for (const input of inputs(service)) {
+      if (input.dataset.field === "key") key = input.value.trim() || null;
+      else fields[input.dataset.field!] = input.value.trim();
+    }
+    const saved = current?.services.find((state) => state.id === service)?.hasKey;
+    if (!key && !saved) {
       status.textContent = "API キーを入れてください。";
       return;
     }
-    if (!voice.value.trim()) {
-      status.textContent = "声の ID を入れてください。";
+    if (service !== "elevenlabs" && !fields.voice) {
+      status.textContent = "声の名前を入れてください。";
       return;
     }
-    void save(typed || null, voice.value, nelka.value, "保存しました。次の返事から ElevenLabs で話します。");
+    if (service === "azure" && !fields.region) {
+      status.textContent = "リージョンを入れてください。";
+      return;
+    }
+    void save(service, key, fields, `保存しました。次の返事から ${name} で話します。`);
   });
-  clear.addEventListener("click", () => void save("", "", "", "キーを消しました。この PC の声で話します。"));
+  clear.addEventListener("click", () => {
+    const service = select.value as ServiceId;
+    void save(service, "", {}, `${SERVICE_NAMES[service]} のキーを消しました。この PC の声で話します。`);
+  });
 }
 
 type HearSettings = { always: boolean; copilot: CopilotState; key: string; label: string; fallback: string };

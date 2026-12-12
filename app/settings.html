@@ -148,7 +148,7 @@
               <label class="row">
                 <span class="row-text">
                   <span class="row-title">声を出す</span>
-                  <span class="row-note">チャットの返事を読み上げます（吹き出しのひとことは読みません）。声はこの PC の中で作ります（下で ElevenLabs を設定したときは ElevenLabs で作ります）。はじめて読む文は、声が出るまで時間がかかることがあります。</span>
+                  <span class="row-note">チャットの返事を読み上げます（吹き出しのひとことは読みません）。声はこの PC の中で作ります（下で声のサービスを設定したときは、そのサービスで作ります）。はじめて読む文は、声が出るまで時間がかかることがあります。</span>
                 </span>
                 <input id="voice-on" class="switch" type="checkbox" role="switch" />
               </label>
@@ -188,12 +188,44 @@
               </div>
             </section>
             <section class="card" data-ui="voice-cloud" aria-labelledby="voice-cloud-title">
-              <h3 id="voice-cloud-title" class="card-title">ElevenLabs ですぐ話す</h3>
-              <p class="card-note">ElevenLabs の API キーと声を入れると、返事の声が 1 秒ほどで出はじめます。読む文は ElevenLabs に送られます。つながらないときや使える量を超えたときは、この PC の声で読みます。</p>
+              <h3 id="voice-cloud-title" class="card-title">声のサービスですぐ話す</h3>
+              <p class="card-note">声のサービスの API キーと声を入れると、返事の声がすぐ出はじめます。読む文は選んだサービスに送られます。つながらないときや使える量を超えたときは、この PC の声で読みます。キーはこの PC の Windows の資格情報にだけ保存します。</p>
               <form id="voice-cloud-form" class="cue-form">
-                <label class="field"><span class="field-label">API キー</span><input id="voice-cloud-key" class="input" type="password" autocomplete="off" spellcheck="false" maxlength="256" /><span id="voice-cloud-key-note" class="field-note">この PC の Windows の資格情報にだけ保存します。</span></label>
-                <label class="field"><span class="field-label">声の ID（Voice ID）</span><input id="voice-cloud-voice" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="64" /></label>
-                <label class="field"><span class="field-label">ネルカの声の ID</span><input id="voice-cloud-nelka" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="64" /><span class="field-note">ネルカの返事をこの声で読みます。空のときは、決めてあるネルカの声を使います。</span></label>
+                <label class="field"><span class="field-label">使うサービス</span>
+                  <select id="voice-cloud-service" class="select">
+                    <option value="irodori">この PC の声（Irodori）だけ</option>
+                    <option value="elevenlabs">ElevenLabs</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="google">Google Cloud Text-to-Speech</option>
+                    <option value="azure">Azure Speech</option>
+                  </select>
+                </label>
+                <div data-service="irodori" class="stack" hidden>
+                  <p class="field-note">外のサービスにはつながず、この PC の中で声を作ります。保存したキーは残ります。</p>
+                </div>
+                <div data-service="elevenlabs" class="stack" hidden>
+                  <label class="field"><span class="field-label">API キー</span><input data-field="key" class="input" type="password" autocomplete="off" spellcheck="false" maxlength="256" /><span class="field-note">ElevenLabs のサイトの「Developers」→「API Keys」で作ります。</span></label>
+                  <label class="field"><span class="field-label">声の ID（Voice ID）</span><input data-field="voice" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="64" /></label>
+                  <label class="field"><span class="field-label">ネルカの声の ID</span><input data-field="nelka" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="64" /><span class="field-note">ネルカの返事をこの声で読みます。空のときは、決めてあるネルカの声を使います。</span></label>
+                </div>
+                <div data-service="openai" class="stack" hidden>
+                  <label class="field"><span class="field-label">API キー</span><input data-field="key" class="input" type="password" autocomplete="off" spellcheck="false" maxlength="256" /><span class="field-note">OpenAI の API キー（sk- で始まる）。AI との接続に同意するまでは使いません。</span></label>
+                  <label class="field"><span class="field-label">モデル</span><input data-field="model" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="gpt-4o-mini-tts" /></label>
+                  <label class="field"><span class="field-label">声の名前</span><input data-field="voice" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="marin" /></label>
+                  <label class="field"><span class="field-label">ネルカの声の名前</span><input data-field="nelka" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="100" /><span class="field-note">ネルカの返事をこの声で読みます。空のときは、ネルカは話しません。</span></label>
+                  <label class="field"><span class="field-label">話し方の指示</span><input data-field="instructions" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="1000" placeholder="眠そうに、ゆっくり" /><span class="field-note">gpt-4o-mini-tts などで使えます。空でもかまいません。</span></label>
+                </div>
+                <div data-service="google" class="stack" hidden>
+                  <label class="field"><span class="field-label">API キー</span><input data-field="key" class="input" type="password" autocomplete="off" spellcheck="false" maxlength="256" /><span class="field-note">Google Cloud のコンソールで、Text-to-Speech API を使える API キーを作ります。AI との接続に同意するまでは使いません。</span></label>
+                  <label class="field"><span class="field-label">声の名前</span><input data-field="voice" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="ja-JP-Neural2-B" /><span class="field-note">名前の頭（ja-JP）から言語を決めます。</span></label>
+                  <label class="field"><span class="field-label">ネルカの声の名前</span><input data-field="nelka" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="100" /><span class="field-note">ネルカの返事をこの声で読みます。空のときは、ネルカは話しません。</span></label>
+                </div>
+                <div data-service="azure" class="stack" hidden>
+                  <label class="field"><span class="field-label">API キー</span><input data-field="key" class="input" type="password" autocomplete="off" spellcheck="false" maxlength="256" /><span class="field-note">Azure の Speech のリソースの「キーとエンドポイント」にあるキー。AI との接続に同意するまでは使いません。</span></label>
+                  <label class="field"><span class="field-label">リージョン</span><input data-field="region" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="40" placeholder="japaneast" /></label>
+                  <label class="field"><span class="field-label">声の名前</span><input data-field="voice" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="100" placeholder="ja-JP-NanamiNeural" /></label>
+                  <label class="field"><span class="field-label">ネルカの声の名前</span><input data-field="nelka" class="input" type="text" autocomplete="off" spellcheck="false" maxlength="100" /><span class="field-note">ネルカの返事をこの声で読みます。空のときは、ネルカは話しません。</span></label>
+                </div>
                 <div class="cue-actions">
                   <button id="voice-cloud-save" class="button is-primary" type="submit">保存する</button>
                   <button id="voice-cloud-clear" class="button is-text" type="button">キーを消す</button>
@@ -524,6 +556,7 @@
                   <tr><th scope="row">Claude Code（Anthropic）</th><td>返事を考える・PC の操作を任せる・写真を描く</td><td>この PC の Claude Code のログイン</td><td rowspan="3">文字（話しかけたこと・NEMU. の記憶）、添付した写真、任せた作業の画面の画像</td></tr>
                   <tr><th scope="row">Codex（OpenAI）</th><td>同じ</td><td>この PC の Codex のログイン</td></tr>
                   <tr><th scope="row">Antigravity（Google）</th><td>同じ</td><td>この PC の Antigravity のログイン（Google アカウント）</td></tr>
+                  <tr><th scope="row">声のサービス（OpenAI・Google Cloud・Azure Speech）</th><td>返事を声にする（設定の「声」で選んで、キーを入れたときだけ）</td><td>設定の「声」で入れた API キー</td><td>読み上げる返事の文</td></tr>
                 </tbody>
               </table>
               <p class="card-note">使うのは、この PC に入っている頭脳のうち、選んだ 1 つです。話しかけた声は、この PC の中で文字にしてから送ります。声（音声）そのものは外へ送りません。</p>

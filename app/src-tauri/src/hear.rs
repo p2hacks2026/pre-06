@@ -13,8 +13,8 @@ use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion
 /// sherpa-onnx が使う ONNX Runtime を、Windows 付属の古い版ではなく同梱の版で読み込む
 #[cfg(windows)]
 mod runtime;
-/// Copilot キーの Windows の設定を書きかえる・元に戻す
-mod copilot_key;
+/// Copilot キーの Windows の設定を書きかえる・元に戻す（レジストリの読み書きは、インストーラーの同意を読むのにも使う）
+pub(crate) mod copilot_key;
 
 /// 押しているあいだ話を聞くキーの既定（#624）。Copilot キーは Win+Shift+F23 として届くので、キーボードのフックで受ける（`copilot`）
 pub const COPILOT: &str = "Copilot";
@@ -115,18 +115,38 @@ pub struct CopilotState {
     pub seen: bool,
     /// NEMU. の入力に置き換えているか
     pub replace: bool,
+    /// Windows の設定を書きかえられなかった理由。null なら書きかえた（または、オフで書きかえていない）
+    pub windows_error: Option<String>,
 }
 
 pub fn copilot_state() -> CopilotState {
-    CopilotState { available: cfg!(windows), seen: SEEN.load(Ordering::SeqCst), replace: REPLACE.load(Ordering::SeqCst) }
+    CopilotState {
+        available: cfg!(windows),
+        seen: SEEN.load(Ordering::SeqCst),
+        replace: REPLACE.load(Ordering::SeqCst),
+        windows_error: WINDOWS_ERROR.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+    }
 }
 
 /// Copilot キーを NEMU. の入力に置き換える・元に戻す。次に起動したときも同じにする
+/// Windows の設定を書きかえられなかったときでも、NEMU. が動いているあいだのフックでの置き換えは続ける
+/// （書きかえられなかった理由は `CopilotState::windows_error` で設定の画面に出す）
 pub fn copilot_replace_set(app: &AppHandle, on: bool) -> Result<(), String> {
-    sync_windows_setting(app, on)?;
     write_flag(app, "copilot", on)?;
     REPLACE.store(on, Ordering::SeqCst);
+    sync_and_remember(app, on);
     Ok(())
+}
+
+/// Windows の設定を書きかえられなかった理由（書きかえられたら消える）
+static WINDOWS_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn sync_and_remember(app: &AppHandle, on: bool) {
+    let result = sync_windows_setting(app, on);
+    if let Err(e) = &result {
+        eprintln!("Copilot キーの Windows の設定をそろえられなかった: {e}");
+    }
+    *WINDOWS_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = result.err();
 }
 
 /// Windows の Copilot キーの設定を、置き換えのオン・オフに合わせる（何回呼んでも同じ）
@@ -157,9 +177,7 @@ fn start_copilot(app: &AppHandle) {
     let replace = read_flag(app, "copilot");
     REPLACE.store(replace, Ordering::SeqCst);
     // 入れ直し（アンインストーラーが戻す）や、途中で落ちたあとでも、Windows の設定を選んだとおりにそろえる
-    if let Err(e) = sync_windows_setting(app, replace) {
-        eprintln!("Copilot キーの Windows の設定をそろえられなかった: {e}");
-    }
+    sync_and_remember(app, replace);
     SEEN.store(read_flag(app, "copilot-seen"), Ordering::SeqCst);
     let app = app.clone();
     let result = copilot::start(move |event| match event {

@@ -2,7 +2,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Emotion } from "./messages";
-import { copilotSeenNote, type CopilotState } from "./consent";
+import { copilotSeenNote, copilotWindowsNote, type CopilotState } from "./consent";
 
 /** 声を出すか（"off" なら出さない）。NEMU. のウィンドウと設定の画面で同じものを使う */
 export const VOICE_ON_KEY = "nemu.voice.on";
@@ -164,7 +164,7 @@ function setupHearSettings() {
   const showCopilot = (state: CopilotState) => {
     replace.checked = state.replace;
     replace.disabled = !state.available;
-    replaceNote.textContent = state.available ? firstReplaceNote + copilotSeenNote(state) : "Copilot キーの置き換えは Windows だけで使えます。";
+    replaceNote.textContent = state.available ? firstReplaceNote + copilotSeenNote(state) + copilotWindowsNote(state) : "Copilot キーの置き換えは Windows だけで使えます。";
   };
   const show = (state: HearSettings) => {
     always.checked = state.always;

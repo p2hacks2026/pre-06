@@ -1,0 +1,10 @@
+/media/
+/.work/
+/out/
+/node_modules/
+*.zip
+*.mp4
+*.yuv
+*.f32
+*.obj
+*.exe

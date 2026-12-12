@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "@esbuild/win32-x64": "^0.28.2",
+    "@ffmpeg-installer/win32-x64": "^4.1.0",
+    "@ffprobe-installer/win32-x64": "^5.1.0",
+    "@fontsource/line-seed-jp": "^5.3.3",
+    "@pixiv/three-vrm": "^3.6.1",
+    "@tauri-apps/api": "^2.13.0",
+    "playwright-core": "^1.66.0",
+    "three": "^0.187.0"
+  },
+  "name": "nemu-pv",
+  "private": true
+}

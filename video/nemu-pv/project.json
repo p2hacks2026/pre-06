@@ -1,0 +1,41 @@
+{
+  "title": "NEMU. PV 06",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "frames": 2280,
+  "sha256": {
+    "05": "1c13fd89afc58586ac992304f68022ce7ffc7395f2545ff5f4611b7c741e80fb",
+    "06": "a972e827e83b22c1a5cfb575f249008e65780c7bef153c6a5b6bb2d2afd1c7d3"
+  },
+  "scenes": [
+    {
+      "name": "01-intro",
+      "start": 0
+    },
+    {
+      "name": "02-touch",
+      "start": 208
+    },
+    {
+      "name": "03-voice",
+      "start": 762
+    },
+    {
+      "name": "04-calendar",
+      "start": 1099
+    },
+    {
+      "name": "05-garden",
+      "start": 1410
+    },
+    {
+      "name": "06-notice",
+      "start": 1759
+    },
+    {
+      "name": "07-end",
+      "start": 2068
+    }
+  ]
+}

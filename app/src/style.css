@@ -882,7 +882,11 @@ body.picking, body.picking canvas { cursor: crosshair; }
   z-index: 10;
 }
 
-/* NEMU.（#stage-viewport）より手前に出すもの。頭や手もとの近くに出るので、体の後ろに隠れないように */
+/* NEMU.（#stage-viewport）より手前に出すもの。頭や手もとの近くに出るので、体の後ろに隠れないように。
+   canvas.effects は頭の漫符（汗・！・ハートなど）と体を包むけむり、.ripple は押した場所の波紋（押す手の上に出す） */
+canvas.effects,
+.ripple,
+#agent-state,
 .speech-bubble,
 #typed,
 #notice,
@@ -951,7 +955,7 @@ body.click-through #stage {
   background: rgb(20 24 32 / 0.72);
 }
 
-/* リアクションのエフェクト（漫符、effects.ts）を描く 2D のキャンバス。体の上に重ねる。大きさと位置は main.ts が決める（頭についていく） */
+/* リアクションのエフェクト（漫符、effects.ts）を描く 2D のキャンバス。体の手前に重ねる（z-index は上の「NEMU. より手前に出すもの」）。大きさと位置は main.ts が決める（頭についていく） */
 canvas.effects {
   position: absolute;
   left: 0;

@@ -5,7 +5,7 @@ import type { Stage } from "./stage";
 
 /**
  * 動きを1つずつ出すデモの入口（ブラウザで開いたとき：npm run dev）。
- * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、N：はねる、P：クリック、U：背伸びジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：飛び降りて押す、B：つかまれる、R：回される、D：撫でられる、0：曲に合わせて揺れる、9：ゆっくりの曲で揺れる、E：登場、Q：退場、S：スクロール、T：タイピング、O：透明なパネルを押す、F：マウスを追いかける、M：カーソルになる、K：状態を順に出す）で、バックエンドと同じ指示を体に送る。
+ * ボタンかキー（W：歩く、J：ジャンプ、C：しゃがむ、N：はねる、P：クリック、U：背伸びジャンプで押す、L：大ジャンプで押す、Z：しゃがんで押す、X：腹ばいで押す、V：飛び降りて押す、B：つかまれる、R：回される、D：撫でられる、0：曲に乗る、9：ゆっくりの曲で曲に乗る、E：登場、Q：退場、S：スクロール、T：タイピング、O：透明なパネルを押す、F：マウスを追いかける、M：カーソルになる、K：状態を順に出す）で、バックエンドと同じ指示を体に送る。
  * ふちに腰かける・立つは「,」のキーかボタン。ダミーのウィンドウ（腰かけるふち）は「/」のキーかボタンで出す・しまう。
  * ani_ポケットにしまう は「.」、ani_たたんでしまう は「;」のキーかボタンで仮のウィンドウを出し、その × で閉じると見られる。
  * 影は H のキーかボタンでつける・消す。動きの名前の札は Y のキーかボタンで出す・消す。
@@ -65,8 +65,8 @@ export function setupMotionDemo(
     { key: "b", label: "つかまれる", command: () => ({ type: "sample", motion: "grab" }) },
     { key: "r", label: "回される", command: () => ({ type: "sample", motion: "spin" }) },
     { key: "d", label: "撫でられる", command: () => ({ type: "sample", motion: "pat" }) },
-    { key: "0", label: "曲に合わせて揺れる", command: () => ({ type: "sample", motion: "groove" }) },
-    { key: "9", label: "曲に合わせて揺れる（ゆっくり）", command: () => ({ type: "sample", motion: "grooveSlow" }) },
+    { key: "0", label: "曲に乗る", command: () => ({ type: "sample", motion: "groove" }) },
+    { key: "9", label: "曲に乗る（ゆっくり）", command: () => ({ type: "sample", motion: "grooveSlow" }) },
     { key: "e", label: "登場", command: () => ({ type: "sample", motion: "enter" }) },
     { key: "q", label: "退場", command: () => ({ type: "sample", motion: "exit" }) },
     {

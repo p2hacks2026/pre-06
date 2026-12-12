@@ -272,7 +272,7 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 .tb-weather{position:absolute;left:14px;top:7px;display:flex;align-items:center;gap:8px;font-size:11px;line-height:1.25;}
 .tb-weather b{font-weight:600;}
 .tb-weather .sun{width:20px;height:20px;border-radius:50%;background:radial-gradient(circle,#FFD54A 55%,#FFB300 100%);}
-.seat{position:absolute;left:190px;top:0;width:2px;height:2px;}
+.seat{position:absolute;left:330px;top:0;width:2px;height:2px;}
 .tb-mid{position:absolute;left:50%;top:0;height:46px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;}
 .tb-mid>i{display:block;width:34px;height:34px;border-radius:5px;position:relative;}
 .tb-start{background:linear-gradient(135deg,#4CC2FF,#0067C0) 7px 7px/9px 9px no-repeat,linear-gradient(135deg,#4CC2FF,#0067C0) 18px 7px/9px 9px no-repeat,linear-gradient(135deg,#4CC2FF,#0067C0) 7px 18px/9px 9px no-repeat,linear-gradient(135deg,#4CC2FF,#0067C0) 18px 18px/9px 9px no-repeat;}
@@ -292,6 +292,22 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 .lap-base{position:absolute;left:-44px;top:100%;width:1348px;height:400px;transform-origin:50% 0;transform:rotateX(84deg);border-radius:6px 6px 28px 28px;background:linear-gradient(#D8D5DF,#C4C0CE);box-shadow:inset 0 2px 0 #EEEAF3;}
 .kb{position:absolute;left:100px;right:100px;top:34px;height:200px;border-radius:10px;background-color:#2B2933;background-image:repeating-linear-gradient(90deg,transparent 0 62px,#2B2933 62px 69px),repeating-linear-gradient(#3A3843 0 44px,#2B2933 44px 52px);}
 .pad{position:absolute;left:50%;top:256px;width:340px;height:120px;margin-left:-170px;border-radius:14px;background:#CDC9D6;box-shadow:inset 0 0 0 2px #BAB5C4;}
+.pvicon{position:absolute;left:46px;top:300px;width:150px;display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 0;border-radius:8px;transition:background .2s,transform .15s;}
+.pvicon i{display:block;width:112px;height:80px;border-radius:22px;background:linear-gradient(#FF4E45,#E1251B);box-shadow:0 6px 14px rgba(0,0,0,.25);position:relative;}
+.pvicon i::after{content:"";position:absolute;left:44px;top:22px;border-left:32px solid #fff;border-top:18px solid transparent;border-bottom:18px solid transparent;}
+.pvicon span{font:600 17px/1.2 'Segoe UI','LINE Seed JP',sans-serif;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7);}
+.pvicon.hit{background:rgba(255,255,255,.35);transform:scale(.94);}
+/* 「NEMU. PV」を押したら、アイコンから動画が広がる */
+.pvzoom{position:absolute;z-index:40;background:#000;border-radius:24px;overflow:hidden;display:grid;place-items:center;}
+.pvzoom i{width:180px;height:128px;border-radius:34px;background:linear-gradient(#FF4E45,#E1251B);position:relative;}
+.pvzoom i::after{content:"";position:absolute;left:70px;top:34px;border-left:52px solid #fff;border-top:30px solid transparent;border-bottom:30px solid transparent;}
+/* PV：全画面で流す */
+#pv{padding:0;background:#000;}
+#pv::before,#pv::after{display:none;}
+#pv .pvvid{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;}
+#pv .pvwait{display:none;position:absolute;inset:0;place-items:center;text-align:center;color:#fff;font-size:72px;font-weight:800;}
+#pv.novid .pvwait{display:grid;}
+#pv.novid .pvvid{display:none;}
 
 /* ネムの「！」：何気ない共有→僕らも話したくなる（本物のチャット画面） */
 .sharewrap{display:flex;gap:56px;flex:1;min-height:0;align-items:stretch;}
@@ -310,7 +326,7 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </head>
 <body>
 <div id="view"><div id="stage">
-<section class="slide" id="cover" data-nemu="835,306,720,870,.8" data-sit="1" data-lift="190" data-say="紹介、始めるよ〜" data-notes="（発表者は Ctrl+M を押して声でネムに頼む）ネム、このアプリの紹介を始めて。
+<section class="slide" id="cover" data-nemu="975,306,720,870,.8" data-sit="1" data-lift="190" data-notes="（ネムの頭の上の「！」を押す）ネムが立ち上がって、デスクトップの「NEMU. PV」を押しに行き、そのまま PV が全画面に広がって流れる。押せないときは → キーで次へ（PV のスライドに進む）。
 （表紙のポイント）Windows の PC に住むデスクトップアプリだと一目で分かるように、PC の画面・チャットのウィンドウ・タスクバーに座るネムを見せる。">
 <p class="eyebrow r1">P2HACKS2026 ・ おやすみドパTec.</p>
 <h1 class="cv-h r2">タスクがなくても、<br><span class="bang">開きたくなる AI。</span></h1>
@@ -321,6 +337,7 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
    <linearGradient id="pg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#BFD9FF"/><stop offset=".55" stop-color="#3D8BFF"/><stop offset="1" stop-color="#0A3FC2"/></linearGradient>
    <linearGradient id="pg2" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#DCEBFF"/><stop offset=".6" stop-color="#5C9DFF"/><stop offset="1" stop-color="#1446C8"/></linearGradient></defs>
    <g transform="translate(700 380)" opacity=".95"><path d="M0 0 C -60 -160 40 -300 150 -300 C 160 -180 100 -60 0 0Z" fill="url(#pg1)" transform="rotate(-70)"/><path d="M0 0 C -60 -160 40 -300 150 -300 C 160 -180 100 -60 0 0Z" fill="url(#pg2)" transform="rotate(-25)"/><path d="M0 0 C -60 -160 40 -300 150 -300 C 160 -180 100 -60 0 0Z" fill="url(#pg1)" transform="rotate(20)"/><path d="M0 0 C -60 -160 40 -300 150 -300 C 160 -180 100 -60 0 0Z" fill="url(#pg2)" transform="rotate(65)"/><path d="M0 0 C -60 -160 40 -300 150 -300 C 160 -180 100 -60 0 0Z" fill="url(#pg1)" transform="rotate(110)"/><path d="M0 0 C -50 -130 30 -240 120 -250 C 130 -150 80 -50 0 0Z" fill="url(#pg2)" transform="rotate(-48) scale(.9)" opacity=".85"/><path d="M0 0 C -50 -130 30 -240 120 -250 C 130 -150 80 -50 0 0Z" fill="url(#pg1)" transform="rotate(42) scale(.9)" opacity=".85"/><path d="M0 0 C -50 -130 30 -240 120 -250 C 130 -150 80 -50 0 0Z" fill="url(#pg2)" transform="rotate(88) scale(.9)" opacity=".85"/></g></svg>
+  <div class="pvicon" id="pvicon"><i></i><span>NEMU. PV</span></div>
   <div class="w11"><div class="w11-bar"><img src="../play/app-icons/a.png" alt=""><span>NEMU.</span><i class="ctl">&#x2013;</i><i class="ctl">&#x25A2;</i><i class="ctl">&#x2715;</i></div>
    <div class="w11-app"><iframe data-src="../play/settings.html" title="NEMU. のチャット（本物の画面）" tabindex="-1"></iframe></div></div>
   <div class="tb">
@@ -332,12 +349,9 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
  </div></div>
  <div class="lap-base"><div class="kb"></div><div class="pad"></div></div>
 </div></div></section>
-<section class="slide alt" id="pv" data-notes="（ネムが動画を流す。約 1 分 16 秒）止まったら「ネム、今日は緊張してるみたいなので代わりに流します」と言って手で流す。">
-<p class="eyebrow r1">オープニング</p>
-<div class="spacer"></div>
-<h2 class="r1" style="font-size:104px;">ネムが、動画を流します</h2>
-<p class="lead r2" style="font-size:48px;">約 1 分 16 秒</p>
-<div class="spacer"></div></section>
+<section class="slide" id="pv" data-notes="（PV が流れる。約 1 分 16 秒）流れないときは、ドライブの「NEMU. PV完成版.mp4」を手で流す。終わったら → キー。">
+<video class="pvvid" src="img/pv.mp4" playsinline preload="auto" aria-label="NEMU. の PV"></video>
+<div class="pvwait"><p>PV（約 1 分 16 秒）<br><span style="font-size:40px;font-weight:700;">動画のファイルを入れると、ここで流れる</span></p></div></section>
 <section class="slide" id="problem" data-notes="（約 25 秒）皆さん、ChatGPT や Claude を毎日開いていますか？ 多くの人は、調べたいことや頼みたい作業があるときだけ開いて、終わったら閉じると思います。AI は道具で、画面の向こうには誰もいません。私たちが作ったのは、タスクがなくても、開きたくなる AI。それが NEMU. です。">
 <p class="eyebrow r1">いまの AI</p>
 <div class="spacer"></div>
@@ -583,14 +597,48 @@ frame.addEventListener('load',()=>{
       const w=frame.contentWindow;
       if(w&&w.nemu&&w.document.querySelector('#motion-demo button')){
         const st=w.document.createElement('style');
-        st.textContent='#motion-demo{display:none!important}html,body{background:transparent!important}';
+        st.textContent='#motion-demo{display:none!important}html,body{background:transparent!important}html.cover #notice{width:100px;height:100px;font-size:64px;border-width:4px}';
         w.document.head.append(st);
-        win=w;frame.classList.add('ready');document.body.classList.add('nemu-ok');onSlide();return;
+        win=w;hookCover();frame.classList.add('ready');document.body.classList.add('nemu-ok');onSlide();return;
       }
     }catch(e){return;}
     setTimeout(tick,300);
   };tick();
 });
+
+/* 表紙：ネムの頭の上の「！」を押すと、ネムが立ってデスクトップの「NEMU. PV」を押し、PV が全画面に広がる */
+let pvBusy=false;
+function hookCover(){
+  win.document.addEventListener('click',e=>{
+    if(!slides[i]||slides[i].id!=='cover'||!e.target.closest||!e.target.closest('#notice'))return;
+    e.stopImmediatePropagation();e.preventDefault();startPV();
+  },true);
+}
+function startPV(){
+  if(pvBusy||!win)return;pvBusy=true;
+  const icon=document.getElementById('pvicon');
+  nemuSend({type:'notice',count:0});
+  nemuSend({type:'say',text:'PV できたよ〜！見て見て！',emotion:'happy'});
+  nemuSend({type:'sit',on:false});sat=false;
+  let fired=false;
+  const fire=()=>{if(fired)return;fired=true;obs.disconnect();icon.classList.add('hit');setTimeout(()=>zoomPV(icon),350);};
+  /* ネムが押したら（アプリは押した所に .ripple を出す）広げる */
+  const obs=new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes)if(n.classList&&n.classList.contains('ripple'))fire();});
+  obs.observe(win.document.body,{childList:true});
+  setTimeout(()=>{
+    const fr=frame.getBoundingClientRect(),r=icon.querySelector('i').getBoundingClientRect(),k=fr.width/frame.offsetWidth;
+    nemuSend({type:'pressAt',id:7001,x:Math.round((r.left+r.width/2-fr.left)/k),y:Math.round((r.top+r.height/2-fr.top)/k),adaptive:true});
+  },1400);
+  setTimeout(fire,12000); /* 押せなかったときも、12 秒で広げる */
+}
+function zoomPV(icon){
+  const st=stage.getBoundingClientRect(),k=st.width/1920,r=icon.querySelector('i').getBoundingClientRect();
+  const z=document.createElement('div');z.className='pvzoom';z.innerHTML='<i></i>';
+  const from={left:(r.left-st.left)/k+'px',top:(r.top-st.top)/k+'px',width:r.width/k+'px',height:r.height/k+'px',borderRadius:'22px'};
+  Object.assign(z.style,from);stage.append(z);
+  const an=z.animate([from,{left:'0px',top:'0px',width:'1920px',height:'1080px',borderRadius:'0px'}],{duration:700,easing:'cubic-bezier(.5,0,.2,1)',fill:'forwards'});
+  an.onfinish=()=>{icon.classList.remove('hit');go(slides.findIndex(x=>x.id==='pv'));setTimeout(()=>{z.animate([{opacity:1},{opacity:0}],{duration:300,fill:'forwards'}).onfinish=()=>z.remove();pvBusy=false;},400);};
+}
 function nemuSend(c){try{win&&win.nemu.send(c);}catch(e){}}
 function nemuBtn(name){
   if(!win)return;
@@ -620,6 +668,7 @@ function act(a){
 stage.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)act(b.dataset.act);});
 
 let sat=false;
+document.querySelectorAll('#pv .pvvid').forEach(v=>{const no=()=>v.closest('.slide').classList.add('novid');if(v.error||v.networkState===3)no();v.addEventListener('error',no);});
 function onSlide(){
   const s=slides[i];
   /* 動画は、出ているスライドのものだけ頭から流す */
@@ -632,6 +681,7 @@ function onSlide(){
     const sc=r.split(',')[4];
     Object.assign(frame.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px',transformOrigin:'0 0',transform:sc?`scale(${sc})`:''});
     /* 表紙：床をタスクバーの高さまで上げる（座ったネムの足が見えるように）。ほかのスライドでは床は枠の下 */
+    if(win){win.document.documentElement.classList.toggle('cover',s.id==='cover');if(s.id==='cover'&&!pvBusy)nemuSend({type:'notice',count:1});}
     if(win){const de=win.document.documentElement,v=s.dataset.lift||'';if((de.dataset.floorInset||'')!==v){de.dataset.floorInset=v;win.dispatchEvent(new Event('resize'));}}
     if(win){if(s.dataset.sit){setTimeout(()=>nemuSend({type:'sit',on:true}),900);sat=true;}else if(sat){nemuSend({type:'sit',on:false});sat=false;}}
     frame.classList.add('on');

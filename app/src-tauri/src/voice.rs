@@ -232,6 +232,7 @@ impl Voice {
         if !state.enabled && !quiet {
             return Ok(());
         }
+        let volume = state.volume.unwrap_or(1.0);
         let worker = &mut state.worker;
         if let Some(child) = worker.as_mut() {
             if child.try_wait().map_err(|error| error.to_string())?.is_some() {
@@ -245,7 +246,7 @@ impl Voice {
                 let (key, voice, nelka) = cloud_in_use();
                 if let Some(stdin) = child.stdin.as_mut() {
                     write_line(stdin, &VoiceRequest::Cloud { key, voice, nelka })?;
-                    write_line(stdin, &VoiceRequest::Volume { volume: state.volume.unwrap_or(1.0) })?;
+                    write_line(stdin, &VoiceRequest::Volume { volume })?;
                 }
                 *worker = Some(child);
             }

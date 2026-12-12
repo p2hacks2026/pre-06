@@ -103,6 +103,9 @@ export class Notice {
   }
 }
 
+/** 検索欄を画面の端から離す量（CSS ピクセル） */
+const EDGE = 4;
+
 /** タイピングのとき、NEMU. の手もと（体の手前）に出る検索欄。打った文字が1文字ずつ出る */
 export class Typed {
   private timer = 0;
@@ -130,11 +133,18 @@ export class Typed {
     this.timer = window.setTimeout(() => (this.el.hidden = true), 1200);
   }
 
-  /** 上の端の真ん中を、画面の位置（CSS ピクセル）に合わせる。scale は NEMU. の大きさに合わせた倍率 */
+  /**
+   * 上の端の真ん中を、画面の位置（CSS ピクセル）に合わせる。scale は NEMU. の大きさに合わせた倍率。
+   * 画面の端で打っても文字が読めるように、欄は画面の中に収める（左上のアドレスバーで打つことが多い）
+   */
   place(x: number, y: number, scale: number) {
     if (!this.typing && !this.el.hidden) return;
-    this.el.style.left = `${x}px`;
-    this.el.style.top = `${y}px`;
+    const half = (this.el.offsetWidth * scale) / 2;
+    const height = this.el.offsetHeight * scale;
+    const left = Math.max(half + EDGE, Math.min(x, window.innerWidth - half - EDGE));
+    const top = Math.max(EDGE, Math.min(y, window.innerHeight - height - EDGE));
+    this.el.style.left = `${left}px`;
+    this.el.style.top = `${top}px`;
     this.el.style.setProperty("--typed-scale", String(scale));
   }
 }

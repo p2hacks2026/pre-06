@@ -13,16 +13,10 @@ const vite = await createServer({
 after(() => vite.close());
 const { readyToAgree, consentText, copilotSeenNote, copilotWindowsNote } = await vite.ssrLoadModule("/src/consent.ts");
 
-const all = { read: true, cost: true, revoke: true, copilot: true };
-
-test("同意して接続は、確認を全部チェックするまで押せない", () => {
-  assert.equal(readyToAgree(all, true), true);
-  for (const key of ["read", "cost", "revoke"]) {
-    assert.equal(readyToAgree({ ...all, [key]: false }, false), false, `${key} なしで押せてしまう`);
-  }
-  // Copilot キーを置き換えるときだけ、その確認も要る
-  assert.equal(readyToAgree({ ...all, copilot: false }, true), false);
-  assert.equal(readyToAgree({ ...all, copilot: false }, false), true);
+test("同意して接続は、送るデータと料金の 2 つにチェックするまで押せない", () => {
+  assert.equal(readyToAgree({ read: true, cost: true }), true);
+  assert.equal(readyToAgree({ read: false, cost: true }), false);
+  assert.equal(readyToAgree({ read: true, cost: false }), false);
 });
 
 test("同意していないときは、AI につないでいないと出す", () => {
@@ -35,11 +29,14 @@ test("Copilot キーが押されたのを見るまでは、ないかもしれな
   assert.equal(copilotSeenNote({ available: true, seen: true, replace: false }), "");
 });
 
-test("セットアップに、注意書きと 4 つの確認がある", () => {
+test("セットアップに、注意書きと「すべてに同意する」と 2 つの確認がある", () => {
   const html = readFileSync(new URL("../settings.html", import.meta.url), "utf8");
   assert.match(html, /トークン（利用量）を消費/);
   assert.match(html, /利用料金が発生する場合があります/);
-  for (const id of ["read", "cost", "copilot", "revoke"]) assert.match(html, new RegExp(`id="setup-check-${id}"`));
+  for (const id of ["all", "read", "cost"]) assert.match(html, new RegExp(`id="setup-check-${id}"`));
+  // 言質の要らない確認（Copilot キー・取り消せること）は、チェックにしない（#664）
+  for (const id of ["copilot", "revoke"]) assert.doesNotMatch(html, new RegExp(`id="setup-check-${id}"`));
+  assert.match(html, /いつでも取り消せます/);
   assert.match(html, /同意して接続/);
 });
 
@@ -53,7 +50,10 @@ test("インストーラーにも、同じ注意書きと確認がある", () =>
   const hooks = readFileSync(new URL("../src-tauri/windows/hooks.nsh", import.meta.url), "utf8");
   assert.match(hooks, /トークン（利用量）を消費/);
   assert.match(hooks, /利用料金が発生する場合があります/);
-  for (const text of ["接続先と、送るデータの種類を読んだ", "料金がかかる場合があることを理解した", "Copilot キーを NEMU. の入力に置き換えることを理解した", "同意はいつでも設定から取り消せることを理解した", "同意して接続"]) {
+  for (const text of ["すべてに同意する", "接続先と、送るデータの種類を読んだ", "料金がかかる場合があることを理解した", "いつでも取り消せます", "同意して接続"]) {
     assert.ok(hooks.includes(text), `hooks.nsh に「${text}」がない`);
+  }
+  for (const text of ["Copilot キーを NEMU. の入力に置き換えることを理解した", "同意はいつでも設定から取り消せることを理解した"]) {
+    assert.ok(!hooks.includes(text), `hooks.nsh に「${text}」が残っている`);
   }
 });

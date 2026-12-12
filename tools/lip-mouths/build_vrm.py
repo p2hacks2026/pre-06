@@ -2,7 +2,7 @@
 
     python build_vrm.py in.vrm lips.png out.vrm
 
-- The mouth atlas (8 x 2 cells) becomes 8 x 4: the old cells stay on top, lips.png (draw_mouths.py) goes under them.
+- The mouth atlas (8 x 2 cells) becomes 8 x 4: the old cells stay on top, lips.png (from_art.py) goes under them.
   The mouth plate's UV and every expression that moves it are halved vertically to match.
 - Adds the expressions lipA1 lipA2 lipI1 ... lipO2 lipN (app/src/characters/vrm.ts uses them).
 - The VRM's own aa ih ou ee oh point at the wide lip mouths, so other VRM apps lip sync with them too.

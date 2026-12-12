@@ -45,10 +45,11 @@ test("ふだん（×1）は、あいだが 1.5〜4.5 秒のまま", () => {
   assert.ok(gap > 2.9 && gap < 3.1, `あいだ ${gap}`);
 });
 
-test("頻度を上げるとあいだが縮み、下げるとのびる", () => {
+test("倍率であいだが縮む・のびる", () => {
   const normal = gapAfterFirst(1);
   assert.ok(Math.abs(gapAfterFirst(4) - normal / 4) < 0.1);
-  assert.ok(Math.abs(gapAfterFirst(0.05) - normal / 0.05) < 0.5);
+  assert.ok(Math.abs(gapAfterFirst(10) - normal / 10) < 0.05);
+  assert.ok(Math.abs(gapAfterFirst(0.5) - normal / 0.5) < 0.1);
 });
 
 test("保存した頻度を読む。ないとき・おかしいときは ×1、範囲の外は端にそろえる", () => {

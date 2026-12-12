@@ -319,7 +319,7 @@ dynamicIdleSwitch.addEventListener("change", () => {
   localStorage.setItem(DYNAMIC_IDLE_KEY, dynamicIdleSwitch.checked ? "on" : "off");
 });
 
-// ---- デバッグ用：待機の動きの頻度（倍率）。つまみは対数で並べ、まん中より少し右が ×1。NEMU. のウィンドウが storage のイベントで合わせる（main.ts） ----
+// ---- デバッグ用：待機の動きの頻度（倍率）。つまみは対数で並べ、左の端が ×1（ふだん）。NEMU. のウィンドウが storage のイベントで合わせる（main.ts） ----
 const idleFrequencySlider = document.querySelector<HTMLInputElement>("#idle-frequency")!;
 const idleFrequencyValue = document.querySelector<HTMLOutputElement>("#idle-frequency-value")!;
 const idleFrequencyReset = document.querySelector<HTMLButtonElement>("#idle-frequency-reset")!;
@@ -330,7 +330,7 @@ const positionOf = (frequency: number) => Math.round(((Math.log(frequency) - LOG
 /** つまみの位置で、×1 にいちばん近いところは、ちょうど ×1 として扱う（ふだんに戻しやすいように） */
 const NORMAL_POSITION = positionOf(IDLE_FREQUENCY.normal);
 const frequencyOf = (position: number) => (position === NORMAL_POSITION ? IDLE_FREQUENCY.normal : frequencyAt(position));
-const formatFrequency = (frequency: number) => `×${frequency < 1 ? frequency.toFixed(2) : frequency.toFixed(1).replace(/\.0$/, "")}`;
+const formatFrequency = (frequency: number) => `×${frequency.toFixed(1).replace(/\.0$/, "")}`;
 function showIdleFrequency() {
   const frequency = readIdleFrequency();
   idleFrequencySlider.value = String(positionOf(frequency));

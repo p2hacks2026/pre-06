@@ -5,7 +5,13 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 /** Copilot キーの置き換えの状態 */
-export type CopilotState = { available: boolean; seen: boolean; replace: boolean };
+export type CopilotState = {
+  available: boolean;
+  seen: boolean;
+  replace: boolean;
+  /** Windows の設定を書きかえられなかった理由（そのときも、NEMU. が動いているあいだはキーを受け取る） */
+  windowsError: string | null;
+};
 export type ConsentState = {
   needsSetup: boolean;
   ai: boolean;
@@ -19,6 +25,13 @@ export type ConsentState = {
 /** Copilot キーがあるかは Windows から分からないので、押されたのを見たかを添える */
 export function copilotSeenNote(state: CopilotState): string {
   return state.seen ? "" : "（この PC ではまだ Copilot キーが一度も押されていません。Copilot キーのない PC ではオンにしても何も変わらないので、設定の「声」でオフにしてください）";
+}
+
+/** Windows の設定を書きかえられなかったときの説明 */
+export function copilotWindowsNote(state: CopilotState): string {
+  return state.replace && state.windowsError
+    ? `Windows の設定は書きかえられなかったので、NEMU. が動いているあいだだけ置き換えています（${state.windowsError}）。`
+    : "";
 }
 
 /** セットアップで、同意して接続できるか（Copilot キーを置き換えるときは、その確認も要る） */

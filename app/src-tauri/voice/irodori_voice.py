@@ -500,7 +500,10 @@ class Reader:
         if recovered:
             cloud_status()
         if key[1] != NELKA:
-            wave = faster(wave)
+            try:
+                wave = faster(wave)
+            except Exception as error:  # the voice at its own speed is better than none (an error here stopped every voice)
+                print(f"faster error: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
         timing("rendered", source="cloud", seconds=round(time.monotonic() - started, 3))
         return wave
 
@@ -534,7 +537,11 @@ class Reader:
             if job and not clip and job.turn == self.turn:
                 if self.output is None and self.cloud_ready():  # while a clip plays, the next one is made ahead
                     stage("声を作っている（ElevenLabs）")
-                wave = self.render_cloud(job.key)
+                try:
+                    wave = self.render_cloud(job.key)
+                except Exception as error:  # keep this thread alive: Irodori reads instead
+                    print(f"ElevenLabs error: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+                    wave = None
                 clip = (wave, "cloud") if wave else None
             # Irodori has no voice for Nelka: without ElevenLabs her line is skipped (counted as played).
             if preload or (job and not clip and job.key[1] != NELKA):

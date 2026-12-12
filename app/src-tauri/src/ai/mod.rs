@@ -142,9 +142,11 @@ fn show_task(app: &AppHandle) {
     crate::messages::send_to_body(app, crate::messages::BodyCommand::Task { doing });
 }
 
-/// 止めてと言われているか（時間のかかる道具が、待つあいだに見る）
+/// 止めてと言われているか（時間のかかる道具や、体の動きを待つあいだに見る）。
+/// 止めた印は次に任せるまで残るので、任せている作業が動いているあいだだけ true にする
+/// （止めたあとのタスクトレイの実演などが、すぐ「止められた」にならないように）
 pub fn stopping() -> bool {
-    STOP.load(Ordering::Relaxed)
+    RUNNING.load(Ordering::Relaxed) && STOP.load(Ordering::Relaxed)
 }
 
 /// 任せているのをやめる（NEMU. のクリック、タスクトレイの「AI を止める」）

@@ -369,10 +369,11 @@ impl Body for Performer {
     }
 }
 
-/// 体からの知らせを、`pick` が Some を返すまで待つ。ほかの知らせは読み捨てる。`timeout` までに来なければ Ok(None)
 /// 体の知らせを待つあいだ、止めてと言われていないかを見る間かく
 const STOP_CHECK: Duration = Duration::from_millis(200);
 
+/// 体からの知らせを、`pick` が Some を返すまで待つ。ほかの知らせは読み捨てる。`timeout` までに来なければ Ok(None)。
+/// 任せた作業を止めてと言われたら Err
 fn wait_for<T>(
     body: &impl Body,
     timeout: Duration,

@@ -18,6 +18,7 @@ import UI_LIST from "./ui.json";
 import { readStrollLevel, STROLL_KEY } from "./stroll";
 import { setupVoiceSettings } from "./voice";
 import { setupNotifySettings } from "./notify-settings";
+import { setupConsent } from "./consent";
 
 setupTheme();
 hydrateIcons();
@@ -321,6 +322,7 @@ dynamicIdleSwitch.addEventListener("change", () => {
 
 void setupVoiceSettings();
 void setupNotifySettings();
+setupConsent();
 
 // ---- 散歩。NEMU. のウィンドウ（main.ts の StrollDirector）が storage のイベントで合わせる ----
 const strollSelect = document.querySelector<HTMLSelectElement>("#stroll-level")!;

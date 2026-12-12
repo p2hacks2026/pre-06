@@ -251,10 +251,22 @@ fn or_default(id: String, default: &str) -> String {
     if id.is_empty() { default.to_string() } else { id }
 }
 
-/// ワーカーに渡すキーと声。声の ID を入れていなければ、既定の声にする
+/// ワーカーに渡すキーと声。声の ID を入れていなければ、既定の声にする。
+/// AI との接続に同意していなければ、キーを渡さない（ワーカーは ElevenLabs に送らず、この PC の声で読む。`consent.rs`）
 fn cloud_in_use() -> (String, String, String) {
     let (key, voice, nelka) = cloud::load().unwrap_or_default();
+    let key = if crate::consent::ai_allowed() { key } else { String::new() };
     (key, or_default(voice, DEFAULT_VOICE), or_default(nelka, DEFAULT_NELKA))
+}
+
+/// 同意が変わったとき：動いているワーカーに、キーを渡し直す（取り消したら空のキー）
+pub fn refresh_cloud(app: &AppHandle) {
+    let voice_state = app.state::<Voice>();
+    let Ok(mut state) = voice_state.0.lock() else { return };
+    if let Some(stdin) = state.worker.as_mut().and_then(|child| child.stdin.as_mut()) {
+        let (key, voice, nelka) = cloud_in_use();
+        let _ = write_line(stdin, &VoiceRequest::Cloud { key, voice, nelka });
+    }
 }
 
 /// ElevenLabs の最後の失敗（ワーカーが知らせる。読めたら消える）。設定の画面に出す
@@ -450,6 +462,14 @@ pub fn chat(app: &AppHandle, owner: Owner, request: VoiceRequest) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn no_elevenlabs_key_reaches_the_worker_without_consent() {
+        crate::consent::deny_in_this_thread();
+        let (key, voice, _) = cloud_in_use();
+        assert!(key.is_empty(), "同意なしでも ElevenLabs のキーをワーカーに渡してしまう");
+        assert!(!voice.is_empty());
+    }
 
     #[test]
     fn worker_reports_cloud_failures_and_recovery() {

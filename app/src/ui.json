@@ -8,7 +8,9 @@
   "settings": [
     {"id": "size", "kind": "user", "label": "NEMU. の大きさ"},
     {"id": "theme", "kind": "user", "label": "色のテーマ"},
+    {"id": "ai-consent", "kind": "user", "label": "AI との接続"},
     {"id": "brain", "kind": "user", "label": "NEMU. の頭脳（AI の CLI）"},
+    {"id": "setup", "kind": "user", "label": "はじめに：AI との接続（初回のセットアップ）"},
     {"id": "reset", "kind": "user", "label": "記録を消す"},
     {"id": "memory", "kind": "user", "label": "NEMU. の記憶"},
     {"id": "cloud", "kind": "user", "label": "ほかの PC とそろえる"},

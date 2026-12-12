@@ -10,6 +10,10 @@ use tauri_plugin_global_shortcut::{Modifiers, Shortcut, ShortcutState};
 
 use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion};
 
+/// sherpa-onnx が使う ONNX Runtime を、Windows 付属の古い版ではなく同梱の版で読み込む
+#[cfg(windows)]
+mod runtime;
+
 /// 押しているあいだ話を聞くキーの既定（#624）。Copilot キーは Win+Shift+F23 として届くので、キーボードのフックで受ける（`copilot`）
 pub const COPILOT: &str = "Copilot";
 /// Copilot キーのない PC で使うキーの例（設定の画面で選べる）
@@ -476,6 +480,7 @@ mod engine {
     /// on_voice は、声が始まった（true）・終わった（false）とき
     pub fn listen(app: &AppHandle, on_voice: impl Fn(bool), on_segment: impl Fn(Audio)) -> Result<(), String> {
         use sherpa_onnx::{LinearResampler, SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
+        prepare_runtime(app)?;
         let stop = Arc::new(AtomicBool::new(false));
         if let Some(old) = LISTENING.lock().unwrap_or_else(|e| e.into_inner()).replace(stop.clone()) {
             old.store(true, Ordering::SeqCst);
@@ -604,10 +609,19 @@ mod engine {
 
     /// 文字起こしの道具（はじめの 1 回だけ読み込み、あとは使い回す）
     pub fn recognizer(app: &AppHandle) -> Result<Arc<OfflineRecognizer>, String> {
+        prepare_runtime(app)?;
         recognizer_at(&model_dir(app).ok_or("アプリのデータのフォルダがない")?)
     }
 
+    /// sherpa-onnx を初めて使う前に、同梱の ONNX Runtime を読み込む。
+    /// System32 の古い版（Windows 付属の 1.17 など）が読まれると、sherpa-onnx がアクセス違反でアプリごと落ちるので、その前にエラーにする
+    fn prepare_runtime(app: &AppHandle) -> Result<(), String> {
+        let resources = app.path().resource_dir().ok();
+        super::runtime::prepare(resources.as_deref()).map(|_| ()).map_err(|e| format!("音声入力の部品を読み込めなかった：{e}"))
+    }
+
     fn recognizer_at(dir: &Path) -> Result<Arc<OfflineRecognizer>, String> {
+        super::runtime::prepare(None).map_err(|e| format!("音声入力の部品を読み込めなかった：{e}"))?;
         let mut slot = RECOGNIZER.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(recognizer) = slot.as_ref() {
             return Ok(recognizer.clone());

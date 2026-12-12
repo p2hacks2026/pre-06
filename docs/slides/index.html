@@ -397,10 +397,9 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 #close .answer {margin-top:60px; font-size:44px; font-weight:700; color:var(--ink);}
 #close .wordmark {font-size:60px; margin:0 0 22px; line-height:1.2;}
 #close .portrait {width:292px; justify-self:center; border-radius:28px; box-shadow:0 18px 36px rgba(35,27,61,.16);}
-#close .nelkaref {margin:0; display:flex; flex-direction:column; align-items:center;}
-#close .nelkaref img {width:250px; background:#fff; border-radius:28px; padding:18px 10px; box-shadow:0 18px 36px rgba(35,27,61,.16);}
-#close .nelkaref figcaption {margin-top:16px; font-size:30px; font-weight:800; color:var(--ink); text-align:center; line-height:1.3;}
-#close .nelkaref small {display:block; font-size:22px; color:var(--ink2); font-weight:700;}
+#close .nelkaref {margin:0; position:relative; width:292px; justify-self:center;}
+#close .nelkaref img {display:block; width:292px; border-radius:28px; box-shadow:0 18px 36px rgba(35,27,61,.16);}
+#close .nelkaref figcaption {position:absolute; left:50%; bottom:14px; transform:translateX(-50%); white-space:nowrap; padding:4px 16px; border-radius:999px; background:rgba(255,255,255,.92); font-size:22px; font-weight:800; color:var(--ink);}
 #close .repo {display:flex; flex-direction:column; align-items:center; text-align:center; text-decoration:none; color:var(--ink); font-size:32px; font-weight:800; line-height:1.4;}
 #close .repo svg {background:#fff; width:279px; height:279px; padding:27px; border-radius:20px; margin-bottom:18px;}
 #close .repo small {font-size:24px; color:var(--ink2); font-weight:700;}
@@ -565,7 +564,7 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
       <p class="answer r2">明日も僕らは、ネムに会いに行きます。</p>
     </div>
     <img class="portrait r2" src="img/nemu-card.png" alt="ノートPCを抱えたネム">
-    <figure class="nelkaref r2"><img src="img/nelka-sheet.png" alt="兄・ネルカの設定画（正面の立ち絵）"><figcaption>兄・ネルカ<small>設定画</small></figcaption></figure>
+    <figure class="nelkaref r2"><img src="img/nelka-sheet.png" alt="兄・ネルカの設定画（正面の立ち絵）"><figcaption>兄・ネルカ（設定画）</figcaption></figure>
   </div>
 </section>
 <section class="slide alt backup" id="demo2" data-notes="【予備】「今日、何かあった？」と聞くと、ネムが日記をもとに、箱庭で過ごした一日を話してくれます。朝のあいさつや作業の結果は頭の上の「！」にたまり、クリックすると聞けます。">

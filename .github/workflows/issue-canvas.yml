@@ -11,6 +11,7 @@ on:
   push:
     branches: [main]
     paths:
+      - docs/slides/**
       - tools/issue-canvas/**
       - tools/nemu-zukan/**
       - app/src/**
@@ -72,6 +73,7 @@ jobs:
       - name: ページを集める
         run: |
           mkdir -p _site/issue-canvas _site/zukan
+          cp -r docs/slides _site/slides
           cp tools/issue-canvas/index.html _site/issue-canvas/index.html
           cp tools/nemu-zukan/index.html _site/zukan/index.html
           node tools/nemu-zukan/build.mjs _site/zukan/data.json

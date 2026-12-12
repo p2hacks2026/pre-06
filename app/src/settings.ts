@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { setupCueSettings } from "./cue-settings";
 import { chosenBrainId, clearChat, currentRoom, setupChat } from "./chat";
 import { ANTIALIAS_KEY, readAntialias } from "./graphics";
+import { saveDesktopStatus, watchDesktopStatus } from "./desktop-status";
 import { DYNAMIC_IDLE_KEY, IDLE_FREQUENCY, IDLE_FREQUENCY_KEY, readDynamicIdle, readIdleFrequency } from "./idle";
 import { setupCloudView } from "./cloud-view";
 import { setupMemoryView } from "./memory-view";
@@ -280,6 +281,16 @@ window.addEventListener("storage", (event) => {
   if (event.key === ANTIALIAS_KEY || event.key === null) showAntialias();
 });
 antialiasSwitch.addEventListener("change", () => localStorage.setItem(ANTIALIAS_KEY, antialiasSwitch.checked ? "on" : "off"));
+
+const desktopStatusSwitch = document.querySelector<HTMLInputElement>("#desktop-status")!;
+watchDesktopStatus((on) => {
+  desktopStatusSwitch.checked = on;
+});
+desktopStatusSwitch.addEventListener("change", () => {
+  const on = desktopStatusSwitch.checked;
+  saveDesktopStatus(on);
+  debugStatus.textContent = on ? "クリック判定と fps を表示しました" : "クリック判定と fps を非表示にしました";
+});
 
 // ---- 動きの名前の札（#241）。NEMU. のウィンドウと同じ localStorage を書きかえると、NEMU. が storage のイベントで合わせる ----
 const MOTION_LABEL_KEY = "nemu.motionLabel";

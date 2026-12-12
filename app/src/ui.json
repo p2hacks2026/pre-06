@@ -33,6 +33,7 @@
     {"id": "pointer", "kind": "debug", "label": "マウスとあそぶ"},
     {"id": "routine-try", "kind": "debug", "label": "ルーティンを試す"},
     {"id": "manual-ai", "kind": "debug", "label": "クリックを試す"},
+    {"id": "desktop-status", "kind": "debug", "label": "デスクトップの動作情報"},
     {"id": "motion-label", "kind": "debug", "label": "動きの名前を出す"},
     {"id": "voice-label", "kind": "debug", "label": "声の段階"},
     {"id": "effects", "kind": "debug", "label": "リアクションのエフェクト"},

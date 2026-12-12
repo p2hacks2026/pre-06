@@ -451,7 +451,7 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div></section>
 <section class="slide divider" id="d3" data-notes="（1〜2 秒、見出しだけ。すぐ次へ）">
 <div class="divwrap"><p class="divnum r1">03</p><h2 class="divtitle r1"><span class="bang">「！」</span>を魅せる</h2></div></section>
-<section class="slide alt" id="deliver" data-nemu="760,-420,1160,1500" data-sit="1" data-lift="96" data-size="300" data-notice="1" data-notes="（約 20 秒）次に、その「！」を魅せる工夫です。AI は、ウィンドウを開かないとそこにいません。だからネムは、デスクトップに住むマスコットにしました。作業中も画面のすみにいて、話したいことがあると頭の上に「！」が出ます。（「！」を押す）押せば、話しかけてくれます。">
+<section class="slide alt" id="deliver" data-nemu="940,-420,1160,1500" data-sit="1" data-lift="96" data-size="300" data-notice="1" data-notes="（約 20 秒）次に、その「！」を魅せる工夫です。AI は、ウィンドウを開かないとそこにいません。だからネムは、デスクトップに住むマスコットにしました。作業中も画面のすみにいて、話したいことがあると頭の上に「！」が出ます。（「！」を押す）押せば、話しかけてくれます。">
 <p class="chap r1" style="align-self:flex-start;">「！」を魅せる</p>
 <h2 class="chaptitle r1" style="font-size:100px;line-height:1.25;margin-top:20px;">デスクトップに<br>いるから、<span class="bang">目に入る</span></h2>
 <div class="dlvtxt r2"><p class="dlv-m">アプリを開かなくても、<br>いつも画面のすみにいる</p></div></section>
@@ -826,7 +826,8 @@ function onSlide(){
     /* 表紙：床をタスクバーの高さまで上げる（座ったネムの足が見えるように）。ほかのスライドでは床は枠の下 */
     if(win){win.document.documentElement.classList.toggle('bignotice',s.id==='cover'||!!s.dataset.notice);if((s.id==='cover'&&!pvBusy)||s.dataset.notice)nemuSend({type:'notice',count:1});}
     if(win){const de=win.document.documentElement,v=(liveOn&&s.dataset.livelift)||s.dataset.lift||'';if((de.dataset.floorInset||'')!==v){de.dataset.floorInset=v;win.dispatchEvent(new Event('resize'));}}
-    if(win){if(s.dataset.sit||(liveOn&&s.dataset.livesit)){setTimeout(()=>nemuSend({type:'sit',on:true}),liveOn?4000:900);sat=true;}else if(sat){nemuSend({type:'sit',on:false});sat=false;}}
+    if(win){if(s.dataset.appear&&!liveOn){nemuSend({type:'sit',on:false});nemuSend({type:'appear',x:+s.dataset.appear,y:Math.round(win.innerHeight*0.45)});}
+    if(s.dataset.sit||(liveOn&&s.dataset.livesit)){setTimeout(()=>nemuSend({type:'sit',on:true}),liveOn?4000:(s.dataset.appear?2200:900));sat=true;}else if(sat){nemuSend({type:'sit',on:false});sat=false;}}
     frame.classList.add('on');
     if(s.dataset.say&&win&&!s.dataset.said){s.dataset.said=1;setTimeout(()=>nemuSend({type:'say',text:s.dataset.say,emotion:'happy'}),700);}
   }else frame.classList.remove('on');

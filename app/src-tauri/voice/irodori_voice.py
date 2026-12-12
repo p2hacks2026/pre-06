@@ -168,6 +168,65 @@ class Cloud:
         return wave.getvalue()
 
 
+# NEMU. speaks this much faster than ElevenLabs reads (Eleven v4 has no speed setting, and tags such as
+# [早口で] made it only 4% faster). The pitch stays: WSOLA joins short pieces of the voice where they line up.
+NEMU_SPEED = 1.15
+WSOLA_FRAME = 0.04  # s
+WSOLA_SEARCH = 0.01  # s, how far each piece may shift to line up with the last one
+
+
+def stretch(np, sound, rate, speed):
+    """Play `sound` `speed` times as fast with the same pitch (WSOLA: overlap-add with the best-matching offset)."""
+    frame = max(int(rate * WSOLA_FRAME) // 2 * 2, 8)
+    hop = frame // 2
+    search = int(rate * WSOLA_SEARCH)
+    if len(sound) < frame + 2 * search or speed == 1:
+        return sound
+    window = np.hanning(frame)
+    count = int((len(sound) - frame - search) / (hop * speed))
+    out = np.zeros(count * hop + frame)
+    norm = np.zeros_like(out)
+    natural = 0  # where the last piece would continue on its own
+    for index in range(count):
+        target = int(index * hop * speed)
+        if index == 0:
+            start = 0
+        else:
+            low, high = max(target - search, 0), min(target + search, len(sound) - frame)
+            if high <= low:
+                start = min(max(target, 0), len(sound) - frame)
+            else:
+                # the offset whose start looks most like the continuation of the last piece
+                want = sound[natural:natural + hop]
+                spans = np.lib.stride_tricks.sliding_window_view(sound[low:high + hop], hop)
+                start = low + int(np.argmax(spans @ want))
+        out[index * hop:index * hop + frame] += sound[start:start + frame] * window
+        norm[index * hop:index * hop + frame] += window
+        natural = start + hop
+    return out / np.maximum(norm, 1e-3)
+
+
+def faster(data):
+    """A 16-bit mono wave made NEMU_SPEED times as fast. Without numpy the wave is returned as it is."""
+    try:
+        import numpy as np
+    except ImportError:
+        return data
+    with wav.open(io.BytesIO(data)) as clip:
+        rate = clip.getframerate()
+        if clip.getnchannels() != 1 or clip.getsampwidth() != 2:
+            return data
+        sound = np.frombuffer(clip.readframes(clip.getnframes()), dtype="<i2").astype(np.float64) / 32768
+    sound = stretch(np, sound, rate, NEMU_SPEED)
+    out = io.BytesIO()
+    with wav.open(out, "wb") as clip:
+        clip.setnchannels(1)
+        clip.setsampwidth(2)
+        clip.setframerate(rate)
+        clip.writeframes((np.clip(sound, -1, 1) * 32767).astype("<i2").tobytes())
+    return out.getvalue()
+
+
 def stage(name):
     """Tell the app which stage the voice is in, for the debug display (#595). Other stdout lines go to the log."""
     print(json.dumps({"stage": name}, ensure_ascii=False), flush=True)
@@ -424,6 +483,8 @@ class Reader:
                     else:
                         self.cloud_paused_until = time.monotonic() + CLOUD_PAUSE[error.kind]
             return None
+        if key[1] != NELKA:
+            wave = faster(wave)
         timing("rendered", source="cloud", seconds=round(time.monotonic() - started, 3))
         return wave
 

@@ -204,6 +204,20 @@ class ClauseTests(unittest.TestCase):
         )
 
 
+class FasterTests(unittest.TestCase):
+    def test_faster_keeps_the_pitch(self):
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy is not installed")
+        rate = 24000
+        tone = np.sin(2 * np.pi * 300 * np.arange(rate * 2) / rate) * 0.5
+        out = voice.stretch(np, tone, rate, 1.15)
+        self.assertAlmostEqual(len(tone) / len(out), 1.15, delta=0.02)
+        spectrum = np.abs(np.fft.rfft(out[2000:-2000]))
+        self.assertAlmostEqual(spectrum.argmax() * rate / (len(out) - 4000), 300, delta=5)
+
+
 class NelkaTests(unittest.TestCase):
     setUp = SpeechTests.setUp
     send = SpeechTests.send

@@ -27,7 +27,7 @@ Irodori の環境がない PC では、声は出ません（吹き出しとチ�
 
 設定の「声」のタブの「ElevenLabs ですぐ話す」に、ElevenLabs の API キーと声の ID（Voice ID）を入れると、録音にない文を ElevenLabs の Eleven v4 Turbo（`eleven_v4_turbo`）で読む（#610 で Flash v2.5 から変えた）。失敗したときは、その文から Irodori で読む。くわしくは [034](decisions/034-elevenlabs-voice.md)。
 
-- API キーは、ElevenLabs のサイトの「Developers」→「API Keys」で作る。声の ID は「Voices」で声を選ぶと出る。声の ID を入れなければ、NEMU. の声（`dDJKwqbMTcVaveToxEwj`。Irodori の声の3分の見本から作ったクローン）を使う。前の既定の声の ID（`wW8KIEcuJe4vydoWAPay` と `MhrDlQMNapfxJL7Fwopy`）が保存されていても、今の既定の声に読み替える。NEMU. の ElevenLabs の声は、届いたまま鳴らす（安定性は 0.7 にして息や揺れを減らす）。前はアプリで高さを上げ、こもらせ、息を消していたが、高さを変える処理で機械っぽい響きになり、息を消す処理が小さい声まで消して途切れたので外した（2026-12-12）。この声はチームの ElevenLabs のアカウントにあるので、ほかのアカウントのキーでは使えない（そのときは自分の声の ID を入れる）
+- API キーは、ElevenLabs のサイトの「Developers」→「API Keys」で作る。声の ID は「Voices」で声を選ぶと出る。声の ID を入れなければ、NEMU. の声（`dDJKwqbMTcVaveToxEwj`。Irodori の声の3分の見本から作ったクローン）を使う。前の既定の声の ID（`wW8KIEcuJe4vydoWAPay` と `MhrDlQMNapfxJL7Fwopy`）が保存されていても、今の既定の声に読み替える。NEMU. の ElevenLabs の声は、高さを変えずに 1.15 倍の速さにして鳴らす（`faster`。WSOLA という、声の短い切れはしを形の合うところでつなぐ方式。v4 には速さの設定がなく、`[早口で]` のタグでは 4% しか速くならなかった。タコ山田さんが選んだ）。安定性は 0.7 にして息や揺れを減らす。前はアプリで高さを上げ、こもらせ、息を消していたが、高さを変える処理で機械っぽい響きになり、息を消す処理が小さい声まで消して途切れたので外した（2026-12-12）。この声はチームの ElevenLabs のアカウントにあるので、ほかのアカウントのキーでは使えない（そのときは自分の声の ID を入れる）
 - キーと声の ID は Windows の資格情報（資格情報マネージャーの「NEMU./ElevenLabs」）に置く。リポジトリ・ログ・ビルドには入れない
 - ネルカの返事は「ネルカの声の ID」の声で読む（入れなければ `eymz1ANTJnON6eFsgi2l`）。落ち着いた話し方は、文の頭に付ける音声タグ `[calm]` で出す。v4 には速さの設定がないので、NEMU. の話し方も音声タグで出す。NEMU. のセリフは、読点・句点などで区切った節ごとに `[sleepy]` を付け、文の頭だけ `[眠たそうな声]` も付ける。2節目からは、3割ほどの節に `[眠そうな様子で]` も付ける。NEMU. に使うタグはこの3つだけ（`nemu_tagged`）。ネルカには Irodori の声がないので、ElevenLabs が使えないときは読まない
 - 声のワーカーは Irodori の環境がある PC でしか動かない（Irodori のない PC では ElevenLabs も使えない）

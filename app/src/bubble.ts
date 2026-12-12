@@ -118,6 +118,11 @@ export class Typed {
     this.typing = true;
   }
 
+  /** 最後の文字まで打ったら、手を戻すのについていかずに、その場に残す */
+  hold() {
+    this.typing = false;
+  }
+
   /** 打ち終わったら、少し見せてから消す */
   hide() {
     window.clearTimeout(this.timer);

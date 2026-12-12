@@ -262,7 +262,6 @@ function nextResize(ms = 600): Promise<void> {
   });
 }
 
-// ---- 押した場所に出る波紋（ani_クリック など）。クリックは通すので、操作のじゃまはしない ----
 /** 検索欄（#typed）を下にずらす量（CSS ピクセル、大きさ 100% のとき）。指先が欄の上のふちに乗って見えるように、少しだけ重ねる */
 const TYPED_TUCK = 6;
 /** 検索欄の倍率の下限。小さくしたときも文字が読めるように */
@@ -270,6 +269,7 @@ const TYPED_MIN_SCALE = 0.75;
 
 /** 打っているあいだ、検索欄を両手の指先の下（体の手前）に、NEMU. の大きさに合わせて置く */
 function placeTyped() {
+  if (nemu.typingFinished) keyboard.hold();
   const tips = (["left", "right"] as const).flatMap((side) => {
     const tip = nemu.typingTip(side);
     return tip ? [tip] : [];
@@ -279,6 +279,7 @@ function placeTyped() {
   keyboard.place(x, y, Math.max(TYPED_MIN_SCALE, SIZE));
 }
 
+// ---- 押した場所に出る波紋（ani_クリック など）。クリックは通すので、操作のじゃまはしない ----
 function ripple(x: number, y: number, typing = false) {
   const el = document.createElement("div");
   el.className = typing ? "ripple typing-ripple" : "ripple";

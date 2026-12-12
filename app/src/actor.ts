@@ -324,6 +324,12 @@ export class Actor extends FollowActor {
     return p !== null && p.shown > 0 && p.t === p.lastKey;
   }
 
+  /** 最後の文字まで打ち終わって、手を戻しはじめたか（検索欄をその場に残すのに使う） */
+  get typingFinished(): boolean {
+    const p = this.typing;
+    return p !== null && p.shown >= [...p.text].length;
+  }
+
   typingTip(side: "left" | "right") {
     const tip = this.body.typingTip?.(side);
     return tip ? { x: tip.x * PX_PER_METER, y: this.stage.height - tip.y * PX_PER_METER } : null;

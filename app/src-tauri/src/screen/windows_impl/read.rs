@@ -339,11 +339,13 @@ impl Screen {
             .ok()
             .and_then(|d| d.get_bounding_rectangle().ok())
             .filter(|r| r.get_width() > 0 && r.get_height() > 0)?;
-        // ページの真ん中に、ほかのウィンドウが重なっていないか（NEMU. 自身のウィンドウは数えない。
-        // チャットのウィンドウの中身は WebView2 の別のプロセスなので、いちばん外のウィンドウの持ち主で見る）
+        // ページの真ん中に、ほかのウィンドウが重なっていないか。数えないのは NEMU. の体のウィンドウだけ。
+        // NEMU. の家・チャットのウィンドウも、ほかのアプリと同じに「隠している」と数える
+        // （家の後ろの Chrome へ歩いていって、家の上で押すしぐさをしていた。12/12）
         let middle = uiautomation::types::Point::new(page.get_left() + page.get_width() / 2, page.get_top() + page.get_height() / 2);
         let owner = self.automation.element_from_point(middle).ok()?.get_process_id().ok()?;
-        if owner != window.pid && owner != std::process::id() && super::system::root_pid_at(middle.get_x(), middle.get_y()) != Some(std::process::id()) {
+        let body = root_at(middle.get_x(), middle.get_y()).is_some_and(|root| desk::is_body(root.0 as isize));
+        if owner != window.pid && !body {
             return None;
         }
         let dpi = unsafe { GetDpiForWindow(window.hwnd) };

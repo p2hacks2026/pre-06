@@ -358,6 +358,18 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 .divnum{margin:0;font-size:64px;font-weight:800;letter-spacing:.1em;color:#6246C9;}
 .divtitle{margin:12px 0 0;font-size:150px;font-weight:800;line-height:1.15;color:#231B3D;}
 #deliver{justify-content:center;padding-bottom:60px;}
+.cuwrap{display:flex;flex:1;min-height:0;gap:40px;}
+.cutxt{flex:0 0 720px;display:flex;flex-direction:column;justify-content:center;}
+.cupt{margin-top:22px;background:#fff;border:3px solid #231B3D;border-radius:22px;padding:16px 26px;font-size:26px;font-weight:700;line-height:1.4;color:#5A5275;}
+.cupt b{display:block;font-size:40px;font-weight:800;color:#231B3D;}
+.cupt+.cupt{margin-top:14px;}
+.cudesk{position:relative;flex:1;align-self:stretch;border-radius:28px;overflow:hidden;background:radial-gradient(ellipse 70% 80% at 70% 70%,#9EC5FA 0%,#C8DDF7 55%,#DCE8F6 100%);box-shadow:0 12px 30px rgba(35,27,61,.12);}
+.cudesk::after{content:"";position:absolute;left:0;right:0;bottom:0;height:30px;background:rgba(238,241,247,.92);border-top:1px solid #fff;}
+.cuwin{position:absolute;height:230px;background:#fff;border-radius:16px;box-shadow:0 10px 24px rgba(35,27,61,.18);}
+.cubar{margin:0;padding:10px 20px;font-size:22px;font-weight:800;color:#231B3D;background:#EDE8FB;border-radius:16px 16px 0 0;}
+.cubtn{position:absolute;padding:12px 26px;border-radius:999px;background:#fff;border:3px solid #6246C9;font-size:26px;font-weight:800;color:#6246C9;white-space:nowrap;transition:transform .15s,background .2s,color .2s;box-shadow:0 4px 10px rgba(35,27,61,.12);}
+.cubtn.hot{background:#6246C9;color:#fff;}
+.cubtn.hit{background:#FFCF7A;color:#231B3D;border-color:#231B3D;transform:scale(.92);}
 .dlvtxt{margin-top:48px;max-width:900px;}
 .dlvtxt .dlv-k{margin:0 0 10px;font-size:32px;font-weight:800;color:#6246C9;}
 .dlvtxt .dlv-m{margin:0;font-size:56px;font-weight:800;line-height:1.4;color:#231B3D;}
@@ -452,17 +464,20 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div>
 <figure class="motvid r2"><video src="img/mocap-jumpmovie.mp4" poster="img/mocap-flight.webp" muted playsinline loop preload="auto" aria-label="撮影中のメンバーと、ネムのジャンプを並べた動画"></video><figcaption><span>撮影</span><span>ネムのジャンプ</span></figcaption></figure>
 </div></section>
-<section class="slide alt" id="talk" data-notes="（約 30 秒）そして、ネムの頭脳は、いつもの CLI です。Claude Code、Codex、Antigravity。みなさんが普段使っているエージェントが、そのままネムの頭脳になります。API キーはいりません。いつものプランのログインのまま使えます。新しいモデルが出たら、CLI を更新するだけでネムも賢くなる。そして MCP で、ネムの体、記憶、PC の操作を道具として渡しています。エージェントの進化が、そのままネムの進化になる。だから、可能性は無限大です。">
-<p class="chap r1">そして</p>
-<h2 class="chaptitle r1" style="font-size:68px;margin-top:12px;">AI エージェントとつながるから、<span class="bang">可能性は無限大</span></h2>
-<div class="talkwrap r2">
-<div class="talkbox talkbox-s"><iframe data-src="../play/settings.html" title="NEMU. のチャット（本物の画面）" loading="lazy"></iframe></div>
-<div class="clilist">
-<p class="clihead">頭脳は、いつもの CLI</p>
-<div class="cli"><b>Claude Code・Codex・Antigravity</b>いつも使っているエージェントが、そのままネムの頭脳</div>
-<div class="cli"><b>API キーいらず</b>いつものプランのログインのまま使える</div>
-<div class="cli"><b>新しいモデルが出たら</b>CLI を更新するだけで、ネムも賢くなる</div>
-<div class="cli"><b>MCP で道具を渡す</b>体・記憶・PC の操作を、エージェントが使う</div>
+<section class="slide alt" id="talk" data-nemu="888,160,904,744" data-lift="30" data-size="100" data-notes="（約 30 秒）そして、ネムの頭脳は、いつもの AI エージェントです。Claude Code や Codex とつながっているから、できることは無限大。ひとつめは、コンピューターユース。ネムが画面を見て、自分の体でボタンを押して、PC を操作します。ふたつめは、コネクタ接続。みなさんがエージェントにつないでいるメールや予定、ドキュメントのコネクタも、そのまま使えます。エージェントが進化すれば、ネムも進化します。">
+<div class="cuwrap">
+<div class="cutxt">
+<p class="chap r1" style="align-self:flex-start;">そして</p>
+<h2 class="chaptitle r1" style="font-size:76px;line-height:1.25;margin-top:16px;">AI エージェントと<br>つながるから、<br><span class="bang">可能性は無限大</span></h2>
+<div class="cupt r2"><b>コンピューターユース</b>ネムが画面を見て、ボタンを押して、<br>PC を操作する</div>
+<div class="cupt r2"><b>コネクタ接続</b>メール・予定・ドキュメントも、<br>エージェントのコネクタからそのまま</div>
+</div>
+<div class="cudesk r2">
+<div class="cuwin" style="left:40px;top:40px;width:480px;"><p class="cubar">メール</p><span class="cubtn" style="left:24px;top:70px">受信トレイ</span><span class="cubtn" style="left:250px;top:70px">返信</span><span class="cubtn hot" style="left:330px;top:150px">送信</span></div>
+<div class="cuwin" style="left:470px;top:250px;width:380px;"><p class="cubar">カレンダー</p><span class="cubtn" style="left:24px;top:70px">12/13</span><span class="cubtn hot" style="left:150px;top:150px">予定を追加</span></div>
+<span class="cubtn" style="left:60px;top:390px">ドキュメント</span>
+<span class="cubtn" style="left:300px;top:470px">保存</span>
+<span class="cubtn" style="left:640px;top:560px">検索</span>
 </div>
 </div></section>
 <section class="slide divider" id="d4" data-notes="（1〜2 秒、見出しだけ。すぐ次へ）">
@@ -776,6 +791,23 @@ function setChar(c){
   if(c==='nelka')nemuSend({type:'say',text:'兄のネルカです。ネムがいつもお世話になってます。',emotion:'happy'});
 }
 setInterval(()=>setChar(wantChar),500);
+/* 12 枚目：ネムがあちこちのボタンを押して回る（コンピューターユース） */
+let cuTimer=null,cuObs=null,cuLast=null,cuK=0,cuId=8000;
+function cuStep(){
+  if(!win)return;
+  const bs=[...document.querySelectorAll('#talk .cubtn')];if(!bs.length)return;
+  cuK=(cuK+1+Math.floor(Math.random()*2))%bs.length;const b=bs[cuK];cuLast=b;
+  const fr=frame.getBoundingClientRect(),r=b.getBoundingClientRect(),k=fr.width/frame.offsetWidth;
+  nemuSend({type:'pressAt',id:++cuId,x:Math.round((r.left+r.width/2-fr.left)/k),y:Math.round((r.top+r.height/2-fr.top)/k),adaptive:true});
+}
+function cuStart(){
+  if(cuTimer)return;
+  const go1=()=>{if(!win){cuTimer=setTimeout(go1,500);return;}
+    try{cuObs=new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes)if(n.classList&&n.classList.contains('ripple')&&cuLast){const b=cuLast;b.classList.add('hit');setTimeout(()=>b.classList.remove('hit'),500);}});cuObs.observe(win.document.body,{childList:true});}catch(e){}
+    nemuSend({type:'notice',count:0});cuStep();cuTimer=setInterval(cuStep,4200);};
+  cuTimer=setTimeout(go1,1200);
+}
+function cuStop(){clearTimeout(cuTimer);clearInterval(cuTimer);cuTimer=null;if(cuObs){cuObs.disconnect();cuObs=null;}document.querySelectorAll('#talk .cubtn.hit').forEach(b=>b.classList.remove('hit'));}
 function onSlide(){
   const s=slides[i];
   /* 動画は、出ているスライドのものだけ頭から流す */
@@ -799,6 +831,7 @@ function onSlide(){
   }else frame.classList.remove('on');
   /* 大きさ：data-size のスライドだけ大きく（iframe は同じ localStorage の storage イベントで合わせる） */
   try{const z=s.dataset.size||'170';if(localStorage.getItem('nemu.size')!==z)localStorage.setItem('nemu.size',z);}catch(e){}
+  if(s.id==='talk')cuStart();else cuStop();
   if(s.id==='share')chatStart();else chatStop();
   /* 家とチャット：近づいたら読む */
   for(const k of [i,i+1]){const f=slides[k]&&slides[k].querySelector('iframe[data-src]');if(f&&!f.src)f.src=f.dataset.src;}

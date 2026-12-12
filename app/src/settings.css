@@ -4,6 +4,7 @@
 /* HOME と設定内のスクロールは上下左右の端で止める。 */
 html,
 .messages,
+.tasks,
 .model-menu,
 .settings-tabs,
 .settings-content { overscroll-behavior: none; }

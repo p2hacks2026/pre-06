@@ -371,6 +371,21 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 .cubtn{position:absolute;padding:12px 26px;border-radius:999px;background:#fff;border:3px solid #6246C9;font-size:26px;font-weight:800;color:#6246C9;white-space:nowrap;transition:transform .15s,background .2s,color .2s;box-shadow:0 4px 10px rgba(35,27,61,.12);}
 .cubtn.hot{background:#6246C9;color:#fff;}
 .cubtn.hit{background:#FFCF7A;color:#231B3D;border-color:#231B3D;transform:scale(.92);}
+#rule,#fuel,#honest{justify-content:center;padding-bottom:60px;}
+.rules{margin:48px 0 0;padding:0;list-style:none;counter-reset:r;display:flex;flex-direction:column;gap:22px;}
+.rules li{counter-increment:r;position:relative;padding-left:96px;font-size:30px;font-weight:700;color:#5A5275;line-height:1.35;}
+.rules li::before{content:counter(r);position:absolute;left:0;top:-4px;width:68px;height:68px;border-radius:50%;background:#6246C9;color:#fff;font-size:40px;font-weight:800;display:flex;align-items:center;justify-content:center;}
+.rules li b{display:block;font-size:56px;font-weight:800;color:#231B3D;}
+.fchain{display:flex;align-items:stretch;gap:12px;margin-top:56px;}
+.fc{flex:1;background:#fff;border:3px solid #231B3D;border-radius:26px;padding:30px 22px;text-align:center;display:flex;flex-direction:column;justify-content:center;}
+.fc b{font-size:46px;font-weight:800;line-height:1.3;color:#231B3D;}
+.fc span{margin-top:10px;font-size:26px;font-weight:700;color:#6246C9;line-height:1.35;}
+.fc.hl{background:#FFCF7A;}
+.farr{align-self:center;margin:0;font-size:52px;font-weight:800;color:#6246C9;}
+.fnote{margin:52px 0 0;font-size:44px;font-weight:800;line-height:1.5;color:#231B3D;}
+.honest{display:flex;gap:40px;margin-top:44px;}
+.hb{flex:1;margin:0;background:#fff;border:3px solid #231B3D;border-radius:28px;padding:44px 44px;font-size:68px;font-weight:800;line-height:1.3;color:#231B3D;}
+.hs{display:block;margin-top:18px;font-size:36px;font-weight:700;color:#5A5275;}
 .dlvtxt{margin-top:48px;max-width:900px;}
 .dlvtxt .dlv-k{margin:0 0 10px;font-size:32px;font-weight:800;color:#6246C9;}
 .dlvtxt .dlv-m{margin:0;font-size:56px;font-weight:800;line-height:1.4;color:#231B3D;}
@@ -483,39 +498,32 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div></section>
 <section class="slide divider" id="d4" data-notes="（1〜2 秒、見出しだけ。すぐ次へ）">
 <div class="divwrap"><p class="divnum r1">04</p><h2 class="divtitle r1">開発</h2></div></section>
-<section class="slide" id="ai" data-notes="（約 25 秒）ここからは開発です。8 日でここまで作れたのは、5 人全員が AI エージェントと一緒に開発したからです。何を作るかと設計は人が決め、叩き台と実装は AI、確かめてマージするのは人。この分担で、PR は 369 本、Issue は 310 件になりました。">
-<p class="eyebrow r1">開発</p>
-<h2 class="r1" style="font-size:96px;line-height:1.2;">5 人全員が、<br><span class="bang">AI エージェントと</span>開発した</h2>
-<div class="wordflow r2" style="margin-top:56px;">
-<div class="wf"><p class="k">人</p><p class="v">何を作るか・設計</p></div>
-<p class="arr">→</p>
-<div class="wf"><p class="k">AI エージェント</p><p class="v">叩き台と実装</p></div>
-<p class="arr">→</p>
-<div class="wf hl"><p class="k">人</p><p class="v">確かめてマージ</p></div>
+<section class="slide" id="rule" data-notes="（約 20 秒）開発で一番うまくいったのは、ボットや仕組みよりも、最初に決めたルールでした。お題の「！」から広げない。自分たちが作りたい、ハッカソンが終わっても使い続けたいモノから始める。そして、実現できるかどうかでアイデアを狭めない。">
+<p class="chap r1" style="align-self:flex-start;">開発</p>
+<h2 class="chaptitle r1" style="font-size:92px;line-height:1.2;margin-top:16px;">うまくいったのは、<br><span class="bang">最初に決めたルール</span></h2>
+<ol class="rules r2">
+<li><b>「！」から広げない</b></li>
+<li><b>自分たちが作りたいモノから始める</b><span>ハッカソンが終わっても、使い続けたいモノ</span></li>
+<li><b>実現できるかで、アイデアを狭めない</b></li>
+</ol></section>
+<section class="slide" id="fuel" data-notes="（約 25 秒）このルールのおかげで、アイデアがほかのチームと被らず、チームの熱量がずっと高いまま保てました。それが 8 日間で PR 369 本、コミット 1030 という量になり、品質につながりました。AI を使えば、それっぽいものは 1 日で作れてしまいます。だからこそ、その先を磨き続ける熱量が大事でした。">
+<p class="chap r1" style="align-self:flex-start;">開発</p>
+<h2 class="chaptitle r1" style="font-size:88px;margin-top:16px;">だから、<span class="bang">熱量が落ちなかった</span></h2>
+<div class="fchain r2">
+<div class="fc"><b>アイデアが<br>被らない</b></div><p class="farr">→</p>
+<div class="fc"><b>熱量が<br>ずっと高い</b></div><p class="farr">→</p>
+<div class="fc"><b>大量の<br>コミット</b><span>8 日間で PR 369<br>コミット 1030</span></div><p class="farr">→</p>
+<div class="fc hl"><b>高い品質</b></div>
 </div>
-<p class="r3" style="font-size:44px;font-weight:800;margin:48px 0 0;">8 日間で PR <span style="color:#6246C9;font-size:64px;">369</span>・Issue <span style="color:#6246C9;font-size:64px;">310</span>・コミット <span style="color:#6246C9;font-size:64px;">1030</span></p></section>
-<section class="slide" id="cycle" data-notes="（約 25 秒）意識したのは、とにかくサイクルを速く回すことです。担当は固定せず、空いた人が次の Issue を取ります。触って出た感想は、自作の Discord ボットがそのまま Issue にします。左は本物の画面で、この感想がさっきの「曲にノる」になりました。PR ごとにインストーラーができるので、誰でもすぐ試せます。">
-<p class="eyebrow r1">開発</p>
-<h2 class="r1" style="font-size:88px;">とにかく、回すのを<span class="bang">速く</span></h2>
-<div class="botwrap big">
-<figure class="dcshot r1"><img src="img/discord-issue2.png" alt="Discord で、音楽に乗って踊ってほしい・日課を考えてほしいという感想に、NEMU. が「感想から Issue 立てたよ！ #204」「#205」と返している"><figcaption>感想から Issue に。#204 が「曲にノる」になった</figcaption></figure>
-<ol class="botlist big">
-<li class="r1"><h3>担当は固定しない</h3></li>
-<li class="r2"><h3>感想は、ボットが<br>そのまま Issue に</h3></li>
-<li class="r3"><h3>PR ごとに<br>すぐ試せる</h3></li>
-</ol>
-</div></section>
-<section class="slide" id="flowc" data-notes="（約 20 秒）工夫したのは、言葉を人が決めることです。動きの名前などは、人が決めた言葉だけをコードにもメニューにも Issue にも使います。用語辞書は 74 語。決まっていない言葉が PR に出ると、CI が止めます。だから AI と大量に PR を出しても、話がずれませんでした。">
-<p class="eyebrow r1">工夫</p>
-<h2 class="r1" style="font-size:92px;line-height:1.2;">言葉は人が決め、<br>AI は<span class="bang">その言葉</span>で作る</h2>
-<div class="wordflow r2" style="margin-top:48px;">
-<div class="wf"><p class="k">人が決める</p><p class="v">「ani_クリック」</p></div>
-<p class="arr">→</p>
-<div class="wf"><p class="k">AI が使う</p><p class="v">コード・メニュー・Issue</p></div>
-<p class="arr">→</p>
-<div class="wf hl"><p class="k">ずれたら</p><p class="v">CI が PR を止める</p></div>
+<p class="fnote r3">AI で、それっぽいものは 1 日で作れてしまう。<br>だからこそ、<span class="bang">その先を磨き続ける熱量</span>が要った。</p></section>
+<section class="slide" id="honest" data-notes="（約 20 秒）正直に言うと、メンバー 5 人のうち 4 人は、ほとんど開発経験がありません。コードも読みません。今回選んだ技術は、僕も読めません。それでも、5 人全員が自分で PR を出して、マージしました。人は何を作るかを決めて、動かして確かめる。それが、AI と作るチームの形だと思っています。">
+<p class="chap r1" style="align-self:flex-start;">開発</p>
+<h2 class="chaptitle r1" style="font-size:80px;margin-top:16px;">正直に言うと</h2>
+<div class="honest r2">
+<p class="hb">5 人中 4 人は、<br><span class="bang">ほぼ開発経験なし</span></p>
+<p class="hb">コードは、<span class="bang">読まない</span><span class="hs">選んだ技術は、僕も読めない</span></p>
 </div>
-<p class="r3" style="font-size:40px;font-weight:700;margin-top:32px;">用語辞書 <span style="font-size:72px;font-weight:800;color:#6246C9;">74</span> 語</p></section>
+<p class="fnote r3">それでも、<span class="bang">5 人全員</span>が PR を出して、マージした。</p></section>
 <section class="slide" id="arch" data-notes="（約 20 秒）システム構成です。NEMU. は Tauri のデスクトップアプリで、体と動きはフロントエンド、記憶や暮らし、声、PC 操作は Rust のバックエンドが受け持ちます。ポイントは MCP です。ネムの体で PC を操作する道具や記憶を MCP で、Claude Code や Codex にそのまま渡しています。だから頭脳は、使う人がいつも使っているエージェントのままです。">
 
 <div class="r1" style="margin-top:40px;"><svg viewBox="0 0 1664 600" class="archsvg" aria-label="システム構成図。使う人の PC の中に NEMU. アプリ（Tauri 2）があり、フロントエンド（TypeScript・three.js・VRM）がデスクトップのネムと家とチャットを描き、バックエンド（Rust）が記憶・箱庭の暮らし・声・ルーティン・同期・PC 操作を受け持つ。バックエンドは MCP で頭脳の CLI（Claude Code・Codex・Antigravity）に道具を渡し、PC 操作で Windows のアプリと Chrome を動かす。クラウドには AI のサブスク、ネムの声の ElevenLabs、PC どうしを同期する Cloudflare Workers・D1・R2 がある" font-family="LINE Seed JP, Arial, sans-serif"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6246C9"/></marker></defs><rect x="0" y="210" width="200" height="180" rx="24" fill="#CDE9FF"/><text x="100" y="275" font-size="30" font-weight="800" fill="#231B3D" text-anchor="middle">使う人</text><text x="100" y="318" font-size="22" fill="#5E5679" text-anchor="middle">話す・撫でる</text><text x="100" y="350" font-size="22" fill="#5E5679" text-anchor="middle">チャット</text><rect x="240" y="0" width="960" height="600" rx="28" fill="#F3EEF9" stroke="#DDD4EA" stroke-width="2"/><text x="268" y="42" font-size="26" font-weight="700" fill="#5E5679">使う人の PC（Windows）</text><rect x="268" y="62" width="904" height="420" rx="22" fill="#FCFAFF" stroke="#B9A4FF" stroke-width="3"/><text x="296" y="104" font-size="28" font-weight="800" fill="#6246C9">NEMU. アプリ（Tauri 2）</text><rect x="296" y="122" width="848" height="96" rx="16" fill="#E6DEFF"/><text x="320" y="162" font-size="26" font-weight="700" fill="#231B3D">フロントエンド（TypeScript・three.js・VRM）</text><text x="320" y="198" font-size="22" fill="#5E5679">デスクトップを歩くネムの体と動き、家とチャットのウィンドウ</text><rect x="296" y="234" width="848" height="236" rx="16" fill="#E6DEFF"/><text x="320" y="274" font-size="26" font-weight="700" fill="#231B3D">バックエンド（Rust）</text><rect x="320" y="292" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="336" y="323" font-size="24" font-weight="700" fill="#231B3D">記憶</text><text x="336" y="352" font-size="20" fill="#5E5679">MEMORY.md と日記</text><rect x="594" y="292" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="610" y="323" font-size="24" font-weight="700" fill="#231B3D">箱庭の暮らし</text><text x="610" y="352" font-size="20" fill="#5E5679">欲求で動いて暮らす</text><rect x="868" y="292" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="884" y="323" font-size="24" font-weight="700" fill="#231B3D">声</text><text x="884" y="352" font-size="20" fill="#5E5679">sherpa-onnx で聞き取る</text><rect x="320" y="380" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="336" y="411" font-size="24" font-weight="700" fill="#231B3D">PC 操作</text><text x="336" y="440" font-size="20" fill="#5E5679">UI Automation・CDP</text><rect x="594" y="380" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="610" y="411" font-size="24" font-weight="700" fill="#231B3D">ルーティン</text><text x="610" y="440" font-size="20" fill="#5E5679">自分から「！」を出す</text><rect x="868" y="380" width="254" height="72" rx="12" fill="#FCFAFF"/><text x="884" y="411" font-size="24" font-weight="700" fill="#231B3D">同期</text><text x="884" y="440" font-size="20" fill="#5E5679">PC どうしをそろえる</text><rect x="268" y="504" width="400" height="80" rx="16" fill="#FCFAFF" stroke="#DDD4EA" stroke-width="2"/><text x="288" y="538" font-size="24" font-weight="700" fill="#231B3D">Windows のアプリ・Chrome</text><text x="288" y="568" font-size="20" fill="#5E5679">ネムが体で演じながら操作</text><rect x="692" y="504" width="480" height="80" rx="16" fill="#FFF0CF"/><text x="712" y="538" font-size="24" font-weight="700" fill="#231B3D">頭脳（AI の CLI）</text><text x="712" y="568" font-size="20" fill="#5E5679">Claude Code・Codex・Antigravity</text><line x1="200" y1="300" x2="268" y2="300" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/><line x1="447" y1="452" x2="447" y2="504" stroke="#6246C9" stroke-width="3" marker-end="url(#ah)"/><line x1="932" y1="470" x2="932" y2="504" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/><text x="944" y="494" font-size="20" font-weight="700" fill="#6246C9">MCP</text><text x="1268" y="262" font-size="26" font-weight="700" fill="#5E5679">クラウド</text><rect x="1268" y="290" width="396" height="84" rx="16" fill="#FCFAFF" stroke="#DDD4EA" stroke-width="2"/><text x="1288" y="324" font-size="24" font-weight="700" fill="#231B3D">ElevenLabs</text><text x="1288" y="354" font-size="20" fill="#5E5679">ネムの声を作る</text><rect x="1268" y="378" width="396" height="84" rx="16" fill="#FCFAFF" stroke="#DDD4EA" stroke-width="2"/><text x="1288" y="412" font-size="24" font-weight="700" fill="#231B3D">Cloudflare Workers・D1・R2</text><text x="1288" y="442" font-size="20" fill="#5E5679">記憶と暮らしをほかの PC と同期</text><rect x="1268" y="504" width="396" height="80" rx="16" fill="#FCFAFF" stroke="#DDD4EA" stroke-width="2"/><text x="1288" y="538" font-size="24" font-weight="700" fill="#231B3D">AI のサブスク</text><text x="1288" y="568" font-size="20" fill="#5E5679">使う人がログインしたもの</text><line x1="1122" y1="328" x2="1268" y2="328" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/><line x1="1122" y1="420" x2="1268" y2="420" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/><line x1="1172" y1="544" x2="1268" y2="544" stroke="#6246C9" stroke-width="3" marker-start="url(#ah)" marker-end="url(#ah)"/></svg></div>
@@ -635,6 +643,39 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 
 
 </section>
+<section class="slide backup" id="ai" data-notes="【予備：質疑で使う】（約 25 秒）ここからは開発です。8 日でここまで作れたのは、5 人全員が AI エージェントと一緒に開発したからです。何を作るかと設計は人が決め、叩き台と実装は AI、確かめてマージするのは人。この分担で、PR は 369 本、Issue は 310 件になりました。">
+<p class="eyebrow r1">開発</p>
+<h2 class="r1" style="font-size:96px;line-height:1.2;">5 人全員が、<br><span class="bang">AI エージェントと</span>開発した</h2>
+<div class="wordflow r2" style="margin-top:56px;">
+<div class="wf"><p class="k">人</p><p class="v">何を作るか・設計</p></div>
+<p class="arr">→</p>
+<div class="wf"><p class="k">AI エージェント</p><p class="v">叩き台と実装</p></div>
+<p class="arr">→</p>
+<div class="wf hl"><p class="k">人</p><p class="v">確かめてマージ</p></div>
+</div>
+<p class="r3" style="font-size:44px;font-weight:800;margin:48px 0 0;">8 日間で PR <span style="color:#6246C9;font-size:64px;">369</span>・Issue <span style="color:#6246C9;font-size:64px;">310</span>・コミット <span style="color:#6246C9;font-size:64px;">1030</span></p></section>
+<section class="slide backup" id="cycle" data-notes="【予備：質疑で使う】（約 25 秒）意識したのは、とにかくサイクルを速く回すことです。担当は固定せず、空いた人が次の Issue を取ります。触って出た感想は、自作の Discord ボットがそのまま Issue にします。左は本物の画面で、この感想がさっきの「曲にノる」になりました。PR ごとにインストーラーができるので、誰でもすぐ試せます。">
+<p class="eyebrow r1">開発</p>
+<h2 class="r1" style="font-size:88px;">とにかく、回すのを<span class="bang">速く</span></h2>
+<div class="botwrap big">
+<figure class="dcshot r1"><img src="img/discord-issue2.png" alt="Discord で、音楽に乗って踊ってほしい・日課を考えてほしいという感想に、NEMU. が「感想から Issue 立てたよ！ #204」「#205」と返している"><figcaption>感想から Issue に。#204 が「曲にノる」になった</figcaption></figure>
+<ol class="botlist big">
+<li class="r1"><h3>担当は固定しない</h3></li>
+<li class="r2"><h3>感想は、ボットが<br>そのまま Issue に</h3></li>
+<li class="r3"><h3>PR ごとに<br>すぐ試せる</h3></li>
+</ol>
+</div></section>
+<section class="slide backup" id="flowc" data-notes="【予備：質疑で使う】（約 20 秒）工夫したのは、言葉を人が決めることです。動きの名前などは、人が決めた言葉だけをコードにもメニューにも Issue にも使います。用語辞書は 74 語。決まっていない言葉が PR に出ると、CI が止めます。だから AI と大量に PR を出しても、話がずれませんでした。">
+<p class="eyebrow r1">工夫</p>
+<h2 class="r1" style="font-size:92px;line-height:1.2;">言葉は人が決め、<br>AI は<span class="bang">その言葉</span>で作る</h2>
+<div class="wordflow r2" style="margin-top:48px;">
+<div class="wf"><p class="k">人が決める</p><p class="v">「ani_クリック」</p></div>
+<p class="arr">→</p>
+<div class="wf"><p class="k">AI が使う</p><p class="v">コード・メニュー・Issue</p></div>
+<p class="arr">→</p>
+<div class="wf hl"><p class="k">ずれたら</p><p class="v">CI が PR を止める</p></div>
+</div>
+<p class="r3" style="font-size:40px;font-weight:700;margin-top:32px;">用語辞書 <span style="font-size:72px;font-weight:800;color:#6246C9;">74</span> 語</p></section>
 <iframe id="nemu" title="本物の NEMU.（アプリのフロントエンド）" allowtransparency="true"></iframe>
 </div></div>
 <div id="bar" role="toolbar" aria-label="スライドの操作"><button id="prev" aria-label="前へ">←</button><span id="count">1 / 16</span><button id="next" aria-label="次へ">→</button><button id="nbtn" aria-pressed="false">台本 N</button><button id="fbtn">全画面 F</button></div>

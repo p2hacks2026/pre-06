@@ -180,6 +180,7 @@ pub fn judge(case: &Case, dir: &Path, run: &RunLog, outputs: &[Output], checks: 
             prompt.push_str(&format!("- …ほか {} 回\n", tools.len() - shown.len()));
         }
         prompt.push_str("「確かめた」「数えた」と言っていて、ここに確かめたコマンドがあれば、確かめたとみなす。\n");
+        prompt.push_str("ここでは長いコマンドを切ってある。全文（道具の答えも）は、いまのフォルダの trace.jsonl にある。「確かめていない」と決める前に、Grep で trace.jsonl を探して確かめる。\n");
     }
     prompt.push_str("\n## 機械のチェックの結果（参考）\n");
     for c in checks {

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NEMU. 発表スライド（本物のアプリ入り）</title>
+<script>try{localStorage.setItem('nemu.theme','light');}catch(e){}</script>
 <meta name="claude:search" content="P2HACKS2026 で作ったデスクトップの AI キャラ NEMU. の 5 分発表スライド。スライドの中で本物のアプリのフロントエンドが動き、ネムを撫でたり、チャットと箱庭の家を触ったりできる。矢印キーでめくり、N で台本を出す。">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=LINE+Seed+JP:wght@400;700;800&display=swap">
@@ -691,7 +692,7 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 <p class="r3" style="font-size:40px;font-weight:700;margin-top:32px;">提出版の用語辞書に <span style="font-size:72px;font-weight:800;color:#6246C9;">84</span> 項目を定義</p></section>
 <iframe id="nemu" title="本物の NEMU.（アプリのフロントエンド）" allowtransparency="true"></iframe>
 </div></div>
-<div id="bar" role="toolbar" aria-label="スライドの操作"><button id="prev" aria-label="前へ">←</button><span id="count">1 / 16</span><button id="next" aria-label="次へ">→</button><button id="nbtn" aria-pressed="false">台本 N</button><button id="fbtn">全画面 F</button></div>
+<div id="bar" role="toolbar" aria-label="スライドの操作"><button id="prev" aria-label="前へ">←</button><span id="count">1 / 16</span><button id="next" aria-label="次へ">→</button><button id="nbtn" aria-pressed="false">台本 N</button><button id="fbtn">全画面 F</button><button id="pbtn">台本ビュー P</button></div>
 <div id="notes" hidden><h4 id="ntitle"></h4><div id="ntext"></div></div>
 <script>
 {
@@ -916,7 +917,12 @@ function go(n){
   document.getElementById('ntext').textContent=slides[i].dataset.notes||'（台本なし）';
   if(location.hash!=='#s'+(i+1))history.replaceState(null,'','#s'+(i+1));
   onSlide();
+  try{bc&&bc.postMessage({t:'slide',i,user:true});}catch(e){}
 }
+/* 台本ビュー（presenter.html）とつなぐ。同じ場所から開いた別のタブ・ウィンドウと、BroadcastChannel でスライドの番号をやりとりする */
+let bc=null;
+try{bc=new BroadcastChannel('nemu-slides');bc.onmessage=e=>{const m=e.data||{};if(m.t==='hello')bc.postMessage({t:'slide',i});else if(m.t==='go'&&typeof m.i==='number'&&m.i!==i)go(m.i);};}catch(e){}
+function presenter(){const w=window.open('presenter.html#s'+(i+1),'nemu-presenter','popup,width=1280,height=820');if(!w)location.href='presenter.html#s'+(i+1);}
 function toggleNotes(){notes.hidden=!notes.hidden;document.getElementById('nbtn').setAttribute('aria-pressed',String(!notes.hidden));}
 function full(){const d=document;try{d.fullscreenElement?d.exitFullscreen():d.documentElement.requestFullscreen().catch(()=>{});}catch(e){}}
 addEventListener('keydown',e=>{
@@ -926,11 +932,13 @@ addEventListener('keydown',e=>{
   else if(e.key==='Home')go(0);else if(e.key==='End')go(slides.length-1);
   else if(e.key==='n'||e.key==='N')toggleNotes();
   else if(e.key==='f'||e.key==='F')full();
+  else if(e.key==='p'||e.key==='P')presenter();
 });
 document.getElementById('prev').onclick=()=>go(i-1);
 document.getElementById('next').onclick=()=>go(i+1);
 document.getElementById('nbtn').onclick=toggleNotes;
 document.getElementById('fbtn').onclick=full;
+document.getElementById('pbtn').onclick=presenter;
 /* iframe の中を押したあとも矢印キーでめくれるように、フォーカスを戻す */
 addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement&&document.activeElement.tagName==='IFRAME')window.focus();},0));
 addEventListener('hashchange',()=>{const h=/^#s(\d+)$/.exec(location.hash);if(h&&Number(h[1])-1!==i)go(Number(h[1])-1);});

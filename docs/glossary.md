@@ -128,6 +128,7 @@
 | 地面認識モード | 設定の「デバッグ」に出る。NEMU. が乗っているウィンドウを動かすときの飛び降りと、地面の読み取りを共通化するときの確認に使われる。 | 2026年12月10日 JST [Issue #451](https://github.com/p2hacks2026/pre-06/issues/451)「地面認識モード（#332）で」、[Issue #450](https://github.com/p2hacks2026/pre-06/issues/450)「地面認識モードの地面」 |
 | 画面の地図 | ウィンドウの枠や重なりをまとめるコードと、それを参照したうえで地面とよじ上る先の読み取りを整理する説明に出る。 | 2026年12月10日 JST [設計記録 024](https://github.com/p2hacks2026/pre-06/blob/4de3ff484af3a798fd78a0c02ea896252f06a0f9/docs/decisions/024-desk-map.md#L1-L4)「画面の地図（desk）」、[Issue #450](https://github.com/p2hacks2026/pre-06/issues/450)「ウィンドウの一覧は #331 で画面の地図（`desk.rs`）にまとまっている」 |
 | HOME | 家とチャットを切り替える画面の改修と、そのチャット入力欄の見た目を直すときに、対象画面の呼び方として出る。 | 2026年12月10日 JST [Issue #494](https://github.com/p2hacks2026/pre-06/issues/494)「HOME の家とチャットを切り替える」、12月11日 JST [Issue #557](https://github.com/p2hacks2026/pre-06/issues/557)「HOME のチャット入力欄」 |
+| ！ | ネムの頭上に出る表示を指して使われる。アピールシートでは暮らしで心が動いた場面、初回案内の Issue では PC 操作の結果を伝える場面に出る。 | 2026年12月12日 JST [アピールシート](https://github.com/p2hacks2026/pre-06/blob/fa98dc7bf1e57cb4295afd20a925c49d7f05b367/README.md#暮らしの)「ネムの頭に『！』が出て」、[Issue #639](https://github.com/p2hacks2026/pre-06/issues/639)「実際に『！』が出た場合にそのクリックを案内する」。参考：[Issue #418](https://github.com/p2hacks2026/pre-06/issues/418)「頭の上の『！』に何件たまっているか」。 |
 
 ## 使わない
 

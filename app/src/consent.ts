@@ -30,7 +30,7 @@ export function copilotSeenNote(state: CopilotState): string {
 /** Windows の設定を書きかえられなかったときの説明 */
 export function copilotWindowsNote(state: CopilotState): string {
   return state.replace && state.windowsError
-    ? `Windows の設定は書きかえられなかったので、NEMU. が動いているあいだだけ置き換えています（${state.windowsError}）。`
+    ? `${state.windowsError}。そのため、NEMU. が動いているあいだだけ Copilot キーを受け取ります（閉じているあいだは、元の Copilot キーの動きです）。`
     : "";
 }
 

@@ -134,19 +134,25 @@ pub fn copilot_state() -> CopilotState {
 pub fn copilot_replace_set(app: &AppHandle, on: bool) -> Result<(), String> {
     write_flag(app, "copilot", on)?;
     REPLACE.store(on, Ordering::SeqCst);
-    sync_and_remember(app, on);
+    sync_and_remember(app);
     Ok(())
 }
 
 /// Windows の設定を書きかえられなかった理由（書きかえられたら消える）
 static WINDOWS_ERROR: Mutex<Option<String>> = Mutex::new(None);
+/// Windows の設定をそろえるのは 1 つずつ（起動したときの裏のスレッドと、設定の画面からが重ならないように）
+static WINDOWS_SYNC: Mutex<()> = Mutex::new(());
 
-fn sync_and_remember(app: &AppHandle, on: bool) {
+/// Windows の設定を、いまの置き換えのオン・オフ（`REPLACE`）にそろえ、書きかえられなかった理由を覚える
+fn sync_and_remember(app: &AppHandle) {
+    let _one_at_a_time = WINDOWS_SYNC.lock().unwrap_or_else(|e| e.into_inner());
+    let on = REPLACE.load(Ordering::SeqCst);
     let result = sync_windows_setting(app, on);
     if let Err(e) = &result {
         eprintln!("Copilot キーの Windows の設定をそろえられなかった: {e}");
     }
-    *WINDOWS_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = result.err();
+    // オフのときは、書きかえていないので理由を出さない
+    *WINDOWS_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = result.err().filter(|_| on);
 }
 
 /// Windows の Copilot キーの設定を、置き換えのオン・オフに合わせる（何回呼んでも同じ）
@@ -176,8 +182,16 @@ pub fn hear_copilot_set(app: AppHandle, on: bool) -> Result<HearSettings, String
 fn start_copilot(app: &AppHandle) {
     let replace = read_flag(app, "copilot");
     REPLACE.store(replace, Ordering::SeqCst);
-    // 入れ直し（アンインストーラーが戻す）や、途中で落ちたあとでも、Windows の設定を選んだとおりにそろえる
-    sync_and_remember(app, replace);
+    // 入れ直し（アンインストーラーが戻す）や、途中で落ちたあとでも、Windows の設定を選んだとおりにそろえる。
+    // 前の版が残した控えも、ここで片づく。reg.exe を何回か呼ぶので、起動を待たせないように裏でする
+    {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            sync_and_remember(&app);
+            use tauri::Emitter;
+            let _ = app.emit("consent", crate::consent::consent_get(app.clone()));
+        });
+    }
     SEEN.store(read_flag(app, "copilot-seen"), Ordering::SeqCst);
     let app = app.clone();
     let result = copilot::start(move |event| match event {

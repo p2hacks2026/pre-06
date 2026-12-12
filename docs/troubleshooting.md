@@ -25,6 +25,13 @@
 - 解決方法：`sherpa-onnx-c-api.dll` を遅延読み込みにし、`src/hear/runtime.rs` が使う前に同梱の DLL をフルパスで読み込む。古い版が読まれていたら、落ちずにエラーにする。System32 の DLL は消さない・置きかえない（Windows の機能が使っている）。
 - 関連 Issue / PR：`fix/onnxruntime-dll-guard`
 
+## Copilot キーの Windows の設定（BrandedKeyChoiceType）を書きかえられない
+
+- 起きたこと：NEMU. の「Copilot キーを NEMU. の入力に置き換える」をオンにすると、「Windows の設定（BrandedKeyChoiceType）を変えられなかった」と出た。#652 の版では、そのせいで「同意して接続」も進まなかった。
+- 原因：Windows の保護（UCPD）が、`HKCU\Software\Microsoft\Windows\Shell\BrandedKey` の `BrandedKeyChoiceType` の書きかえを、値の単位で断る（Windows 11 26H2 で確かめた）。reg.exe でも PowerShell でも、同じ値を書きなおすだけで「Access is denied」になる。キーの権限の問題ではない。
+- 解決方法：保護は外さない。書けなかったら元のままにして、NEMU. が動いているあいだのキーボードのフックだけで置き換える（`app/src-tauri/src/hear/copilot_key.rs`）。同意やセットアップは止めない。
+- 関連 Issue / PR：[#659](https://github.com/p2hacks2026/pre-06/pull/659)、決定 037
+
 ## 書き方
 
 ### （症状を一言で）

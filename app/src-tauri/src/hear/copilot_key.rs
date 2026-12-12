@@ -29,6 +29,15 @@ pub fn active(store: &impl Store) -> bool {
     store.get(BACKUP_KEY, "Active").as_deref() == Some("1")
 }
 
+/// 値を書く。もう同じ値なら書きにいかない。
+/// Windows の保護（UCPD）は、同じ値を書きなおすだけでも断るので、変えなくてよいときに失敗させない
+fn put(store: &mut impl Store, key: &str, name: &str, value: &str) -> Result<(), String> {
+    if store.get(key, name).as_deref() == Some(value) {
+        return Ok(());
+    }
+    store.set(key, name, value)
+}
+
 /// Copilot キーで NEMU.（`aumid`）を開くようにする。変える前の値は、まだ残していなければ残す（何回呼んでも同じ）
 pub fn apply(store: &mut impl Store, aumid: &str) -> Result<(), String> {
     if !active(store) {
@@ -43,9 +52,9 @@ pub fn apply(store: &mut impl Store, aumid: &str) -> Result<(), String> {
         }
         store.set(BACKUP_KEY, "Active", "1")?;
     }
-    let result = store.set(SHELL_KEY, "BrandedKeyChoiceType", "App").and_then(|()| store.set(SHELL_KEY, "AppAumid", aumid));
+    let result = put(store, SHELL_KEY, "BrandedKeyChoiceType", "App").and_then(|()| put(store, SHELL_KEY, "AppAumid", aumid));
     if result.is_err() {
-        // 途中で書けなくなったら、書いた分を戻して、残した値も消す（半分だけ変わった状態にしない）
+        // 書けなかったら（Windows がこの設定を守っているなど）、書いた分を戻して、残した値も消す（半分だけ変わった状態にしない）
         let _ = restore(store);
     }
     result
@@ -59,7 +68,7 @@ pub fn restore(store: &mut impl Store) -> Result<(), String> {
     for name in VALUES {
         if store.get(BACKUP_KEY, &format!("Had{name}")).as_deref() == Some("1") {
             let value = store.get(BACKUP_KEY, name).unwrap_or_default();
-            store.set(SHELL_KEY, name, &value)?;
+            put(store, SHELL_KEY, name, &value)?;
         } else {
             store.delete(SHELL_KEY, name)?;
         }
@@ -99,14 +108,7 @@ impl Store for Registry {
         if output.status.success() {
             Ok(())
         } else {
-            // reg.exe の理由は OEM の文字コード（日本語の Windows では Shift_JIS）で来るので、UTF-8 で読めたときだけ添える
-            let reason = std::str::from_utf8(&output.stderr).map(|text| text.trim().to_string()).unwrap_or_default();
-            let code = output.status.code().unwrap_or(-1);
-            Err(if reason.is_empty() {
-                format!("Windows の設定（{name}）を変えられなかった（reg.exe の終了コード {code}。書きこみを Windows が止めている可能性があります）")
-            } else {
-                format!("Windows の設定（{name}）を変えられなかった：{reason}")
-            })
+            Err(write_error(name, &output.stderr))
         }
     }
 
@@ -114,6 +116,20 @@ impl Store for Registry {
         // ない値を消すのは失敗にしない
         let _ = Self::reg(&["delete", &Self::path(key), "/v", name, "/f"]);
         Ok(())
+    }
+}
+
+/// 書けなかったときの、使う人に出す理由。
+/// Copilot キーの値は、Windows の保護（UCPD。既定のアプリなどの設定を守るドライバー）が、設定の画面のほかからの書きかえを断る
+/// （2026-12-12、nori2 の Windows 11 26H2 で確かめた。reg.exe は「Access is denied」を返す）。この保護は外さない・かいくぐらない。
+/// reg.exe の理由は OEM の文字コード（日本語の Windows では Shift_JIS）で来るので、UTF-8 で読めて、断られた（denied）のでないときだけ添える
+#[cfg_attr(not(windows), allow(dead_code))]
+fn write_error(name: &str, stderr: &[u8]) -> String {
+    let reason = std::str::from_utf8(stderr).map(str::trim).unwrap_or_default();
+    if reason.is_empty() || reason.to_lowercase().contains("denied") {
+        format!("Windows がこの設定（{name}）を保護しているため、書きかえられませんでした")
+    } else {
+        format!("Windows の設定（{name}）を書きかえられませんでした：{reason}")
     }
 }
 
@@ -184,15 +200,15 @@ mod tests {
         assert_eq!(store, before);
     }
 
-    /// 書きこめない値がある Windows（ほかの値は書ける）
-    struct Locked(Memory);
+    /// 書きこめない値がある Windows（ほかの値は書ける）。同じ値を書きなおすだけでも断る（UCPD と同じ）
+    struct Locked(Memory, &'static [&'static str]);
 
     impl Store for Locked {
         fn get(&self, key: &str, name: &str) -> Option<String> {
             self.0.get(key, name)
         }
         fn set(&mut self, key: &str, name: &str, value: &str) -> Result<(), String> {
-            if key == SHELL_KEY && name == "AppAumid" {
+            if key == SHELL_KEY && self.1.contains(&name) {
                 return Err("アクセスが拒否されました".into());
             }
             self.0.set(key, name, value)
@@ -207,9 +223,53 @@ mod tests {
         let mut memory = Memory::default();
         memory.set(SHELL_KEY, "BrandedKeyChoiceType", "Search").unwrap();
         let before = memory.clone();
-        let mut store = Locked(memory);
+        let mut store = Locked(memory, &["AppAumid"]);
         assert!(apply(&mut store, NEMU).is_err());
         assert_eq!(store.0, before);
+    }
+
+    /// nori2 の PC（2026-12-12）：Copilot キーで Microsoft 365 を開く設定で、どちらの値も Windows が守っている
+    fn protected_pc() -> Memory {
+        let mut memory = Memory::default();
+        memory.set(SHELL_KEY, "BrandedKeyChoiceType", "App").unwrap();
+        memory.set(SHELL_KEY, "AppAumid", "Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe!Microsoft.MicrosoftOfficeHub").unwrap();
+        memory
+    }
+
+    #[test]
+    fn a_protected_setting_is_left_alone_and_no_backup_stays() {
+        let before = protected_pc();
+        let mut store = Locked(before.clone(), &VALUES);
+        assert!(apply(&mut store, NEMU).is_err());
+        assert_eq!(store.0, before);
+        // オフにする・もう一度オンにするを、何回くり返しても同じ
+        restore(&mut store).unwrap();
+        assert!(apply(&mut store, NEMU).is_err());
+        assert_eq!(store.0, before);
+    }
+
+    #[test]
+    fn a_backup_left_by_the_first_version_is_cleared() {
+        // #652 の版は、書けなかったときに、変える前の値の控えだけを残した。値は変わっていないので、書かずに控えを消す
+        let before = protected_pc();
+        let mut memory = before.clone();
+        for name in VALUES {
+            let value = memory.get(SHELL_KEY, name).unwrap();
+            memory.set(BACKUP_KEY, &format!("Had{name}"), "1").unwrap();
+            memory.set(BACKUP_KEY, name, &value).unwrap();
+        }
+        memory.set(BACKUP_KEY, "Active", "1").unwrap();
+        let mut store = Locked(memory, &VALUES);
+        restore(&mut store).unwrap();
+        assert_eq!(store.0, before);
+    }
+
+    #[test]
+    fn says_when_windows_protects_the_setting() {
+        assert!(write_error("BrandedKeyChoiceType", b"ERROR: Access is denied.\r\n").contains("保護している"));
+        // 日本語の Windows の reg.exe は Shift_JIS で返す（UTF-8 として読めない）
+        assert!(write_error("BrandedKeyChoiceType", &[0x83, 0x47, 0x83, 0x89, 0x81, 0x5b]).contains("保護している"));
+        assert!(write_error("AppAumid", b"ERROR: The parameter is incorrect.").contains("The parameter is incorrect"));
     }
 
     #[test]

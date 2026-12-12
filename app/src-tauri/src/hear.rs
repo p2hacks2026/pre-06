@@ -483,8 +483,8 @@ mod engine {
         let config = VadModelConfig {
             silero_vad: SileroVadModelConfig {
                 model: vad_path(app).map(|path| path.to_string_lossy().into_owned()),
-                // 小さな物音や、遠くの話し声では区切らない
-                threshold: 0.5,
+                // 小さな物音では区切らない。0.5 では、小さめの声やマイクから離れた声を聞き逃していた
+                threshold: 0.4,
                 // 2 秒黙ったら、話し終わったとみる（0.6 秒では、話の途中の間で切れていた）
                 min_silence_duration: 2.0,
                 // 0.3 秒より短い音（せき・キーの音）は声とみない
@@ -622,6 +622,9 @@ mod engine {
         config.model_config.tokens = file(FILES[3].0);
         // 2 本で 14 秒の文が 0.4 秒ほど。NEMU. の体を描く分を残す
         config.model_config.num_threads = 2;
+        // 候補を 4 本ずつ残して選ぶ（1 本だけで決める greedy_search より、聞き間違いが減る）
+        config.decoding_method = Some("modified_beam_search".into());
+        config.max_active_paths = 4;
         let recognizer = Arc::new(OfflineRecognizer::create(&config).ok_or("文字起こしのモデルを読み込めなかった")?);
         *slot = Some(recognizer.clone());
         Ok(recognizer)
@@ -632,10 +635,27 @@ mod engine {
         transcribe_with(&recognizer, audio)
     }
 
+    /// いちばん大きい音をこのくらいにそろえる（小さいマイクの声を聞き取りやすくする）
+    const TARGET_PEAK: f32 = 0.8;
+    /// 音を大きくするのは、この倍まで（無音に近い雑音を、声と同じ大きさにしない）
+    const MAX_GAIN: f32 = 10.0;
+
+    /// 文字起こしに渡す音：大きさをそろえ、前に 0.25 秒・後ろに 0.5 秒の無音を足す（言いはじめと言い終わりの音を落とさない）
+    fn prepared(audio: &Audio) -> Vec<f32> {
+        let peak = audio.samples.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
+        let gain = if peak > 0.0 { (TARGET_PEAK / peak).clamp(1.0, MAX_GAIN) } else { 1.0 };
+        let lead = audio.rate as usize / 4;
+        let tail = audio.rate as usize / 2;
+        let mut out = vec![0.0; lead];
+        out.extend(audio.samples.iter().map(|s| s * gain));
+        out.resize(out.len() + tail, 0.0);
+        out
+    }
+
     fn transcribe_with(recognizer: &OfflineRecognizer, audio: &Audio) -> Result<String, String> {
         let stream = recognizer.create_stream();
         // モデルは 16 kHz。ほかの速さは sherpa-onnx が変換する
-        stream.accept_waveform(audio.rate as i32, &audio.samples);
+        stream.accept_waveform(audio.rate as i32, &prepared(audio));
         recognizer.decode(&stream);
         Ok(stream.get_result().map(|r| r.text).unwrap_or_default().trim().to_string())
     }
@@ -645,6 +665,16 @@ mod engine {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn prepared_raises_a_quiet_voice_and_pads_silence() {
+            let audio = Audio { samples: vec![0.01, -0.02, 0.0], rate: 16_000 };
+            let out = prepared(&audio);
+            assert_eq!(out.len(), 4_000 + 3 + 8_000);
+            // 10 倍まで：0.02 は 0.2 に（0.8 までは上げない）
+            assert!((out[4_001] + 0.2).abs() < 1e-6);
+            assert!(out[..4_000].iter().chain(&out[4_003..]).all(|s| *s == 0.0));
+        }
 
         #[test]
         #[ignore]

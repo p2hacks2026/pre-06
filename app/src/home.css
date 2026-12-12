@@ -278,7 +278,8 @@
 .confirm .button.is-text { color: inherit; }
 
 /* ---- AI に任せた作業の一覧（tasks.ts） ---- */
-.tasks { display: grid; flex: none; gap: var(--space-sm); margin: 0 var(--space-md) var(--space-sm); padding: 0; list-style: none; }
+/* 止めた・途中で終わった作業は人が選ぶまで残るので、たまっても発言と入力欄が潰れないように、高さに上限を付けて中でスクロールする（#672） */
+.tasks { display: grid; flex: 0 1 auto; gap: var(--space-sm); max-height: 40%; min-height: 0; margin: 0 var(--space-md) var(--space-sm); padding: 0; list-style: none; overflow-y: auto; }
 .task {
   display: grid;
   gap: 6px;

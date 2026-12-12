@@ -92,8 +92,45 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// 起動したとき：保存した同意を読む。ほかの起動処理（ルーティン・声）より前に呼ぶ
+/// インストーラーが同意を書く場所（`windows/hooks.nsh` の NemuConsentLeave）
+#[cfg_attr(not(windows), allow(dead_code))]
+pub const SETUP_KEY: &str = r"Software\NEMU\Setup";
+
+/// インストーラーで選んだこと（AI に接続するか・Copilot キーを置き換えるか）。今の版の同意でなければ None
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn installer_choice(store: &impl crate::hear::copilot_key::Store) -> Option<(bool, bool)> {
+    let version = store.get(SETUP_KEY, "Version")?;
+    if version.trim() != VERSION.to_string() {
+        return None;
+    }
+    let on = |name: &str| store.get(SETUP_KEY, name).as_deref() == Some("1");
+    Some((on("AI"), on("Copilot")))
+}
+
+/// インストーラーで選んだことを、アプリの同意と設定に移し、レジストリからは消す（読むのは 1 回だけ）
+#[cfg(windows)]
+fn take_installer_choice(app: &AppHandle) {
+    use crate::hear::copilot_key::{Registry, Store};
+    let mut registry = Registry;
+    let choice = installer_choice(&registry);
+    for name in ["Version", "AI", "Copilot"] {
+        let _ = registry.delete(SETUP_KEY, name);
+    }
+    let Some((ai, copilot)) = choice else { return };
+    if let Err(e) = save(app, &Record { version: VERSION, ai, at: now() }) {
+        eprintln!("インストーラーで選んだ同意を残せなかった: {e}");
+        return;
+    }
+    if let Err(e) = crate::hear::copilot_replace_set(app, copilot) {
+        eprintln!("インストーラーで選んだ Copilot キーの置き換えを残せなかった: {e}");
+    }
+}
+
+/// 起動したとき：インストーラーで選んだ同意があれば移してから、保存した同意を読む。
+/// ほかの起動処理（ルーティン・Copilot キーのフック）より前に呼ぶ
 pub fn init(app: &AppHandle) {
+    #[cfg(windows)]
+    take_installer_choice(app);
     AI.store(load(app).agreed(), Ordering::SeqCst);
 }
 
@@ -206,6 +243,47 @@ mod tests {
     fn ai_commands_start_with_consent() {
         TEST_AI.with(|cell| cell.set(Some(true)));
         assert!(crate::cli::command("claude").is_ok());
+    }
+
+    #[derive(Default)]
+    struct Memory(std::collections::BTreeMap<(String, String), String>);
+
+    impl crate::hear::copilot_key::Store for Memory {
+        fn get(&self, key: &str, name: &str) -> Option<String> {
+            self.0.get(&(key.into(), name.into())).cloned()
+        }
+        fn set(&mut self, key: &str, name: &str, value: &str) -> Result<(), String> {
+            self.0.insert((key.into(), name.into()), value.into());
+            Ok(())
+        }
+        fn delete(&mut self, key: &str, name: &str) -> Result<(), String> {
+            self.0.remove(&(key.into(), name.into()));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn reads_what_the_installer_chose() {
+        use crate::hear::copilot_key::Store;
+        let mut store = Memory::default();
+        assert_eq!(installer_choice(&store), None);
+        store.set(SETUP_KEY, "Version", &VERSION.to_string()).unwrap();
+        store.set(SETUP_KEY, "AI", "1").unwrap();
+        store.set(SETUP_KEY, "Copilot", "0").unwrap();
+        assert_eq!(installer_choice(&store), Some((true, false)));
+        // 「今は AI に接続しない」
+        store.set(SETUP_KEY, "AI", "0").unwrap();
+        assert_eq!(installer_choice(&store), Some((false, false)));
+        // 前の版の同意は使わない（アプリの中でもう一度聞く）
+        store.set(SETUP_KEY, "Version", "0").unwrap();
+        assert_eq!(installer_choice(&store), None);
+    }
+
+    #[test]
+    fn installer_writes_the_same_place_and_version() {
+        let hooks = include_str!("../windows/hooks.nsh");
+        assert!(hooks.contains(&format!("\"{SETUP_KEY}\"")));
+        assert!(hooks.contains(&format!("!define NEMU_CONSENT_VERSION \"{VERSION}\"")), "hooks.nsh の同意の版が consent.rs の VERSION とちがう");
     }
 
     #[test]

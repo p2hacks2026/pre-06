@@ -11,7 +11,7 @@ const vite = await createServer({
   appType: "custom",
 });
 after(() => vite.close());
-const { readyToAgree, consentText, copilotSeenNote } = await vite.ssrLoadModule("/src/consent.ts");
+const { readyToAgree, consentText, copilotSeenNote, copilotWindowsNote } = await vite.ssrLoadModule("/src/consent.ts");
 
 const all = { read: true, cost: true, revoke: true, copilot: true };
 
@@ -41,4 +41,19 @@ test("セットアップに、注意書きと 4 つの確認がある", () => {
   assert.match(html, /利用料金が発生する場合があります/);
   for (const id of ["read", "cost", "copilot", "revoke"]) assert.match(html, new RegExp(`id="setup-check-${id}"`));
   assert.match(html, /同意して接続/);
+});
+
+test("Windows の設定を書きかえられなかったら、動いているあいだだけ置き換えていると出す", () => {
+  assert.equal(copilotWindowsNote({ available: true, seen: true, replace: true, windowsError: null }), "");
+  assert.match(copilotWindowsNote({ available: true, seen: true, replace: true, windowsError: "アクセスが拒否されました" }), /動いているあいだだけ/);
+  assert.equal(copilotWindowsNote({ available: true, seen: true, replace: false, windowsError: "x" }), "");
+});
+
+test("インストーラーにも、同じ注意書きと確認がある", () => {
+  const hooks = readFileSync(new URL("../src-tauri/windows/hooks.nsh", import.meta.url), "utf8");
+  assert.match(hooks, /トークン（利用量）を消費/);
+  assert.match(hooks, /利用料金が発生する場合があります/);
+  for (const text of ["接続先と、送るデータの種類を読んだ", "料金がかかる場合があることを理解した", "Copilot キーを NEMU. の入力に置き換えることを理解した", "同意はいつでも設定から取り消せることを理解した", "同意して接続"]) {
+    assert.ok(hooks.includes(text), `hooks.nsh に「${text}」がない`);
+  }
 });

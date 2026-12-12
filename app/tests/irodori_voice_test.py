@@ -92,26 +92,6 @@ class SpeechTests(unittest.TestCase):
         self.assertEqual(self.reader.get_clip(("いたっ！", "happy")), (b"sample", "recorded"))
 
 
-class AckTests(unittest.TestCase):
-    setUp = SpeechTests.setUp
-    send = SpeechTests.send
-
-    def test_ack_plays_first_and_does_not_count_as_read(self):
-        self.send("chatStart")
-        self.send("ack", text="いたっ！")
-        self.assertEqual(self.reader.clips[0][1:], (b"sample", "recorded"))
-        self.assertFalse(self.reader.clips[0][0].counted)
-        self.send("chatFinish", text="開けたよ。")
-        self.assertEqual([job.key[0] for job in self.reader.jobs], ["開けたよ。"])
-
-    def test_ack_needs_a_chat_and_a_recording(self):
-        self.send("ack", text="いたっ！")
-        self.assertFalse(self.reader.clips)
-        self.send("chatStart")
-        self.send("ack", text="うーん")
-        self.assertFalse(self.reader.clips)
-
-
 class FakeResponse:
     def __init__(self, body):
         self.body = body
@@ -149,7 +129,7 @@ class CloudTests(unittest.TestCase):
             self.assertEqual((clip.getframerate(), clip.getnframes()), (24000, 240))
         self.assertIn("/voice1?output_format=pcm_24000", sent[0].full_url)
         body = json.loads(sent[0].data)
-        self.assertEqual((body["model_id"], body["text"]), ("eleven_v4_turbo", "[sleepy] [眠たそうな声] [疲れた様子で] ここだよ。"))
+        self.assertEqual((body["model_id"], body["text"]), ("eleven_v4_turbo", "[sleepy] [眠たそうな声] ここだよ。"))
         self.assertNotIn("speed", body["voice_settings"])
         self.assertEqual(sent[0].get_header("Xi-api-key"), "secret")
 
@@ -204,7 +184,7 @@ class NemuTagTests(unittest.TestCase):
     def test_sleepy_before_every_clause(self):
         self.assertEqual(
             voice.nemu_tagged("ん…おはよう。まだちょっと、眠いかも", chance=lambda: 1.0),
-            "[sleepy] [眠たそうな声] [疲れた様子で] ん…[sleepy] おはよう。[sleepy] まだちょっと、[sleepy] 眠いかも",
+            "[sleepy] [眠たそうな声] ん…[sleepy] おはよう。[sleepy] まだちょっと、[sleepy] 眠いかも",
         )
 
 
@@ -212,7 +192,7 @@ class NemuSometimesTests(unittest.TestCase):
     def test_sometimes_a_later_clause_gets_the_extra_tag(self):
         self.assertEqual(
             voice.nemu_tagged("おはよう。まだ眠い", chance=lambda: 0.0),
-            "[sleepy] [眠たそうな声] [疲れた様子で] おはよう。[sleepy] [眠そうな様子で] まだ眠い",
+            "[sleepy] [眠たそうな声] おはよう。[sleepy] [眠そうな様子で] まだ眠い",
         )
 
 
@@ -220,7 +200,7 @@ class ClauseTests(unittest.TestCase):
     def test_wave_dash_and_quoted_marks_stay_in_the_clause(self):
         self.assertEqual(
             voice.nemu_tagged("ネムで〜す！頭に「！」が出るよ。", chance=lambda: 1.0),
-            "[sleepy] [眠たそうな声] [疲れた様子で] ネムで〜す！[sleepy] 頭に「！」が出るよ。",
+            "[sleepy] [眠たそうな声] ネムで〜す！[sleepy] 頭に「！」が出るよ。",
         )
 
 

@@ -82,7 +82,7 @@ CLOUD_STYLES = {
 NELKA = "nelka"
 # NEMU. says every clause sleepily: [sleepy] goes in front of each one ("[sleepy]は1節1節でおく").
 NEMU_CLAUSE_TAG = "[sleepy] "
-NEMU_OPENER = "[眠たそうな声] [疲れた様子で] "  # once at the start ("[sleepy],[眠たそうな声],[疲れた様子で]これらだけを使う")
+NEMU_OPENER = "[眠たそうな声] "  # once at the start ([疲れた様子で] was dropped: "[疲れた様子で]をなくす")
 # Now and then a later clause also gets this ("たまに途中の文節でも[眠そうな様子で]を入れて").
 NEMU_SOMETIMES_TAG = "[眠そうな様子で] "
 NEMU_SOMETIMES = 0.3  # chance for each clause after the first
@@ -204,8 +204,6 @@ class Job:
     key: tuple[str, str]
     queued: float
     expiry: float | None = None
-    # A filler such as "んー" is not one of the answer's sentences, so it does not count as read.
-    counted: bool = True
 
 
 class WaveFormat(ctypes.Structure):
@@ -371,11 +369,6 @@ class Reader:
                 self.partial = ""
                 self.finishing = True
                 self.maybe_end()
-            elif kind == "ack" and self.chat and not self.submitted and message["text"] in self.presets:
-                # Fill the wait for the answer with a recorded filler, before any of the answer.
-                key = (message["text"], "neutral")
-                job = Job(self.turn, key, time.monotonic(), counted=False)
-                self.clips.appendleft((job, self.presets[key[0]], "recorded"))
             elif kind == "cloud":
                 key, voice = message.get("key", ""), message.get("voice", "")
                 self.cloud = Cloud(key, voice, nelka=message.get("nelka", "")) if key and voice else None
@@ -520,7 +513,7 @@ class Reader:
                     output.start()
                     stage("読み上げ中")
                     self.output = output
-                    self.played += job.counted
+                    self.played += 1
                     timing("play_start", source=source, queued=round(time.monotonic() - job.queued, 3), size=len(wave))
                     audible = False
                     while job.turn == self.turn and not (output.header.flags & 1):  # WHDR_DONE
@@ -532,7 +525,7 @@ class Reader:
                 print(error, file=sys.stderr, flush=True)
                 with self.changed:
                     if job.turn == self.turn and self.output is None:
-                        self.played += job.counted
+                        self.played += 1
             finally:
                 timing("play_end", source=source)
                 with self.changed:

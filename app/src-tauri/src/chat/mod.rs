@@ -137,10 +137,8 @@ static NEXT_CONVERSATION: AtomicU64 = AtomicU64::new(1);
 static LIVE: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 /// ルーティン（#162）のひとことや、日記に残す頼み（`FLUSH_PROMPT`）を作っているあいだ true。途中の文字をチャットの画面に流さない
 static QUIET: AtomicBool = AtomicBool::new(false);
-/// いまの話しかけは声で来た（#595）。相づちを鳴らし、頭脳には短く答えるよう添える
+/// いまの話しかけは声で来た（#595）。頭脳には短く答えるよう添える
 static VOICE_TURN: AtomicBool = AtomicBool::new(false);
-/// 声で話しかけられて、返事を待つあいだに鳴らす相づち（録音してある。src-tauri/voice/presets.json）
-const VOICE_ACK: &str = "んー……ちょっと考えてる。";
 /// 声で話しかけられたときに、頭脳への頼みに添える（チャットの記録には残さない）
 const VOICE_HINT: &str = "（声で話しかけられた。返事は声で読み上げるので、話し言葉で短く答えて。最初の一文はとくに短く。表・コード・箇条書きは使わない）";
 
@@ -367,12 +365,9 @@ pub async fn chat_send(
     *LAST_CHOICE.lock().unwrap_or_else(|e| e.into_inner()) = Some((brain, Setup { model: model.clone(), effort: effort.clone() }));
     if room.partner() != Some(Owner::Nelka) {
         voice::send(&app, VoiceRequest::ChatStart);
-        if VOICE_TURN.load(Ordering::SeqCst) {
-            voice::send(&app, VoiceRequest::Ack { text: VOICE_ACK.into() });
-        }
     }
     voice::stage(&app, "返事を考え中");
-    show_state(&app, AgentState::Thinking, Some("チャットの返事を考えているよ"));
+    // ani_考え中 は、PC を操作する前（任せた作業）だけに出す。話しかけるたびには出さない
     crate::routine::touch(brain);
     if let Ok(mut inbox) = INBOX.lock() {
         inbox.partial.clear();

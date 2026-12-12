@@ -43,8 +43,6 @@ pub enum VoiceRequest {
     Stop,
     /// 記録を消す。読み上げの待ちと、覚えている音声も捨てる
     Forget,
-    /// 返事を待つあいだの相づち（#595。録音したセリフだけ）。バックエンドだけが送る
-    Ack { text: String },
     /// ElevenLabs のキーと声（#591）。バックエンドだけが送る（フロントエンドからは受けない）。キーが空なら使わない
     /// nelka はネルカの声の ID（空ならネルカは話さない）
     Cloud { key: String, voice: String, nelka: String },

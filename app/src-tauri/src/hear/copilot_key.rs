@@ -7,6 +7,9 @@
 //! NEMU. はパッケージ（MSIX）のアプリではないので、Windows が Copilot キーで NEMU. を開くかは、実機で確かめていない。
 //! 開かなくても、Copilot のアプリは開かなくなる。NEMU. が動いているあいだは、キーボードのフック（`hear.rs` の `copilot`）が先に受け取る
 
+// Windows のほかでは、テストからだけ使う
+#![cfg_attr(not(windows), allow(dead_code))]
+
 /// Windows が Copilot キーの設定を読む場所
 pub const SHELL_KEY: &str = r"Software\Microsoft\Windows\Shell\BrandedKey";
 /// 変える前の値を残す場所（`windows/hooks.nsh` も読む）

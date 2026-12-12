@@ -46,7 +46,8 @@ pub(super) fn look_settled(screen: &mut Screen, before: &str) -> Result<String, 
         // Chrome ではページの中のものが出るまで待つ。ほかのアプリはページがないので、変わらなくなるまでだけ待つ
         let loaded = items.as_ref().is_ok_and(|items| !screen.on_browser() || items.iter().any(|i| i.in_page));
         let ready = loaded && quiet_since.elapsed() >= quiet;
-        if ready || Instant::now() >= until {
+        // 止めてと言われたら、落ち着くのを待たずに返す（返事の遅いページで、止まるまで 7 秒かかっていた）
+        if ready || Instant::now() >= until || super::stopping() {
             break;
         }
         settle(250);

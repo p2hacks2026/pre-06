@@ -370,6 +370,9 @@ impl Body for Performer {
 }
 
 /// 体からの知らせを、`pick` が Some を返すまで待つ。ほかの知らせは読み捨てる。`timeout` までに来なければ Ok(None)
+/// 体の知らせを待つあいだ、止めてと言われていないかを見る間かく
+const STOP_CHECK: Duration = Duration::from_millis(200);
+
 fn wait_for<T>(
     body: &impl Body,
     timeout: Duration,
@@ -377,9 +380,17 @@ fn wait_for<T>(
 ) -> Result<Option<T>, String> {
     let until = Instant::now() + timeout;
     loop {
+        // 止めてと言われたら、動きが終わるのを待たずに返す（打つ動きのあいだに止めると、止まるまで 7 秒かかっていた）。
+        // 押す流れでは、押す直前の境界より前ならまだ押していない。越えていたら 1 回押したまま、送り直さない
+        if crate::ai::stopping() {
+            return Err("止められた".into());
+        }
         let left = until.saturating_duration_since(Instant::now());
-        let Some(event) = body.next(left)? else {
-            return Ok(None);
+        let Some(event) = body.next(left.min(STOP_CHECK))? else {
+            if Instant::now() >= until {
+                return Ok(None);
+            }
+            continue;
         };
         if let Some(value) = pick(&event) {
             return Ok(Some(value));
@@ -427,7 +438,8 @@ fn press_flow<B: Body, C>(
                     return (PressPhase::Reaching, Err(withdraw(body, press, e)));
                 }
             }
-            Err(e) => return (PressPhase::Reaching, Err(e)),
+            // 止められた：押さずに手を戻させる
+            Err(e) => return (PressPhase::Reaching, Err(withdraw(body, press, e))),
         }
     };
     if !touched {
@@ -438,8 +450,11 @@ fn press_flow<B: Body, C>(
         BodyEvent::Done { id, .. } if *id == press => Some(()),
         _ => None,
     });
-    if !matches!(stopped, Ok(None)) {
-        return (PressPhase::Touched, Err("押す直前に押す動きが止められた".into()));
+    match stopped {
+        Ok(None) => {}
+        Ok(Some(())) => return (PressPhase::Touched, Err("押す直前に押す動きが止められた".into())),
+        // 作業を止められた：押さずに手を戻させる
+        Err(e) => return (PressPhase::Touched, Err(withdraw(body, press, e))),
     }
     // ここが取り消しの境界：この確かめを通ったら、もう取り消さない
     if let Err(e) = target(Touch::Check) {

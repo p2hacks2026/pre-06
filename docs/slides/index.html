@@ -486,7 +486,7 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div></section>
 <section class="slide divider" id="d3" data-notes="（1〜2 秒、見出しだけ。すぐ次へ）">
 <div class="divwrap"><p class="divnum r1">03</p><h2 class="divtitle r1"><span class="bang">「！」</span>を魅せる</h2></div></section>
-<section class="slide alt" id="deliver" data-nemu="940,-420,1160,1500" data-sit="1" data-lift="96" data-size="300" data-notice="1" data-notes="（約 20 秒）次に、その「！」を魅せる工夫です。AI は、ウィンドウを開かないとそこにいません。だからネムは、デスクトップに住むマスコットにしました。作業中も画面のすみにいて、話したいことがあると頭の上に「！」が出ます。（「！」を押す）押せば、話しかけてくれます。">
+<section class="slide alt" id="deliver" data-nemu="940,-420,1160,1500" data-dropx="0.74" data-sit="1" data-lift="96" data-size="270" data-notice="1" data-notes="（約 20 秒）次に、その「！」を魅せる工夫です。AI は、ウィンドウを開かないとそこにいません。だからネムは、デスクトップに住むマスコットにしました。作業中も画面のすみにいて、話したいことがあると頭の上に「！」が出ます。（「！」を押す）押せば、話しかけてくれます。">
 <p class="chap r1" style="align-self:flex-start;">「！」を魅せる</p>
 <h2 class="chaptitle r1" style="font-size:100px;line-height:1.25;margin-top:20px;">デスクトップに<br>いるから、<span class="bang">目に入る</span></h2>
 <div class="dlvtxt r2"><p class="dlv-m">アプリを開かなくても、<br>いつも画面のすみにいる</p></div></section>
@@ -791,6 +791,15 @@ function nemuBtn(name){
   if(b)b.click();
 }
 let timers=[];
+/* 座るのは床に着いてから（落ちている途中で座らせると、宙に腰かけてしまう）。頭の上の「！」の高さが止まるまで待つ。「！」が出ていなければ時間だけで */
+let sitTok=0;
+function sitLanded(delay){const t=++sitTok,me=i;let last=null,same=0,n=0;
+  const poll=()=>{if(t!==sitTok||me!==i)return;let y=null;
+    try{const e=win.document.getElementById('notice');if(e&&!e.hidden){const m=/translate\([^,]+,\s*([-\d.]+)px/.exec(e.style.transform);if(m)y=+m[1];}}catch(e){}
+    if(y===null||n>60){nemuSend({type:'sit',on:true});return;}
+    same=(last!==null&&Math.abs(y-last)<3)?same+1:0;last=y;n++;
+    if(same>=3)nemuSend({type:'sit',on:true});else setTimeout(poll,150);};
+  setTimeout(poll,delay);}
 function clearTimers(){timers.forEach(clearTimeout);timers=[];}
 function act(a){
   clearTimers();
@@ -817,7 +826,7 @@ document.querySelectorAll('#pv .pvvid').forEach(v=>{const no=()=>v.closest('.sli
 /* 6 枚目：nelka.vrm が出せるところ（Pages）では、ネムの iframe をネルカに替える。出せないところは焼いた動画 */
 const PLAY=new URL('../play/index.html',location.href);
 let nelkaOK=false,curChar='nemu',wantChar='nemu';
-try{localStorage.setItem('nemu.character','nemu');}catch(e){}
+try{localStorage.setItem('nemu.character','nemu');localStorage.setItem('nemu.theme','light');}catch(e){} /* チャットの色は時刻で昼夜が変わるので、スライドに合わせて昼に固定（夜にリハしても本番と同じ見た目） */
 fetch(new URL('models/nelka.vrm',PLAY)).then(r=>r.ok?r.arrayBuffer():null).then(b=>{if(b&&b.byteLength>1e6){nelkaOK=true;if(slides[i].dataset.livechar)onSlide();}}).catch(()=>{});
 function setChar(c){
   if(!win||curChar===c)return;curChar=c;
@@ -860,11 +869,16 @@ function onSlide(){
     const [x,y,w,h]=r.split(',').map(Number);
     const sc=r.split(',')[4];
     Object.assign(frame.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px',transformOrigin:'0 0',transform:sc?`scale(${sc})`:''});
+    /* 枠の大きさが変わったら、中のネムにも知らせる（知らせないと前のスライドの高さのまま描いて、体が上にずれることがある） */
+    if(win){const w0=win;[60,400].forEach(t=>setTimeout(()=>{try{w0.dispatchEvent(new Event('resize'));}catch(e){}},t));}
     /* 表紙：床をタスクバーの高さまで上げる（座ったネムの足が見えるように）。ほかのスライドでは床は枠の下 */
     if(win){win.document.documentElement.classList.toggle('bignotice',s.id==='cover'||!!s.dataset.notice);if((s.id==='cover'&&!pvBusy)||s.dataset.notice)nemuSend({type:'notice',count:1});}
     if(win){const de=win.document.documentElement,v=(liveOn&&s.dataset.livelift)||s.dataset.lift||'';if((de.dataset.floorInset||'')!==v){de.dataset.floorInset=v;win.dispatchEvent(new Event('resize'));}}
     if(win){if(s.dataset.appear&&!liveOn){nemuSend({type:'sit',on:false});nemuSend({type:'appear',x:+s.dataset.appear,y:Math.round(win.innerHeight*0.45)});}
-    if(s.dataset.sit||(liveOn&&s.dataset.livesit)){setTimeout(()=>nemuSend({type:'sit',on:true}),liveOn?4000:(s.dataset.appear?2200:900));sat=true;}else if(sat){nemuSend({type:'sit',on:false});sat=false;}}
+    if(s.dataset.sit||(liveOn&&s.dataset.livesit)){let d=liveOn?4000:(s.dataset.appear?2200:900);
+      /* 前のスライドで座ったままだと、そのときの床の高さで宙に残る。枠の大きさが変わり終わってから（0.6 秒）、床の上に置き直してから座る（ブラウザ版は離したところから体の半分くらいしか落ちない） */
+      if(sat){nemuSend({type:'sit',on:false});if(!liveOn&&!s.dataset.appear){d=1600;timers.push(setTimeout(()=>{if(win&&slides[i]===s)nemuSend({type:'appear',x:Math.round(win.innerWidth*(+s.dataset.dropx||0.5)),y:Math.round(win.innerHeight-(+s.dataset.lift||0))});},700));}}
+      sitLanded(d);sat=true;}else if(sat){nemuSend({type:'sit',on:false});sat=false;}}
     frame.classList.add('on');
     if(s.dataset.say&&win&&!s.dataset.said){s.dataset.said=1;setTimeout(()=>nemuSend({type:'say',text:s.dataset.say,emotion:'happy'}),700);}
   }else frame.classList.remove('on');
@@ -901,7 +915,7 @@ document.getElementById('next').onclick=()=>go(i+1);
 document.getElementById('nbtn').onclick=toggleNotes;
 document.getElementById('fbtn').onclick=full;
 /* iframe の中を押したあとも矢印キーでめくれるように、フォーカスを戻す */
-addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement&&document.activeElement.tagName==='IFRAME'&&document.activeElement.id==='nemu')window.focus();},0));
+addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement&&document.activeElement.tagName==='IFRAME')window.focus();},0));
 addEventListener('hashchange',()=>{const h=/^#s(\d+)$/.exec(location.hash);if(h&&Number(h[1])-1!==i)go(Number(h[1])-1);});
 const m=/^#s(\d+)$/.exec(location.hash);
 slides[0].classList.add('active');go(m?Number(m[1])-1:0);

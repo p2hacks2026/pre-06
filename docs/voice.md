@@ -23,12 +23,21 @@ Irodori の環境がない PC では、声は出ません（吹き出しとチ�
 - NEMU. が話している途中で声のキーを押すと、読み上げを止めて聞く
 - 設定の「デバッグ」の「声の段階を出す」をオンにすると、NEMU. の足もとに「聞いている → 文字にしている → 返事を考え中 → 声を作っている → 読み上げ中」と、それぞれにかかった秒数が出る。「声を作っている」には ElevenLabs か Irodori かが付き、ElevenLabs に失敗して Irodori で読むときは「ElevenLabs 失敗：キー・声の ID・モデルの設定（401 missing_permissions）」のように理由が出る（キーは出さない。`voice.rs` の `stage`。声のワーカーは標準出力に `{"stage": …}` を書く）
 
+## ほかの声のサービス
+
+設定の「声」の「声のサービスですぐ話す」で、ElevenLabs のほかに OpenAI・Google Cloud Text-to-Speech・Azure Speech を選べる。入れる項目はサービスごとに分かれている（くわしくは [038](decisions/038-voice-services.md)）。声は用意していないので、声の名前は自分で入れる。
+
+- OpenAI・Google・Azure は、AI との接続に同意するまでつながず、この PC の声で読む（設定の欄にそう出る）
+- 失敗したときの扱い（理由を設定に出す、その文から Irodori で読む、キーが違うときだけ吹き出しで 1 回知らせる）は、下の ElevenLabs と同じ。デバッグの段階の表示は「声を作っている（OpenAI）」「Azure 失敗：…」のようにサービスの名前が付く
+- 1.4 倍の速さにするのは ElevenLabs の NEMU. の声だけ
+- キーは Windows の資格情報の「NEMU./OpenAI」「NEMU./Google」「NEMU./Azure」に、選んだサービスは「NEMU./VoiceService」に置く
+
 ## ElevenLabs ですぐ話す（#591）
 
-設定の「声」のタブの「ElevenLabs ですぐ話す」に、ElevenLabs の API キーと声の ID（Voice ID）を入れると、録音にない文を ElevenLabs の Eleven v4 Turbo（`eleven_v4_turbo`）で読む（#610 で Flash v2.5 から変えた）。失敗したときは、その文から Irodori で読む。くわしくは [034](decisions/034-elevenlabs-voice.md)。
+設定の「声」のタブの「声のサービスですぐ話す」で ElevenLabs を選び、API キーと声の ID（Voice ID）を入れると、録音にない文を ElevenLabs の Eleven v4 Turbo（`eleven_v4_turbo`）で読む（#610 で Flash v2.5 から変えた）。失敗したときは、その文から Irodori で読む。くわしくは [034](decisions/034-elevenlabs-voice.md)。
 
 - API キーは、ElevenLabs のサイトの「Developers」→「API Keys」で作る。声の ID は「Voices」で声を選ぶと出る。声の ID を入れなければ、NEMU. の声（`dDJKwqbMTcVaveToxEwj`。Irodori の声の3分の見本から作ったクローン）を使う。前の既定の声の ID（`wW8KIEcuJe4vydoWAPay` と `MhrDlQMNapfxJL7Fwopy`）が保存されていても、今の既定の声に読み替える。NEMU. の ElevenLabs の声は、高さを変えずに 1.4 倍の速さにして鳴らす（`faster`。WSOLA という、声の短い切れはしを形の合うところでつなぐ方式。v4 には速さの設定がなく、`[早口で]` のタグでは 4% しか速くならなかった。タコ山田さんが選び、のちに「発声速度はもとの1.4倍」）。安定性は 0.7 にして息や揺れを減らす。前はアプリで高さを上げ、こもらせ、息を消していたが、高さを変える処理で機械っぽい響きになり、息を消す処理が小さい声まで消して途切れたので外した（2026-12-12）。この声はチームの ElevenLabs のアカウントにあるので、ほかのアカウントのキーでは使えない（そのときは自分の声の ID を入れる）
-- ElevenLabs で読めなかったときは、設定の「ElevenLabs ですぐ話す」の欄に、理由（キー・声の ID が違う、つながらない、混んでいる、使える量の超過）と、この PC の声で話していることを出す。キー・声の ID が違うときだけ、NEMU. が吹き出しで 1 回だけ知らせる（保存し直すまでくり返さない）。読めるようになったら消える（声のワーカーは標準出力に `{"cloud": {"failed": …, "reason": …}}` を書く。キーは入れない）
+- ElevenLabs で読めなかったときは、設定の「声のサービスですぐ話す」の欄に、理由（キー・声の ID が違う、つながらない、混んでいる、使える量の超過）と、この PC の声で話していることを出す。キー・声の ID が違うときだけ、NEMU. が吹き出しで 1 回だけ知らせる（保存し直すまでくり返さない）。読めるようになったら消える。返事を読むたびに保存してあるキーと声をワーカーに渡し直すので、一度失敗しても次の返事からまた試す（声のワーカーは標準出力に `{"cloud": {"failed": …, "reason": …}}` を書く。キーは入れない）
 - キーと声の ID は Windows の資格情報（資格情報マネージャーの「NEMU./ElevenLabs」）に置く。リポジトリ・ログ・ビルドには入れない
 - ネルカの返事は「ネルカの声の ID」の声で読む（入れなければ `eymz1ANTJnON6eFsgi2l`）。落ち着いた話し方は、文の頭に付ける音声タグ `[calm]` で出す。v4 には速さの設定がないので、NEMU. の話し方も音声タグで出す。NEMU. のセリフは、読点・句点などで区切った節ごとに `[sleepy]` を付け、文の頭だけ `[眠たそうな声]` も付ける。2節目からは、3割ほどの節に `[眠そうな様子で]` も付ける。NEMU. に使うタグはこの3つだけ（`nemu_tagged`）。ネルカには Irodori の声がないので、ElevenLabs が使えないときは読まない
 - 声のワーカーは Irodori の環境がある PC でしか動かない（Irodori のない PC では ElevenLabs も使えない）

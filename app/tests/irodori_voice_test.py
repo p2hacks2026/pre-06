@@ -282,5 +282,118 @@ class NelkaTests(unittest.TestCase):
         self.assertTrue(self.reader.cloud_ready())
 
 
+def wave_bytes(frames=240, rate=24000):
+    out = io.BytesIO()
+    with voice.wav.open(out, "wb") as clip:
+        clip.setnchannels(1)
+        clip.setsampwidth(2)
+        clip.setframerate(rate)
+        clip.writeframes(b"\x01\x00" * frames)
+    return out.getvalue()
+
+
+class OtherServiceTests(unittest.TestCase):
+    """OpenAI, Google and Azure: chosen by the "cloud" message, and Irodori reads when they fail."""
+    setUp = SpeechTests.setUp
+    send = SpeechTests.send
+
+    def answer(self, body):
+        sent = []
+
+        def opener(request, timeout):
+            sent.append(request)
+            return FakeResponse(body)
+
+        self.reader.cloud.opener = opener
+        return sent
+
+    def test_openai_reads_pcm_with_the_model_and_instructions(self):
+        self.send("cloud", service="openai", key="secret", voice="marin", model="gpt-4o-mini-tts", instructions="眠そうに")
+        self.assertEqual(self.reader.cloud.name, "OpenAI")
+        sent = self.answer(b"\x01\x00" * 240)
+        wave = self.reader.render_cloud(("ここだよ。", "sleepy"))
+        with voice.wav.open(io.BytesIO(wave)) as clip:
+            self.assertEqual((clip.getframerate(), clip.getnframes()), (24000, 240))
+        body = json.loads(sent[0].data)
+        self.assertEqual((body["model"], body["voice"], body["input"], body["response_format"], body["instructions"]),
+                         ("gpt-4o-mini-tts", "marin", "ここだよ。", "pcm", "眠そうに"))
+        self.assertEqual(sent[0].get_header("Authorization"), "Bearer secret")
+
+    def test_google_sends_the_key_in_a_header_and_reads_the_wave(self):
+        self.send("cloud", service="google", key="secret", voice="ja-JP-Neural2-B")
+        sent = self.answer(json.dumps({"audioContent": voice.base64.b64encode(wave_bytes()).decode()}).encode())
+        self.assertEqual(self.reader.render_cloud(("ここだよ。", "neutral")), wave_bytes())
+        self.assertNotIn("secret", sent[0].full_url)
+        self.assertEqual(sent[0].get_header("X-goog-api-key"), "secret")
+        body = json.loads(sent[0].data)
+        self.assertEqual(body["voice"], {"languageCode": "ja-JP", "name": "ja-JP-Neural2-B"})
+
+    def test_azure_uses_the_region_and_escapes_the_text(self):
+        self.send("cloud", service="azure", key="secret", voice="ja-JP-NanamiNeural", region="japaneast")
+        sent = self.answer(wave_bytes())
+        self.assertEqual(self.reader.render_cloud(("<b>&", "neutral")), wave_bytes())
+        self.assertEqual(sent[0].full_url, "https://japaneast.tts.speech.microsoft.com/cognitiveservices/v1")
+        self.assertIn(b"&lt;b&gt;&amp;", sent[0].data)
+        self.assertEqual(sent[0].get_header("Ocp-apim-subscription-key"), "secret")
+        # without a region Azure cannot be reached, so Irodori reads
+        self.send("cloud", service="azure", key="secret", voice="ja-JP-NanamiNeural")
+        self.assertIsNone(self.reader.cloud)
+
+    def test_other_services_are_not_sped_up(self):
+        self.send("cloud", service="azure", key="secret", voice="ja-JP-NanamiNeural", region="japaneast")
+        self.answer(wave_bytes(2400))
+        self.assertEqual(self.reader.render_cloud(("ここだよ。", "neutral")), wave_bytes(2400))
+
+    def test_every_service_falls_back_to_irodori_and_tells_the_app(self):
+        cases = {
+            "openai": [(401, '{"error":{"code":"invalid_api_key"}}', "key", "401 invalid_api_key"),
+                       (429, '{"error":{"code":"insufficient_quota"}}', "credits", "429 insufficient_quota"),
+                       (429, '{"error":{"code":"rate_limit_exceeded"}}', "busy", "429 rate_limit_exceeded")],
+            "google": [(403, '{"error":{"status":"PERMISSION_DENIED"}}', "key", "403 PERMISSION_DENIED"),
+                       (429, '{"error":{"status":"RESOURCE_EXHAUSTED"}}', "busy", "429 RESOURCE_EXHAUSTED")],
+            "azure": [(401, "", "key", "401"), (429, "", "busy", "429"), (503, "", "busy", "503")],
+        }
+        for service, failures in cases.items():
+            for code, detail, kind, reason in failures:
+                with self.subTest(service=service, code=code, kind=kind):
+                    self.send("cloud", service=service, key="secret", voice="ja-JP-A", region="japaneast")
+                    self.reader.cloud.opener = fail(code, detail)
+                    shown = io.StringIO()
+                    with redirect_stderr(io.StringIO()) as log, redirect_stdout(shown):
+                        self.assertIsNone(self.reader.render_cloud(("ここだよ。", "neutral")))
+                    told = [json.loads(line) for line in shown.getvalue().splitlines()]
+                    self.assertIn({"cloud": {"failed": kind, "reason": reason}}, told)
+                    self.assertTrue(any(line.get("stage", "").startswith(self.reader_name(service)) for line in told))
+                    self.assertNotIn("secret", shown.getvalue() + log.getvalue())
+                    # a wrong key stops the service; the others pause it. Either way Irodori reads now.
+                    self.assertFalse(self.reader.cloud_ready())
+
+    @staticmethod
+    def reader_name(service):
+        return voice.CLOUDS[service].name + " 失敗"
+
+    def test_network_error_and_unknown_service(self):
+        self.send("cloud", service="openai", key="secret", voice="marin")
+
+        def offline(request, timeout):
+            raise voice.urllib.error.URLError("offline")
+
+        self.reader.cloud.opener = offline
+        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            self.assertIsNone(self.reader.render_cloud(("ここだよ。", "neutral")))
+        self.assertFalse(self.reader.cloud_ready())
+        self.send("cloud", service="nothing", key="secret", voice="marin")
+        self.assertIsNone(self.reader.cloud)
+
+    def test_nelka_needs_her_own_voice_on_other_services(self):
+        self.send("cloud", service="openai", key="secret", voice="marin")
+        sent = self.answer(b"\x01\x00" * 240)
+        self.assertIsNone(self.reader.render_cloud(("ここだよ。", "nelka")))
+        self.send("cloud", service="openai", key="secret", voice="marin", nelka="cedar")
+        sent = self.answer(b"\x01\x00" * 240)
+        self.assertIsNotNone(self.reader.render_cloud(("ここだよ。", "nelka")))
+        self.assertEqual(json.loads(sent[0].data)["voice"], "cedar")
+
+
 if __name__ == "__main__":
     unittest.main()

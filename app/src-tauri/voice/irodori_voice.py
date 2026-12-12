@@ -1,6 +1,8 @@
 """Speech worker. The app sends one JSON message per line on stdin.
 
-With an ElevenLabs key it reads with ElevenLabs v4 Turbo (#591, #610) and falls back to the offline Irodori engine."""
+With an ElevenLabs key it reads with ElevenLabs v4 Turbo (#591, #610) and falls back to the offline Irodori engine.
+The app can pick another voice service instead (OpenAI, Google Cloud Text-to-Speech, Azure Speech); each one falls back
+to Irodori in the same way."""
 
 from collections import OrderedDict, deque
 from array import array
@@ -106,27 +108,34 @@ def nemu_tagged(text, chance=random.random):
 class CloudError(Exception):
     """kind is "key" (the key or voice is wrong; stop until it changes) or a CLOUD_PAUSE key."""
 
-    def __init__(self, kind, status=None, reason=""):
-        # reason is ElevenLabs' own error name (such as missing_permissions). It never holds the key.
-        super().__init__(" ".join(str(part) for part in ("ElevenLabs", kind, status, reason) if part))
+    def __init__(self, kind, status=None, reason="", service="ElevenLabs"):
+        # reason is the service's own error name (such as missing_permissions). It never holds the key.
+        super().__init__(" ".join(str(part) for part in (service, kind, status, reason) if part))
         self.kind = kind
         self.reason = " ".join(str(part) for part in (status, reason) if part)
 
 
 def error_name(detail):
-    """ElevenLabs' error name from an error body, such as voice_not_found. Only short ASCII names."""
+    """The service's error name from an error body, such as voice_not_found. Only short ASCII names.
+    ElevenLabs puts it in "detail"; OpenAI and Google put it in "error"."""
     try:
-        found = json.loads(detail).get("detail", {})
-        name = found.get("status") or found.get("code") or "" if isinstance(found, dict) else ""
+        body = json.loads(detail)
+        found = body.get("detail") or body.get("error") or {}
+        name = found.get("status") or found.get("code") or found.get("type") or "" if isinstance(found, dict) else ""
     except (ValueError, AttributeError):
         return ""
     return name if isinstance(name, str) and len(name) <= 60 and name.replace("_", "").isalnum() and name.isascii() else ""
 
 
-CLOUD_FAILURES = {"key": "キー・声の ID・モデルの設定", "busy": "混んでいる", "credits": "使える量の超過", "network": "つながらない"}
+CLOUD_FAILURES = {"key": "キー・声・モデルの設定", "busy": "混んでいる", "credits": "使える量の超過", "network": "つながらない"}
 
 
 class Cloud:
+    """ElevenLabs. The other services below have the same voice_for and render."""
+    name = "ElevenLabs"
+    # Only ElevenLabs' NEMU. voice is played faster (faster()): the others have their own speed setting.
+    speeds_up = True
+
     def __init__(self, key, voice, opener=urllib.request.urlopen, nelka=""):
         self.key, self.voice, self.opener, self.nelka = key, voice, opener, nelka
 
@@ -166,6 +175,151 @@ class Cloud:
             out.setframerate(CLOUD_RATE)
             out.writeframes(pcm[:len(pcm) // 2 * 2])
         return wave.getvalue()
+
+
+def pcm_wave(pcm, rate):
+    """Raw 16-bit mono samples as a wave file."""
+    wave = io.BytesIO()
+    with wav.open(wave, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(rate)
+        out.writeframes(pcm[:len(pcm) // 2 * 2])
+    return wave.getvalue()
+
+
+class OtherCloud:
+    """A voice service other than ElevenLabs. Subclasses set name and make request(text, voice)."""
+    name = ""
+    speeds_up = False
+
+    def __init__(self, key, voice, opener=urllib.request.urlopen, nelka="", **options):
+        self.key, self.voice, self.opener, self.nelka = key, voice, opener, nelka
+        self.options = options
+
+    def voice_for(self, style):
+        return self.nelka if style == NELKA else self.voice
+
+    def failure(self, code, detail):
+        """The CloudError kind for an HTTP error."""
+        lowered = detail.lower()
+        if code == 402 or "quota" in lowered or "billing" in lowered:
+            return "credits"
+        if code in (400, 401, 403, 404, 422):
+            return "key"
+        return "busy"
+
+    def send(self, request):
+        try:
+            with self.opener(request, timeout=CLOUD_TIMEOUT) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            detail = error.read(2000).decode("utf-8", "replace")
+            raise CloudError(self.failure(error.code, detail), error.code, error_name(detail), self.name) from None
+        except (OSError, ValueError):
+            raise CloudError("network", service=self.name) from None
+
+    def render(self, text, style):
+        data = self.send(self.request(text, self.voice_for(style)))
+        if len(data) < 2:
+            raise CloudError("network", service=self.name)
+        return self.wave(data)
+
+    def wave(self, data):
+        if data[:4] != b"RIFF":
+            raise CloudError("network", reason="not_a_wave", service=self.name)
+        return data
+
+
+class OpenAICloud(OtherCloud):
+    """OpenAI's speech endpoint. pcm is 24 kHz 16-bit mono. model, instructions (how to speak) are options."""
+    name = "OpenAI"
+    URL = "https://api.openai.com/v1/audio/speech"
+
+    def failure(self, code, detail):
+        # OpenAI says "insufficient_quota" with 429 when the credits are gone.
+        if code == 429 and "insufficient_quota" not in detail:
+            return "busy"
+        return super().failure(code, detail)
+
+    def request(self, text, voice):
+        body = {"model": self.options.get("model") or "gpt-4o-mini-tts", "input": text, "voice": voice, "response_format": "pcm"}
+        if self.options.get("instructions"):
+            body["instructions"] = self.options["instructions"]
+        return urllib.request.Request(
+            self.URL, data=json.dumps(body, ensure_ascii=False).encode("utf-8"), method="POST",
+            headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"},
+        )
+
+    def wave(self, data):
+        return pcm_wave(data, 24000)
+
+
+class GoogleCloud(OtherCloud):
+    """Google Cloud Text-to-Speech with an API key. The voice name (ja-JP-Neural2-B) also gives the language."""
+    name = "Google"
+    URL = "https://texttospeech.googleapis.com/v1/text:synthesize"
+
+    def failure(self, code, detail):
+        # RESOURCE_EXHAUSTED is a rate limit or the quota; both pass with time.
+        return "busy" if code == 429 else super().failure(code, detail)
+
+    def request(self, text, voice):
+        language = "-".join(voice.split("-")[:2]) or "ja-JP"
+        body = {
+            "input": {"text": text}, "voice": {"languageCode": language, "name": voice},
+            "audioConfig": {"audioEncoding": "LINEAR16", "sampleRateHertz": 24000},
+        }
+        # The key goes in a header, not in the URL, so that it is not in any log of URLs.
+        return urllib.request.Request(
+            self.URL, data=json.dumps(body, ensure_ascii=False).encode("utf-8"), method="POST",
+            headers={"X-Goog-Api-Key": self.key, "Content-Type": "application/json"},
+        )
+
+    def wave(self, data):
+        try:
+            audio = base64.b64decode(json.loads(data)["audioContent"])
+        except (ValueError, KeyError, TypeError):
+            raise CloudError("network", reason="no_audio", service=self.name) from None
+        return super().wave(audio)  # LINEAR16 comes with a wave header
+
+
+class AzureCloud(OtherCloud):
+    """Azure Speech (text to speech REST). The region (japaneast) is an option."""
+    name = "Azure"
+
+    def failure(self, code, detail):
+        return "busy" if code == 429 else super().failure(code, detail)
+
+    def request(self, text, voice):
+        language = "-".join(voice.split("-")[:2]) or "ja-JP"
+        escape = lambda value: value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&apos;").replace('"', "&quot;")
+        ssml = f"<speak version='1.0' xml:lang='{escape(language)}'><voice name='{escape(voice)}'>{escape(text)}</voice></speak>"
+        region = self.options.get("region") or ""
+        return urllib.request.Request(
+            f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1", data=ssml.encode("utf-8"), method="POST",
+            headers={
+                "Ocp-Apim-Subscription-Key": self.key, "Content-Type": "application/ssml+xml",
+                "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm", "User-Agent": "NEMU",
+            },
+        )
+
+
+CLOUDS = {"elevenlabs": Cloud, "openai": OpenAICloud, "google": GoogleCloud, "azure": AzureCloud}
+
+
+def make_cloud(message):
+    """The voice service from a "cloud" message, or None (no key or no voice: Irodori reads)."""
+    key, voice = message.get("key", ""), message.get("voice", "")
+    kind = CLOUDS.get(message.get("service") or "elevenlabs")
+    if not (key and voice and kind):
+        return None
+    if kind is Cloud:
+        return Cloud(key, voice, nelka=message.get("nelka", ""))
+    options = {name: message.get(name, "") for name in ("model", "instructions", "region")}
+    if kind is AzureCloud and not options["region"]:
+        return None
+    return kind(key, voice, nelka=message.get("nelka", ""), **options)
 
 
 # NEMU. speaks this much faster than ElevenLabs reads (Eleven v4 has no speed setting, and tags such as
@@ -233,8 +387,8 @@ def stage(name):
 
 
 def cloud_status(kind=None, reason=""):
-    """Tell the app the last ElevenLabs failure (kind is a CloudError kind), or None after it reads again.
-    The app shows it on the settings screen. reason is ElevenLabs' error name and status; never the key."""
+    """Tell the app the last voice service failure (kind is a CloudError kind), or None after it reads again.
+    The app shows it on the settings screen. reason is the service's error name and status; never the key."""
     print(json.dumps({"cloud": {"failed": kind, "reason": reason}}, ensure_ascii=False), flush=True)
 
 
@@ -360,7 +514,7 @@ class Reader:
         self.output = None
         self.rendering = None
         self.cloud = None
-        self.cloud_config = None  # the (key, voice, nelka) last sent by the app
+        self.cloud_config = None  # the service settings last sent by the app
         self.cloud_paused_until = 0.0
         self.cloud_failed = None  # the (kind, reason) last told to the app, so that it is told once
 
@@ -437,11 +591,11 @@ class Reader:
                 self.finishing = True
                 self.maybe_end()
             elif kind == "cloud":
-                key, voice, nelka = message.get("key", ""), message.get("voice", ""), message.get("nelka", "")
-                same = self.cloud_config == (key, voice, nelka)
-                self.cloud_config = (key, voice, nelka)
+                cloud_config = tuple(message.get(name, "") for name in ("service", "key", "voice", "nelka", "model", "instructions", "region"))
+                same = self.cloud_config == cloud_config
+                self.cloud_config = cloud_config
                 # The app sends this at start, on save, and before every chat: a failure never lasts past the next chat
-                self.cloud = Cloud(key, voice, nelka=nelka) if key and voice else None
+                self.cloud = make_cloud(message)
                 self.cloud_paused_until = 0.0
                 self.cloud_failed = None  # the app forgets the failure when the key or voice is saved again
                 if not same:
@@ -476,7 +630,7 @@ class Reader:
         return self.cloud is not None and time.monotonic() >= self.cloud_paused_until
 
     def render_cloud(self, key):
-        """Read with ElevenLabs. On failure, pause it and return None so that Irodori reads instead."""
+        """Read with the voice service. On failure, pause it and return None so that Irodori reads instead."""
         with self.changed:
             cloud = self.cloud if self.cloud_ready() else None
         if cloud is None or not cloud.voice_for(key[1]):
@@ -488,7 +642,7 @@ class Reader:
             print(error, file=sys.stderr, flush=True)
             timing("cloud_failed", kind=error.kind)
             # Shown in the debug display, so that a fall back to Irodori has a visible reason.
-            stage(f"ElevenLabs 失敗：{CLOUD_FAILURES[error.kind]}（{error.reason or error.kind}）")
+            stage(f"{cloud.name} 失敗：{CLOUD_FAILURES[error.kind]}（{error.reason or error.kind}）")
             with self.changed:
                 if self.cloud is cloud:
                     if error.kind == "key":
@@ -504,7 +658,7 @@ class Reader:
             recovered, self.cloud_failed = self.cloud_failed is not None, None
         if recovered:
             cloud_status()
-        if key[1] != NELKA:
+        if key[1] != NELKA and cloud.speeds_up:
             try:
                 wave = faster(wave)
             except Exception as error:  # the voice at its own speed is better than none (an error here stopped every voice)
@@ -534,21 +688,22 @@ class Reader:
                     gc.collect()
                     timing("unloaded")
                     continue
-                # With ElevenLabs, load Irodori only when it is needed as the fallback.
+                # With a voice service, load Irodori only when it is needed as the fallback.
                 preload, self.preload = self.preload and not self.cloud_ready(), False
                 job = self.jobs.popleft() if self.jobs and not self.clips else None
                 self.rendering = job
                 clip = self.get_clip(job.key) if job else None
             if job and not clip and job.turn == self.turn:
-                if self.output is None and self.cloud_ready():  # while a clip plays, the next one is made ahead
-                    stage("声を作っている（ElevenLabs）")
+                cloud = self.cloud
+                if self.output is None and cloud is not None and self.cloud_ready():  # while a clip plays, the next one is made ahead
+                    stage(f"声を作っている（{cloud.name}）")
                 try:
                     wave = self.render_cloud(job.key)
                 except Exception as error:  # keep this thread alive: Irodori reads instead
-                    print(f"ElevenLabs error: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+                    print(f"voice service error: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
                     wave = None
                 clip = (wave, "cloud") if wave else None
-            # Irodori has no voice for Nelka: without ElevenLabs her line is skipped (counted as played).
+            # Irodori has no voice for Nelka: without a voice service her line is skipped (counted as played).
             if preload or (job and not clip and job.key[1] != NELKA):
                 try:
                     if not engine and job:

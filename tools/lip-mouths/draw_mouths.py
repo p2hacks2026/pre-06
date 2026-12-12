@@ -37,16 +37,16 @@ STYLES = {
 # Half width, height of the top edge above the middle line (negative: the top dips), depth of the bottom edge,
 # roundness of the top and bottom (2 = ellipse, larger = squarer), teeth (thickness), tongue (how much shows, 0..1)
 SHAPES = {
-    "A1": dict(w=70, top=10, bottom=58, round_top=2.0, round_bottom=2.2, teeth=0, tongue=0.45),
-    "A2": dict(w=86, top=18, bottom=112, round_top=2.0, round_bottom=2.4, teeth=16, tongue=0.55),
-    "I1": dict(w=84, top=4, bottom=22, round_top=2.0, round_bottom=2.6, teeth=13, tongue=0),
-    "I2": dict(w=100, top=8, bottom=40, round_top=2.2, round_bottom=2.8, teeth=22, tongue=0),
-    "U1": dict(w=27, top=24, bottom=26, round_top=2.0, round_bottom=2.0, teeth=0, tongue=0),
-    "U2": dict(w=36, top=34, bottom=38, round_top=2.0, round_bottom=2.0, teeth=0, tongue=0.25),
-    "E1": dict(w=80, top=6, bottom=40, round_top=2.0, round_bottom=2.4, teeth=13, tongue=0.35),
-    "E2": dict(w=96, top=10, bottom=74, round_top=2.0, round_bottom=2.6, teeth=19, tongue=0.45),
-    "O1": dict(w=42, top=38, bottom=46, round_top=2.0, round_bottom=2.1, teeth=0, tongue=0.4),
-    "O2": dict(w=54, top=58, bottom=74, round_top=2.0, round_bottom=2.2, teeth=6, tongue=0.5),
+    "A1": dict(w=40, top=6, bottom=52, round_top=2.0, round_bottom=2.2, teeth=0, tongue=0.45),
+    "A2": dict(w=56, top=12, bottom=86, round_top=2.0, round_bottom=2.3, teeth=0, tongue=0.5),
+    "I1": dict(w=48, top=4, bottom=18, round_top=2.0, round_bottom=2.4, teeth=11, tongue=0),
+    "I2": dict(w=58, top=6, bottom=30, round_top=2.2, round_bottom=2.6, teeth=17, tongue=0),
+    "U1": dict(w=19, top=13, bottom=16, round_top=2.0, round_bottom=2.0, teeth=0, tongue=0),
+    "U2": dict(w=25, top=20, bottom=25, round_top=2.0, round_bottom=2.0, teeth=0, tongue=0.25),
+    "E1": dict(w=42, top=5, bottom=30, round_top=2.0, round_bottom=2.3, teeth=9, tongue=0.35),
+    "E2": dict(w=52, top=8, bottom=50, round_top=2.0, round_bottom=2.4, teeth=13, tongue=0.45),
+    "O1": dict(w=27, top=32, bottom=40, round_top=2.0, round_bottom=2.1, teeth=0, tongue=0.4),
+    "O2": dict(w=35, top=48, bottom=62, round_top=2.0, round_bottom=2.2, teeth=0, tongue=0.5),
 }
 
 
@@ -115,7 +115,7 @@ def closed_mouth(style):
     big = CELL * SCALE
     size = style["size"] * SCALE
     cx, cy = big / 2, style["center"] * SCALE + 4 * SCALE
-    w = 62 * size
+    w = 40 * size
     points = [(cx + x * w, cy + 5 * size * (x * x) - 2 * size) for x in [i / 40 - 1 for i in range(81)]]
     line = Image.new("L", (big, big), 0)
     draw = ImageDraw.Draw(line)

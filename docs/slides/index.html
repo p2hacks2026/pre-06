@@ -639,6 +639,37 @@ function zoomPV(icon){
   const an=z.animate([from,{left:'0px',top:'0px',width:'1920px',height:'1080px',borderRadius:'0px'}],{duration:700,easing:'cubic-bezier(.5,0,.2,1)',fill:'forwards'});
   an.onfinish=()=>{icon.classList.remove('hit');go(slides.findIndex(x=>x.id==='pv'));setTimeout(()=>{z.animate([{opacity:1},{opacity:0}],{duration:300,fill:'forwards'}).onfinish=()=>z.remove();pvBusy=false;},400);};
 }
+
+/* 5 枚目：本物のチャット画面。吹き出しと入力欄をくっきりさせ、やりとりがポンポン流れ続ける */
+const CHAT_LINES=[['nemu','ねぇねぇ、この曲サビでテンポ上がるの好き〜〜'],['nemu','ネルカがプリン 2 個買ってきた！'],['user','それネルカのじゃない？笑'],['nemu','早いもん勝ちだと思う〜〜'],['user','今日やっと課題終わった'],['nemu','おつかれ〜〜！えらすぎ！'],['nemu','ネムはさっきガチャ爆死した ( ;∀;)'],['user','また課金したの？'],['nemu','ちょっとだけ…ちょっとだけだから…'],['user','明日いっしょに作業する？'],['nemu','する〜！10 時に起こして！']];
+let chatTimer=null,chatAt=4; /* はじめの 4 つは、最初から入っているやりとりと同じ */
+function chatDoc(){const f=document.querySelector('#share iframe');try{return f&&f.contentDocument&&f.contentDocument.querySelector('#messages li.message')?f.contentDocument:null;}catch(e){return null;}}
+function chatStart(){
+  chatStop();
+  const d=chatDoc();if(!d){chatTimer=setTimeout(chatStart,400);return;}
+  if(!d.getElementById('deck-chat-css')){const st=d.createElement('style');st.id='deck-chat-css';st.textContent=`
+    .messages .message.from-character .md{background:#E2D6FF!important;border:2px solid #B9A5F5!important;color:#231B3D!important;}
+    .messages .message.from-user>p{background:#6246C9!important;color:#fff!important;}
+    #show-house{display:none!important;}
+    .composer{background:#fff!important;border:3px solid #6246C9!important;box-shadow:0 6px 16px rgba(98,70,201,.18)!important;}
+    .messages .message.deck-pop{animation:deckpop .45s cubic-bezier(.3,1.5,.5,1) both;}
+    @keyframes deckpop{from{opacity:0;transform:translateY(18px) scale(.85);}to{opacity:1;transform:none;}}`;d.head.append(st);}
+  const ol=d.querySelector('#messages');
+  const tick=()=>{
+    const [who,text]=CHAT_LINES[chatAt%CHAT_LINES.length];chatAt++;
+    const li=d.createElement('li'),t=new Date(),hm=t.getHours()+':'+String(t.getMinutes()).padStart(2,'0');
+    const p=d.createElement('p');p.textContent=text;
+    const tm=d.createElement('time');tm.className='message-time';tm.textContent=hm;
+    if(who==='user'){li.className='message from-user is-user deck-pop';li.append(p,tm);}
+    else{li.className='message from-character is-nemu deck-pop';const av=d.createElement('span');av.className='avatar is-nemu';const md=d.createElement('div');md.className='md';md.append(p);li.append(av,md,tm);}
+    ol.append(li);
+    const msgs=ol.querySelectorAll('li.message');if(msgs.length>9)msgs[0].remove();
+    for(let e=li.parentElement;e&&e!==d.body;e=e.parentElement){if(e.scrollHeight>e.clientHeight+2)e.scrollTo({top:e.scrollHeight,behavior:'smooth'});}
+    chatTimer=setTimeout(tick,who==='user'?1100:1500);
+  };
+  chatTimer=setTimeout(tick,900);
+}
+function chatStop(){if(chatTimer)clearTimeout(chatTimer);chatTimer=null;}
 function nemuSend(c){try{win&&win.nemu.send(c);}catch(e){}}
 function nemuBtn(name){
   if(!win)return;
@@ -687,6 +718,7 @@ function onSlide(){
     frame.classList.add('on');
     if(s.dataset.say&&win&&!s.dataset.said){s.dataset.said=1;setTimeout(()=>nemuSend({type:'say',text:s.dataset.say,emotion:'happy'}),700);}
   }else frame.classList.remove('on');
+  if(s.id==='share')chatStart();else chatStop();
   /* 家とチャット：近づいたら読む */
   for(const k of [i,i+1]){const f=slides[k]&&slides[k].querySelector('iframe[data-src]');if(f&&!f.src)f.src=f.dataset.src;}
 }

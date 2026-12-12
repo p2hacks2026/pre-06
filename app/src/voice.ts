@@ -2,6 +2,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Emotion } from "./messages";
+import { copilotSeenNote, copilotWindowsNote, type CopilotState } from "./consent";
 
 /** 声を出すか（"off" なら出さない）。NEMU. のウィンドウと設定の画面で同じものを使う */
 export const VOICE_ON_KEY = "nemu.voice.on";
@@ -114,23 +115,28 @@ function setupCloudSettings(available: boolean) {
       status.textContent = String(error);
     }
   };
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
+  // 欄を書きかえたら、「保存する」を押さなくても保存する。入れ終わっていないあいだは黙って待つ
+  const submit = (quiet: boolean) => {
     const typed = key.value.trim();
     if (!typed && !key.placeholder) {
-      status.textContent = "API キーを入れてください。";
+      if (!quiet) status.textContent = "API キーを入れてください。";
       return;
     }
     if (!voice.value.trim()) {
-      status.textContent = "声の ID を入れてください。";
+      if (!quiet) status.textContent = "声の ID を入れてください。";
       return;
     }
     void save(typed || null, voice.value, nelka.value, "保存しました。次の返事から ElevenLabs で話します。");
+  };
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submit(false);
   });
+  for (const field of [key, voice, nelka]) field.addEventListener("change", () => submit(true));
   clear.addEventListener("click", () => void save("", "", "", "キーを消しました。この PC の声で話します。"));
 }
 
-type HearSettings = { always: boolean; key: string; label: string; fallback: string };
+type HearSettings = { always: boolean; copilot: CopilotState; key: string; label: string; fallback: string };
 
 /** 押したキーを、ショートカットキーの書き方（例：Ctrl+Shift+M）にする。Ctrl・Alt・Shift・Win だけなら null */
 export function shortcutText(event: Pick<KeyboardEvent, "ctrlKey" | "altKey" | "shiftKey" | "metaKey" | "code">): string | null {
@@ -147,17 +153,37 @@ function setupHearSettings() {
   const note = document.querySelector<HTMLElement>("#hear-key-note")!;
   const change = document.querySelector<HTMLButtonElement>("#hear-key-change")!;
   const copilot = document.querySelector<HTMLButtonElement>("#hear-key-copilot")!;
+  const replace = document.querySelector<HTMLInputElement>("#hear-copilot")!;
+  const replaceNote = document.querySelector<HTMLElement>("#hear-copilot-note")!;
   const firstNote = note.textContent ?? "";
+  const firstReplaceNote = replaceNote.textContent ?? "";
   if (!isTauri()) {
-    for (const element of [always, change, copilot]) element.disabled = true;
+    for (const element of [always, change, copilot, replace]) element.disabled = true;
     return;
   }
+  const showCopilot = (state: CopilotState) => {
+    replace.checked = state.replace;
+    replace.disabled = !state.available;
+    replaceNote.textContent = state.available ? firstReplaceNote + copilotSeenNote(state) + copilotWindowsNote(state) : "Copilot キーの置き換えは Windows だけで使えます。";
+  };
   const show = (state: HearSettings) => {
     always.checked = state.always;
     label.textContent = state.label;
     copilot.hidden = state.key === "Copilot";
-    note.textContent = firstNote + (state.key === "Copilot" ? `Copilot キーがない PC では「キーを変える」で ${state.fallback} などにしてください。` : "");
+    showCopilot(state.copilot);
+    const noKey = state.key === "Copilot" && !state.copilot.replace;
+    note.textContent = noKey
+      ? `Copilot キーを置き換えていないので、いまは話しかけるキーがありません。上でオンにするか、「キーを変える」で ${state.fallback} などにしてください。`
+      : firstNote + (state.key === "Copilot" ? `Copilot キーがない PC では「キーを変える」で ${state.fallback} などにしてください。` : "");
   };
+  replace.addEventListener("change", () => {
+    void invoke<HearSettings>("hear_copilot_set", { on: replace.checked }).then(show).catch((error) => {
+      replace.checked = !replace.checked;
+      replaceNote.textContent = String(error);
+    });
+  });
+  // 初回のセットアップで選んだとき・この PC で Copilot キーが押されたと分かったとき
+  void listen<{ copilot: CopilotState }>("consent", () => void invoke<HearSettings>("hear_settings").then(show));
   void invoke<HearSettings>("hear_settings").then(show).catch(console.error);
   // 待ち受けを始められなかった（モデルのダウンロードやマイクの失敗）とき、バックエンドがオフに戻して知らせる
   void listen<HearSettings>("hear-settings", (event) => {

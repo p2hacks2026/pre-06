@@ -12,15 +12,17 @@ use crate::chrome::hidden;
 /// 頭脳の CLI（claude・codex・agy）を起動するコマンドを作る（黒いコンソールのウィンドウを出さない）。
 /// NEMU. を Claude Code の中（Remote Control のシェルなど）から起動したときに、その Claude Code の環境変数が
 /// CLI に伝わらないようにする。伝わると、CLI が自分を「中の Claude Code」と思い、フルアクセスにならなかったり、
-/// 使う人の PC にない道具が出てきたりする。ログイン（~/.claude の認証）・ANTHROPIC_ で始まるもの・プロキシはそのまま
-pub fn command(exe: impl AsRef<std::ffi::OsStr>) -> Command {
+/// 使う人の PC にない道具が出てきたりする。ログイン（~/.claude の認証）・ANTHROPIC_ で始まるもの・プロキシはそのまま。
+/// AI との接続に同意していなければ、起こさずに理由を返す（`consent.rs`）
+pub fn command(exe: impl AsRef<std::ffi::OsStr>) -> Result<Command, String> {
+    crate::consent::require_ai()?;
     let mut command = hidden(Command::new(exe));
     for (key, _) in std::env::vars_os() {
         if key.to_str().is_some_and(host_var) {
             command.env_remove(key);
         }
     }
-    command
+    Ok(command)
 }
 
 /// 外側の Claude Code が置く環境変数か
@@ -205,7 +207,7 @@ mod tests {
         assert_eq!(super::agy_model_arg(Some("gemini-4-hydrogen-low"), Some("high")).as_deref(), Some("gemini-4-hydrogen-high"));
         assert_eq!(super::agy_model_arg(Some("gemini-3.1-pro"), None).as_deref(), Some("gemini-3.1-pro"));
         assert_eq!(super::agy_model_arg(None, Some("high")), None);
-        let mut command = super::command("agy");
+        let mut command = super::command("agy").unwrap();
         super::Brain::Antigravity.default_setup().apply_cli_args(&mut command, super::Brain::Antigravity);
         let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(args, ["--model", "gemini-4-hydrogen-high"]);
@@ -216,7 +218,7 @@ mod tests {
         assert!(super::host_var("CLAUDECODE") && super::host_var("CLAUDE_CODE_ENTRYPOINT") && super::host_var("CCR_TOKEN"));
         assert!(!super::host_var("ANTHROPIC_API_KEY") && !super::host_var("HTTPS_PROXY") && !super::host_var("PATH"));
         // 外側の Claude Code の環境変数は、CLI に渡さない（消すと決めたものとして、コマンドに残る）
-        let command = super::command("claude");
+        let command = super::command("claude").unwrap();
         let removed: Vec<_> = command.get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_string_lossy().into_owned()).collect();
         for (key, _) in std::env::vars() {
             assert_eq!(removed.contains(&key), super::host_var(&key), "{key}");

@@ -51,6 +51,15 @@ fn toggle_chat(app: &AppHandle) {
             return;
         }
     }
+    open_chat(app);
+}
+
+/// チャットのウィンドウを開いて（開いていれば前に出して）、チャットの入力欄に打てるようにする。
+/// Copilot キー（話しかけるキー）を短く押したときも使う（`hear.rs`）
+pub fn open_chat(app: &AppHandle) {
+    if crate::tray::is_quitting() {
+        return;
+    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(e) = crate::settings::open_settings(app.clone()).await {

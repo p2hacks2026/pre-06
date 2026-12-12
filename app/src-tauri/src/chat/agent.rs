@@ -22,7 +22,7 @@ impl Agent {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn start(brain: Brain, exe: &Path, owner: Owner, mcp_url: &str, setup: &Setup, desktop: bool, light: bool, full: bool) -> Result<Self, String> {
         let work = work_dir()?;
-        let mut command = crate::cli::command(exe);
+        let mut command = crate::cli::command(exe)?;
         match brain {
             Brain::Claude => {
                 let persona = work.join("persona.md");

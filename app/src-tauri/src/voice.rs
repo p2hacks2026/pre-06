@@ -220,6 +220,12 @@ impl Voice {
             }
         }
         if let Some(stdin) = worker.as_mut().and_then(|child| child.stdin.as_mut()) {
+            // 返事を読むたびに、保存してあるキーと声を渡し直す。起動したときに渡せていなかったり、
+            // 一度失敗して ElevenLabs を止めていたりしても、「保存する」を押さずに次の返事から ElevenLabs で読む
+            if matches!(request, VoiceRequest::ChatStart | VoiceRequest::ChatNext { .. }) {
+                let (key, voice, nelka) = cloud_in_use();
+                write_line(stdin, &VoiceRequest::Cloud { key, voice, nelka })?;
+            }
             write_line(stdin, &request)?;
         }
         Ok(())

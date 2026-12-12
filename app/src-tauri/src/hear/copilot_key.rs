@@ -43,8 +43,12 @@ pub fn apply(store: &mut impl Store, aumid: &str) -> Result<(), String> {
         }
         store.set(BACKUP_KEY, "Active", "1")?;
     }
-    store.set(SHELL_KEY, "BrandedKeyChoiceType", "App")?;
-    store.set(SHELL_KEY, "AppAumid", aumid)
+    let result = store.set(SHELL_KEY, "BrandedKeyChoiceType", "App").and_then(|()| store.set(SHELL_KEY, "AppAumid", aumid));
+    if result.is_err() {
+        // 途中で書けなくなったら、書いた分を戻して、残した値も消す（半分だけ変わった状態にしない）
+        let _ = restore(store);
+    }
+    result
 }
 
 /// 残した値に戻す。置き換えていなければ何もしない
@@ -95,7 +99,14 @@ impl Store for Registry {
         if output.status.success() {
             Ok(())
         } else {
-            Err(format!("Windows の設定（{name}）を変えられなかった"))
+            // reg.exe の理由は OEM の文字コード（日本語の Windows では Shift_JIS）で来るので、UTF-8 で読めたときだけ添える
+            let reason = std::str::from_utf8(&output.stderr).map(|text| text.trim().to_string()).unwrap_or_default();
+            let code = output.status.code().unwrap_or(-1);
+            Err(if reason.is_empty() {
+                format!("Windows の設定（{name}）を変えられなかった（reg.exe の終了コード {code}。書きこみを Windows が止めている可能性があります）")
+            } else {
+                format!("Windows の設定（{name}）を変えられなかった：{reason}")
+            })
         }
     }
 
@@ -171,6 +182,34 @@ mod tests {
         let before = store.clone();
         restore(&mut store).unwrap();
         assert_eq!(store, before);
+    }
+
+    /// 書きこめない値がある Windows（ほかの値は書ける）
+    struct Locked(Memory);
+
+    impl Store for Locked {
+        fn get(&self, key: &str, name: &str) -> Option<String> {
+            self.0.get(key, name)
+        }
+        fn set(&mut self, key: &str, name: &str, value: &str) -> Result<(), String> {
+            if key == SHELL_KEY && name == "AppAumid" {
+                return Err("アクセスが拒否されました".into());
+            }
+            self.0.set(key, name, value)
+        }
+        fn delete(&mut self, key: &str, name: &str) -> Result<(), String> {
+            self.0.delete(key, name)
+        }
+    }
+
+    #[test]
+    fn a_failed_write_leaves_the_setting_as_it_was() {
+        let mut memory = Memory::default();
+        memory.set(SHELL_KEY, "BrandedKeyChoiceType", "Search").unwrap();
+        let before = memory.clone();
+        let mut store = Locked(memory);
+        assert!(apply(&mut store, NEMU).is_err());
+        assert_eq!(store.0, before);
     }
 
     #[test]

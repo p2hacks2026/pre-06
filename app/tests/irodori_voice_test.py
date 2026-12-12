@@ -116,6 +116,17 @@ class CloudTests(unittest.TestCase):
     setUp = SpeechTests.setUp
     send = SpeechTests.send
 
+    def test_resent_cloud_turns_it_back_on_and_keeps_the_cache(self):
+        self.send("cloud", key="secret", voice="voice1", nelka="")
+        self.reader.remember(("ここだよ。", "neutral"), b"cache")
+        self.reader.cloud = None  # stopped after a failure
+        self.send("cloud", key="secret", voice="voice1", nelka="")
+        self.assertIsNotNone(self.reader.cloud)
+        self.send("cloud", key="secret", voice="voice1", nelka="")
+        self.assertIn(("ここだよ。", "neutral"), self.reader.cache)
+        self.send("cloud", key="secret", voice="voice2", nelka="")
+        self.assertNotIn(("ここだよ。", "neutral"), self.reader.cache)
+
     def test_cloud_reads_pcm_as_wave_and_never_logs_the_key(self):
         sent = []
 

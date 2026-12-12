@@ -170,7 +170,7 @@ class Cloud:
 
 # NEMU. speaks this much faster than ElevenLabs reads (Eleven v4 has no speed setting, and tags such as
 # [早口で] made it only 4% faster). The pitch stays: WSOLA joins short pieces of the voice where they line up.
-NEMU_SPEED = 1.15
+NEMU_SPEED = 1.4  # "発声速度はもとの1.4倍"
 WSOLA_FRAME = 0.04  # s
 WSOLA_SEARCH = 0.01  # s, how far each piece may shift to line up with the last one
 

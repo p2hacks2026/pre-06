@@ -1,6 +1,7 @@
 import type * as THREE from "three";
 import type { CuePose } from "./cue-board";
 import type { Emotion } from "./messages";
+import type { LipShape } from "./lip-sync";
 
 // キャラの決まり。アプリ（actor.ts）は「いつ・どこへ・何をしているか」を決め、
 // キャラの体（CharacterBody）は「それをどう見せるか」を決める。
@@ -40,6 +41,8 @@ export interface Motion {
   dt: number;
   /** 話している（吹き出しを出している）あいだ。モニター側の人間を見て話すのは、look の human で伝える */
   talking?: boolean;
+  /** 声に合わせた口（リップシンク。lip-sync.ts）。声が鳴っていないあいだは null か省く */
+  lip?: LipShape | null;
   time: number;
   /** このフレームで横に動いた量（CSS ピクセル。プラスで右）。歩く足の運びに使う。浮いているとき・つかまれているときは 0 */
   stride: number;

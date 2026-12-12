@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { BehaviorRecord, linkNumber, SETTINGS, type Link } from "../behavior-record";
 import type { CharacterBody, GaitKind, Sit, IdleMotion } from "../character";
 import { IdleClock } from "../idle";
+import { LipSync } from "../lip-sync";
 import type { AgentState, Emotion, PressStyle } from "../messages";
 import { clamp, PX_PER_METER, Stage } from "../stage";
 import { GAITS } from "../characters/gait-kinds";
@@ -290,6 +291,8 @@ export class ActorBase {
   protected overHead = false;
   /** 吹き出しでしゃべっているあいだ。待機の動きをしない */
   talking = false;
+  /** 声に合わせて口を動かす（リップシンク）。声のワーカーの知らせを main.ts が渡す */
+  readonly lipSync = new LipSync();
   /** ふちに腰かける（`sit`）の時間割 */
   protected readonly sitClock = new SitClock();
   /** 腰かけているあいだに来た指示：立ち上がってから始めるので、それまで終わりを知らせずに持っておく */

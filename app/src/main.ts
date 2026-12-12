@@ -1,6 +1,7 @@
 import "./fonts";
 import { BODY_SMOKE_SECONDS, Effects, drawBodySmoke } from "./effects";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { Actor } from "./actor";
 import { JUMP_AIR, JUMP_CROUCH, JUMP_LAND, SPIN_PER_PX } from "./actor/timing";
 import { connectBackend } from "./backend";
@@ -35,6 +36,7 @@ import { GroundView } from "./ground-view";
 import { Shadow } from "./shadow";
 import { PX_PER_METER, SIZE, SIZE_DEFAULT, Stage } from "./stage";
 import { configureVoice, VOICE_ON_KEY, voiceOn } from "./voice";
+import { lipSpeakerFits, type LipReport } from "./lip-sync";
 import { placeVoiceLabel, setupVoiceLabel } from "./voice-label";
 import { readStrollLevel, STROLL_KEY, StrollDirector } from "./stroll";
 
@@ -379,6 +381,26 @@ void configureVoice(voiceOn());
 window.addEventListener("storage", (event) => {
   if (event.key === VOICE_ON_KEY || event.key === null) void configureVoice(voiceOn());
 });
+
+// ---- 声に合わせて口を動かす（リップシンク。lip-sync.ts）----
+// 声のワーカーが、鳴らし始めに口の形を、鳴っているあいだは場所を、止めたら null を送ってくる（src-tauri/src/voice.rs）。
+// デスクトップにいるキャラの声のときだけ動かす（ネムがいるときに、グループのネルカの返事で口を動かさない）
+function onLipReport(report: LipReport) {
+  if ("lipAt" in report) {
+    nemu.lipSync.sync(report.lipAt);
+  } else if (report.lip === null) {
+    nemu.lipSync.stop();
+  } else if (lipSpeakerFits(report.lip.speaker, activeCharacter?.id ?? DEFAULT_CHARACTER)) {
+    nemu.lipSync.start(report.lip);
+    keepBusy();
+  }
+}
+if (backend.name === "tauri") {
+  void listen<LipReport>("voice-lip", (event) => onLipReport(event.payload));
+} else if (import.meta.env.DEV) {
+  // ブラウザ（npm run dev）で口の動きを確かめる：window.nemuLip({ lip: { speaker: "nemu", fps: 50, frames: [...] } })
+  Object.assign(window, { nemuLip: onLipReport, nemuActor: nemu });
+}
 
 // ---- バックエンドからの指示 ----
 /** 続けて話すとき、次の吹き出しを出すまでのあいだ（同じ吹き出しの文字が変わっただけに見えないように） */

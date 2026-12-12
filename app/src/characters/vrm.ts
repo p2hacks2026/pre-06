@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
   VRM,
+  VRMExpression,
+  type VRMExpressionManager,
   VRMExpressionTextureTransformBind,
   VRMLoaderPlugin,
   VRMSpringBoneCollider,
@@ -12,6 +14,7 @@ import {
   VRMUtils,
 } from "@pixiv/three-vrm";
 import type { Motion } from "../character";
+import type { LipShape, LipVowel } from "../lip-sync";
 import { clamp } from "../stage";
 import { Coat } from "./coat";
 import { HumanoidBody, type HumanoidModel } from "./humanoid";
@@ -114,6 +117,51 @@ const BLUSH = "blush";
 const CLOSED_EYE_BLUSH = ["happy", "laugh", "yawn"];
 /** 2D の顔で、口の絵だけを替える表情（目の絵は替えないので、まばたきを重ねられる） */
 const MOUTH_ONLY = "cat";
+/**
+ * リップシンクの口の絵（NEMU. とネルカのモデルに足してある表情）。lipA1 は「あ」の小さく開いた口、lipA2 は大きく開いた口、
+ * lipN はしゃべっている途中で閉じた口。全部そろっているモデルだけ、これを使う（そろっていなければ、VRM の決まった aa〜oh）
+ */
+const LIP_EXPRESSIONS = ["lipN", ..."AIUEO".split("").flatMap((v) => [`lip${v}1`, `lip${v}2`])];
+/** VRM の決まった口の表情（あ・い・う・え・お） */
+const PRESET_MOUTH: Record<LipVowel, string> = { a: "aa", i: "ih", u: "ou", e: "ee", o: "oh" };
+/** 決まった口の表情で、小さく・大きく開くときの度合い（3D の顔のモデル） */
+const PRESET_OPEN = { 1: 0.45, 2: 0.9 } as const;
+
+function lipExpression(shape: LipShape) {
+  return shape.vowel === "n" ? "lipN" : `lip${shape.vowel.toUpperCase()}${shape.level}`;
+}
+
+/**
+ * 表情の口の絵を、別の表情（名前.mouth）に分ける。2D の顔は口の絵の場所をずらして絵を替えるので、
+ * 笑顔の口とリップシンクの口を同時に選ぶと、ずれが足されて別の絵が出る。分けておけば、しゃべっているあいだは
+ * 目は笑顔のまま、口だけリップシンクの絵にできる。返すのは [もとの表情, 口だけの表情] の組
+ */
+function splitMouths(em: VRMExpressionManager, lips: string[]): [string, string][] {
+  const materials = new Set<THREE.Material>();
+  for (const name of lips) {
+    for (const bind of em.getExpression(name)?.binds ?? []) {
+      if (bind instanceof VRMExpressionTextureTransformBind) materials.add(bind.material);
+    }
+  }
+  const pairs: [string, string][] = [];
+  for (const expression of em.expressions) {
+    if (lips.includes(expression.expressionName)) continue;
+    const mouth = expression.binds.filter(
+      (bind) => bind instanceof VRMExpressionTextureTransformBind && materials.has(bind.material),
+    );
+    if (mouth.length === 0) continue;
+    const part = new VRMExpression(`${expression.expressionName}.mouth`);
+    part.isBinary = expression.isBinary;
+    for (const bind of mouth) {
+      expression.deleteBind(bind);
+      part.addBind(bind);
+    }
+    em.registerExpression(part);
+    pairs.push([expression.expressionName, part.expressionName]);
+  }
+  return pairs;
+}
+
 /** 撫でる手（カーソル）が髪をよける太さ（半径。メートル）と、画面の奥・手前へ伸ばす長さ（メートル） */
 const HAND_RADIUS = 0.045;
 const HAND_DEPTH = 0.4;
@@ -316,6 +364,11 @@ function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
   }
   const handAt = new THREE.Vector3();
   let handSize = 0;
+  /** リップシンクの口の絵がそろっているか、と表情の口を分けた組（splitMouths） */
+  const lips = loaded.expressionManager && LIP_EXPRESSIONS.every((name) => loaded.expressionManager!.getExpression(name))
+    ? LIP_EXPRESSIONS
+    : null;
+  const mouthParts = lips && loaded.expressionManager ? splitMouths(loaded.expressionManager, lips) : [];
   let nextBlink = 2;
   let lastEmotion = "neutral";
   let easing = 0;
@@ -362,6 +415,19 @@ function vrmModel(loaded: VRM, random: () => number): HumanoidModel {
     for (const name of EXTRA_EXPRESSIONS) em.setValue(name, name === expression ? 1 : 0);
     const ownBlush = CLOSED_EYE_BLUSH.includes(expression ?? emotion);
     if (em.getExpression(BLUSH)) em.setValue(BLUSH, ownBlush ? 0 : pat?.blush ?? 0);
+
+    // 声に合わせた口（リップシンク）。しゃべっているあいだは、表情の口の代わりに出す（目は表情のまま）
+    const lip = m.lip ?? null;
+    if (lips) {
+      const want = lip ? lipExpression(lip) : null;
+      for (const name of lips) em.setValue(name, name === want ? 1 : 0);
+      for (const [base, part] of mouthParts) em.setValue(part, want ? 0 : em.getValue(base) ?? 0);
+    } else {
+      for (const [vowel, name] of Object.entries(PRESET_MOUTH)) {
+        const on = lip && lip.vowel === vowel;
+        em.setValue(name, on ? (flatFace ? 1 : PRESET_OPEN[lip.level as 1 | 2]) : 0);
+      }
+    }
 
     const t = m.time - nextBlink; // まばたきを始めてからの時間
     // 0（開いている）〜1（閉じている）。カーソルが顔のごく近くに入ったときの一度だけのまばたき（m.look.blink）も重ねる

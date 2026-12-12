@@ -347,6 +347,10 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 .dlv-house{background:#87C6F3;}
 .dlv-house iframe{position:absolute;top:-80px;left:-200px;width:1620px;height:960px;border:0;transform:scale(.56);transform-origin:0 0;pointer-events:none;}
 .dlv figcaption{padding:20px 32px 26px;font-size:32px;font-weight:800;line-height:1.4;color:#231B3D;}
+.dlvtxt{margin-top:56px;max-width:860px;}
+.dlvtxt .dlv-k{margin:0 0 10px;font-size:32px;font-weight:800;color:#6246C9;}
+.dlvtxt .dlv-m{margin:0;font-size:52px;font-weight:800;line-height:1.4;color:#231B3D;}
+.dlvtxt .dlv-s{margin:28px 0 0;font-size:38px;font-weight:700;line-height:1.5;color:#5A5275;}
 .dlv-one{flex-direction:row;}
 .dlv-one figcaption{flex:0 0 560px;display:flex;flex-direction:column;justify-content:center;padding:40px 48px;font-size:44px;}
 .dlv-one figcaption b{font-size:30px;margin-bottom:12px;}
@@ -417,12 +421,10 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div>
 <div class="lifevis r2"><div class="housebox"><iframe data-src="../play/settings.html" title="ネムとネルカの箱庭の家（本物の画面）" loading="lazy" tabindex="-1"></iframe></div><video class="nelka3d" src="img/nelka-turn.webm" poster="img/nelka-3d.png" muted playsinline loop preload="auto" aria-label="兄のネルカ（3D モデル）"></video><p class="nelkatag">兄・ネルカ</p></div>
 </div></section>
-<section class="slide alt" id="deliver" data-nemu="440,392,720,870,.55" data-notice="1" data-notes="（約 20 秒）次に、その「！」を魅せる工夫です。AI は、ウィンドウを開かないとそこにいません。だからネムは、デスクトップに住むマスコットにしました。作業中も画面のすみにいて、話したいことがあると頭の上に「！」が出ます。（「！」を押す）押せば、話しかけてくれます。">
+<section class="slide alt" id="deliver" data-nemu="760,-420,1160,1500" data-sit="1" data-lift="96" data-size="300" data-notice="1" data-notes="（約 20 秒）次に、その「！」を魅せる工夫です。AI は、ウィンドウを開かないとそこにいません。だからネムは、デスクトップに住むマスコットにしました。作業中も画面のすみにいて、話したいことがあると頭の上に「！」が出ます。（「！」を押す）押せば、話しかけてくれます。">
 <p class="chap r1" style="align-self:flex-start;">「！」を魅せる</p>
-<h2 class="chaptitle r1" style="font-size:80px;margin-top:12px;">デスクトップにいるから、<span class="bang">目に入る</span></h2>
-<div class="dlvwrap r2">
-<figure class="dlv dlv-one"><div class="dlv-pic dlv-desk"></div><figcaption><b>デスクトップマスコット</b>アプリを開かなくても、<br>いつも画面のすみにいる<span class="dlv-sub">話したいことがあると、<br>頭の上に「！」</span></figcaption></figure>
-</div></section>
+<h2 class="chaptitle r1" style="font-size:84px;line-height:1.25;margin-top:16px;">デスクトップに<br>いるから、<span class="bang">目に入る</span></h2>
+<div class="dlvtxt r2"><p class="dlv-k">デスクトップマスコット</p><p class="dlv-m">アプリを開かなくても、<br>いつも画面のすみにいる</p><p class="dlv-s">話したいことがあると、<br>頭の上に「！」</p></div></section>
 <section class="slide alt" id="motion" data-notes="（約 15 秒）そして、動きにこだわりました。ジャンプはメンバーが自分で跳んでモーションキャプチャし、歩きはバンダイナムコ研究所のデータを使いました。本物の人の動きだから、ネムが生きて見えて、「！」が心に届きます。動きは 73 種類です。">
 <p class="chap r1" style="align-self:flex-start;">「！」を魅せる</p>
 <div class="motwrap">
@@ -777,6 +779,8 @@ function onSlide(){
     frame.classList.add('on');
     if(s.dataset.say&&win&&!s.dataset.said){s.dataset.said=1;setTimeout(()=>nemuSend({type:'say',text:s.dataset.say,emotion:'happy'}),700);}
   }else frame.classList.remove('on');
+  /* 大きさ：data-size のスライドだけ大きく（iframe は同じ localStorage の storage イベントで合わせる） */
+  try{const z=s.dataset.size||'170';if(localStorage.getItem('nemu.size')!==z)localStorage.setItem('nemu.size',z);}catch(e){}
   if(s.id==='share')chatStart();else chatStop();
   /* 家とチャット：近づいたら読む */
   for(const k of [i,i+1]){const f=slides[k]&&slides[k].querySelector('iframe[data-src]');if(f&&!f.src)f.src=f.dataset.src;}

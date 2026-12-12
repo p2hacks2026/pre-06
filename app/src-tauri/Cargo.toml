@@ -37,6 +37,8 @@ ureq = "3"
 sha2 = "0.11"
 # 2 台で同じ Markdown（日記・長期記憶）を書いたとき、行ごとに混ぜる（3-way merge）
 diffy = "0.5"
+# 操作するウィンドウの画像を JPEG にして AI に見せる（#187）。見たあとに画面が変わったかを比べる screen/patch.rs は、テストのためにどの OS でもビルドする
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 # 手が画面を読む（UI Automation）・マウスとキーボードを動かす（#36 の試作と同じ）
 [target.'cfg(windows)'.dependencies]
@@ -57,8 +59,6 @@ sha2 = "0.11"
 winvd = "0.0.49"
 # winvd が使う版の HWND・GUID を作るため
 windows058 = { package = "windows", version = "0.58", features = ["Win32_Foundation"] }
-# 操作するウィンドウの画像を JPEG にして AI に見せる（#187）
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
 
 [dev-dependencies]
 # eval（#359）で、AI が作った Word・PowerPoint・Excel のファイルから文字を読む

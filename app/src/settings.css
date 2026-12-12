@@ -150,3 +150,34 @@ html,
   user-select: all;
 }
 .row-note.is-error { color: var(--color-danger); }
+
+/* ---- 初回のセットアップ（AI との接続の同意。consent.ts）：画面いっぱいに重ねて、同意か「今は接続しない」を選ぶまで出す ---- */
+.setup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: var(--space-md);
+  overflow-y: auto;
+  background: color-mix(in srgb, var(--color-on-surface) 40%, transparent);
+}
+.setup-backdrop[hidden] { display: none; }
+.setup-sheet {
+  display: grid;
+  gap: var(--space-md);
+  width: min(720px, 100%);
+  max-height: calc(100vh - 2 * var(--space-md));
+  overflow-y: auto;
+  box-shadow: var(--shadow-float);
+}
+.setup-notice { display: grid; gap: var(--space-xs); }
+.setup-checks { display: grid; gap: var(--space-xs); margin: 0; padding: 0; border: 0; }
+.setup-checks legend { margin-bottom: var(--space-xs); }
+
+/* 接続先の表。せまいときは横に動かして読む */
+.consent-table { display: block; overflow-x: auto; border-collapse: collapse; font: var(--type-body-sm); }
+.consent-table th, .consent-table td { padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--color-outline-variant); text-align: left; vertical-align: top; }
+.consent-table thead th { color: var(--color-on-surface-variant); font: var(--type-label-sm); }
+.consent-table tbody th { font: var(--type-label-md); white-space: nowrap; }
+.consent-error { color: var(--color-danger); }

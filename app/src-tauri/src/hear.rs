@@ -13,6 +13,8 @@ use crate::messages::{send_to_body, show_state, AgentState, BodyCommand, Emotion
 /// sherpa-onnx が使う ONNX Runtime を、Windows 付属の古い版ではなく同梱の版で読み込む
 #[cfg(windows)]
 mod runtime;
+/// Copilot キーの Windows の設定を書きかえる・元に戻す
+mod copilot_key;
 
 /// 押しているあいだ話を聞くキーの既定（#624）。Copilot キーは Win+Shift+F23 として届くので、キーボードのフックで受ける（`copilot`）
 pub const COPILOT: &str = "Copilot";
@@ -72,10 +74,108 @@ pub fn is_key(pressed: &Shortcut) -> bool {
     matches!(current_key(), Key::Shortcut(_, shortcut) if shortcut == *pressed)
 }
 
-/// 起動したとき：保存したキー（なければ Copilot キー）で受けはじめる
+/// 起動したとき：保存したキー（なければ Copilot キー）で受けはじめる。Copilot キーのフックも始める
 pub fn register_key(app: &AppHandle) {
     let saved = key_file(app).and_then(|path| std::fs::read_to_string(path).ok()).and_then(|text| Key::parse(&text));
     use_key(app, saved.unwrap_or(Key::Copilot));
+    start_copilot(app);
+}
+
+/// Copilot キーを NEMU. の入力に置き換えるか（初回のセットアップか設定で選ぶ。初期値はオフ）。
+/// オンにすると、変える前の値を残してから Windows の Copilot キーの設定を NEMU. に書きかえ（`copilot_key.rs`）、
+/// NEMU. が動いているあいだは、キーボードのフックでキーを受け取る。オフ・アンインストールで、残した値に戻す
+static REPLACE: AtomicBool = AtomicBool::new(false);
+/// この PC で Copilot キーが押されたのを見たか（Windows から Copilot キーの有無を確かめる方法がないため、押されたら覚える）
+static SEEN: AtomicBool = AtomicBool::new(false);
+
+fn copilot_file(app: &AppHandle, name: &str) -> Option<std::path::PathBuf> {
+    use tauri::Manager;
+    Some(app.path().app_data_dir().ok()?.join("hear").join(name))
+}
+
+fn write_flag(app: &AppHandle, name: &str, on: bool) -> Result<(), String> {
+    let path = copilot_file(app, name).ok_or("アプリのデータのフォルダがない")?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, if on { "on" } else { "off" }).map_err(|e| e.to_string())
+}
+
+fn read_flag(app: &AppHandle, name: &str) -> bool {
+    copilot_file(app, name).is_some_and(|path| std::fs::read_to_string(path).is_ok_and(|text| text.trim() == "on"))
+}
+
+/// Copilot キーの置き換えの状態（設定の画面と初回のセットアップに出す）
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopilotState {
+    /// この PC で使えるか（Windows だけ）
+    pub available: bool,
+    /// この PC で Copilot キーが押されたのを見たか
+    pub seen: bool,
+    /// NEMU. の入力に置き換えているか
+    pub replace: bool,
+}
+
+pub fn copilot_state() -> CopilotState {
+    CopilotState { available: cfg!(windows), seen: SEEN.load(Ordering::SeqCst), replace: REPLACE.load(Ordering::SeqCst) }
+}
+
+/// Copilot キーを NEMU. の入力に置き換える・元に戻す。次に起動したときも同じにする
+pub fn copilot_replace_set(app: &AppHandle, on: bool) -> Result<(), String> {
+    sync_windows_setting(app, on)?;
+    write_flag(app, "copilot", on)?;
+    REPLACE.store(on, Ordering::SeqCst);
+    Ok(())
+}
+
+/// Windows の Copilot キーの設定を、置き換えのオン・オフに合わせる（何回呼んでも同じ）
+#[cfg(windows)]
+fn sync_windows_setting(app: &AppHandle, on: bool) -> Result<(), String> {
+    let mut registry = copilot_key::Registry;
+    if on {
+        copilot_key::apply(&mut registry, &app.config().identifier)
+    } else {
+        copilot_key::restore(&mut registry)
+    }
+}
+
+#[cfg(not(windows))]
+fn sync_windows_setting(_app: &AppHandle, _on: bool) -> Result<(), String> {
+    Ok(())
+}
+
+/// 設定の画面から：Copilot キーの置き換えのオン・オフ
+#[tauri::command]
+pub fn hear_copilot_set(app: AppHandle, on: bool) -> Result<HearSettings, String> {
+    copilot_replace_set(&app, on)?;
+    Ok(hear_settings())
+}
+
+/// Copilot キーのフックを始める。置き換えがオフのあいだは何も止めず、押されたことだけ覚える
+fn start_copilot(app: &AppHandle) {
+    let replace = read_flag(app, "copilot");
+    REPLACE.store(replace, Ordering::SeqCst);
+    // 入れ直し（アンインストーラーが戻す）や、途中で落ちたあとでも、Windows の設定を選んだとおりにそろえる
+    if let Err(e) = sync_windows_setting(app, replace) {
+        eprintln!("Copilot キーの Windows の設定をそろえられなかった: {e}");
+    }
+    SEEN.store(read_flag(app, "copilot-seen"), Ordering::SeqCst);
+    let app = app.clone();
+    let result = copilot::start(move |event| match event {
+        copilot::Event::Seen => {
+            if !SEEN.swap(true, Ordering::SeqCst) {
+                let _ = write_flag(&app, "copilot-seen", true);
+                use tauri::Emitter;
+                let _ = app.emit("consent", crate::consent::consent_get(app.clone()));
+            }
+        }
+        copilot::Event::Down => on_key(&app, ShortcutState::Pressed),
+        copilot::Event::Up => on_key(&app, ShortcutState::Released),
+    });
+    if let Err(e) = result {
+        eprintln!("Copilot キーのフックを始められなかった: {e}");
+    }
 }
 
 /// キーを替える。前のキーは放す。登録できなければ NEMU. がそう言う
@@ -86,14 +186,11 @@ fn use_key(app: &AppHandle, key: Key) {
         Some(Key::Shortcut(_, old)) => {
             let _ = app.global_shortcut().unregister(old);
         }
-        Some(Key::Copilot) => copilot::stop(),
-        None => {}
+        Some(Key::Copilot) | None => {}
     }
     let result = match &key {
-        Key::Copilot => {
-            let app = app.clone();
-            copilot::start(move |down| on_key(&app, if down { ShortcutState::Pressed } else { ShortcutState::Released }))
-        }
+        // Copilot キーのフックは、置き換えのオン・オフにかかわらず起動したときから動いている（`start_copilot`）
+        Key::Copilot => Ok(()),
         Key::Shortcut(_, shortcut) => app.global_shortcut().register(*shortcut).map_err(|e| e.to_string()),
     };
     if let Err(e) = result {
@@ -106,6 +203,7 @@ fn use_key(app: &AppHandle, key: Key) {
 #[derive(Clone, serde::Serialize)]
 pub struct HearSettings {
     always: bool,
+    copilot: CopilotState,
     key: String,
     label: String,
     /// Copilot キーのない PC 向けに、設定の画面で出すキーの例
@@ -115,7 +213,7 @@ pub struct HearSettings {
 #[tauri::command]
 pub fn hear_settings() -> HearSettings {
     let key = current_key();
-    HearSettings { always: ALWAYS.load(Ordering::SeqCst), key: key.text(), label: key.label(), fallback: FALLBACK }
+    HearSettings { always: ALWAYS.load(Ordering::SeqCst), copilot: copilot_state(), key: key.text(), label: key.label(), fallback: FALLBACK }
 }
 
 /// 設定の画面から：話を聞くキーを替えて保存する
@@ -234,7 +332,7 @@ fn listening_failed(app: &AppHandle) {
 #[cfg_attr(not(windows), allow(dead_code))]
 const CURL_LIMITS: [&str; 6] = ["--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "60"];
 
-/// これより短い押し方は、押しまちがいとして何もしない（秒）
+/// これより短い押し方は、話しかけずにチャットの入力欄を開く（秒）
 const SHORTEST: f32 = 0.3;
 
 /// NEMU. のひとこと（吹き出し）
@@ -255,8 +353,9 @@ pub fn on_key(app: &AppHandle, state: ShortcutState) {
         return;
     }
     if ALWAYS.load(Ordering::SeqCst) {
+        // 待ち受け中は声をいつも聞いているので、キーはチャットの入力欄を前に出す
         if state == ShortcutState::Pressed {
-            say(app, "いまは待ち受け中だから、そのまま話しかけてね", Emotion::Neutral);
+            crate::shortcut::open_chat(app);
         }
         return;
     }
@@ -307,9 +406,10 @@ fn heard(app: &AppHandle, recording: engine::Recording) {
 /// 聞いた音を文字にして、チャットに送る。key は、キーを押して話したとき（待ち受けでは、聞きとれなくても何も言わない）
 fn heard_audio(app: &AppHandle, audio: engine::Audio, key: bool) {
     if key && audio.seconds() < SHORTEST {
+        // 短く押しただけなら、チャットの入力欄を前に出して、文字で話しかけられるようにする
         show_state(app, AgentState::Idle, None);
-        say(app, &format!("{} を押しているあいだに話してね", current_key().label()), Emotion::Neutral);
         crate::voice::stage(app, "終わり");
+        crate::shortcut::open_chat(app);
         return;
     }
     if !engine::model_ready(app) {
@@ -835,12 +935,11 @@ mod copilot {
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-    use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_F23, VK_LSHIFT, VK_LWIN,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_UP, MSG, WH_KEYBOARD_LL, WM_QUIT,
+        CallNextHookEx, GetMessageW, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_UP, MSG, WH_KEYBOARD_LL,
     };
 
     /// 送り直したキーの印（フックがもう一度止めないように）
@@ -859,28 +958,36 @@ mod copilot {
         Releasing,
     }
 
+    /// フックから別のスレッドへ渡すこと
+    pub enum Event {
+        /// Copilot キーが押された（置き換えがオフでも知らせる。この PC に Copilot キーがあると分かる）
+        Seen,
+        /// 置き換えがオンのとき：押した
+        Down,
+        /// 置き換えがオンのとき：離した
+        Up,
+    }
+
     struct State {
         stage: Stage,
         held: Vec<KBDLLHOOKSTRUCT>,
         since: Instant,
-        /// 押した（true）・離した（false）を、別のスレッドへ渡す。フックはすぐ返さないと Windows に外される
-        events: std::sync::mpsc::Sender<bool>,
-        thread: u32,
+        /// 別のスレッドへ渡す。フックはすぐ返さないと Windows に外される
+        events: std::sync::mpsc::Sender<Event>,
     }
 
     static STATE: Mutex<Option<State>> = Mutex::new(None);
 
-    pub fn start(handler: impl Fn(bool) + Send + 'static) -> Result<(), String> {
-        let (events, received) = std::sync::mpsc::channel::<bool>();
+    pub fn start(handler: impl Fn(Event) + Send + 'static) -> Result<(), String> {
+        let (events, received) = std::sync::mpsc::channel::<Event>();
         std::thread::spawn(move || {
-            for down in received {
-                handler(down);
+            for event in received {
+                handler(event);
             }
         });
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let thread = unsafe { GetCurrentThreadId() };
-            *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(State { stage: Stage::Idle, held: Vec::new(), since: Instant::now(), events, thread });
+            *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(State { stage: Stage::Idle, held: Vec::new(), since: Instant::now(), events });
             let hook = match unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) } {
                 Ok(hook) => hook,
                 Err(e) => {
@@ -896,12 +1003,6 @@ mod copilot {
             let _ = unsafe { UnhookWindowsHookEx(hook) };
         });
         receiver.recv().map_err(|e| e.to_string())?
-    }
-
-    pub fn stop() {
-        if let Some(state) = STATE.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let _ = unsafe { PostThreadMessageW(state.thread, WM_QUIT, WPARAM(0), LPARAM(0)) };
-        }
     }
 
     /// 止めていたキーを、そのまま送り直す
@@ -945,6 +1046,18 @@ mod copilot {
         let Some(state) = slot.as_mut() else { return false };
         let up = key.flags.contains(LLKHF_UP);
         let vk = VIRTUAL_KEY(key.vkCode as u16);
+        // 置き換えがオフ：何も止めない（Copilot キーは Windows の Copilot を開く）。F23 は Copilot キーだけが送るので、来たら覚える
+        if !super::REPLACE.load(std::sync::atomic::Ordering::SeqCst) {
+            if vk == VK_F23 && !up && !super::SEEN.load(std::sync::atomic::Ordering::SeqCst) {
+                let _ = state.events.send(Event::Seen);
+            }
+            // 止めている途中でオフにされたら、止めていたキーを送り直す
+            state.stage = Stage::Idle;
+            let held = std::mem::take(&mut state.held);
+            drop(slot);
+            replay(&held);
+            return false;
+        }
         match state.stage {
             Stage::Idle if vk == VK_LWIN && !up => {
                 state.stage = Stage::Waiting;
@@ -961,7 +1074,8 @@ mod copilot {
                 } else if in_time && !up && vk == VK_F23 && state.held.len() == 2 {
                     state.stage = Stage::Down;
                     state.held.clear();
-                    let _ = state.events.send(true);
+                    let _ = state.events.send(Event::Seen);
+                    let _ = state.events.send(Event::Down);
                     true
                 } else {
                     // Copilot キーではなかった：止めていたキーと、このキーを、その順に送り直す
@@ -975,7 +1089,7 @@ mod copilot {
             }
             Stage::Down if vk == VK_F23 && up => {
                 state.stage = Stage::Releasing;
-                let _ = state.events.send(false);
+                let _ = state.events.send(Event::Up);
                 true
             }
             // 押しているあいだの F23 のくり返し
@@ -996,8 +1110,13 @@ mod copilot {
 
 #[cfg(not(windows))]
 mod copilot {
-    pub fn start(_handler: impl Fn(bool) + Send + 'static) -> Result<(), String> {
+    #[allow(dead_code)]
+    pub enum Event {
+        Seen,
+        Down,
+        Up,
+    }
+    pub fn start(_handler: impl Fn(Event) + Send + 'static) -> Result<(), String> {
         Err("Copilot キーは Windows だけ".into())
     }
-    pub fn stop() {}
 }

@@ -44,10 +44,9 @@
 !define NEMU_CONSENT_VERSION "1"
 
 Var NemuCopilotBox
+Var NemuAllBox
 Var NemuReadBox
 Var NemuCostBox
-Var NemuCopilotCheckBox
-Var NemuRevokeBox
 Var NemuLaterBox
 
 !macro NSIS_HOOK_PREFINISHPAGE
@@ -81,37 +80,36 @@ Var NemuLaterBox
     Pop $NemuCopilotBox
     ${NSD_AddStyle} $NemuCopilotBox ${BS_MULTILINE}
     ${NSD_OnClick} $NemuCopilotBox NemuConsentUpdate
-    ${NSD_CreateLabel} 0 22u 100% 10u "確認すること"
+    ${NSD_CreateLabel} 0 22u 100% 10u "確認すること（AI に接続するときに要ります）"
     Pop $0
-    ${NSD_CreateCheckbox} 0 34u 100% 14u "接続先と、送るデータの種類を読んだ"
+    ${NSD_CreateCheckbox} 0 34u 100% 14u "すべてに同意する"
+    Pop $NemuAllBox
+    ${NSD_CreateCheckbox} 12u 50u -12u 14u "接続先と、送るデータの種類を読んだ"
     Pop $NemuReadBox
-    ${NSD_CreateCheckbox} 0 50u 100% 14u "接続するとトークンを消費し、料金がかかる場合があることを理解した"
+    ${NSD_CreateCheckbox} 12u 66u -12u 14u "接続するとトークンを消費し、料金がかかる場合があることを理解した"
     Pop $NemuCostBox
-    ${NSD_CreateCheckbox} 0 66u 100% 14u "Copilot キーを NEMU. の入力に置き換えることを理解した（元に戻せる）"
-    Pop $NemuCopilotCheckBox
-    ${NSD_CreateCheckbox} 0 82u 100% 14u "同意はいつでも設定から取り消せることを理解した"
-    Pop $NemuRevokeBox
-    ${NSD_CreateCheckbox} 0 106u 100% 14u "今は AI に接続しない（あとで NEMU. の設定から同意できます）"
+    ${NSD_CreateCheckbox} 0 90u 100% 14u "今は AI に接続しない（あとで NEMU. の設定から同意できます）"
     Pop $NemuLaterBox
+    ${NSD_OnClick} $NemuAllBox NemuConsentAll
     ${NSD_OnClick} $NemuReadBox NemuConsentUpdate
     ${NSD_OnClick} $NemuCostBox NemuConsentUpdate
-    ${NSD_OnClick} $NemuCopilotCheckBox NemuConsentUpdate
-    ${NSD_OnClick} $NemuRevokeBox NemuConsentUpdate
     ${NSD_OnClick} $NemuLaterBox NemuConsentUpdate
     Call NemuConsentUpdate
     nsDialogs::Show
   FunctionEnd
 
-  ; 「同意して接続」は、確認を全部チェックするまで押せない（Copilot キーを置き換えるときは、その確認も要る）。
+  ; 「すべてに同意する」：確認の 2 つをまとめてチェックする・外す
+  Function NemuConsentAll
+    ${NSD_GetState} $NemuAllBox $1
+    ${NSD_SetState} $NemuReadBox $1
+    ${NSD_SetState} $NemuCostBox $1
+    Call NemuConsentUpdate
+  FunctionEnd
+
+  ; 「同意して接続」は、送るデータと料金の 2 つの確認にチェックするまで押せない（#664）。
+  ; Copilot キーの置き換えは、上の欄を選んだこと自体が答えなので、別の確認は聞かない。
   ; 「今は AI に接続しない」なら、チェックなしで次へ進める
   Function NemuConsentUpdate
-    ${NSD_GetState} $NemuCopilotBox $1
-    ${If} $1 == ${BST_CHECKED}
-      EnableWindow $NemuCopilotCheckBox 1
-    ${Else}
-      ${NSD_Uncheck} $NemuCopilotCheckBox
-      EnableWindow $NemuCopilotCheckBox 0
-    ${EndIf}
     StrCpy $2 1
     ${NSD_GetState} $NemuReadBox $3
     ${If} $3 != ${BST_CHECKED}
@@ -121,14 +119,11 @@ Var NemuLaterBox
     ${If} $3 != ${BST_CHECKED}
       StrCpy $2 0
     ${EndIf}
-    ${NSD_GetState} $NemuRevokeBox $3
-    ${If} $3 != ${BST_CHECKED}
-      StrCpy $2 0
-    ${EndIf}
-    ${NSD_GetState} $NemuCopilotCheckBox $3
-    ${If} $1 == ${BST_CHECKED}
-    ${AndIf} $3 != ${BST_CHECKED}
-      StrCpy $2 0
+    ; 2 つとも付いていれば「すべてに同意する」も付ける（1 つ外したら外す）
+    ${If} $2 == 1
+      ${NSD_Check} $NemuAllBox
+    ${Else}
+      ${NSD_Uncheck} $NemuAllBox
     ${EndIf}
     GetDlgItem $4 $HWNDPARENT 1
     ${NSD_GetState} $NemuLaterBox $3
@@ -148,8 +143,8 @@ Var NemuLaterBox
     ${Else}
       StrCpy $5 "1"
     ${EndIf}
-    ; Copilot キーは、置き換えの確認にチェックしたときだけ置き換える
-    ${NSD_GetState} $NemuCopilotCheckBox $3
+    ; Copilot キーは、置き換える欄を選んだときだけ置き換える
+    ${NSD_GetState} $NemuCopilotBox $3
     ${If} $3 == ${BST_CHECKED}
       StrCpy $6 "1"
     ${Else}

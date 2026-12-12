@@ -530,7 +530,7 @@
     <div id="setup" class="setup-backdrop" hidden>
       <section class="card sheet setup-sheet" data-ui="setup" role="dialog" aria-modal="true" aria-labelledby="setup-title">
         <h2 id="setup-title" class="tab-title">はじめに：AI との接続</h2>
-        <p class="card-note">NEMU. は、返事を考えるときなどに外の AI につなぎます。接続先と送るデータを読んで、同意したら「同意して接続」を押してください。同意するまで、AI にはつなぎません。</p>
+        <p class="card-note">NEMU. は、返事を考えるときなどに外の AI につなぎます。接続先と送るデータを読んで、同意したら「同意して接続」を押してください。同意するまで、AI にはつなぎません。同意は、あとから設定の「頭脳」でいつでも取り消せます。</p>
         <table class="consent-table">
                 <thead><tr><th scope="col">接続先</th><th scope="col">使うこと</th><th scope="col">使うキー・ID</th><th scope="col">送るデータ</th></tr></thead>
                 <tbody>
@@ -552,11 +552,10 @@
           <input id="setup-copilot" class="switch" type="checkbox" role="switch" />
         </label>
         <fieldset class="setup-checks">
-          <legend class="row-title">確認すること</legend>
-          <label class="check"><input id="setup-check-read" type="checkbox" />接続先と、送るデータの種類を読んだ</label>
-          <label class="check"><input id="setup-check-cost" type="checkbox" />接続するとトークンを消費し、料金がかかる場合があることを理解した</label>
-          <label id="setup-check-copilot-row" class="check"><input id="setup-check-copilot" type="checkbox" />Copilot キーを NEMU. の入力に置き換えることを理解した（元に戻せる）</label>
-          <label class="check"><input id="setup-check-revoke" type="checkbox" />同意はいつでも設定から取り消せることを理解した</label>
+          <legend class="row-title">確認すること（AI に接続するときに要ります）</legend>
+          <label class="check"><input id="setup-check-all" type="checkbox" />すべてに同意する</label>
+          <label class="check setup-check-item"><input id="setup-check-read" type="checkbox" />接続先と、送るデータの種類を読んだ</label>
+          <label class="check setup-check-item"><input id="setup-check-cost" type="checkbox" />接続するとトークンを消費し、料金がかかる場合があることを理解した</label>
         </fieldset>
         <div class="cue-actions">
           <button id="setup-agree" class="button is-primary" type="button" disabled>同意して接続</button>

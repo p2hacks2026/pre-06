@@ -34,9 +34,10 @@ export function copilotWindowsNote(state: CopilotState): string {
     : "";
 }
 
-/** セットアップで、同意して接続できるか（Copilot キーを置き換えるときは、その確認も要る） */
-export function readyToAgree(checks: { read: boolean; cost: boolean; revoke: boolean; copilot: boolean }, replaceCopilot: boolean): boolean {
-  return checks.read && checks.cost && checks.revoke && (!replaceCopilot || checks.copilot);
+/** セットアップで、同意して接続できるか。言質を取るのは、送るデータと料金の 2 つだけ（#664）。
+ * Copilot キーの置き換えは、その欄を選んだこと自体が答えなので、別の確認は聞かない */
+export function readyToAgree(checks: { read: boolean; cost: boolean }): boolean {
+  return checks.read && checks.cost;
 }
 
 /** 設定の欄に出す、いまの同意の状態 */
@@ -54,9 +55,9 @@ export function setupConsent() {
   const copilotRow = document.querySelector<HTMLElement>("#setup-copilot-row")!;
   const copilot = document.querySelector<HTMLInputElement>("#setup-copilot")!;
   const copilotNote = document.querySelector<HTMLElement>("#setup-copilot-note")!;
-  const copilotCheckRow = document.querySelector<HTMLElement>("#setup-check-copilot-row")!;
   const check = (id: string) => document.querySelector<HTMLInputElement>(`#setup-check-${id}`)!;
-  const checks = { read: check("read"), cost: check("cost"), copilot: check("copilot"), revoke: check("revoke") };
+  const all = check("all");
+  const checks = { read: check("read"), cost: check("cost") };
   const stateText = document.querySelector<HTMLElement>("#ai-consent-state")!;
   const errorText = document.querySelector<HTMLElement>("#ai-consent-error")!;
   const open = document.querySelector<HTMLButtonElement>("#ai-consent-open")!;
@@ -64,13 +65,16 @@ export function setupConsent() {
   const firstCopilotNote = copilotNote.textContent ?? "";
 
   const refresh = () => {
-    copilotCheckRow.hidden = !copilot.checked;
-    agree.disabled = !readyToAgree(
-      { read: checks.read.checked, cost: checks.cost.checked, revoke: checks.revoke.checked, copilot: checks.copilot.checked },
-      copilot.checked,
-    );
+    const ready = readyToAgree({ read: checks.read.checked, cost: checks.cost.checked });
+    // 「すべてに同意する」は、2 つとも付いているときだけ付く（1 つ外したら外れる）
+    all.checked = ready;
+    agree.disabled = !ready;
   };
-  for (const input of [copilot, ...Object.values(checks)]) input.addEventListener("change", refresh);
+  for (const input of Object.values(checks)) input.addEventListener("change", refresh);
+  all.addEventListener("change", () => {
+    for (const input of Object.values(checks)) input.checked = all.checked;
+    refresh();
+  });
 
   const showSetup = (state: ConsentState) => {
     // Copilot キーの置き換えは Windows だけ。初期値は、いまの設定（はじめてならオフ）
@@ -81,7 +85,7 @@ export function setupConsent() {
     status.textContent = "";
     refresh();
     backdrop.hidden = false;
-    checks.read.focus();
+    all.focus();
   };
   const show = (state: ConsentState) => {
     stateText.textContent = consentText(state);
@@ -113,8 +117,8 @@ export function setupConsent() {
   const decide = async (ai: boolean) => {
     agree.disabled = later.disabled = true;
     try {
-      // Copilot キーは、置き換えの確認にチェックしたときだけ置き換える（「今は接続しない」でも選べる）
-      const copilotOn = current?.copilot.available ? copilot.checked && checks.copilot.checked : undefined;
+      // Copilot キーは、置き換える欄を選んだときだけ置き換える（「今は接続しない」でも選べる）
+      const copilotOn = current?.copilot.available ? copilot.checked : undefined;
       take(await invoke<ConsentState>("consent_set", { ai, copilot: copilotOn }));
       backdrop.hidden = true;
     } catch (error) {

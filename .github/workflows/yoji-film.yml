@@ -1,0 +1,39 @@
+name: NEMU short film
+on:
+  push:
+    branches: [video/astra-yoji-20261212]
+    paths:
+      - "yoji/src/**"
+      - ".github/workflows/yoji-film.yml"
+permissions:
+  contents: read
+jobs:
+  film:
+    if: github.repository == 'p2hacks2026/pre-06' && github.ref == 'refs/heads/video/astra-yoji-20261212'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: false
+      - name: Check source artwork
+        run: |
+          test -s app/public/house/house-day.webp && test -s app/public/house/scene-night.webp
+          test -s docs/images/readme/group.jpg
+          google-chrome --version
+          node -v
+      - name: Render
+        if: hashFiles('yoji/src/render.mjs') != ''
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y ffmpeg
+          cd yoji/src
+          npm install --ignore-scripts --no-audit --no-fund puppeteer-core@24.31.0
+          node render.mjs
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('yoji/out/*.mp4') != ''
+        with:
+          name: NEMU-yoji
+          path: yoji/out/
+          retention-days: 5

@@ -347,6 +347,10 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 .dlv-house{background:#87C6F3;}
 .dlv-house iframe{position:absolute;top:-80px;left:-200px;width:1620px;height:960px;border:0;transform:scale(.56);transform-origin:0 0;pointer-events:none;}
 .dlv figcaption{padding:20px 32px 26px;font-size:32px;font-weight:800;line-height:1.4;color:#231B3D;}
+.divider{justify-content:center;align-items:center;}
+.divwrap{text-align:center;}
+.divnum{margin:0;font-size:64px;font-weight:800;letter-spacing:.1em;color:#6246C9;}
+.divtitle{margin:12px 0 0;font-size:150px;font-weight:800;line-height:1.15;color:#231B3D;}
 .dlvtxt{margin-top:56px;max-width:860px;}
 .dlvtxt .dlv-k{margin:0 0 10px;font-size:32px;font-weight:800;color:#6246C9;}
 .dlvtxt .dlv-m{margin:0;font-size:52px;font-weight:800;line-height:1.4;color:#231B3D;}
@@ -386,6 +390,8 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 <section class="slide" id="pv" data-notes="（PV が流れる。約 1 分 16 秒）流れないときは、ドライブの「NEMU. PV完成版.mp4」を手で流す。終わったら → キー。">
 <video class="pvvid" src="img/pv.mp4" playsinline preload="auto" aria-label="NEMU. の PV"></video>
 <div class="pvwait"><p>PV（約 1 分 16 秒）<br><span style="font-size:40px;font-weight:700;">動画のファイルを入れると、ここで流れる</span></p></div></section>
+<section class="slide divider" id="d1" data-notes="（1〜2 秒、見出しだけ。すぐ次へ）">
+<div class="divwrap"><p class="divnum r1">01</p><h2 class="divtitle r1">問題提起</h2></div></section>
 <section class="slide" id="problem" data-notes="（約 25 秒）皆さん、ChatGPT や Claude を毎日開いていますか？ 多くの人は、調べたいことや頼みたい作業があるときだけ開いて、終わったら閉じると思います。AI は道具で、画面の向こうには誰もいません。私たちが作ったのは、タスクがなくても、開きたくなる AI。それが NEMU. です。">
 <p class="eyebrow r1">いまの AI</p>
 <div class="spacer"></div>
@@ -408,6 +414,8 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div>
 <div class="chatbox r2"><iframe data-src="../play/settings.html" title="NEMU. のチャット（本物の画面）" loading="lazy"></iframe></div>
 </div></section>
+<section class="slide divider" id="d2" data-notes="（1〜2 秒、見出しだけ。すぐ次へ）">
+<div class="divwrap"><p class="divnum r1">02</p><h2 class="divtitle r1"><span class="bang">「！」</span>を増やす</h2></div></section>
 <section class="slide alt" id="life" data-livechar="nelka" data-liverect="1400,300,520,780" data-livesit="1" data-livelift="96" data-notes="（約 20 秒）だから、ネムの「！」を増やす工夫をしました。それが、兄のネルカです。ネムとネルカは箱庭の家で、PC の時計と同じ 1 日を過ごします。ネルカがいるから、僕らが話しかけていないあいだも、二人の会話が進みます。ネムの世界と物語の幅が広がって、出来事が起きるたびに、ネムの「！」が生まれます。（Pages の HTML 版では、右のネルカは本物のアプリのネルカ。ネムの代わりに出てきて、タスクバーに腰かける）">
 <div class="sharewrap">
 <div class="sharetxt">
@@ -421,6 +429,8 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div>
 <div class="lifevis r2"><div class="housebox"><iframe data-src="../play/settings.html" title="ネムとネルカの箱庭の家（本物の画面）" loading="lazy" tabindex="-1"></iframe></div><video class="nelka3d" src="img/nelka-turn.webm" poster="img/nelka-3d.png" muted playsinline loop preload="auto" aria-label="兄のネルカ（3D モデル）"></video><p class="nelkatag">兄・ネルカ</p></div>
 </div></section>
+<section class="slide divider" id="d3" data-notes="（1〜2 秒、見出しだけ。すぐ次へ）">
+<div class="divwrap"><p class="divnum r1">03</p><h2 class="divtitle r1"><span class="bang">「！」</span>を魅せる</h2></div></section>
 <section class="slide alt" id="deliver" data-nemu="760,-420,1160,1500" data-sit="1" data-lift="96" data-size="300" data-notice="1" data-notes="（約 20 秒）次に、その「！」を魅せる工夫です。AI は、ウィンドウを開かないとそこにいません。だからネムは、デスクトップに住むマスコットにしました。作業中も画面のすみにいて、話したいことがあると頭の上に「！」が出ます。（「！」を押す）押せば、話しかけてくれます。">
 <p class="chap r1" style="align-self:flex-start;">「！」を魅せる</p>
 <h2 class="chaptitle r1" style="font-size:84px;line-height:1.25;margin-top:16px;">デスクトップに<br>いるから、<span class="bang">目に入る</span></h2>
@@ -449,6 +459,8 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div>
 </div>
 <p class="r3" style="font-size:44px;font-weight:800;margin:28px 0 0;">ネムが、エージェントと僕らを<span class="bang">つなぐ</span>。</p></section>
+<section class="slide divider" id="d4" data-notes="（1〜2 秒、見出しだけ。すぐ次へ）">
+<div class="divwrap"><p class="divnum r1">04</p><h2 class="divtitle r1">開発</h2></div></section>
 <section class="slide" id="ai" data-notes="（約 25 秒）ここからは開発です。8 日でここまで作れたのは、5 人全員が AI エージェントと一緒に開発したからです。何を作るかと設計は人が決め、叩き台と実装は AI、確かめてマージするのは人。この分担で、PR は 369 本、Issue は 310 件になりました。">
 <p class="eyebrow r1">開発</p>
 <h2 class="r1" style="font-size:96px;line-height:1.2;">5 人全員が、<br><span class="bang">AI エージェントと</span>開発した</h2>

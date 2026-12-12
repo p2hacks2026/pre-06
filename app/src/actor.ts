@@ -76,8 +76,8 @@ const LOW_NAMES: Record<Low["kind"], string> = {
   edge: "ani_腹ばいで押す",
   drop: "ani_飛び降りて押す",
 };
-/** ポーチの動き。openTab（#344）は名前がまだないので、コードでの名前（docs/motions.md の「名前のない動き」） */
-const POCKET_NAMES = { pop: "ani_ポケットにしまう", fold: "ani_たたんでしまう", out: "openTab" } as const;
+/** ポーチの動き */
+const POCKET_NAMES = { pop: "ani_ポケットにしまう", fold: "ani_たたんでしまう", out: "ani_タブを開く" } as const;
 const IDLE_NAMES: Record<IdleAct, string> = {
   look: "ani_きょろきょろ",
   shift: "ani_体重移動",
@@ -89,8 +89,8 @@ const IDLE_NAMES: Record<IdleAct, string> = {
   phone: "ani_スマホ",
   doze: "ani_居眠り",
   startle: "ani_はっと気づく",
+  swing: "ani_足ぶらぶら",
   // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
-  swing: "swing",
   reachFront: "reachFront",
   sigh: "sigh",
   deepBreath: "deepBreath",
@@ -1448,12 +1448,10 @@ export class Actor extends FollowActor {
     if (this.pocketing) names.add(POCKET_NAMES[this.pocketing.style]);
     if (this.scrolling) names.add("ani_スクロール");
     if (this.idle) names.add(IDLE_NAMES[this.idle.act]);
-    // 腰かける・立ち上がる（名前がまだないので、コードでの名前）
     const sitName = this.sitClock.motionName;
-    if (sitName) names.add(sitName);
-    // 名前がまだないので、コードでの名前で出す（docs/motions.md の「名前のない動き」）
-    if (this.patClock.motion) names.add("pat");
-    if (this.grooveClock.moving) names.add("groove");
+    if (sitName) names.add(sitName === "standUp" ? "ani_立ち上がる" : "ani_座る");
+    if (this.patClock.motion) names.add("ani_撫でられる");
+    if (this.grooveClock.moving) names.add("ani_曲に乗る");
     // 考え中は、体のゆれではなく考えるポーズ（thinkClock）で見せる
     const state = STATE_NAMES[this.state];
     const shown = this.state === "thinking" ? this.thinkClock.amount : this.stateAmount;

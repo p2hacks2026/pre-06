@@ -598,7 +598,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     "wheel",
     (event) => {
       event.preventDefault();
-      if (event.deltaY === 0) return;
+      if (event.deltaY === 0 || activePointer !== null) return;
       const width = container.clientWidth;
       const height = container.clientHeight;
       if (!width || !height) return;
@@ -607,6 +607,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       if (zoomIn && zoomCursor && zoomCursor[0] === event.clientX && zoomCursor[1] === event.clientY) return;
       zoomCursor = zoomIn ? [event.clientX, event.clientY] : null;
       camera.zoom(width, height, zoomIn ? toHouse(event) : null);
+      canvas.classList.toggle("is-zoomed", zoomIn);
     },
     { passive: false },
   );
@@ -932,14 +933,31 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   /** カーソルの位置（つまんだところが向かう先）。動かすのは毎フレームの stepHeld */
   let pinchTarget: [number, number] | null = null;
   const walkerAt = (event: MouseEvent) => (hitWalker(nemu, event) ? nemu : hitWalker(nelka, event) ? nelka : null);
+  // 押したときにキャラと背景のどちらをつかむか決め、離すまで切り替えない。
+  let activePointer: number | null = null;
+  let panFrom: { x: number; y: number } | null = null;
   canvas.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || activePointer !== null) return;
     const w = walkerAt(event);
-    if (!w) return;
+    if (!w && !camera.canPan) return;
     canvas.setPointerCapture(event.pointerId);
+    activePointer = event.pointerId;
+    if (!w) {
+      panFrom = { x: event.clientX, y: event.clientY };
+      canvas.style.cursor = "grabbing";
+      return;
+    }
     held = { w, moved: 0, sx: event.clientX, sy: event.clientY, px: 0, py: 0, vx: 0, vy: 0, angle: 0, spin: 0, flail: 0, sky: false };
   });
   canvas.addEventListener("pointermove", (event) => {
+    if (activePointer !== null && event.pointerId !== activePointer) return;
+    if (panFrom) {
+      camera.pan(event.clientX - panFrom.x, event.clientY - panFrom.y);
+      panFrom.x = event.clientX;
+      panFrom.y = event.clientY;
+      zoomCursor = null;
+      return;
+    }
     if (!held) {
       canvas.style.cursor = walkerAt(event) ? "grab" : "";
       return;
@@ -961,6 +979,9 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     held.sky = isSky(hx, hy);
   });
   const letGo = (event: PointerEvent) => {
+    if (event.pointerId !== activePointer) return;
+    activePointer = null;
+    panFrom = null;
     const h = held;
     held = null;
     pinchTarget = null;
@@ -989,6 +1010,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   };
   canvas.addEventListener("pointerup", letGo);
   canvas.addEventListener("pointercancel", letGo);
+  canvas.addEventListener("lostpointercapture", letGo);
 
   /** つまんでいるあいだ：つまんだところをカーソルへ寄せ、その加速度で体を振り子のように揺らす */
   function stepHeld(dt: number) {

@@ -57,3 +57,10 @@ test("インストーラーにも、同じ注意書きと確認がある", () =>
     assert.ok(!hooks.includes(text), `hooks.nsh に「${text}」が残っている`);
   }
 });
+
+test("アプリを起動したときには、セットアップを出さない（同意はインストーラーで確かめる）", () => {
+  const source = readFileSync(new URL("../src/consent.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /needsSetup/);
+  // セットアップを開くのは、設定の「AI との接続」のボタンだけ
+  assert.equal(source.match(/showSetup\(/g)?.length, 1, "設定のボタンのほかにも showSetup を呼んでいる");
+});

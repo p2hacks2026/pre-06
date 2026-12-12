@@ -151,7 +151,7 @@ html,
 }
 .row-note.is-error { color: var(--color-danger); }
 
-/* ---- 初回のセットアップ（AI との接続の同意。consent.ts）：画面いっぱいに重ねて、同意か「今は接続しない」を選ぶまで出す ---- */
+/* ---- セットアップ（AI との接続の同意。consent.ts。設定の「AI との接続」から開く）：画面いっぱいに重ねて、同意か「今は接続しない」を選ぶまで出す ---- */
 .setup-backdrop {
   position: fixed;
   inset: 0;

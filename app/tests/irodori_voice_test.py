@@ -53,6 +53,18 @@ class SpeechTests(unittest.TestCase):
             ["ドアを開けたよ。", "風が気持ちよかった。", "明日も晴れるといいな"],
         )
 
+    def test_volume_is_kept_between_0_and_1_and_scales_the_samples(self):
+        self.assertEqual(self.reader.volume, 1.0)
+        self.send("volume", volume=0.5)
+        self.assertEqual(self.reader.volume, 0.5)
+        self.send("volume", volume=3)
+        self.assertEqual(self.reader.volume, 1.0)
+        self.send("volume", volume=-1)
+        self.assertEqual(self.reader.volume, 0.0)
+        pcm = voice.array("h", [1000, -1000, 32767]).tobytes()
+        self.assertEqual(list(voice.array("h", voice.scaled(pcm, 2, 0.5))), [500, -500, 16383])
+        self.assertEqual(voice.scaled(pcm, 2, 1.0), pcm)
+
     def test_warm_loads_only_with_a_gpu(self):
         for gpu in (False, True):
             voice.GPU = gpu

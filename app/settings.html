@@ -152,6 +152,12 @@
                 </span>
                 <input id="voice-on" class="switch" type="checkbox" role="switch" />
               </label>
+              <div class="slider-head">
+                <label class="row-title" for="voice-volume">セリフの音量</label>
+                <output id="voice-volume-value" class="slider-value" for="voice-volume">100%</output>
+              </div>
+              <input id="voice-volume" class="slider" type="range" min="0" max="100" step="5" value="100" />
+              <div class="slider-scale" aria-hidden="true"><span>小さい</span><span>大きい</span></div>
               <div class="row">
                 <span class="row-text">
                   <span class="row-title">声を聞いてみる</span>

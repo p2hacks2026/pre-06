@@ -16,6 +16,8 @@ use crate::memory::Owner;
 #[derive(Default)]
 struct VoiceState {
     enabled: bool,
+    /// セリフの音量（0〜1。#347）。まだ聞いていなければ None（1 で鳴らす）
+    volume: Option<f32>,
     worker: Option<Child>,
 }
 
@@ -25,7 +27,14 @@ pub struct Voice(Mutex<VoiceState>);
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum VoiceRequest {
-    Configure { enabled: bool },
+    /// 声のオン・オフと、セリフの音量（0〜1）。フロントエンドから
+    Configure {
+        enabled: bool,
+        #[serde(default = "full_volume")]
+        volume: f32,
+    },
+    /// セリフの音量（0〜1）。ワーカーにだけ送る（次に鳴らす音から効く）
+    Volume { volume: f32 },
     /// モデルの用意を始める（GPU のある PC だけ。ワーカーが決める）
     Warm,
     /// 吹き出しのセリフ
@@ -46,6 +55,10 @@ pub enum VoiceRequest {
     /// ElevenLabs のキーと声（#591）。バックエンドだけが送る（フロントエンドからは受けない）。キーが空なら使わない
     /// nelka はネルカの声の ID（空ならネルカは話さない）
     Cloud { key: String, voice: String, nelka: String },
+}
+
+fn full_volume() -> f32 {
+    1.0
 }
 
 /// Irodori の環境の Python（仮想環境のフォルダの名前は env か venv）
@@ -199,8 +212,14 @@ impl Voice {
     fn request(&self, app: &AppHandle, request: VoiceRequest) -> Result<(), String> {
         let mut state = self.0.lock().map_err(|error| error.to_string())?;
         let request = match request {
-            VoiceRequest::Configure { enabled } => {
+            VoiceRequest::Configure { enabled, volume } => {
                 state.enabled = enabled;
+                let volume = if volume.is_finite() { volume.clamp(0.0, 1.0) } else { 1.0 };
+                state.volume = Some(volume);
+                // 動いているワーカーには、すぐ音量を渡す（止まっていれば、起動したときに渡す）
+                if let Some(stdin) = state.worker.as_mut().and_then(|child| child.stdin.as_mut()) {
+                    write_line(stdin, &VoiceRequest::Volume { volume })?;
+                }
                 if enabled {
                     VoiceRequest::Warm
                 } else {
@@ -226,6 +245,7 @@ impl Voice {
                 let (key, voice, nelka) = cloud_in_use();
                 if let Some(stdin) = child.stdin.as_mut() {
                     write_line(stdin, &VoiceRequest::Cloud { key, voice, nelka })?;
+                    write_line(stdin, &VoiceRequest::Volume { volume: state.volume.unwrap_or(1.0) })?;
                 }
                 *worker = Some(child);
             }

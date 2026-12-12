@@ -22,6 +22,7 @@ import {
 import { createPlaceholderBody } from "./characters/placeholder";
 import { loadVrmBody } from "./characters/vrm";
 import { ClickThrough } from "./click-through";
+import { watchDesktopStatus } from "./desktop-status";
 import { interruptForCommand } from "./command-interruptions";
 import { CueView } from "./cue-view";
 import { shuffleTopics } from "./cue-topics";
@@ -1050,10 +1051,23 @@ window.addEventListener("drop", (e) => {
     .catch(console.error);
 });
 
-// ---- 確かめるときの表示（npm run app・npm run dev のときだけ） ----
+// ---- デバッグ設定でオンにしたときだけ、クリック判定と fps を表示する（#677） ----
+let desktopStatusOn = false;
 let frames = 0;
 let fps = 0;
-let fpsSince = performance.now();
+let fpsSince = 0;
+watchDesktopStatus((on) => {
+  desktopStatusOn = on;
+  if (!on) {
+    statusEl.textContent = "";
+    return;
+  }
+  // 非表示だった時間を fps の計測に含めない。
+  frames = 0;
+  fps = 0;
+  fpsSince = performance.now();
+});
+
 function renderStatus(now: number) {
   frames++;
   if (now - fpsSince >= 1000) {
@@ -1599,7 +1613,7 @@ function frame(now: number) {
   stage.render();
   // 登場中はキャンバスの表示位置と当たり判定の座標がずれるので、クリックを下に通す。
   clickThrough.update(!quitting && opening?.playState === "finished", cue.mark, cue.card, noticeButton, taskChip.el);
-  if (import.meta.env.DEV) renderStatus(now);
+  if (desktopStatusOn) renderStatus(now);
 }
 
 await useCharacter(localStorage.getItem(CHARACTER_KEY) ?? DEFAULT_CHARACTER);

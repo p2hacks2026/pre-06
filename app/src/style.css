@@ -323,7 +323,7 @@ body.in-browser {
   #notice:not([hidden]) { animation: none; }
 }
 
-/* 確かめるときの表示（npm run app・npm run dev のときだけ出る） */
+/* デバッグ設定でオンにしたときのクリック判定と fps */
 #status {
   position: absolute;
   left: 8px;

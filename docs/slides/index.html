@@ -331,11 +331,12 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 .housebox iframe{position:absolute;top:0;left:-590px;width:1620px;height:960px;border:0;transform:scale(.8);transform-origin:590px 0;pointer-events:none;}
 
 /* 「！」を増やす：ネルカの顔 */
-.lifevis{flex:0 0 900px;position:relative;}
-.lifevis .housebox{position:absolute;left:0;top:110px;width:580px;height:560px;}
-.lifevis .housebox iframe{transform:scale(.58);}
-.lifevis .nelka3d{position:absolute;right:0;bottom:-30px;height:820px;filter:drop-shadow(0 18px 24px rgba(35,27,61,.28));}
-.lifevis .nelkatag{position:absolute;right:290px;top:50px;margin:0;font-size:36px;font-weight:800;color:#fff;background:#6246C9;padding:8px 26px;border-radius:999px;box-shadow:0 8px 20px rgba(35,27,61,.25);}
+.lifevis{flex:0 0 960px;position:relative;}
+.lifevis .housebox{position:absolute;left:0;top:20px;width:810px;height:760px;}
+.lifevis .housebox iframe{transform:scale(.8);left:-600px;transform-origin:600px 0;}
+.lifevis.nelkalive .nelka3d{visibility:hidden;}
+.lifevis .nelka3d{position:absolute;right:-60px;bottom:-40px;height:640px;filter:drop-shadow(0 18px 24px rgba(35,27,61,.28));}
+.lifevis .nelkatag{position:absolute;right:20px;top:-10px;margin:0;font-size:36px;font-weight:800;color:#fff;background:#6246C9;padding:8px 26px;border-radius:999px;box-shadow:0 8px 20px rgba(35,27,61,.25);}
 .housebox .nelka-face{position:absolute;left:20px;bottom:20px;width:120px;height:120px;border-radius:50%;border:5px solid #fff;box-shadow:0 8px 20px rgba(35,27,61,.3);background:#fff;}
 /* 「！」を届ける：デスクトップ（本物のネム）と箱庭 */
 .dlvwrap{display:flex;gap:40px;margin-top:32px;flex:1;min-height:0;}
@@ -399,18 +400,18 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div>
 <div class="chatbox r2"><iframe data-src="../play/settings.html" title="NEMU. のチャット（本物の画面）" loading="lazy"></iframe></div>
 </div></section>
-<section class="slide alt" id="life" data-notes="（約 20 秒）だから、ネムの「！」を増やす工夫をしました。ネムには兄のネルカがいて、二人は箱庭の家で、PC の時計と同じ 1 日を過ごします。ネルカは学校や買い物から外の話を持ち帰ってきます。出来事が起きるたびに、ネムの「！」が生まれます。">
+<section class="slide alt" id="life" data-livechar="nelka" data-liverect="1400,300,520,780" data-livesit="1" data-livelift="96" data-notes="（約 20 秒）だから、ネムの「！」を増やす工夫をしました。それが、兄のネルカです。ネムとネルカは箱庭の家で、PC の時計と同じ 1 日を過ごします。ネルカがいるから、僕らが話しかけていないあいだも、二人の会話が進みます。ネムの世界と物語の幅が広がって、出来事が起きるたびに、ネムの「！」が生まれます。（Pages の HTML 版では、右のネルカは本物のアプリのネルカ。ネムの代わりに出てきて、タスクバーに腰かける）">
 <div class="sharewrap">
 <div class="sharetxt">
 <p class="chap r1" style="align-self:flex-start;">「！」を増やす</p>
-<h2 class="chaptitle r1" style="font-size:80px;line-height:1.2;margin-top:16px;">兄の<span class="bang">ネルカ</span>と、<br>箱庭の家で暮らす</h2>
+<h2 class="chaptitle r1" style="font-size:72px;line-height:1.2;margin-top:16px;">兄の<span class="bang">ネルカ</span>と、<br>箱庭の家で暮らす</h2>
 <ul class="lifelist r2">
-<li>PC の時計と同じ 1 日を過ごす</li>
-<li>ネルカが外の話を持ち帰る</li>
+<li>僕らがいなくても、<br>二人の会話が進む</li>
+<li>ネムの世界と、<br>物語の幅が広がる</li>
 <li>出来事が起きるたび、<br>ネムの「！」が生まれる</li>
 </ul>
 </div>
-<div class="lifevis r2"><div class="housebox"><iframe data-src="../play/settings.html" title="ネムとネルカの箱庭の家（本物の画面）" loading="lazy" tabindex="-1"></iframe></div><img class="nelka3d" src="img/nelka-3d.png" alt="兄のネルカ（3D モデル）"><p class="nelkatag">兄・ネルカ</p></div>
+<div class="lifevis r2"><div class="housebox"><iframe data-src="../play/settings.html" title="ネムとネルカの箱庭の家（本物の画面）" loading="lazy" tabindex="-1"></iframe></div><video class="nelka3d" src="img/nelka-turn.webm" poster="img/nelka-3d.png" muted playsinline loop preload="auto" aria-label="兄のネルカ（3D モデル）"></video><p class="nelkatag">兄・ネルカ</p></div>
 </div></section>
 <section class="slide alt" id="deliver" data-nemu="366,300,720,870,.45" data-notice="1" data-notes="（約 20 秒）そして、その「！」を効果的に届ける工夫です。ネムはデスクトップに住んでいて、何かあると頭の上に「！」が出ます。（「！」を押す）押せば話してくれます。チャットの横には箱庭があって、いま二人が何をしているかが、いつでも見えます。">
 <p class="chap r1" style="align-self:flex-start;">「！」を届ける</p>
@@ -737,12 +738,30 @@ stage.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)a
 
 let sat=false;
 document.querySelectorAll('#pv .pvvid').forEach(v=>{const no=()=>v.closest('.slide').classList.add('novid');if(v.error||v.networkState===3)no();v.addEventListener('error',no);});
+/* 6 枚目：nelka.vrm が出せるところ（Pages）では、ネムの iframe をネルカに替える。出せないところは焼いた動画 */
+const PLAY=new URL('../play/index.html',location.href);
+let nelkaOK=false,curChar='nemu',wantChar='nemu';
+try{localStorage.setItem('nemu.character','nemu');}catch(e){}
+fetch(new URL('models/nelka.vrm',PLAY)).then(r=>r.ok?r.arrayBuffer():null).then(b=>{if(b&&b.byteLength>1e6){nelkaOK=true;if(slides[i].dataset.livechar)onSlide();}}).catch(()=>{});
+function setChar(c){
+  if(!win||curChar===c)return;curChar=c;
+  nemuSend({type:'setCharacter',character:c});
+  nemuSend({type:'notice',count:0});
+  /* 前のスライドのネムの場所は枠の外のことがあるので、枠のまんなかの上から下ろす */
+  try{nemuSend({type:'appear',x:Math.round(win.innerWidth*0.45),y:Math.round(win.innerHeight*0.3)});}catch(e){}
+  if(c==='nelka')setTimeout(()=>nemuSend({type:'notice',count:0}),4000);
+  if(c==='nelka')nemuSend({type:'say',text:'兄のネルカです。ネムがいつもお世話になってます。',emotion:'happy'});
+}
+setInterval(()=>setChar(wantChar),500);
 function onSlide(){
   const s=slides[i];
   /* 動画は、出ているスライドのものだけ頭から流す */
   slides.forEach(x=>x.querySelectorAll('video').forEach(v=>{if(x!==s){v.pause();}}));
   s.querySelectorAll('video').forEach(v=>{try{v.currentTime=0;v.play().catch(()=>{});}catch(e){}});
-  const r=s.dataset.nemu;
+  let r=s.dataset.nemu;
+  if(s.dataset.livechar){const lv=s.querySelector('.lifevis');if(lv)lv.classList.toggle('nelkalive',nelkaOK);if(nelkaOK)r=s.dataset.liverect;}
+  const liveOn=!!(s.dataset.livechar&&nelkaOK);
+  wantChar=s.dataset.livechar&&nelkaOK?s.dataset.livechar:'nemu';setChar(wantChar);
   if(r){
     loadNemu();
     const [x,y,w,h]=r.split(',').map(Number);
@@ -750,8 +769,8 @@ function onSlide(){
     Object.assign(frame.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px',transformOrigin:'0 0',transform:sc?`scale(${sc})`:''});
     /* 表紙：床をタスクバーの高さまで上げる（座ったネムの足が見えるように）。ほかのスライドでは床は枠の下 */
     if(win){win.document.documentElement.classList.toggle('bignotice',s.id==='cover'||!!s.dataset.notice);if((s.id==='cover'&&!pvBusy)||s.dataset.notice)nemuSend({type:'notice',count:1});}
-    if(win){const de=win.document.documentElement,v=s.dataset.lift||'';if((de.dataset.floorInset||'')!==v){de.dataset.floorInset=v;win.dispatchEvent(new Event('resize'));}}
-    if(win){if(s.dataset.sit){setTimeout(()=>nemuSend({type:'sit',on:true}),900);sat=true;}else if(sat){nemuSend({type:'sit',on:false});sat=false;}}
+    if(win){const de=win.document.documentElement,v=(liveOn&&s.dataset.livelift)||s.dataset.lift||'';if((de.dataset.floorInset||'')!==v){de.dataset.floorInset=v;win.dispatchEvent(new Event('resize'));}}
+    if(win){if(s.dataset.sit||(liveOn&&s.dataset.livesit)){setTimeout(()=>nemuSend({type:'sit',on:true}),liveOn?4000:900);sat=true;}else if(sat){nemuSend({type:'sit',on:false});sat=false;}}
     frame.classList.add('on');
     if(s.dataset.say&&win&&!s.dataset.said){s.dataset.said=1;setTimeout(()=>nemuSend({type:'say',text:s.dataset.say,emotion:'happy'}),700);}
   }else frame.classList.remove('on');

@@ -331,6 +331,11 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 .housebox iframe{position:absolute;top:0;left:-590px;width:1620px;height:960px;border:0;transform:scale(.8);transform-origin:590px 0;pointer-events:none;}
 
 /* 「！」を増やす：ネルカの顔 */
+.lifevis{flex:0 0 900px;position:relative;}
+.lifevis .housebox{position:absolute;left:0;top:110px;width:580px;height:560px;}
+.lifevis .housebox iframe{transform:scale(.58);}
+.lifevis .nelka3d{position:absolute;right:0;bottom:-30px;height:820px;filter:drop-shadow(0 18px 24px rgba(35,27,61,.28));}
+.lifevis .nelkatag{position:absolute;right:290px;top:50px;margin:0;font-size:36px;font-weight:800;color:#fff;background:#6246C9;padding:8px 26px;border-radius:999px;box-shadow:0 8px 20px rgba(35,27,61,.25);}
 .housebox .nelka-face{position:absolute;left:20px;bottom:20px;width:120px;height:120px;border-radius:50%;border:5px solid #fff;box-shadow:0 8px 20px rgba(35,27,61,.3);background:#fff;}
 /* 「！」を届ける：デスクトップ（本物のネム）と箱庭 */
 .dlvwrap{display:flex;gap:40px;margin-top:32px;flex:1;min-height:0;}
@@ -398,14 +403,14 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 <div class="sharewrap">
 <div class="sharetxt">
 <p class="chap r1" style="align-self:flex-start;">「！」を増やす</p>
-<h2 class="chaptitle r1" style="font-size:88px;line-height:1.2;margin-top:16px;">兄の<span class="bang">ネルカ</span>と、<br>箱庭の家で暮らす</h2>
+<h2 class="chaptitle r1" style="font-size:80px;line-height:1.2;margin-top:16px;">兄の<span class="bang">ネルカ</span>と、<br>箱庭の家で暮らす</h2>
 <ul class="lifelist r2">
 <li>PC の時計と同じ 1 日を過ごす</li>
 <li>ネルカが外の話を持ち帰る</li>
 <li>出来事が起きるたび、<br>ネムの「！」が生まれる</li>
 </ul>
 </div>
-<div class="housebox r2"><iframe data-src="../play/settings.html" title="ネムとネルカの箱庭の家（本物の画面）" loading="lazy" tabindex="-1"></iframe><img class="nelka-face" src="../play/nelka-avatar.png" alt="兄のネルカ"></div>
+<div class="lifevis r2"><div class="housebox"><iframe data-src="../play/settings.html" title="ネムとネルカの箱庭の家（本物の画面）" loading="lazy" tabindex="-1"></iframe></div><img class="nelka3d" src="img/nelka-3d.png" alt="兄のネルカ（3D モデル）"><p class="nelkatag">兄・ネルカ</p></div>
 </div></section>
 <section class="slide alt" id="deliver" data-nemu="366,300,720,870,.45" data-notice="1" data-notes="（約 20 秒）そして、その「！」を効果的に届ける工夫です。ネムはデスクトップに住んでいて、何かあると頭の上に「！」が出ます。（「！」を押す）押せば話してくれます。チャットの横には箱庭があって、いま二人が何をしているかが、いつでも見えます。">
 <p class="chap r1" style="align-self:flex-start;">「！」を届ける</p>

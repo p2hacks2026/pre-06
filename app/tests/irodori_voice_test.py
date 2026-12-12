@@ -282,5 +282,39 @@ class NelkaTests(unittest.TestCase):
         self.assertTrue(self.reader.cloud_ready())
 
 
+class LipTests(unittest.TestCase):
+    """Mouth shapes for each clip (lip_sync.py): made once per line, never stopping the voice."""
+
+    def setUp(self):
+        assets = TemporaryDirectory()
+        self.addCleanup(assets.cleanup)
+        root = Path(assets.name)
+        (root / "presets.json").write_text("[]", encoding="utf-8")
+        self.reader = voice.Reader(root, root / "reference.pt")
+        self.wave = (Path(__file__).resolve().parents[1] / "src-tauri/voice/happy-2.wav").read_bytes()
+
+    def test_made_once_for_each_line(self):
+        key = ("あっ、ここだ！", "happy")
+        shapes = self.reader.lip_for(key, self.wave)
+        self.assertEqual(shapes["fps"], 50)
+        self.assertTrue(shapes["frames"])
+        self.assertIs(self.reader.lip_for(key, self.wave), shapes)
+
+    def test_a_broken_wave_gives_no_shapes(self):
+        with redirect_stderr(io.StringIO()):
+            self.assertIsNone(self.reader.lip_for(("あ", "neutral"), b"broken"))
+
+    def test_reports_are_one_line_of_json(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            voice.lip_report(lip={"speaker": "nelka", "fps": 50, "frames": [[50, 1, 2, 3, 4, 5]]})
+            voice.lip_report(lipAt=0.2)
+            voice.lip_report(lip=None)
+        lines = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(lines[0]["lip"]["speaker"], "nelka")
+        self.assertEqual(lines[1], {"lipAt": 0.2})
+        self.assertEqual(lines[2], {"lip": None})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -168,6 +168,12 @@ fn start_worker(app: &AppHandle, root: &Path) -> std::io::Result<Child> {
             let mut log = log;
             for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
                 let value = serde_json::from_str::<serde_json::Value>(&line).ok();
+                // 口の形（リップシンク）は、そのままデスクトップのキャラのウィンドウへ（app/src/lip-sync.ts）。ログには書かない
+                if let Some(lip) = value.as_ref().filter(|v| is_lip_report(v)) {
+                    use tauri::Emitter;
+                    let _ = app.emit_to("main", "voice-lip", lip);
+                    continue;
+                }
                 if let Some(report) = value.as_ref().and_then(cloud_report) {
                     cloud_failed(&app, report);
                     continue;
@@ -182,6 +188,11 @@ fn start_worker(app: &AppHandle, root: &Path) -> std::io::Result<Child> {
         });
     }
     Ok(child)
+}
+
+/// ワーカーの口の形の知らせ（{"lip": {...}}・{"lip": null}・{"lipAt": 秒}）か
+fn is_lip_report(value: &serde_json::Value) -> bool {
+    value.get("lip").is_some() || value.get("lipAt").is_some_and(serde_json::Value::is_number)
 }
 
 impl Voice {
@@ -465,5 +476,14 @@ mod tests {
         // 段階の行や、知らない種類は、失敗として読まない
         assert_eq!(cloud_report(&json!({"stage": "読み上げ中"})), None);
         assert_eq!(cloud_report(&json!({"cloud": {"failed": "other"}})), None);
+    }
+
+    #[test]
+    fn worker_reports_mouth_shapes() {
+        assert!(is_lip_report(&json!({"lip": {"speaker": "nemu", "fps": 50, "frames": [[40, 90, 2, 2, 3, 3]]}})));
+        assert!(is_lip_report(&json!({"lip": null})));
+        assert!(is_lip_report(&json!({"lipAt": 0.42})));
+        assert!(!is_lip_report(&json!({"lipAt": "0.42"})));
+        assert!(!is_lip_report(&json!({"stage": "読み上げ中"})));
     }
 }

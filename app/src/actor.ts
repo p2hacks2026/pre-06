@@ -1690,8 +1690,10 @@ export class Actor extends FollowActor {
     });
     // 気になるもの・話している相手（人間）が先。ちらっと人間を見るのは、近くのカーソルを見ていないときだけ
     const linkFirst = link && (link.screen || this.talking || this.state === "waiting" || !watch);
+    const lip = this.lipSync.update(dt);
     const m: Motion = {
       headphones,
+      lip,
       dt,
       time: this.time,
       // 浮いて動くとき・つかまれているとき・とびおりているときは、足を運ばない
@@ -1758,7 +1760,7 @@ export class Actor extends FollowActor {
     const turning = Math.abs(standing - this.lastFacing) > 0.0005;
     this.lastFacing = standing;
     // 呼吸と体重移動くらいしか動いていない（描く回数を減らしてよい。要望35）
-    this.still = !busy && !this.transition && !this.drag && !this.spinDrag && !this.talking && !groove && !this.headphoneClock.active && !think && !pat &&
+    this.still = !busy && !this.transition && !this.drag && !this.spinDrag && !this.talking && !lip && !groove && !this.headphoneClock.active && !think && !pat &&
       !sitMoving && !poke && !link && !turning && this.headBumpTime === null && !this.gaze && (this.state === "idle" || this.state === "done") &&
       (!idle || idle.act === "shift" || idle.act === "doze");
     const stateBob = this.updateState(dt, busy) * (this.sitClock.active ? 0 : 1);

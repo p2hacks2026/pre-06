@@ -18,7 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
-from threading import Condition, Thread
+from threading import Condition, Lock, Thread
 import time
 import urllib.error
 import urllib.request
@@ -227,6 +227,28 @@ def faster(data):
     return out.getvalue()
 
 
+LIP_SYNC = None
+LIP_SYNC_EVERY = 0.2  # s between the positions sent while a clip plays (the app keeps the mouth in step)
+LIP_CACHE = 64  # mouth shapes kept for this many clips (the recorded lines come back often)
+
+
+def lip_sync():
+    """lip_sync.py next to this file (loaded by path: the worker runs with -I, which leaves this folder off sys.path)."""
+    global LIP_SYNC
+    if LIP_SYNC is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("lip_sync", Path(__file__).with_name("lip_sync.py"))
+        LIP_SYNC = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(LIP_SYNC)
+    return LIP_SYNC
+
+
+def lip_report(**fields):
+    """Tell the app the mouth shapes of the clip that starts playing ({"lip": {...}}), where it is ({"lipAt": s}),
+    or that it stopped ({"lip": None}). The app moves the mouth of the character on the desktop (lip-sync.ts)."""
+    print(json.dumps(fields, separators=(",", ":")), flush=True)
+
+
 def stage(name):
     """Tell the app which stage the voice is in, for the debug display (#595). Other stdout lines go to the log."""
     print(json.dumps({"stage": name}, ensure_ascii=False), flush=True)
@@ -297,6 +319,7 @@ class WindowsOutput:
             channels, width, rate = wave.getnchannels(), wave.getsampwidth(), wave.getframerate()
             pcm = wave.readframes(wave.getnframes())
         self.align = channels * width
+        self.rate = rate
         self.handle = ctypes.c_void_p()
         self.buffer = ctypes.create_string_buffer(pcm)
         self.header = WaveHeader(ctypes.cast(self.buffer, ctypes.c_void_p), len(pcm))
@@ -327,6 +350,17 @@ class WindowsOutput:
         self.stop()
         self.driver.waveOutUnprepareHeader(self.handle, ctypes.byref(self.header), ctypes.sizeof(self.header))
         self.driver.waveOutClose(self.handle)
+
+    def seconds(self):
+        """How far it has played (s), or None when Windows does not say."""
+        position = WavePosition(4)  # TIME_BYTES
+        if self.driver.waveOutGetPosition(self.handle, ctypes.byref(position), ctypes.sizeof(position)):
+            return None
+        if position.unit == 4:
+            return position.offset / (self.rate * self.align)
+        if position.unit == 2:  # TIME_SAMPLES
+            return position.offset / self.rate
+        return None
 
     def at_sound(self):
         position = WavePosition(4)  # TIME_BYTES
@@ -363,6 +397,8 @@ class Reader:
         self.cloud_config = None  # the (key, voice, nelka) last sent by the app
         self.cloud_paused_until = 0.0
         self.cloud_failed = None  # the (kind, reason) last told to the app, so that it is told once
+        self.lips = OrderedDict()  # (text, style) -> (wave, mouth shapes of it) (lip_sync.track)
+        self.lips_lock = Lock()  # the render and play threads both use self.lips
 
     def reset(self, forget=False):
         self.turn += 1
@@ -512,6 +548,25 @@ class Reader:
         timing("rendered", source="cloud", seconds=round(time.monotonic() - started, 3))
         return wave
 
+    def lip_for(self, key, wave):
+        """The mouth shapes for a clip (made once for each line and kept). None if they cannot be made:
+        lip sync must never stop the voice."""
+        with self.lips_lock:
+            found = self.lips.get(key)
+            if found is not None and found[0] is wave:
+                self.lips.move_to_end(key)
+                return found[1]
+        try:
+            shapes = lip_sync().track(wave, "nelka" if key[1] == NELKA else "nemu", key[0])
+        except Exception as error:
+            print(f"lip sync error: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+            shapes = None
+        with self.lips_lock:
+            self.lips[key] = (wave, shapes)
+            while len(self.lips) > LIP_CACHE:
+                self.lips.popitem(last=False)
+        return shapes
+
     def remember(self, key, wave):
         if len(wave) > CACHE_BYTES:
             return
@@ -568,6 +623,8 @@ class Reader:
                     if engine:
                         engine.close()
                         engine = None
+            if job and clip:
+                self.lip_for(job.key, clip[0])  # made here, while the clip before still plays
             if job:
                 with self.changed:
                     self.rendering = None
@@ -594,6 +651,8 @@ class Reader:
                     timing("expired", source=source)
                     continue
             output = None
+            shapes = self.lip_for(job.key, wave)
+            lips_shown = False
             try:
                 output = WindowsOutput(wave)
                 with self.changed:
@@ -601,14 +660,23 @@ class Reader:
                         continue
                     output.start()
                     stage("読み上げ中")
+                    if shapes and shapes["frames"]:
+                        lip_report(lip={"speaker": "nelka" if job.key[1] == NELKA else "nemu", **shapes})
+                        lips_shown = True
                     self.output = output
                     self.played += 1
                     timing("play_start", source=source, queued=round(time.monotonic() - job.queued, 3), size=len(wave))
                     audible = False
+                    told = time.monotonic()
                     while job.turn == self.turn and not (output.header.flags & 1):  # WHDR_DONE
                         if TIMING and not audible and output.at_sound():
                             audible = True
                             timing("audible", source=source)
+                        if lips_shown and time.monotonic() - told >= LIP_SYNC_EVERY:
+                            told = time.monotonic()
+                            at = output.seconds()
+                            if at is not None:
+                                lip_report(lipAt=round(at, 3))
                         self.changed.wait(0.01 if TIMING else 0.04)
             except (OSError, ValueError) as error:
                 print(error, file=sys.stderr, flush=True)
@@ -616,6 +684,8 @@ class Reader:
                     if job.turn == self.turn and self.output is None:
                         self.played += 1
             finally:
+                if lips_shown:
+                    lip_report(lip=None)
                 timing("play_end", source=source)
                 with self.changed:
                     self.output = None

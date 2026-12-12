@@ -10,8 +10,8 @@ export function readDynamicIdle(): boolean {
 
 /** デバッグ用：待機の動きが出る頻度（倍率）。設定画面の「待機の動きの頻度」で変え、NEMU. のウィンドウが storage のイベントで合わせる */
 export const IDLE_FREQUENCY_KEY = "nemu.idleFrequency";
-/** 頻度の倍率の範囲。1 がふだん（動きと動きのあいだ 1.5〜4.5 秒）。0.05 で 30〜90 秒（ほぼ出ない）、4 で 0.4〜1.1 秒（とても多い） */
-export const IDLE_FREQUENCY = { min: 0.05, max: 4, normal: 1 } as const;
+/** 頻度の倍率の範囲。1 がふだん（動きと動きのあいだ 1.5〜4.5 秒）。0.05 で 30〜90 秒（ほぼ出ない）、10 で 0.15〜0.45 秒（とても多い） */
+export const IDLE_FREQUENCY = { min: 0.05, max: 10, normal: 1 } as const;
 
 export function readIdleFrequency(): number {
   const saved = Number(localStorage.getItem(IDLE_FREQUENCY_KEY));

@@ -375,6 +375,15 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 #rule, #honest, #fuel, #close {justify-content:center; padding-top:140px; padding-bottom:164px;}
 #problem, #answer, #rule {justify-content:center; align-items:center; text-align:center;}
 #problem .eyebrow, #rule .chap {align-self:center;}
+#ideas{justify-content:center;align-items:center;text-align:center;padding-top:140px;padding-bottom:164px;}
+#ideas .chap{align-self:center;}
+#ideas h2{font-size:84px;line-height:1.25;}
+.irules{display:grid;grid-template-columns:1fr 1fr;gap:56px;margin-top:72px;width:100%;max-width:1480px;}
+.irule{position:relative;background:#fff;border:3px solid #231B3D;border-radius:32px;padding:64px 48px 48px;text-align:left;}
+.irule .inum{position:absolute;top:-36px;left:40px;width:72px;height:72px;border-radius:50%;background:#FFCF7A;border:3px solid #231B3D;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:800;color:#231B3D;}
+.irule .ih{font-size:60px;font-weight:800;line-height:1.3;color:#231B3D;margin:0;}
+.irule .is{font-size:38px;font-weight:700;color:#6246C9;margin:20px 0 0;}
+
 #rule .opening {margin:30px 0 18px; font-size:50px; font-weight:700;}
 #rule h2 {font-size:108px; line-height:1.24;}
 #rule .idea {margin-top:56px; color:var(--ink); font-size:46px; font-weight:700;}
@@ -450,17 +459,17 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 <p class="eyebrow r1">いまの AI</p>
 <h2 class="r2" style="font-size:120px;line-height:1.25;margin-top:40px;">AI を開くのは、<br><span class="bang">タスクがあるときだけ。</span></h2>
 </section>
-<section class="slide" id="answer" data-notes="（約 7 秒）私たちが作ったのは、タスクがなくても、開きたくなる AI。それが NEMU. です。">
+<section class="slide" id="answer" data-notes="（約 7 秒）私たちが作ったのは、タスクがなくても、開きたくなる AI。NEMU. です。">
 <h2 class="r1" style="font-size:120px;line-height:1.15;">タスクがなくても、<br><span class="bang">開きたくなる AI。</span></h2>
 <p class="r2" style="font-size:52px;font-weight:800;margin:56px 0 0;">それが、NEMU<span style="color:#6246C9">.</span></p>
 </section>
-<section class="slide accent" id="theme" data-notes="（約 20 秒）テーマの「！」を、私たちは心が動いた瞬間だと考えました。聞かれたら答えるだけの AI には「！」がありません。でもネムには、ネムの「！」があります。撫でられれば照れるし、曲が流れればノってくる。何かに気づいたら、自分から「！」で知らせてくれます。">
+<section class="slide accent" id="theme" data-notes="（約 20 秒）テーマの「！」を、私たちは心が動いた瞬間だと考えました。聞かれたら答えるだけの AI には「！(心)」がありません。でもネムには、ネムの「！(心)」があります。撫でられれば照れるし、曲が流れればノってくる。何かに気づいたら、自分から「！(ビックリ)」で知らせてくれます。">
 <p class="eyebrow r1">テーマ</p>
 <div class="spacer"></div>
 <h1 class="r1" style="font-size:180px;line-height:1;margin:0;"><span class="pop">「！」</span><span style="font-size:96px;"> ＝ 心が動いた瞬間</span></h1>
 <h2 class="r2" style="font-size:96px;margin-top:72px;">ネムには、ネムの「！」がある。</h2>
 <div class="spacer"></div></section>
-<section class="slide alt" id="share" data-notes="（約 25 秒）その「！」は、ネムのほうから届きます。（チャットを指して）これは本物のチャット画面です。流れてきた曲がいいとか、兄のネルカがプリンを買ってきたとか、ネムは何気ないことを自分から話しかけてきます。だから僕たちも、何気ない会話をしたくなる。そして、なんだか癒される。この「！」を増やして、もっと届ける工夫をしました。">
+<section class="slide alt" id="share" data-notes="（約 25 秒）その「！(ビックリ)」は、ネムのほうから届きます。流れてきた曲がいいとか、兄のネルカがプリンを買ってきたとか、ネムは何気ないことを自分から話しかけてきます。だから僕たちも、何気ない会話をしたくなる。そして、なんだか癒される。">
 <div class="sharewrap">
 <div class="sharetxt">
 <p class="chap r1" style="align-self:flex-start;">ネムの「！」</p>
@@ -471,7 +480,7 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div></section>
 <section class="slide divider" id="d2" data-notes="（1〜2 秒、見出しだけ。すぐ次へ）">
 <div class="divwrap"><p class="divnum r1">02</p><h2 class="divtitle r1"><span class="bang">「！」</span>を増やす</h2></div></section>
-<section class="slide alt" id="life" data-livechar="nelka" data-liverect="1400,300,520,780" data-livesit="1" data-livelift="96" data-notes="（約 20 秒）だから、ネムの「！」を増やす工夫をしました。それが、兄のネルカです。ネムとネルカは箱庭の家で、PC の時計と同じ 1 日を過ごします。ネルカがいるから、僕らが話しかけていないあいだも、二人の会話が進みます。ネムの世界と物語の幅が広がって、出来事が起きるたびに、ネムの「！」が生まれます。（Pages の HTML 版では、右のネルカは本物のアプリのネルカ。ネムの代わりに出てきて、タスクバーに腰かける）">
+<section class="slide alt" id="life" data-livechar="nelka" data-liverect="1400,300,520,780" data-livesit="1" data-livelift="96" data-notes="（約 20 秒）だから、ネムの「！(心の動き)」を増やす工夫をしました。それが、兄のネルカです。ネムとネルカはこの家で、私たちと同じ 1 日を過ごします。ネルカがいるから、僕らが話しかけていないあいだも、二人の会話が進みます。ネムの世界と物語の幅が広がって、出来事が起きるたびに、ネムの「！(心の動き)」が生まれます。（Pages の HTML 版では、右のネルカは本物のアプリのネルカ。ネムの代わりに出てきて、タスクバーに腰かける）">
 <div class="sharewrap">
 <div class="sharetxt">
 <p class="chap r1" style="align-self:flex-start;">「！」を増やす</p>
@@ -486,11 +495,11 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 </div></section>
 <section class="slide divider" id="d3" data-notes="（1〜2 秒、見出しだけ。すぐ次へ）">
 <div class="divwrap"><p class="divnum r1">03</p><h2 class="divtitle r1"><span class="bang">「！」</span>を魅せる</h2></div></section>
-<section class="slide alt" id="deliver" data-nemu="940,-420,1160,1500" data-dropx="0.74" data-sit="1" data-lift="96" data-size="270" data-notice="1" data-notes="（約 20 秒）次に、その「！」を魅せる工夫です。AI は、ウィンドウを開かないとそこにいません。だからネムは、デスクトップに住むマスコットにしました。作業中も画面のすみにいて、話したいことがあると頭の上に「！」が出ます。（「！」を押す）押せば、話しかけてくれます。">
+<section class="slide alt" id="deliver" data-nemu="940,-420,1160,1500" data-dropx="0.74" data-sit="1" data-lift="96" data-size="270" data-notice="1" data-notes="（約 20 秒）次に、その「！(心の動き)」を魅せる工夫です。AI は、ウィンドウを開かないとそこにいません。だからネムは、デスクトップに住むマスコットにしました。作業中も画面のすみにいて、話したいことがあると頭の上に「！(ビックリ)」が出ます。（「！」を押す）押せば、話しかけてくれます。">
 <p class="chap r1" style="align-self:flex-start;">「！」を魅せる</p>
 <h2 class="chaptitle r1" style="font-size:100px;line-height:1.25;margin-top:20px;">デスクトップに<br>いるから、<span class="bang">目に入る</span></h2>
 <div class="dlvtxt r2"><p class="dlv-m">アプリを開かなくても、<br>いつも画面のすみにいる</p></div></section>
-<section class="slide alt" id="motion" data-notes="（約 15 秒）そして、動きにこだわりました。ジャンプはメンバーが自分で跳んでモーションキャプチャし、歩きはバンダイナムコ研究所のデータを使いました。本物の人の動きだから、ネムが生きて見えて、「！」が心に届きます。動きは 73 種類です。">
+<section class="slide alt" id="motion" data-notes="（約 15 秒）そして、モーションにもこだわりました。例えばジャンプはメンバーが自らモーションキャプチャで作成しました。歩きはバンダイナムコ研究所のデータを使いました。本物の人の動きだから、ネムが生きて見えて、「！」が心に届きます。合計すると 73 種類の動きをつくりました。">
 <p class="chap r1" style="align-self:flex-start;">「！」を魅せる</p>
 <div class="motwrap">
 <div class="mottxt">
@@ -519,9 +528,17 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
 <section class="slide divider" id="d4" data-notes="（1秒）見出しを出したら、そのまま次へ。">
   <div class="divwrap"><p class="divnum r1">04</p><h2 class="divtitle r1">開発</h2></div>
 </section>
-<section class="slide" id="rule" data-notes="（12秒）（会場を見て）皆さんに聞きたいです。いま作っているそのアプリ、本当に作りたいですか？ 使ってみたいですか？（一拍）僕らは、ハッカソンが終わっても自分たちが使い続けたいものを作りました。">
+<section class="slide" id="rule" data-notes="（約 8 秒）（会場を見て）ここで皆さんに聞きたいです。いま作っているそのアプリ、本当に作りたかったものですか？ これからも使い続けたいですか？">
   <p class="chap r1">開発</p>
   <h2 class="r2">本当にこのアプリを<br>作りたいか？<br><span class="bang">使ってみたいか？</span></h2>
+</section>
+<section class="slide" id="ideas" data-notes="（約 12 秒）僕たちは、最初のアイデア出しのルールをこのようにきめました。1. 「！」からは一旦離れる。作りたいものを作る。2. 実現可能性でアイデアを狭めない。AIを100％活用する。→ その結果、とてもいい効果が生まれました。">
+  <p class="chap r1">開発</p>
+  <h2 class="r1">最初に決めた、<span class="bang">アイデア出しのルール</span></h2>
+  <div class="irules r2">
+    <div class="irule"><span class="inum">1</span><p class="ih">「！」からは<br>一旦離れる</p><p class="is">作りたいものを作る</p></div>
+    <div class="irule"><span class="inum">2</span><p class="ih">実現可能性で<br>アイデアを狭めない</p><p class="is">AI を 100% 活用する</p></div>
+  </div>
 </section>
 <section class="slide" id="honest" data-notes="（14秒）毎日ネムと過ごすと、「もっとこうしたい」が次々に出てきます。8 日間で出した PR は 372 本。プレのチームでいちばん多く、2 位のチームの約 1.8 倍です。">
   <div class="team-story">
@@ -544,7 +561,7 @@ body:not(.nemu-ok) .live,body:not(.nemu-ok) .acts{visibility:hidden;}
     </figure>
   </div>
 </section>
-<section class="slide alt" id="fuel" data-notes="（18秒）左のネムは、AIと作った時点でもう跳べていました。でも毎日見ていると、もっと自然にしたくなる。そこで僕らが実際に跳んで、モーションキャプチャで取り込みました。（一拍）品質を左右したのは、熱量でした。">
+<section class="slide alt" id="fuel" data-notes="（18秒）左のネムは、AIと作った時点でもう跳べていました。でも毎日見ていると、もっと自然にしたくなる。そこで僕らが実際に跳んで、モーションキャプチャで取り込みました。（一拍）品質を左右したのは、熱量でした。本当は、このAI駆動開発を円滑に進めるために講じた工夫などについてもお話したいのですが、今回は時間も限られているので、ここまでにしたいと思います。">
   <div class="jump-story">
     <div>
       <p class="chap r1">開発</p>

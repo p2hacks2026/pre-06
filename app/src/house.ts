@@ -8,6 +8,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Effects, type EffectKind } from "./effects";
+import { createHouseCamera } from "./house-camera";
 import { daylight, glow, setThemeHour } from "./theme";
 
 /** ネムがしていること（src-tauri/src/life/sim.rs の Act と同じ名前） */
@@ -583,10 +584,16 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     status.textContent = parts.join("　");
   }
 
-  // ---- 表示範囲：ウィンドウの大きさで見える範囲が変わる。倍率は最初の表示とホイール操作で決める ----
-  let cameraScale = 0;
-  let targetScale = 0;
-  const wholeScale = (width: number, height: number) => Math.min(width / W, height / H) / 1.02;
+  // ---- 表示範囲：ホイールを回した場所に寄る。引くと家全体に戻る ----
+  const camera = createHouseCamera(W, H);
+  let scale = 1;
+  let offX = 0;
+  let offY = 0;
+  const toHouse = (event: { clientX: number; clientY: number }): [number, number] => {
+    const rect = canvas.getBoundingClientRect();
+    return [((event.clientX - rect.left) * devicePixelRatio - offX) / scale, ((event.clientY - rect.top) * devicePixelRatio - offY) / scale];
+  };
+  let zoomCursor: [number, number] | null = null;
   canvas.addEventListener(
     "wheel",
     (event) => {
@@ -595,23 +602,18 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
       const width = container.clientWidth;
       const height = container.clientHeight;
       if (!width || !height) return;
-      targetScale = event.deltaY < 0
-        ? Math.max(targetScale, Math.min(width / 560, height / 420))
-        : wholeScale(width, height);
+      const zoomIn = event.deltaY < 0;
+      // 同じ位置で続けて回しても、拡大途中の絵を拾って寄る場所がずれないようにする。
+      if (zoomIn && zoomCursor && zoomCursor[0] === event.clientX && zoomCursor[1] === event.clientY) return;
+      zoomCursor = zoomIn ? [event.clientX, event.clientY] : null;
+      camera.zoom(width, height, zoomIn ? toHouse(event) : null);
     },
     { passive: false },
   );
   /** 前に描いた絵を決めていたもの（pictureKey）。空にすると、次のフレームで必ず描く */
   let drawnKey = "";
-  let scale = 1;
-  let offX = 0;
-  let offY = 0;
   function frame(dt: number) {
-    cameraScale += (targetScale - cameraScale) * Math.min(1, dt * 3);
-    scale = cameraScale * devicePixelRatio;
-    // 箱庭の左端はチャット欄の右端、右端はウィンドウの右端。
-    offX = (canvas.width - W * scale) / 2;
-    offY = (canvas.height - H * scale) / 2;
+    ({ scale, offX, offY } = camera.frame(dt, canvas, devicePixelRatio));
   }
 
   function resize() {
@@ -622,8 +624,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     canvas.height = Math.round(ch * devicePixelRatio);
     // 大きさを入れ直すと canvas の絵が消えるので、次のフレームで必ず描く。
     drawnKey = "";
-    // 最初から細い箱庭が開いても、細い表示範囲に家全体を詰め込まない。
-    if (!targetScale) cameraScale = targetScale = wholeScale(Math.max(cw, 640), ch);
+    zoomCursor = null;
+    camera.resize(cw, ch);
     frame(0);
   }
   new ResizeObserver(resize).observe(container);
@@ -906,10 +908,6 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     }
   }
 
-  const toHouse = (event: { clientX: number; clientY: number }): [number, number] => {
-    const rect = canvas.getBoundingClientRect();
-    return [((event.clientX - rect.left) * devicePixelRatio - offX) / scale, ((event.clientY - rect.top) * devicePixelRatio - offY) / scale];
-  };
   // ---- ネム・ネルカに当たったか（ネムを押すとチャットへ） ----
   function hitWalker(w: Walker, event: MouseEvent) {
     if (!w.visible) return false;

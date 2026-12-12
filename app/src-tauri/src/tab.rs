@@ -311,6 +311,10 @@ impl Tab {
         let mut last = None;
         while since.elapsed() < LIMIT {
             std::thread::sleep(Duration::from_millis(300));
+            // 止めてと言われたら、待たずに返す（「止める」を押してから止まるまで 8 秒ほどかかっていた）
+            if crate::ai::stopping() {
+                return Err("止められたので、ページを待つのをやめた".into());
+            }
             // 移っている途中は、答えないことや、ことわることがある
             let Ok(now) = self.eval("[location.href, document.readyState]") else { continue };
             let href = now[0].as_str().unwrap_or("").to_string();

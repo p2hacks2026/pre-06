@@ -336,7 +336,9 @@ pub(super) fn act(performer: &Performer, screen: &mut Screen, job: Job, log: &mu
                     // 打つ動きのあいだに止められたら、Enter は押さない
                     not_stopped()?;
                     let before = screen.title();
-                    if !behind {
+                    // ふだんの Chrome のタブは、本物のキーボードで打ってもアドレスバーには入らない（ページの中の 1 番の欄として
+                    // 拡張で開く）。見えているときも submit で送る。本物の Enter だとページに Enter が行くだけで開かない
+                    if !behind && !screen.on_browser_tab() {
                         screen.press_enter_with_keyboard()?;
                     } else if let Done::NeedsMouse = screen.submit(id, &text)? {
                         return Ok(format!("「{text}」を入れたが、Enter を押すのは{NO_MOUSE}\n{}", look(screen)?));

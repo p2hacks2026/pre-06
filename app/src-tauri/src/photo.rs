@@ -254,7 +254,7 @@ fn draw_with(shot: &Shot, maker: Maker) -> Option<(String, Option<String>)> {
     });
     let out_file = work.join("answer.txt");
     let started = SystemTime::now();
-    let mut command = crate::cli::command(exe);
+    let mut command = crate::cli::command(exe).ok()?;
     let input = match maker {
         Maker::Codex => {
             command

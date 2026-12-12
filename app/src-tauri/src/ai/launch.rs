@@ -99,7 +99,7 @@ pub(super) fn launch(brain: Brain, setup: &Setup, url: &str, input: &str, work: 
             let config = work.join("mcp.json");
             let json = serde_json::json!({ "mcpServers": { "nemu": { "type": "http", "url": url } } });
             std::fs::write(&config, json.to_string()).map_err(|e| e.to_string())?;
-            let mut command = crate::cli::command(exe);
+            let mut command = crate::cli::command(exe)?;
             // nemu の道具を足す。使う人の MCP 設定と claude.ai のコネクタもそのまま読む（--strict-mcp-config を付けない）
             // 出力は1行ずつの JSON にする。作業が進むたびに out.txt が増えるので、シェルだけで作業していても止まっていないと分かる
             command.args(["-p", "--output-format", "stream-json", "--verbose", "--mcp-config"]);
@@ -122,7 +122,7 @@ pub(super) fn launch(brain: Brain, setup: &Setup, url: &str, input: &str, work: 
             let exe = brain
                 .find()
                 .ok_or("Codex（codex）が見つからない。入れてログインしておいてね")?;
-            let mut command = crate::cli::command(exe);
+            let mut command = crate::cli::command(exe)?;
             // オフでも、作業フォルダの中の書きこみはチャットの Codex と同じく許す（`codex exec` は途中で使う人に聞けない）
             let sandbox = if full { "danger-full-access" } else { "workspace-write" };
             command.args(["exec", "--skip-git-repo-check", "--sandbox", sandbox, "--color", "never", "--ephemeral"]);
@@ -146,7 +146,7 @@ pub(super) fn launch(brain: Brain, setup: &Setup, url: &str, input: &str, work: 
             std::fs::create_dir_all(&agents).map_err(|e| e.to_string())?;
             let json = serde_json::json!({ "mcpServers": { "nemu": { "serverUrl": url } } });
             std::fs::write(agents.join("mcp_config.json"), json.to_string()).map_err(|e| e.to_string())?;
-            let mut command = crate::cli::command(exe);
+            let mut command = crate::cli::command(exe)?;
             // 頼みは stream-json の 1 行で渡し、標準入力を閉じると、答え終わって終わる
             command.args(["--input-format", "stream-json", "--output-format", "stream-json"]);
             command.arg("--add-dir").arg(crate::folder::work()?);

@@ -169,6 +169,13 @@
                 </span>
                 <input id="hear-always" class="switch" type="checkbox" role="switch" />
               </label>
+              <label id="hear-copilot-row" class="row">
+                <span class="row-text">
+                  <span class="row-title">Copilot キーを NEMU. の入力に置き換える</span>
+                  <span id="hear-copilot-note" class="row-note">オンにすると、Windows の Copilot キーの設定を NEMU. に書きかえます（変える前の設定は残します）。短く押すとチャットの入力欄が開き、押しているあいだは声で話しかけられます。オフにするか NEMU. をアンインストールすると、元の設定に戻ります。</span>
+                </span>
+                <input id="hear-copilot" class="switch" type="checkbox" role="switch" />
+              </label>
               <div class="row">
                 <span class="row-text">
                   <span class="row-title">話しかけるキー：<span id="hear-key-label">Copilot キー</span></span>
@@ -220,6 +227,21 @@
 
           <div id="tab-brain" class="tab-panel" role="tabpanel" data-tab-label="頭脳" data-tab-icon="brain">
             <h2 class="tab-title">頭脳</h2>
+            <section class="card" data-ui="ai-consent" aria-labelledby="ai-consent-title">
+              <h3 id="ai-consent-title" class="card-title">AI との接続</h3>
+              <p id="ai-consent-state" class="card-note" role="status"></p>
+              <p id="ai-consent-error" class="card-note consent-error" role="status" hidden></p>
+              <div class="row">
+                <span class="row-text">
+                  <span class="row-title">接続先と送るデータ</span>
+                  <span class="row-note">AI につなぐと、トークン（利用量）を消費し、利用料金がかかる場合があります。取り消すと、AI とのやりとりをすぐ止めます。</span>
+                </span>
+                <span class="cue-actions">
+                  <button id="ai-consent-open" class="button is-tonal" type="button">内容を読んで同意する</button>
+                  <button id="ai-consent-revoke" class="button is-danger" type="button">同意を取り消す</button>
+                </span>
+              </div>
+            </section>
             <section class="card" data-ui="brain" aria-labelledby="brain-title">
               <h3 id="brain-title" class="card-title">NEMU. の頭脳（AI の CLI）</h3>
               <p class="card-note">チャットの返事を考える AI です。この PC に入れて、自分のアカウントでログインしておいてください。NEMU. は、話したことを頭脳を替えても覚えています。</p>
@@ -417,6 +439,19 @@
               <div id="state-actions" class="actions"></div>
             </section>
 
+            <section class="card" data-ui="idle-frequency" aria-labelledby="idle-frequency-title">
+              <div class="slider-head">
+                <h3 id="idle-frequency-title" class="card-title"><label for="idle-frequency">待機の動きの頻度</label></h3>
+                <output id="idle-frequency-value" class="slider-value" for="idle-frequency">×1</output>
+              </div>
+              <input id="idle-frequency" class="slider" type="range" min="0" max="100" step="1" value="0" />
+              <div class="slider-scale" aria-hidden="true"><span>ふだん</span><span>とても多い</span></div>
+              <p class="card-note">待機中に、あくび・のび・きょろきょろなどの動きへ切り替わる頻度です。×1（いちばん左）がふだんの頻度です。</p>
+              <div class="button-row">
+                <button id="idle-frequency-reset" class="button is-tonal" type="button">ふだんに戻す</button>
+              </div>
+            </section>
+
             <section class="card" data-ui="idle-actions" aria-labelledby="idle-actions-title">
               <h3 id="idle-actions-title" class="card-title">待機の動き</h3>
               <div id="idle-actions" class="actions"></div>
@@ -490,6 +525,46 @@
       <p id="motion-status" class="toast" role="status"></p>
       <p id="debug-status" class="toast" role="status"></p>
     </main>
+
+    <!-- 初回のセットアップ：AI との接続の同意と、Copilot キーの置き換え（consent.ts）。同意するまで AI にはつながない -->
+    <div id="setup" class="setup-backdrop" hidden>
+      <section class="card sheet setup-sheet" data-ui="setup" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+        <h2 id="setup-title" class="tab-title">はじめに：AI との接続</h2>
+        <p class="card-note">NEMU. は、返事を考えるときなどに外の AI につなぎます。接続先と送るデータを読んで、同意したら「同意して接続」を押してください。同意するまで、AI にはつなぎません。</p>
+        <table class="consent-table">
+                <thead><tr><th scope="col">接続先</th><th scope="col">使うこと</th><th scope="col">使うキー・ID</th><th scope="col">送るデータ</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Claude Code（Anthropic）</th><td>返事を考える・PC の操作を任せる・写真を描く</td><td>この PC の Claude Code のログイン</td><td rowspan="3">文字（話しかけたこと・NEMU. の記憶）、添付した写真、任せた作業の画面の画像</td></tr>
+                  <tr><th scope="row">Codex（OpenAI）</th><td>同じ</td><td>この PC の Codex のログイン</td></tr>
+                  <tr><th scope="row">Antigravity（Google）</th><td>同じ</td><td>この PC の Antigravity のログイン（Google アカウント）</td></tr>
+                </tbody>
+              </table>
+              <p class="card-note">使うのは、この PC に入っている頭脳のうち、選んだ 1 つです。話しかけた声は、この PC の中で文字にしてから送ります。声（音声）そのものは外へ送りません。</p>
+        <div class="card is-attention setup-notice" role="note">
+          <p class="row-title">トークンの消費と料金について</p>
+          <p class="row-note">AI に接続すると、話しかけるたび、また NEMU. が自分から話しかけるとき（ルーティン）にも、接続先のトークン（利用量）を消費します。契約しているプランによっては、利用料金が発生する場合があります。NEMU. は使った量を数えていないので、使った量と料金は、それぞれのサービスの画面で確かめてください。</p>
+        </div>
+        <label id="setup-copilot-row" class="row">
+          <span class="row-text">
+            <span class="row-title">Copilot キーを NEMU. の入力に置き換える</span>
+            <span id="setup-copilot-note" class="row-note">Windows の Copilot キーの設定を NEMU. に書きかえます。変える前の設定は残し、設定の「声」でオフにするか、アンインストールすると元に戻ります。</span>
+          </span>
+          <input id="setup-copilot" class="switch" type="checkbox" role="switch" />
+        </label>
+        <fieldset class="setup-checks">
+          <legend class="row-title">確認すること</legend>
+          <label class="check"><input id="setup-check-read" type="checkbox" />接続先と、送るデータの種類を読んだ</label>
+          <label class="check"><input id="setup-check-cost" type="checkbox" />接続するとトークンを消費し、料金がかかる場合があることを理解した</label>
+          <label id="setup-check-copilot-row" class="check"><input id="setup-check-copilot" type="checkbox" />Copilot キーを NEMU. の入力に置き換えることを理解した（元に戻せる）</label>
+          <label class="check"><input id="setup-check-revoke" type="checkbox" />同意はいつでも設定から取り消せることを理解した</label>
+        </fieldset>
+        <div class="cue-actions">
+          <button id="setup-agree" class="button is-primary" type="button" disabled>同意して接続</button>
+          <button id="setup-later" class="button is-text" type="button">今は接続しない</button>
+        </div>
+        <p id="setup-status" class="card-note" role="status"></p>
+      </section>
+    </div>
     <script type="module" src="/src/settings.ts"></script>
   </body>
 </html>

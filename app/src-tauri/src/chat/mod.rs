@@ -503,10 +503,17 @@ fn answer(
     may_pass: bool,
     light: bool,
 ) -> Result<Option<Reply>, String> {
+    // ルーティン（NEMU. から話しかける）は、AI との接続に同意していなければ、黙って何もしない
+    if light && !crate::consent::ai_allowed() {
+        return Ok(None);
+    }
     let table = if light { &ROUTINE_AGENTS } else { &AGENTS };
     let mut agents = table.lock().map_err(|e| e.to_string())?;
     let slot = &mut agents[owner as usize];
-    prepare(slot, owner, brain, exe, setup, light, crate::confirm::full_access(app))?;
+    if let Err(e) = prepare(slot, owner, brain, exe, setup, light, crate::confirm::full_access(app)) {
+        crate::consent::connection_failed(app, brain.label(), &e);
+        return Err(e);
+    }
     let agent = slot.as_mut().expect("直前に起動した");
     let (prompt, said, request) = match ask {
         Ask::Direct { text, request } => {
@@ -531,6 +538,10 @@ fn answer(
     drop(agents);
     if aloud {
         end_speech(app, owner, &result);
+    }
+    match &result {
+        Ok(_) => crate::consent::connected(app, brain.label()),
+        Err(e) => crate::consent::connection_failed(app, brain.label(), e),
     }
     let reply = result?;
     // 言うことがない（PASS か、リアクションだけ）。リアクションがあれば、それだけ画面に出す

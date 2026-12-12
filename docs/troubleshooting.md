@@ -18,6 +18,13 @@
 - 解決方法：ターミナル（VS Code も）を開き直す。開き直せないときは、そのターミナル（PowerShell）で `$env:Path = "$env:USERPROFILE\.cargo\bin;$env:Path"` を実行する。
 - 関連 Issue / PR：[#13](https://github.com/p2hacks2026/pre-06/issues/13)
 
+## 音声入力のテストで「メモリが read になることはできませんでした」と出て落ちる
+
+- 起きたこと：`cargo test --lib hear`（文字起こしのテスト）で、テスト用プログラム `nemu_lib-….exe` が「0x… の命令が 0x0000000000000018 のメモリを参照しました」のダイアログを出して落ちる。直前に `The requested API version [28] is not available ... Current ORT Version is: 1.17.1` と出る。
+- 原因：Windows 11 の `C:\Windows\System32\onnxruntime.dll` は Windows 付属の古い版（1.17）。exe の隣に同梱の DLL がないと、sherpa-onnx がこちらを読み、API 28 を取れずにアクセス違反になる。
+- 解決方法：`sherpa-onnx-c-api.dll` を遅延読み込みにし、`src/hear/runtime.rs` が使う前に同梱の DLL をフルパスで読み込む。古い版が読まれていたら、落ちずにエラーにする。System32 の DLL は消さない・置きかえない（Windows の機能が使っている）。
+- 関連 Issue / PR：`fix/onnxruntime-dll-guard`
+
 ## 書き方
 
 ### （症状を一言で）

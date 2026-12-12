@@ -14,7 +14,7 @@ impl Agent {
     pub(super) fn list_models(brain: Brain, exe: &Path) -> Result<Vec<ModelInfo>, String> {
         // Antigravity は `agy models` が一覧を出して終わる
         if brain == Brain::Antigravity {
-            let output = crate::cli::command(exe)
+            let output = crate::cli::command(exe)?
                 .arg("models")
                 .current_dir(work_dir()?)
                 .output()
@@ -27,12 +27,12 @@ impl Agent {
             }
             return Ok(models);
         }
-        Self::ask_models(brain, Self::models_command(brain, exe))
+        Self::ask_models(brain, Self::models_command(brain, exe)?)
     }
 
     /// モデルの候補を聞くための CLI の起動のしかた
-    fn models_command(brain: Brain, exe: &Path) -> Command {
-        let mut command = crate::cli::command(exe);
+    fn models_command(brain: Brain, exe: &Path) -> Result<Command, String> {
+        let mut command = crate::cli::command(exe)?;
         match brain {
             Brain::Claude => {
                 command.args([
@@ -53,7 +53,7 @@ impl Agent {
                 command.arg("models");
             }
         }
-        command
+        Ok(command)
     }
 
     /// `command` で起動した CLI に、モデルの候補を聞く（テストでは偽の CLI を渡す）

@@ -7,6 +7,7 @@ mod chat;
 mod chrome;
 mod cli;
 mod confirm;
+mod consent;
 mod cue;
 mod cursor;
 mod demo;
@@ -124,6 +125,9 @@ pub fn run() {
             hear::hear_settings,
             hear::hear_always_set,
             hear::hear_key_set,
+            hear::hear_copilot_set,
+            consent::consent_get,
+            consent::consent_set,
             notify::notify_level,
             notify::set_notify_level,
             notify::notify_try
@@ -149,6 +153,8 @@ pub fn run() {
             // モニターを外したら、残った画面へ戻す（#33）
             stage::watch_monitors(window.clone());
             cursor::watch(window);
+            // AI との接続の同意を読む。同意するまで、頭脳（AI の CLI）も ElevenLabs も使わない（`consent.rs`）
+            consent::init(app.handle());
             folder::init(app.handle());
             // 前の形の記憶を引っ越して、Dreaming（毎日 3 時に日記から長期記憶へ）の時計を立てる
             memory::init(app.handle());

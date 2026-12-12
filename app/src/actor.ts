@@ -224,6 +224,11 @@ export class Actor extends FollowActor {
     if (this.walk?.autonomous) this.interruptMotion()();
   }
 
+  /** デバッグ用：待機の動きが出る頻度（倍率。src/idle.ts の IDLE_FREQUENCY） */
+  setIdleFrequency(frequency: number) {
+    this.idleClock.frequency = frequency;
+  }
+
   /** 中間アニメーションのルール（links）から見た、この体 */
   private linkBody(): ConstructorParameters<typeof Links>[0] {
     const actor = this;

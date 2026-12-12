@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { setupCueSettings } from "./cue-settings";
 import { chosenBrainId, clearChat, currentRoom, setupChat } from "./chat";
 import { ANTIALIAS_KEY, readAntialias } from "./graphics";
-import { DYNAMIC_IDLE_KEY, readDynamicIdle } from "./idle";
+import { DYNAMIC_IDLE_KEY, IDLE_FREQUENCY, IDLE_FREQUENCY_KEY, readDynamicIdle, readIdleFrequency } from "./idle";
 import { setupCloudView } from "./cloud-view";
 import { setupMemoryView } from "./memory-view";
 import { setupHouse } from "./house";
@@ -317,6 +317,39 @@ window.addEventListener("storage", (event) => {
 });
 dynamicIdleSwitch.addEventListener("change", () => {
   localStorage.setItem(DYNAMIC_IDLE_KEY, dynamicIdleSwitch.checked ? "on" : "off");
+});
+
+// ---- デバッグ用：待機の動きの頻度（倍率）。つまみは対数で並べ、まん中より少し右が ×1。NEMU. のウィンドウが storage のイベントで合わせる（main.ts） ----
+const idleFrequencySlider = document.querySelector<HTMLInputElement>("#idle-frequency")!;
+const idleFrequencyValue = document.querySelector<HTMLOutputElement>("#idle-frequency-value")!;
+const idleFrequencyReset = document.querySelector<HTMLButtonElement>("#idle-frequency-reset")!;
+const LOG_MIN = Math.log(IDLE_FREQUENCY.min);
+const LOG_SPAN = Math.log(IDLE_FREQUENCY.max) - LOG_MIN;
+const frequencyAt = (position: number) => Math.exp(LOG_MIN + (position / 100) * LOG_SPAN);
+const positionOf = (frequency: number) => Math.round(((Math.log(frequency) - LOG_MIN) / LOG_SPAN) * 100);
+/** つまみの位置で、×1 にいちばん近いところは、ちょうど ×1 として扱う（ふだんに戻しやすいように） */
+const NORMAL_POSITION = positionOf(IDLE_FREQUENCY.normal);
+const frequencyOf = (position: number) => (position === NORMAL_POSITION ? IDLE_FREQUENCY.normal : frequencyAt(position));
+const formatFrequency = (frequency: number) => `×${frequency < 1 ? frequency.toFixed(2) : frequency.toFixed(1).replace(/\.0$/, "")}`;
+function showIdleFrequency() {
+  const frequency = readIdleFrequency();
+  idleFrequencySlider.value = String(positionOf(frequency));
+  idleFrequencyValue.textContent = formatFrequency(frequency);
+  syncSlider(idleFrequencySlider);
+}
+showIdleFrequency();
+window.addEventListener("storage", (event) => {
+  if (event.key === IDLE_FREQUENCY_KEY || event.key === null) showIdleFrequency();
+});
+idleFrequencySlider.addEventListener("input", () => {
+  const frequency = frequencyOf(Number(idleFrequencySlider.value));
+  idleFrequencyValue.textContent = formatFrequency(frequency);
+  localStorage.setItem(IDLE_FREQUENCY_KEY, String(frequency));
+});
+idleFrequencyReset.addEventListener("click", () => {
+  localStorage.removeItem(IDLE_FREQUENCY_KEY);
+  showIdleFrequency();
+  debugStatus.textContent = "待機の動きの頻度をふだんに戻しました";
 });
 
 void setupVoiceSettings();

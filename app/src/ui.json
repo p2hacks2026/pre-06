@@ -26,6 +26,7 @@
     {"id": "motions", "kind": "debug", "label": "NEMU. の動き"},
     {"id": "motion-inspector", "kind": "debug", "label": "モーション検証"},
     {"id": "state-actions", "kind": "debug", "label": "状態ごとの動き"},
+    {"id": "idle-frequency", "kind": "debug", "label": "待機の動きの頻度"},
     {"id": "idle-actions", "kind": "debug", "label": "待機の動き"},
     {"id": "pointer", "kind": "debug", "label": "マウスとあそぶ"},
     {"id": "routine-try", "kind": "debug", "label": "ルーティンを試す"},

@@ -5,7 +5,7 @@ import { Actor } from "./actor";
 import { JUMP_AIR, JUMP_CROUCH, JUMP_LAND, SPIN_PER_PX } from "./actor/timing";
 import { connectBackend } from "./backend";
 import { readAntialias } from "./graphics";
-import { DYNAMIC_IDLE_KEY, readDynamicIdle } from "./idle";
+import { DYNAMIC_IDLE_KEY, IDLE_FREQUENCY_KEY, readDynamicIdle, readIdleFrequency } from "./idle";
 import { StateMark } from "./agent-state";
 import { TaskChip } from "./task-chip";
 import { Bubble, Notice, Typed } from "./bubble";
@@ -111,6 +111,12 @@ function useDynamicIdle() {
 useDynamicIdle();
 window.addEventListener("storage", (event) => {
   if (event.key === DYNAMIC_IDLE_KEY || event.key === null) useDynamicIdle();
+});
+// デバッグ用：待機の動きが出る頻度（設定画面の「待機の動きの頻度」）
+const useIdleFrequency = () => nemu.setIdleFrequency(readIdleFrequency());
+useIdleFrequency();
+window.addEventListener("storage", (event) => {
+  if (event.key === IDLE_FREQUENCY_KEY || event.key === null) useIdleFrequency();
 });
 
 const cue = new CueView(document.querySelector<HTMLButtonElement>("#cue-mark")!, document.querySelector<HTMLButtonElement>("#cue-card")!);

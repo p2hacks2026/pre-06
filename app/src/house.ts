@@ -8,6 +8,7 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { Effects, type EffectKind } from "./effects";
+import { createHouseCamera } from "./house-camera";
 import { daylight, glow, setThemeHour } from "./theme";
 
 /** ネムがしていること（src-tauri/src/life/sim.rs の Act と同じ名前） */
@@ -583,35 +584,37 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     status.textContent = parts.join("　");
   }
 
-  // ---- 表示範囲：ウィンドウの大きさで見える範囲が変わる。倍率は最初の表示とホイール操作で決める ----
-  let cameraScale = 0;
-  let targetScale = 0;
-  const wholeScale = (width: number, height: number) => Math.min(width / W, height / H) / 1.02;
+  // ---- 表示範囲：ホイールを回した場所に寄る。引くと家全体に戻る ----
+  const camera = createHouseCamera(W, H);
+  let scale = 1;
+  let offX = 0;
+  let offY = 0;
+  const toHouse = (event: { clientX: number; clientY: number }): [number, number] => {
+    const rect = canvas.getBoundingClientRect();
+    return [((event.clientX - rect.left) * devicePixelRatio - offX) / scale, ((event.clientY - rect.top) * devicePixelRatio - offY) / scale];
+  };
+  let zoomCursor: [number, number] | null = null;
   canvas.addEventListener(
     "wheel",
     (event) => {
       event.preventDefault();
-      if (event.deltaY === 0) return;
+      if (event.deltaY === 0 || activePointer !== null) return;
       const width = container.clientWidth;
       const height = container.clientHeight;
       if (!width || !height) return;
-      targetScale = event.deltaY < 0
-        ? Math.max(targetScale, Math.min(width / 560, height / 420))
-        : wholeScale(width, height);
+      const zoomIn = event.deltaY < 0;
+      // 同じ位置で続けて回しても、拡大途中の絵を拾って寄る場所がずれないようにする。
+      if (zoomIn && zoomCursor && zoomCursor[0] === event.clientX && zoomCursor[1] === event.clientY) return;
+      zoomCursor = zoomIn ? [event.clientX, event.clientY] : null;
+      camera.zoom(width, height, zoomIn ? toHouse(event) : null);
+      canvas.classList.toggle("is-zoomed", zoomIn);
     },
     { passive: false },
   );
   /** 前に描いた絵を決めていたもの（pictureKey）。空にすると、次のフレームで必ず描く */
   let drawnKey = "";
-  let scale = 1;
-  let offX = 0;
-  let offY = 0;
   function frame(dt: number) {
-    cameraScale += (targetScale - cameraScale) * Math.min(1, dt * 3);
-    scale = cameraScale * devicePixelRatio;
-    // 箱庭の左端はチャット欄の右端、右端はウィンドウの右端。
-    offX = (canvas.width - W * scale) / 2;
-    offY = (canvas.height - H * scale) / 2;
+    ({ scale, offX, offY } = camera.frame(dt, canvas, devicePixelRatio));
   }
 
   function resize() {
@@ -622,8 +625,8 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     canvas.height = Math.round(ch * devicePixelRatio);
     // 大きさを入れ直すと canvas の絵が消えるので、次のフレームで必ず描く。
     drawnKey = "";
-    // 最初から細い箱庭が開いても、細い表示範囲に家全体を詰め込まない。
-    if (!targetScale) cameraScale = targetScale = wholeScale(Math.max(cw, 640), ch);
+    zoomCursor = null;
+    camera.resize(cw, ch);
     frame(0);
   }
   new ResizeObserver(resize).observe(container);
@@ -906,10 +909,6 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     }
   }
 
-  const toHouse = (event: { clientX: number; clientY: number }): [number, number] => {
-    const rect = canvas.getBoundingClientRect();
-    return [((event.clientX - rect.left) * devicePixelRatio - offX) / scale, ((event.clientY - rect.top) * devicePixelRatio - offY) / scale];
-  };
   // ---- ネム・ネルカに当たったか（ネムを押すとチャットへ） ----
   function hitWalker(w: Walker, event: MouseEvent) {
     if (!w.visible) return false;
@@ -934,14 +933,31 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   /** カーソルの位置（つまんだところが向かう先）。動かすのは毎フレームの stepHeld */
   let pinchTarget: [number, number] | null = null;
   const walkerAt = (event: MouseEvent) => (hitWalker(nemu, event) ? nemu : hitWalker(nelka, event) ? nelka : null);
+  // 押したときにキャラと背景のどちらをつかむか決め、離すまで切り替えない。
+  let activePointer: number | null = null;
+  let panFrom: { x: number; y: number } | null = null;
   canvas.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || activePointer !== null) return;
     const w = walkerAt(event);
-    if (!w) return;
+    if (!w && !camera.canPan) return;
     canvas.setPointerCapture(event.pointerId);
+    activePointer = event.pointerId;
+    if (!w) {
+      panFrom = { x: event.clientX, y: event.clientY };
+      canvas.style.cursor = "grabbing";
+      return;
+    }
     held = { w, moved: 0, sx: event.clientX, sy: event.clientY, px: 0, py: 0, vx: 0, vy: 0, angle: 0, spin: 0, flail: 0, sky: false };
   });
   canvas.addEventListener("pointermove", (event) => {
+    if (activePointer !== null && event.pointerId !== activePointer) return;
+    if (panFrom) {
+      camera.pan(event.clientX - panFrom.x, event.clientY - panFrom.y);
+      panFrom.x = event.clientX;
+      panFrom.y = event.clientY;
+      zoomCursor = null;
+      return;
+    }
     if (!held) {
       canvas.style.cursor = walkerAt(event) ? "grab" : "";
       return;
@@ -963,6 +979,9 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
     held.sky = isSky(hx, hy);
   });
   const letGo = (event: PointerEvent) => {
+    if (event.pointerId !== activePointer) return;
+    activePointer = null;
+    panFrom = null;
     const h = held;
     held = null;
     pinchTarget = null;
@@ -991,6 +1010,7 @@ export async function setupHouse(container: HTMLElement, options: HouseOptions):
   };
   canvas.addEventListener("pointerup", letGo);
   canvas.addEventListener("pointercancel", letGo);
+  canvas.addEventListener("lostpointercapture", letGo);
 
   /** つまんでいるあいだ：つまんだところをカーソルへ寄せ、その加速度で体を振り子のように揺らす */
   function stepHeld(dt: number) {

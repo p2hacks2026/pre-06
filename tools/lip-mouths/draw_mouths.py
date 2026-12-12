@@ -25,85 +25,78 @@ STYLES = {
     "nemu": {
         "outline": (66, 36, 84), "inside": (176, 80, 128), "shade": (140, 62, 110),
         "tongue": (240, 136, 176), "teeth": (250, 248, 252), "teeth_shade": (226, 214, 238),
-        "line": 7.0, "center": 283, "size": 2.0, "closed": (84, 50, 94),
+        "line": 8.0, "center": 283, "size": 4.2, "closed": (84, 50, 94),
     },
     "nelka": {
         "outline": (64, 18, 46), "inside": (156, 48, 54), "shade": (104, 26, 38),
         "tongue": (234, 136, 140), "teeth": (252, 250, 250), "teeth_shade": (232, 220, 224),
-        "line": 5.0, "center": 283, "size": 1.15, "closed": (64, 27, 47),
+        "line": 5.5, "center": 283, "size": 2.0, "closed": (64, 27, 47),
     },
 }
 
-# Half width, height of the top edge above the middle line (negative: the top dips), depth of the bottom edge,
-# roundness of the top and bottom (2 = ellipse, larger = squarer), teeth (thickness), tongue (how much shows, 0..1)
+# Shapes follow the usual anime "あいうえお" mouths: pointed corners, an almost flat upper lip,
+# a round lower edge. あ and え are a half moon (え flatter), い the same half moon filled with the upper teeth,
+# う a small oval, お a tall round.
+# w: half width. top: how far the upper edge rises in the middle. bottom: depth of the lower edge.
+# top_curve / bottom_curve: 1 = a parabola (pointed corners), 2 = an ellipse (round corners).
+# teeth: 1 fills the mouth with the teeth (い), 0 shows the inside. tongue: how much of the tongue shows (0..1).
 SHAPES = {
-    "A1": dict(w=40, top=6, bottom=52, round_top=2.0, round_bottom=2.2, teeth=0, tongue=0.45),
-    "A2": dict(w=56, top=12, bottom=86, round_top=2.0, round_bottom=2.3, teeth=0, tongue=0.5),
-    "I1": dict(w=48, top=4, bottom=18, round_top=2.0, round_bottom=2.4, teeth=11, tongue=0),
-    "I2": dict(w=58, top=6, bottom=30, round_top=2.2, round_bottom=2.6, teeth=17, tongue=0),
-    "U1": dict(w=19, top=13, bottom=16, round_top=2.0, round_bottom=2.0, teeth=0, tongue=0),
-    "U2": dict(w=25, top=20, bottom=25, round_top=2.0, round_bottom=2.0, teeth=0, tongue=0.25),
-    "E1": dict(w=42, top=5, bottom=30, round_top=2.0, round_bottom=2.3, teeth=9, tongue=0.35),
-    "E2": dict(w=52, top=8, bottom=50, round_top=2.0, round_bottom=2.4, teeth=13, tongue=0.45),
-    "O1": dict(w=27, top=32, bottom=40, round_top=2.0, round_bottom=2.1, teeth=0, tongue=0.4),
-    "O2": dict(w=35, top=48, bottom=62, round_top=2.0, round_bottom=2.2, teeth=0, tongue=0.5),
+    "A1": dict(w=40, top=3, bottom=30, top_curve=1.0, bottom_curve=1.8, teeth=0, tongue=0.45),
+    "A2": dict(w=48, top=5, bottom=50, top_curve=1.0, bottom_curve=1.9, teeth=0, tongue=0.5),
+    "I1": dict(w=36, top=2, bottom=27, top_curve=1.0, bottom_curve=1.6, teeth=1, tongue=0),
+    "I2": dict(w=50, top=3, bottom=34, top_curve=1.0, bottom_curve=1.7, teeth=1, tongue=0),
+    "U1": dict(w=17, top=9, bottom=10, top_curve=2.0, bottom_curve=2.0, teeth=0, tongue=0),
+    "U2": dict(w=24, top=13, bottom=14, top_curve=2.0, bottom_curve=2.0, teeth=0, tongue=0.3),
+    "E1": dict(w=36, top=2, bottom=26, top_curve=1.0, bottom_curve=1.7, teeth=0, tongue=0.4),
+    "E2": dict(w=48, top=3, bottom=36, top_curve=1.0, bottom_curve=1.8, teeth=0, tongue=0.45),
+    "O1": dict(w=26, top=25, bottom=26, top_curve=2.0, bottom_curve=2.0, teeth=0, tongue=0.4),
+    "O2": dict(w=34, top=33, bottom=34, top_curve=2.0, bottom_curve=2.0, teeth=0, tongue=0.45),
 }
 
 
-def edge(x, height, roundness):
-    """The height of a superellipse edge at x (-1..1)."""
-    return height * max(0.0, 1 - abs(x) ** roundness) ** (1 / roundness)
+def edge(x, height, curve):
+    """The height of an edge at x (-1..1): a parabola (curve 1) or an ellipse (curve 2), 0 at the corners."""
+    return height * max(0.0, 1 - abs(x) ** 2) ** (1 / curve)
 
 
-def outline_points(shape, cx, cy, size):
-    """The closed outline of an open mouth (top edge left to right, bottom edge right to left)."""
+def outline_points(shape, cx, cy, size, steps=160):
+    """The closed outline of an open mouth (upper edge left to right, lower edge right to left)."""
     w = shape["w"] * size
     top, bottom = shape["top"] * size, shape["bottom"] * size
-    steps = 160
-    points = []
-    for i in range(steps + 1):
-        x = -1 + 2 * i / steps
-        points.append((cx + x * w, cy - edge(x, top, shape["round_top"])))
-    for i in range(steps, -1, -1):
-        x = -1 + 2 * i / steps
-        points.append((cx + x * w, cy + edge(x, bottom, shape["round_bottom"])))
-    return points
+    xs = [-1 + 2 * i / steps for i in range(steps + 1)]
+    upper = [(cx + x * w, cy - edge(x, top, shape["top_curve"])) for x in xs]
+    lower = [(cx + x * w, cy + edge(x, bottom, shape["bottom_curve"])) for x in reversed(xs)]
+    return upper + lower
 
 
 def open_mouth(shape, style):
     big = CELL * SCALE
     size = style["size"] * SCALE
-    # Middle line: the shape's vertical middle sits at style["center"]
+    # The shape's vertical middle sits at style["center"]
     cy = style["center"] * SCALE + (shape["top"] - shape["bottom"]) * size / 2
     cx = big / 2
     points = outline_points(shape, cx, cy, size)
     mask = Image.new("L", (big, big), 0)
     ImageDraw.Draw(mask).polygon(points, fill=255)
-    inside = Image.new("RGBA", (big, big), style["inside"] + (255,))
-    draw = ImageDraw.Draw(inside)
     w = shape["w"] * size
     top = cy - shape["top"] * size
     bottom = cy + shape["bottom"] * size
     height = bottom - top
-    # Darker band at the top (the roof of the mouth)
-    draw.ellipse([cx - w * 1.3, top - height * 0.9, cx + w * 1.3, top + height * 0.42], fill=style["shade"] + (255,))
-    # Tongue at the bottom
-    if shape["tongue"]:
-        rise = height * shape["tongue"]
-        draw.ellipse([cx - w * 0.78, bottom - rise, cx + w * 0.78, bottom + rise * 1.1], fill=style["tongue"] + (255,))
-    # Upper teeth: a band along the top edge
     if shape["teeth"]:
-        teeth = Image.new("L", (big, big), 0)
-        band = shape["teeth"] * size
-        lower = [(x, y + band) for x, y in points[:161]]
-        ImageDraw.Draw(teeth).polygon(points[:161] + lower[::-1], fill=255)
-        shade = Image.new("L", (big, big), 0)
-        ImageDraw.Draw(shade).polygon([(x, y + band * 0.55) for x, y in points[:161]] + lower[::-1], fill=255)
-        inside.paste(style["teeth"] + (255,), (0, 0), teeth)
-        inside.paste(style["teeth_shade"] + (255,), (0, 0), shade)
+        # い: the upper teeth fill the mouth, with a soft shade along the lower edge
+        inside = Image.new("RGBA", (big, big), style["teeth"] + (255,))
+        shade = outline_points(dict(shape, top=-shape["bottom"] * 0.45), cx, cy, size)
+        ImageDraw.Draw(inside).polygon(shade, fill=style["teeth_shade"] + (255,))
+    else:
+        inside = Image.new("RGBA", (big, big), style["inside"] + (255,))
+        draw = ImageDraw.Draw(inside)
+        # A darker band under the upper lip
+        draw.ellipse([cx - w * 1.2, top - height * 0.8, cx + w * 1.2, top + height * 0.3], fill=style["shade"] + (255,))
+        if shape["tongue"]:
+            rise = height * shape["tongue"]
+            draw.ellipse([cx - w * 0.7, bottom - rise, cx + w * 0.7, bottom + rise * 1.1], fill=style["tongue"] + (255,))
     cell = Image.new("RGBA", (big, big), (0, 0, 0, 0))
     cell.paste(inside, (0, 0), mask)
-    # Outline
     line = Image.new("L", (big, big), 0)
     ImageDraw.Draw(line).line(points + [points[0]], fill=255, width=int(style["line"] * SCALE), joint="curve")
     cell.paste(style["outline"] + (255,), (0, 0), line)
@@ -115,7 +108,7 @@ def closed_mouth(style):
     big = CELL * SCALE
     size = style["size"] * SCALE
     cx, cy = big / 2, style["center"] * SCALE + 4 * SCALE
-    w = 40 * size
+    w = 34 * size
     points = [(cx + x * w, cy + 5 * size * (x * x) - 2 * size) for x in [i / 40 - 1 for i in range(81)]]
     line = Image.new("L", (big, big), 0)
     draw = ImageDraw.Draw(line)

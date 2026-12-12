@@ -364,6 +364,10 @@ mod engine {
         ("joiner-epoch-99-avg-1.int8.onnx", "49cc7ea1d3d35a40a27442db5e89996da64bf0e683a903dce76e99e57a12e4de"),
         ("tokens.txt", "2c3ac659818a48a0c04010e0593bbc4d7c8a24a054340b01131499c05fd52def"),
     ];
+    /// 聞き取りで優先する言葉（キャラの名前）と、その強さ
+    const HOTWORDS: [&str; 2] = ["ネム", "ネルカ"];
+    const HOTWORDS_FILE: &str = "hotwords.txt";
+    const HOTWORDS_SCORE: f32 = 2.0;
     /// 押しっぱなしでも、これより長くは聞かない
     const LONGEST: Duration = Duration::from_secs(60);
 
@@ -643,6 +647,13 @@ mod engine {
         // 候補を 4 本ずつ残して選ぶ（1 本だけで決める greedy_search より、聞き間違いが減る）
         config.decoding_method = Some("modified_beam_search".into());
         config.max_active_paths = 4;
+        // キャラの名前を優先して聞き取る（「ネム」が「ねむ」「眠」になっていた）。モデルの文字は 1 字ずつなので cjkchar
+        let hotwords = dir.join(HOTWORDS_FILE);
+        if std::fs::write(&hotwords, HOTWORDS.join("\n") + "\n").is_ok() {
+            config.model_config.modeling_unit = Some("cjkchar".into());
+            config.hotwords_file = Some(hotwords.to_string_lossy().into_owned());
+            config.hotwords_score = HOTWORDS_SCORE;
+        }
         let recognizer = Arc::new(OfflineRecognizer::create(&config).ok_or("文字起こしのモデルを読み込めなかった")?);
         *slot = Some(recognizer.clone());
         Ok(recognizer)

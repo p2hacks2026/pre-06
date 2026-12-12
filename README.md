@@ -92,6 +92,8 @@ NEMU.（ネム）
 
 ## 開発技術
 
+![NEMU. のシステム構成。箱庭での出来事を日記に残し、AI が会話に生かす。PC 操作を頼むと、AI が MCP 経由で操作し、ネムが「！」で結果を知らせる。](docs/images/readme/architecture.png)
+
 ### 利用したプログラミング言語
 - Rust（バックエンド）
 - TypeScript（フロントエンド）

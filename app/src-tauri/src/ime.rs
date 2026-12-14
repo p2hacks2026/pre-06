@@ -1,39 +1,46 @@
-//! チャットの入力欄で、日本語入力（IME）をオンにする。
-//! Windows は日本語入力のオン・オフをウィンドウごとに覚えていて、新しく開いたチャットのウィンドウはオフ（A）から始まる。
-//! 直前のアプリが「あ」でも引き継がれない（ふつうの Edge の入力欄でも同じ）。NEMU. のチャットはほぼ日本語で話すので、
-//! チャットのウィンドウを作ってから最初に入力欄へフォーカスが来たときだけ、オンにする。そのあとは使う人が A にしても戻さない
-//! （ウィンドウが自分の状態を覚えているので、閉じて開き直しても A のまま）。
-//!
-//! 実機（Microsoft IME、WebView2 158）で確かめた順：変換モードを先に「ひらがな」にしてから、オンにする（逆の順だとすぐオフに戻った）。
-//! それでもオフに戻ったときだけ、日本語入力をオンにするキー（VK_IME_ON）を 1 回送る。
+//! チャットの入力欄の日本語入力（IME）。待機と再試行は、DOM のフォーカスやキー入力を確認できる chat-ime.ts が担当する。
 
 use tauri::WebviewWindow;
 
-/// チャットの入力欄にフォーカスが来たときに、フロントエンド（chat.ts）が呼ぶ。
-/// もう一度呼ばなくてよければ true（オンにした・もとからオン・日本語のキーボードではない）。
-/// チャットのウィンドウがまだ前にない・入力欄にフォーカスがないときは false（次にフォーカスが来たときにやり直す）
+#[derive(serde::Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Read,
+    Enable,
+    Retry,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    On,
+    Off,
+    Pending,
+    Skip,
+}
+
+/// フォーカスを失ったときや状態を読めないときは、推測で書き換えない。
 #[tauri::command]
-pub async fn chat_ime_on(window: WebviewWindow) -> bool {
+pub async fn chat_ime(window: WebviewWindow, action: Action) -> Status {
     #[cfg(windows)]
     {
-        // HWND はスレッドをまたげないので、await の前に数にしておく
-        let hwnd: Option<isize> = window.hwnd().ok().map(|hwnd| hwnd.0 as isize);
-        let Some(hwnd) = hwnd else { return true };
-        // 別のプロセス（WebView2）のウィンドウに SendMessage するので、待ってもいいスレッドで
-        tauri::async_runtime::spawn_blocking(move || win::turn_on(hwnd)).await.unwrap_or(true)
+        let hwnd = window.hwnd().ok().map(|hwnd| hwnd.0 as isize);
+        let Some(hwnd) = hwnd else { return Status::Skip };
+        tauri::async_runtime::spawn_blocking(move || win::run(hwnd, action)).await.unwrap_or(Status::Skip)
     }
     #[cfg(not(windows))]
     {
-        let _ = window;
-        true
+        let _ = (window, action);
+        Status::Skip
     }
 }
+
+const NATIVE: u32 = 0x1; // IME_CMODE_NATIVE（日本語）
 
 /// 日本語入力の変換モード：ひらがな（全角・日本語）にするか。いまの値に、足りない分だけ足す。
 /// もう日本語（IME_CMODE_NATIVE）なら変えない（カタカナなど、使う人が選んだモードを残す）
 #[cfg_attr(not(windows), allow(dead_code))]
 fn hiragana(conversion: u32) -> Option<u32> {
-    const NATIVE: u32 = 0x1; // IME_CMODE_NATIVE（日本語）
     const FULLSHAPE: u32 = 0x8; // IME_CMODE_FULLSHAPE（全角）
     (conversion & NATIVE == 0).then_some(conversion | NATIVE | FULLSHAPE)
 }
@@ -46,7 +53,7 @@ fn japanese(layout: usize) -> bool {
 
 #[cfg(windows)]
 mod win {
-    use std::time::Duration;
+    use super::{Action, Status};
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows::Win32::UI::Input::Ime::ImmGetDefaultIMEWnd;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -63,45 +70,51 @@ mod win {
     const IMC_SETOPENSTATUS: usize = 0x6;
     /// 日本語入力をオンにするキー（Windows 10 1903 からの Microsoft IME が受ける）
     const VK_IME_ON: u16 = 0x16;
-    /// オンにしたあと、戻されていないかを見るまでの時間（実機では 1 秒以内に戻った）
-    const SETTLE: Duration = Duration::from_millis(500);
 
-    pub fn turn_on(hwnd: isize) -> bool {
+    pub fn run(hwnd: isize, action: Action) -> Status {
         let chat = HWND(hwnd as _);
-        // フォーカスが入力欄（WebView2 の中のウィンドウ）に移るのを少し待つ
-        let mut focus = None;
-        for _ in 0..10 {
-            focus = focused_in(chat);
-            if focus.is_some() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let Some(focus) = focus else { return false };
+        let Some(focus) = focused_in(chat) else { return Status::Pending };
         let thread = unsafe { GetWindowThreadProcessId(focus, None) };
-        if !super::japanese(unsafe { GetKeyboardLayout(thread) }.0 as usize) {
-            return true;
+        let layout = unsafe { GetKeyboardLayout(thread) };
+        if !super::japanese(layout.0 as usize) {
+            return Status::Skip;
         }
         let ime = unsafe { ImmGetDefaultIMEWnd(focus) };
         if ime.is_invalid() {
-            return true;
+            return Status::Pending;
         }
-        if control(ime, IMC_GETOPENSTATUS, 0) == Some(1) {
-            return true;
+        // 別のアプリや別のキーボードに切り替わっていたら中止する。
+        let current = || focused_in(chat) == Some(focus) && unsafe { GetKeyboardLayout(thread) } == layout;
+        match control(ime, IMC_GETOPENSTATUS, 0) {
+            Some(1) => {
+                // IME がオンのまま英数を選んでいる場合もある。
+                if action == Action::Read && !matches!(control(ime, IMC_GETCONVERSIONMODE, 0), Some(mode) if mode as u32 & super::NATIVE != 0) {
+                    return Status::Skip;
+                }
+                return Status::On;
+            }
+            Some(0) if action == Action::Read => return Status::Off,
+            Some(0) => (),
+            _ => return Status::Pending,
         }
-        if let Some(conversion) = control(ime, IMC_GETCONVERSIONMODE, 0).and_then(|mode| super::hiragana(mode as u32)) {
-            control(ime, IMC_SETCONVERSIONMODE, conversion as isize);
+        if action == Action::Retry {
+            if current() {
+                press(VK_IME_ON);
+            }
+        } else {
+            // Microsoft IME では、オンにしてから変換モードを変えるとすぐオフに戻ることがある。
+            if let Some(conversion) = control(ime, IMC_GETCONVERSIONMODE, 0).and_then(|mode| super::hiragana(mode as u32)) {
+                if !current() {
+                    return Status::Pending;
+                }
+                control(ime, IMC_SETCONVERSIONMODE, conversion as isize);
+            }
+            if current() {
+                control(ime, IMC_SETOPENSTATUS, 1);
+            }
         }
-        control(ime, IMC_SETOPENSTATUS, 1);
-        std::thread::sleep(SETTLE);
-        if control(ime, IMC_GETOPENSTATUS, 0) == Some(1) {
-            return true;
-        }
-        // 戻された：オンにするキーを送る。キーは前にあるウィンドウに届くので、まだチャットが前にあるときだけ
-        if focused_in(chat) == Some(focus) {
-            press(VK_IME_ON);
-        }
-        true
+        // 操作前はオフ。実際にオンになったかは少し待ってから読み直す。
+        Status::Off
     }
 
     /// チャットのウィンドウが前にあって、その中（WebView2）にキーボードのフォーカスがあれば、そのウィンドウ
@@ -122,7 +135,7 @@ mod win {
     fn control(ime: HWND, command: usize, value: isize) -> Option<isize> {
         let mut result = 0usize;
         let sent = unsafe {
-            SendMessageTimeoutW(ime, WM_IME_CONTROL, WPARAM(command), LPARAM(value), SMTO_ABORTIFHUNG, 500, Some(&mut result))
+            SendMessageTimeoutW(ime, WM_IME_CONTROL, WPARAM(command), LPARAM(value), SMTO_ABORTIFHUNG, 60, Some(&mut result))
         };
         (sent.0 != 0).then_some(result as isize)
     }

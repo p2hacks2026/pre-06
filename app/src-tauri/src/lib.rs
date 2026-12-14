@@ -69,7 +69,7 @@ pub fn run() {
             ledges::window_ledges,
             settings::toggle_settings,
             settings::compact_chat,
-            ime::chat_ime_on,
+            ime::chat_ime,
             settings::play_motion,
             settings::set_shadow,
             cue::configure_cue,
